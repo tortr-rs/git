@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>pacman: Arch Linux 32&#39;s flat layout (.../i686/core), where the arch is in the url, not after /os - mag - a package manager in one C file that reads NetBSD pkgsrc
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="mag.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="mag.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>mag</h1><span class="desc">a package manager in one C file that reads NetBSD pkgsrc
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/mag">https://github.com/tortr-rs/mag</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<pre><b>commit</b> <a href="../commit/d9e11343d037ff4d0b0de0c8c1d5adb6ea8ef9f9.html">d9e11343d037ff4d0b0de0c8c1d5adb6ea8ef9f9</a>
+<b>parent</b> <a href="../commit/19993e371cf69fad78eeba5f423a738701932580.html">19993e371cf69fad78eeba5f423a738701932580</a>
+<b>Author:</b> torter &lt;<a href="mailto:koubbamohamedrayan@gmail.com">koubbamohamedrayan@gmail.com</a>&gt;
+<b>Date:</b>   Thu, 26 Nov 2026 11:47:31 +0000
+
+pacman: Arch Linux 32&#39;s flat layout (.../i686/core), where the arch is in the url, not after /os
+
+<b>Diffstat:</b>
+<table><tr><td class="M">M</td><td><a href="#h0">mag.c</a></td><td> | </td><td class="num">20</td><td><span class="i">+++++++++++++++</span><span class="d">-----</span></td></tr>
+</table></pre><pre>1 file changed, 15 insertions(+), 5 deletions(-)
+<hr/><b>diff --git a/<a id="h0" href="../file/mag.c.html">mag.c</a> b/<a href="../file/mag.c.html">mag.c</a></b>
+<a href="#h0-0" id="h0-0" class="h">@@ -1717,6 +1717,16 @@ static void load_repos(void)
+</a> 
+ static char *repo_base(int i) { return fmt(&quot;%s/%s&quot;, repo_urls.v[i], arch); }
+ 
+<a href="#h0-0-3" id="h0-0-3" class="i">+/* Arch32 keeps the arch in the url (.../i686/core) and the db and packages right there; mainline Arch ends in /os
+</a><a href="#h0-0-4" id="h0-0-4" class="i">+ * and the arch goes after it. a pacman url that does not end in /os is the flat Arch32 kind */
+</a><a href="#h0-0-5" id="h0-0-5" class="i">+static int pac_flat(int i)
+</a><a href="#h0-0-6" id="h0-0-6" class="i">+{
+</a><a href="#h0-0-7" id="h0-0-7" class="i">+    const char *u = repo_urls.v[i];
+</a><a href="#h0-0-8" id="h0-0-8" class="i">+    size_t l = strlen(u);
+</a><a href="#h0-0-9" id="h0-0-9" class="i">+    return kinds[i] == PACMAN &amp;&amp; !(l &gt;= 3 &amp;&amp; !strcmp(u + l - 3, &quot;/os&quot;));
+</a><a href="#h0-0-10" id="h0-0-10" class="i">+}
+</a><a href="#h0-0-11" id="h0-0-11" class="i">+static char *pac_base(int i) { return pac_flat(i) ? xstrdup(repo_urls.v[i]) : repo_base(i); }
+</a><a href="#h0-0-12" id="h0-0-12" class="i">+
+</a> static char *flat(int i)
+ {
+     char *u = xstrdup(repo_urls.v[i]), *s;
+<a href="#h0-1" id="h0-1" class="h">@@ -3923,7 +3933,7 @@ static void pac_entry(struct buf *b, char *t)
+</a> 
+ static int sync_pacman(int i)
+ {
+<a href="#h0-1-3" id="h0-1-3" class="d">-    char *name = pac_name(i), *base = repo_base(i), *url = fmt(&quot;%s/%s.db&quot;, base, name), *d = tree_dir(i), *db = fmt(&quot;%s/%s.db&quot;, d, name), *ix = fmt(&quot;%s/INDEX&quot;, d), *tmp = fmt(&quot;%s.new&quot;, ix);
+</a><a href="#h0-1-4" id="h0-1-4" class="i">+    char *name = pac_name(i), *base = pac_base(i), *url = fmt(&quot;%s/%s.db&quot;, base, name), *d = tree_dir(i), *db = fmt(&quot;%s/%s.db&quot;, d, name), *ix = fmt(&quot;%s/INDEX&quot;, d), *tmp = fmt(&quot;%s.new&quot;, ix);
+</a>     struct in *r = xmalloc(sizeof *r);
+     struct tar t;
+     struct buf b = { 0 };
+<a href="#h0-2" id="h0-2" class="h">@@ -3976,7 +3986,7 @@ static int pac_unpack(const struct pkg *p, const char *file, const char *stage, 
+</a>         n = unbase64(p-&gt;sig, sig);
+     } else {
+         /* the database left it out: the .sig next to the package */
+<a href="#h0-2-3" id="h0-2-3" class="d">-        char *base = repo_base(p-&gt;repo), *url = fmt(&quot;%s/%s.sig&quot;, base, p-&gt;file), *sf = fmt(&quot;%s.sig&quot;, file);
+</a><a href="#h0-2-4" id="h0-2-4" class="i">+        char *base = pac_base(p-&gt;repo), *url = fmt(&quot;%s/%s.sig&quot;, base, p-&gt;file), *sf = fmt(&quot;%s.sig&quot;, file);
+</a>         if (!exists(sf) &amp;&amp; download(url, sf)) { say(&quot;%s is not signed&quot;, p-&gt;name); free(base); free(url); free(sf); return -1; }
+         sig = (unsigned char *)slurp(sf, &amp;n);
+         free(base); free(url); free(sf);
+<a href="#h0-3" id="h0-3" class="h">@@ -4249,7 +4259,7 @@ static struct list changed_dirs;
+</a> 
+ static void fetch_pkg(const struct pkg *p, const char *file)
+ {
+<a href="#h0-3-3" id="h0-3-3" class="d">-    char *base = repo_base(p-&gt;repo), *url = kinds[p-&gt;repo] == PACMAN ? fmt(&quot;%s/%s&quot;, base, p-&gt;file) : fmt(&quot;%s/%s-%s.apk&quot;, base, p-&gt;name, p-&gt;ver);
+</a><a href="#h0-3-4" id="h0-3-4" class="i">+    char *base = pac_base(p-&gt;repo), *url = kinds[p-&gt;repo] == PACMAN ? fmt(&quot;%s/%s&quot;, base, p-&gt;file) : fmt(&quot;%s/%s-%s.apk&quot;, base, p-&gt;name, p-&gt;ver);
+</a>     printf(&quot;==&gt; fetching %s\n&quot;, url);
+     if (download(url, file)) die(&quot;could not fetch %s&quot;, url);
+     free(base); free(url);
+<a href="#h0-4" id="h0-4" class="h">@@ -4729,7 +4739,7 @@ static int apply(const struct list *order, const struct list *want)
+</a>             struct pkg *p = newest(order-&gt;v[i]);
+             char *file, *base;
+             if (BUILT(kinds[p-&gt;repo]) || exists(file = pkg_file(p))) continue;
+<a href="#h0-4-3" id="h0-4-3" class="d">-            base = repo_base(p-&gt;repo);
+</a><a href="#h0-4-4" id="h0-4-4" class="i">+            base = pac_base(p-&gt;repo);
+</a>             if (!dir) { dir = xstrdup(file); *strrchr(dir, &#39;/&#39;) = 0; }
+             push(&amp;urls, kinds[p-&gt;repo] == PACMAN ? fmt(&quot;%s/%s&quot;, base, p-&gt;file) : fmt(&quot;%s/%s-%s.apk&quot;, base, p-&gt;name, p-&gt;ver));
+             push(&amp;files, file);
+<a href="#h0-5" id="h0-5" class="h">@@ -5011,7 +5021,7 @@ static int cmd_fetch(int n, char **names)
+</a>         char *file, *base, *url;
+         if (!p) die(&quot;%s is in no repo&quot;, names[i]);
+         if (BUILT(kinds[p-&gt;repo])) { printf(&quot;%s comes from a port tree, it is built and not fetched\n&quot;, p-&gt;name); continue; }
+<a href="#h0-5-3" id="h0-5-3" class="d">-        file = pkg_file(p); base = repo_base(p-&gt;repo); url = fmt(&quot;%s/%s-%s.apk&quot;, base, p-&gt;name, p-&gt;ver);
+</a><a href="#h0-5-4" id="h0-5-4" class="i">+        file = pkg_file(p); base = pac_base(p-&gt;repo); url = fmt(&quot;%s/%s-%s.apk&quot;, base, p-&gt;name, p-&gt;ver);
+</a>         printf(&quot;==&gt; fetching %s\n&quot;, url);
+         if (download(url, file)) die(&quot;could not fetch %s&quot;, url);
+         free(file); free(base); free(url);
+</pre>
+</div>
+</body>
+</html>

@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>cp and mv: 51 tools, 510 cases pass against GNU - rifle - coreutils in one C file, 86 tools, no GNU
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="rifle.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="rifle.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>rifle</h1><span class="desc">coreutils in one C file, 86 tools, no GNU
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/rifle">https://github.com/tortr-rs/rifle</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<pre><b>commit</b> <a href="../commit/932b258e5372a97fa9632bbb6f1920a9d6d7cda6.html">932b258e5372a97fa9632bbb6f1920a9d6d7cda6</a>
+<b>parent</b> <a href="../commit/b1318c637360fa4d669889217e69487731f86966.html">b1318c637360fa4d669889217e69487731f86966</a>
+<b>Author:</b> torter &lt;<a href="mailto:koubbamohamedrayan@gmail.com">koubbamohamedrayan@gmail.com</a>&gt;
+<b>Date:</b>   Fri, 13 Nov 2026 18:21:18 +0000
+
+cp and mv: 51 tools, 510 cases pass against GNU
+
+<b>Diffstat:</b>
+<table><tr><td class="M">M</td><td><a href="#h0">rifle.c</a></td><td> | </td><td class="num">292</td><td><span class="i">+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++</span><span class="d"></span></td></tr>
+<tr><td class="M">M</td><td><a href="#h1">tests/cases</a></td><td> | </td><td class="num">42</td><td><span class="i">++++++++++++++++++++++++++++++++++++++++++</span><span class="d"></span></td></tr>
+</table></pre><pre>2 files changed, 334 insertions(+), 0 deletions(-)
+<hr/><b>diff --git a/<a id="h0" href="../file/rifle.c.html">rifle.c</a> b/<a href="../file/rifle.c.html">rifle.c</a></b>
+<a href="#h0-0" id="h0-0" class="h">@@ -1770,6 +1770,296 @@ next:
+</a>     return finish_stdout() ? 1 : st;
+ }
+ 
+<a href="#h0-0-3" id="h0-0-3" class="i">+/* ---- cp mv ---- */
+</a><a href="#h0-0-4" id="h0-0-4" class="i">+
+</a><a href="#h0-0-5" id="h0-0-5" class="i">+/* where each operand goes: into a directory (*tdir) or onto one name (the last operand) */
+</a><a href="#h0-0-6" id="h0-0-6" class="i">+static int plan_dest(const char *tdir_opt, int notdir, int follow, const char **tdir, char ***srcs, int *nsrcs)
+</a><a href="#h0-0-7" id="h0-0-7" class="i">+{
+</a><a href="#h0-0-8" id="h0-0-8" class="i">+    struct stat sb;
+</a><a href="#h0-0-9" id="h0-0-9" class="i">+    *tdir = tdir_opt;
+</a><a href="#h0-0-10" id="h0-0-10" class="i">+    *srcs = ops; *nsrcs = nops;
+</a><a href="#h0-0-11" id="h0-0-11" class="i">+    if (!nops) missing_operand();
+</a><a href="#h0-0-12" id="h0-0-12" class="i">+    if (tdir_opt &amp;&amp; notdir) { say(&quot;cannot combine --target-directory and --no-target-directory&quot;); usage_error(); }
+</a><a href="#h0-0-13" id="h0-0-13" class="i">+    if (tdir_opt) return 0;
+</a><a href="#h0-0-14" id="h0-0-14" class="i">+    if (nops == 1) { say(&quot;missing destination file operand after &#39;%s&#39;&quot;, ops[0]); usage_error(); }
+</a><a href="#h0-0-15" id="h0-0-15" class="i">+    if (notdir) {
+</a><a href="#h0-0-16" id="h0-0-16" class="i">+        if (nops &gt; 2) extra_operand(ops[2]);
+</a><a href="#h0-0-17" id="h0-0-17" class="i">+        *nsrcs = 1;
+</a><a href="#h0-0-18" id="h0-0-18" class="i">+        return 0;
+</a><a href="#h0-0-19" id="h0-0-19" class="i">+    }
+</a><a href="#h0-0-20" id="h0-0-20" class="i">+    *nsrcs = nops - 1;
+</a><a href="#h0-0-21" id="h0-0-21" class="i">+    if ((follow ? stat(ops[nops - 1], &amp;sb) : lstat(ops[nops - 1], &amp;sb)) == 0 &amp;&amp; S_ISDIR(sb.st_mode)) *tdir = ops[nops - 1];
+</a><a href="#h0-0-22" id="h0-0-22" class="i">+    else if (nops &gt; 2) { say(&quot;target &#39;%s&#39; is not a directory&quot;, ops[nops - 1]); usage_error(); }
+</a><a href="#h0-0-23" id="h0-0-23" class="i">+    return 0;
+</a><a href="#h0-0-24" id="h0-0-24" class="i">+}
+</a><a href="#h0-0-25" id="h0-0-25" class="i">+
+</a><a href="#h0-0-26" id="h0-0-26" class="i">+static char *dest_in(const char *dir, const char *src)
+</a><a href="#h0-0-27" id="h0-0-27" class="i">+{
+</a><a href="#h0-0-28" id="h0-0-28" class="i">+    char *t = xstrdup(src), *b, *d;
+</a><a href="#h0-0-29" id="h0-0-29" class="i">+    size_t n = strlen(t);
+</a><a href="#h0-0-30" id="h0-0-30" class="i">+    while (n &gt; 1 &amp;&amp; t[n - 1] == &#39;/&#39;) t[--n] = 0;
+</a><a href="#h0-0-31" id="h0-0-31" class="i">+    b = strrchr(t, &#39;/&#39;); b = b &amp;&amp; b[1] ? b + 1 : t;
+</a><a href="#h0-0-32" id="h0-0-32" class="i">+    d = xmalloc(strlen(dir) + strlen(b) + 2);
+</a><a href="#h0-0-33" id="h0-0-33" class="i">+    sprintf(d, &quot;%s%s%s&quot;, dir, dir[strlen(dir) - 1] == &#39;/&#39; ? &quot;&quot; : &quot;/&quot;, b);
+</a><a href="#h0-0-34" id="h0-0-34" class="i">+    free(t);
+</a><a href="#h0-0-35" id="h0-0-35" class="i">+    return d;
+</a><a href="#h0-0-36" id="h0-0-36" class="i">+}
+</a><a href="#h0-0-37" id="h0-0-37" class="i">+
+</a><a href="#h0-0-38" id="h0-0-38" class="i">+static int yes_answer(void)
+</a><a href="#h0-0-39" id="h0-0-39" class="i">+{
+</a><a href="#h0-0-40" id="h0-0-40" class="i">+    char line[16];
+</a><a href="#h0-0-41" id="h0-0-41" class="i">+    return fgets(line, sizeof line, stdin) &amp;&amp; (line[0] == &#39;y&#39; || line[0] == &#39;Y&#39;);
+</a><a href="#h0-0-42" id="h0-0-42" class="i">+}
+</a><a href="#h0-0-43" id="h0-0-43" class="i">+
+</a><a href="#h0-0-44" id="h0-0-44" class="i">+struct cp {
+</a><a href="#h0-0-45" id="h0-0-45" class="i">+    int rec, force, ask, keep, verbose, preserve, follow_top, follow_all, hard, sym, update;
+</a><a href="#h0-0-46" id="h0-0-46" class="i">+    mode_t um;
+</a><a href="#h0-0-47" id="h0-0-47" class="i">+    dev_t top_dev; ino_t top_ino;           /* the destination directory we are filling */
+</a><a href="#h0-0-48" id="h0-0-48" class="i">+    const char *top_src, *top_dest;
+</a><a href="#h0-0-49" id="h0-0-49" class="i">+};
+</a><a href="#h0-0-50" id="h0-0-50" class="i">+
+</a><a href="#h0-0-51" id="h0-0-51" class="i">+static int cp_data(int in, int out)
+</a><a href="#h0-0-52" id="h0-0-52" class="i">+{
+</a><a href="#h0-0-53" id="h0-0-53" class="i">+    char buf[65536];
+</a><a href="#h0-0-54" id="h0-0-54" class="i">+    ssize_t n;
+</a><a href="#h0-0-55" id="h0-0-55" class="i">+    while ((n = read(in, buf, sizeof buf)) &gt; 0)
+</a><a href="#h0-0-56" id="h0-0-56" class="i">+        if (write_all(out, buf, n) &lt; 0) return -1;
+</a><a href="#h0-0-57" id="h0-0-57" class="i">+    return n &lt; 0 ? -1 : 0;
+</a><a href="#h0-0-58" id="h0-0-58" class="i">+}
+</a><a href="#h0-0-59" id="h0-0-59" class="i">+
+</a><a href="#h0-0-60" id="h0-0-60" class="i">+static void cp_keep(const struct cp *o, const char *dest, const struct stat *st, int fd)
+</a><a href="#h0-0-61" id="h0-0-61" class="i">+{
+</a><a href="#h0-0-62" id="h0-0-62" class="i">+    struct timespec t[2];
+</a><a href="#h0-0-63" id="h0-0-63" class="i">+    if (!o-&gt;preserve) return;
+</a><a href="#h0-0-64" id="h0-0-64" class="i">+    if (fd &gt;= 0) { if (fchown(fd, st-&gt;st_uid, st-&gt;st_gid) &lt; 0) fchown(fd, -1, st-&gt;st_gid); }
+</a><a href="#h0-0-65" id="h0-0-65" class="i">+    else if (lchown(dest, st-&gt;st_uid, st-&gt;st_gid) &lt; 0) lchown(dest, -1, st-&gt;st_gid);
+</a><a href="#h0-0-66" id="h0-0-66" class="i">+    if (!S_ISLNK(st-&gt;st_mode)) {
+</a><a href="#h0-0-67" id="h0-0-67" class="i">+        if (fd &gt;= 0) fchmod(fd, st-&gt;st_mode &amp; 07777); else chmod(dest, st-&gt;st_mode &amp; 07777);
+</a><a href="#h0-0-68" id="h0-0-68" class="i">+    }
+</a><a href="#h0-0-69" id="h0-0-69" class="i">+    t[0].tv_sec = st-&gt;st_atime; t[0].tv_nsec = st-&gt;st_atime_nsec;
+</a><a href="#h0-0-70" id="h0-0-70" class="i">+    t[1].tv_sec = st-&gt;st_mtime; t[1].tv_nsec = st-&gt;st_mtime_nsec;
+</a><a href="#h0-0-71" id="h0-0-71" class="i">+    utimensat(AT_FDCWD, dest, t, S_ISLNK(st-&gt;st_mode) ? AT_SYMLINK_NOFOLLOW : 0);
+</a><a href="#h0-0-72" id="h0-0-72" class="i">+}
+</a><a href="#h0-0-73" id="h0-0-73" class="i">+
+</a><a href="#h0-0-74" id="h0-0-74" class="i">+static int cp_one(struct cp *o, const char *src, const char *dest, int top)
+</a><a href="#h0-0-75" id="h0-0-75" class="i">+{
+</a><a href="#h0-0-76" id="h0-0-76" class="i">+    struct stat st, ds;
+</a><a href="#h0-0-77" id="h0-0-77" class="i">+    int follow = top ? o-&gt;follow_top : o-&gt;follow_all, have;
+</a><a href="#h0-0-78" id="h0-0-78" class="i">+    if ((follow ? stat(src, &amp;st) : lstat(src, &amp;st)) &lt; 0) { perr(&quot;cannot stat &#39;%s&#39;&quot;, src); return 1; }
+</a><a href="#h0-0-79" id="h0-0-79" class="i">+    have = lstat(dest, &amp;ds) == 0;
+</a><a href="#h0-0-80" id="h0-0-80" class="i">+    if (have &amp;&amp; !S_ISDIR(st.st_mode) &amp;&amp; !S_ISLNK(st.st_mode) &amp;&amp; !o-&gt;hard) {
+</a><a href="#h0-0-81" id="h0-0-81" class="i">+        struct stat dd;
+</a><a href="#h0-0-82" id="h0-0-82" class="i">+        if (stat(dest, &amp;dd) == 0 &amp;&amp; dd.st_dev == st.st_dev &amp;&amp; dd.st_ino == st.st_ino) {
+</a><a href="#h0-0-83" id="h0-0-83" class="i">+            say(&quot;&#39;%s&#39; and &#39;%s&#39; are the same file&quot;, src, dest);
+</a><a href="#h0-0-84" id="h0-0-84" class="i">+            return 1;
+</a><a href="#h0-0-85" id="h0-0-85" class="i">+        }
+</a><a href="#h0-0-86" id="h0-0-86" class="i">+    }
+</a><a href="#h0-0-87" id="h0-0-87" class="i">+    if (S_ISDIR(st.st_mode)) {
+</a><a href="#h0-0-88" id="h0-0-88" class="i">+        mode_t m;
+</a><a href="#h0-0-89" id="h0-0-89" class="i">+        int bad = 0, n = 0, cap = 0, i;
+</a><a href="#h0-0-90" id="h0-0-90" class="i">+        DIR *d;
+</a><a href="#h0-0-91" id="h0-0-91" class="i">+        struct dirent *e;
+</a><a href="#h0-0-92" id="h0-0-92" class="i">+        char **names = NULL;
+</a><a href="#h0-0-93" id="h0-0-93" class="i">+        if (!o-&gt;rec) { say(&quot;-r not specified; omitting directory &#39;%s&#39;&quot;, src); return 1; }
+</a><a href="#h0-0-94" id="h0-0-94" class="i">+        if (o-&gt;top_ino &amp;&amp; st.st_dev == o-&gt;top_dev &amp;&amp; st.st_ino == o-&gt;top_ino) {
+</a><a href="#h0-0-95" id="h0-0-95" class="i">+            say(&quot;cannot copy a directory, &#39;%s&#39;, into itself, &#39;%s&#39;&quot;, o-&gt;top_src, o-&gt;top_dest);
+</a><a href="#h0-0-96" id="h0-0-96" class="i">+            return 1;
+</a><a href="#h0-0-97" id="h0-0-97" class="i">+        }
+</a><a href="#h0-0-98" id="h0-0-98" class="i">+        if (have &amp;&amp; !S_ISDIR(ds.st_mode)) { say(&quot;cannot overwrite non-directory &#39;%s&#39; with directory &#39;%s&#39;&quot;, dest, src); return 1; }
+</a><a href="#h0-0-99" id="h0-0-99" class="i">+        m = o-&gt;preserve ? st.st_mode &amp; 07777 : st.st_mode &amp; ~o-&gt;um &amp; 0777;
+</a><a href="#h0-0-100" id="h0-0-100" class="i">+        if (!have) {
+</a><a href="#h0-0-101" id="h0-0-101" class="i">+            if (mkdir(dest, m | S_IRWXU) &lt; 0) { perr(&quot;cannot create directory &#39;%s&#39;&quot;, dest); return 1; }
+</a><a href="#h0-0-102" id="h0-0-102" class="i">+            if (o-&gt;verbose) printf(&quot;&#39;%s&#39; -&gt; &#39;%s&#39;\n&quot;, src, dest);
+</a><a href="#h0-0-103" id="h0-0-103" class="i">+        }
+</a><a href="#h0-0-104" id="h0-0-104" class="i">+        if (top) {
+</a><a href="#h0-0-105" id="h0-0-105" class="i">+            struct stat t;
+</a><a href="#h0-0-106" id="h0-0-106" class="i">+            if (stat(dest, &amp;t) == 0) { o-&gt;top_dev = t.st_dev; o-&gt;top_ino = t.st_ino; o-&gt;top_src = src; o-&gt;top_dest = dest; }
+</a><a href="#h0-0-107" id="h0-0-107" class="i">+        }
+</a><a href="#h0-0-108" id="h0-0-108" class="i">+        d = opendir(src);
+</a><a href="#h0-0-109" id="h0-0-109" class="i">+        if (!d) { perr(&quot;cannot access &#39;%s&#39;&quot;, src); return 1; }
+</a><a href="#h0-0-110" id="h0-0-110" class="i">+        while ((e = readdir(d))) {
+</a><a href="#h0-0-111" id="h0-0-111" class="i">+            if (!strcmp(e-&gt;d_name, &quot;.&quot;) || !strcmp(e-&gt;d_name, &quot;..&quot;)) continue;
+</a><a href="#h0-0-112" id="h0-0-112" class="i">+            if (n == cap) { cap = cap ? cap * 2 : 32; names = xrealloc(names, cap * sizeof *names); }
+</a><a href="#h0-0-113" id="h0-0-113" class="i">+            names[n++] = xstrdup(e-&gt;d_name);
+</a><a href="#h0-0-114" id="h0-0-114" class="i">+        }
+</a><a href="#h0-0-115" id="h0-0-115" class="i">+        closedir(d);
+</a><a href="#h0-0-116" id="h0-0-116" class="i">+        for (i = 0; i &lt; n; i++) {
+</a><a href="#h0-0-117" id="h0-0-117" class="i">+            char *cs = xmalloc(strlen(src) + strlen(names[i]) + 2), *cd = xmalloc(strlen(dest) + strlen(names[i]) + 2);
+</a><a href="#h0-0-118" id="h0-0-118" class="i">+            sprintf(cs, &quot;%s%s%s&quot;, src, src[strlen(src) - 1] == &#39;/&#39; ? &quot;&quot; : &quot;/&quot;, names[i]);
+</a><a href="#h0-0-119" id="h0-0-119" class="i">+            sprintf(cd, &quot;%s%s%s&quot;, dest, dest[strlen(dest) - 1] == &#39;/&#39; ? &quot;&quot; : &quot;/&quot;, names[i]);
+</a><a href="#h0-0-120" id="h0-0-120" class="i">+            bad |= cp_one(o, cs, cd, 0);
+</a><a href="#h0-0-121" id="h0-0-121" class="i">+            free(cs); free(cd); free(names[i]);
+</a><a href="#h0-0-122" id="h0-0-122" class="i">+        }
+</a><a href="#h0-0-123" id="h0-0-123" class="i">+        free(names);
+</a><a href="#h0-0-124" id="h0-0-124" class="i">+        if (!have) chmod(dest, m);
+</a><a href="#h0-0-125" id="h0-0-125" class="i">+        cp_keep(o, dest, &amp;st, -1);
+</a><a href="#h0-0-126" id="h0-0-126" class="i">+        return bad;
+</a><a href="#h0-0-127" id="h0-0-127" class="i">+    }
+</a><a href="#h0-0-128" id="h0-0-128" class="i">+    if (have &amp;&amp; S_ISDIR(ds.st_mode)) { say(&quot;cannot overwrite directory &#39;%s&#39; with non-directory&quot;, dest); return 1; }
+</a><a href="#h0-0-129" id="h0-0-129" class="i">+    if (have) {
+</a><a href="#h0-0-130" id="h0-0-130" class="i">+        if (o-&gt;update) {
+</a><a href="#h0-0-131" id="h0-0-131" class="i">+            struct stat dd;
+</a><a href="#h0-0-132" id="h0-0-132" class="i">+            if (stat(dest, &amp;dd) == 0 &amp;&amp; (dd.st_mtime &gt; st.st_mtime || (dd.st_mtime == st.st_mtime &amp;&amp; dd.st_mtime_nsec &gt;= st.st_mtime_nsec))) return 0;
+</a><a href="#h0-0-133" id="h0-0-133" class="i">+        }
+</a><a href="#h0-0-134" id="h0-0-134" class="i">+        if (o-&gt;keep) return 0;
+</a><a href="#h0-0-135" id="h0-0-135" class="i">+        if (o-&gt;ask) {
+</a><a href="#h0-0-136" id="h0-0-136" class="i">+            fflush(stdout);
+</a><a href="#h0-0-137" id="h0-0-137" class="i">+            fprintf(stderr, &quot;%s: overwrite &#39;%s&#39;? &quot;, prog, dest);
+</a><a href="#h0-0-138" id="h0-0-138" class="i">+            if (!yes_answer()) return 0;
+</a><a href="#h0-0-139" id="h0-0-139" class="i">+        }
+</a><a href="#h0-0-140" id="h0-0-140" class="i">+    }
+</a><a href="#h0-0-141" id="h0-0-141" class="i">+    if (o-&gt;hard || o-&gt;sym) {
+</a><a href="#h0-0-142" id="h0-0-142" class="i">+        int r;
+</a><a href="#h0-0-143" id="h0-0-143" class="i">+        if (have &amp;&amp; (unlink(dest) &lt; 0 &amp;&amp; errno != ENOENT)) { perr(&quot;cannot remove &#39;%s&#39;&quot;, dest); return 1; }
+</a><a href="#h0-0-144" id="h0-0-144" class="i">+        r = o-&gt;sym ? symlink(src, dest) : link(src, dest);
+</a><a href="#h0-0-145" id="h0-0-145" class="i">+        if (r &lt; 0) { perr(&quot;cannot create %s link &#39;%s&#39;&quot;, o-&gt;sym ? &quot;symbolic&quot; : &quot;hard&quot;, dest); return 1; }
+</a><a href="#h0-0-146" id="h0-0-146" class="i">+        if (o-&gt;verbose) printf(&quot;&#39;%s&#39; -&gt; &#39;%s&#39;\n&quot;, src, dest);
+</a><a href="#h0-0-147" id="h0-0-147" class="i">+        return 0;
+</a><a href="#h0-0-148" id="h0-0-148" class="i">+    }
+</a><a href="#h0-0-149" id="h0-0-149" class="i">+    if (S_ISLNK(st.st_mode)) {
+</a><a href="#h0-0-150" id="h0-0-150" class="i">+        char tgt[PATH_MAX];
+</a><a href="#h0-0-151" id="h0-0-151" class="i">+        ssize_t n = readlink(src, tgt, sizeof tgt - 1);
+</a><a href="#h0-0-152" id="h0-0-152" class="i">+        if (n &lt; 0) { perr(&quot;cannot read symbolic link &#39;%s&#39;&quot;, src); return 1; }
+</a><a href="#h0-0-153" id="h0-0-153" class="i">+        tgt[n] = 0;
+</a><a href="#h0-0-154" id="h0-0-154" class="i">+        if (have) unlink(dest);
+</a><a href="#h0-0-155" id="h0-0-155" class="i">+        if (symlink(tgt, dest) &lt; 0) { perr(&quot;cannot create symbolic link &#39;%s&#39;&quot;, dest); return 1; }
+</a><a href="#h0-0-156" id="h0-0-156" class="i">+        if (o-&gt;verbose) printf(&quot;&#39;%s&#39; -&gt; &#39;%s&#39;\n&quot;, src, dest);
+</a><a href="#h0-0-157" id="h0-0-157" class="i">+        cp_keep(o, dest, &amp;st, -1);
+</a><a href="#h0-0-158" id="h0-0-158" class="i">+        return 0;
+</a><a href="#h0-0-159" id="h0-0-159" class="i">+    }
+</a><a href="#h0-0-160" id="h0-0-160" class="i">+    if (S_ISFIFO(st.st_mode) &amp;&amp; o-&gt;rec) {
+</a><a href="#h0-0-161" id="h0-0-161" class="i">+        if (have) unlink(dest);
+</a><a href="#h0-0-162" id="h0-0-162" class="i">+        if (mkfifo(dest, st.st_mode &amp; 0777 &amp; ~o-&gt;um) &lt; 0) { perr(&quot;cannot create fifo &#39;%s&#39;&quot;, dest); return 1; }
+</a><a href="#h0-0-163" id="h0-0-163" class="i">+        if (o-&gt;verbose) printf(&quot;&#39;%s&#39; -&gt; &#39;%s&#39;\n&quot;, src, dest);
+</a><a href="#h0-0-164" id="h0-0-164" class="i">+        cp_keep(o, dest, &amp;st, -1);
+</a><a href="#h0-0-165" id="h0-0-165" class="i">+        return 0;
+</a><a href="#h0-0-166" id="h0-0-166" class="i">+    }
+</a><a href="#h0-0-167" id="h0-0-167" class="i">+    if ((S_ISCHR(st.st_mode) || S_ISBLK(st.st_mode)) &amp;&amp; o-&gt;rec) {
+</a><a href="#h0-0-168" id="h0-0-168" class="i">+        if (have) unlink(dest);
+</a><a href="#h0-0-169" id="h0-0-169" class="i">+        if (mknod(dest, st.st_mode, st.st_rdev) &lt; 0) { perr(&quot;cannot create special file &#39;%s&#39;&quot;, dest); return 1; }
+</a><a href="#h0-0-170" id="h0-0-170" class="i">+        if (o-&gt;verbose) printf(&quot;&#39;%s&#39; -&gt; &#39;%s&#39;\n&quot;, src, dest);
+</a><a href="#h0-0-171" id="h0-0-171" class="i">+        cp_keep(o, dest, &amp;st, -1);
+</a><a href="#h0-0-172" id="h0-0-172" class="i">+        return 0;
+</a><a href="#h0-0-173" id="h0-0-173" class="i">+    }
+</a><a href="#h0-0-174" id="h0-0-174" class="i">+    {
+</a><a href="#h0-0-175" id="h0-0-175" class="i">+        int in = open(src, O_RDONLY), out;
+</a><a href="#h0-0-176" id="h0-0-176" class="i">+        mode_t m = o-&gt;preserve ? st.st_mode &amp; 07777 : st.st_mode &amp; ~o-&gt;um &amp; 0777;
+</a><a href="#h0-0-177" id="h0-0-177" class="i">+        if (in &lt; 0) { perr(&quot;cannot open &#39;%s&#39; for reading&quot;, src); return 1; }
+</a><a href="#h0-0-178" id="h0-0-178" class="i">+        out = open(dest, O_WRONLY | O_CREAT | (have ? O_TRUNC : O_EXCL), m);
+</a><a href="#h0-0-179" id="h0-0-179" class="i">+        if (out &lt; 0 &amp;&amp; have &amp;&amp; o-&gt;force) { unlink(dest); out = open(dest, O_WRONLY | O_CREAT | O_EXCL, m); }
+</a><a href="#h0-0-180" id="h0-0-180" class="i">+        if (out &lt; 0) { perr(&quot;cannot create regular file &#39;%s&#39;&quot;, dest); close(in); return 1; }
+</a><a href="#h0-0-181" id="h0-0-181" class="i">+        if (o-&gt;verbose) printf(&quot;&#39;%s&#39; -&gt; &#39;%s&#39;\n&quot;, src, dest);
+</a><a href="#h0-0-182" id="h0-0-182" class="i">+        if (cp_data(in, out) &lt; 0) { perr(&quot;error copying &#39;%s&#39;&quot;, src); close(in); close(out); return 1; }
+</a><a href="#h0-0-183" id="h0-0-183" class="i">+        cp_keep(o, dest, &amp;st, out);
+</a><a href="#h0-0-184" id="h0-0-184" class="i">+        close(in);
+</a><a href="#h0-0-185" id="h0-0-185" class="i">+        if (close(out) &lt; 0) { perr(&quot;failed to close &#39;%s&#39;&quot;, dest); return 1; }
+</a><a href="#h0-0-186" id="h0-0-186" class="i">+    }
+</a><a href="#h0-0-187" id="h0-0-187" class="i">+    return 0;
+</a><a href="#h0-0-188" id="h0-0-188" class="i">+}
+</a><a href="#h0-0-189" id="h0-0-189" class="i">+
+</a><a href="#h0-0-190" id="h0-0-190" class="i">+static int t_cp(int argc, char **argv)
+</a><a href="#h0-0-191" id="h0-0-191" class="i">+{
+</a><a href="#h0-0-192" id="h0-0-192" class="i">+    static const struct opt lo[] = {
+</a><a href="#h0-0-193" id="h0-0-193" class="i">+        { &quot;recursive&quot;, 0, &#39;R&#39; }, { &quot;archive&quot;, 0, &#39;a&#39; }, { &quot;force&quot;, 0, &#39;f&#39; }, { &quot;interactive&quot;, 0, &#39;i&#39; }, { &quot;no-clobber&quot;, 0, &#39;n&#39; },
+</a><a href="#h0-0-194" id="h0-0-194" class="i">+        { &quot;verbose&quot;, 0, &#39;v&#39; }, { &quot;preserve&quot;, 2, &#39;p&#39; }, { &quot;no-dereference&quot;, 0, &#39;P&#39; }, { &quot;dereference&quot;, 0, &#39;L&#39; },
+</a><a href="#h0-0-195" id="h0-0-195" class="i">+        { &quot;link&quot;, 0, &#39;l&#39; }, { &quot;symbolic-link&quot;, 0, &#39;s&#39; }, { &quot;update&quot;, 0, &#39;u&#39; }, { &quot;no-target-directory&quot;, 0, &#39;T&#39; },
+</a><a href="#h0-0-196" id="h0-0-196" class="i">+        { &quot;target-directory&quot;, 1, &#39;t&#39; }, { NULL, 0, 0 } };
+</a><a href="#h0-0-197" id="h0-0-197" class="i">+    struct cp o = { 0 };
+</a><a href="#h0-0-198" id="h0-0-198" class="i">+    int c, notdir = 0, bad = 0, i, nsrc, h = 0, l = 0, p = 0;
+</a><a href="#h0-0-199" id="h0-0-199" class="i">+    const char *tdir = NULL;
+</a><a href="#h0-0-200" id="h0-0-200" class="i">+    char **srcs;
+</a><a href="#h0-0-201" id="h0-0-201" class="i">+    opts_reset();
+</a><a href="#h0-0-202" id="h0-0-202" class="i">+    while ((c = getopts(argc, argv, &quot;rRafinvpPLHlsuTt:d&quot;, lo)))
+</a><a href="#h0-0-203" id="h0-0-203" class="i">+        switch (c) {
+</a><a href="#h0-0-204" id="h0-0-204" class="i">+        case &#39;r&#39;: case &#39;R&#39;: o.rec = 1; break;
+</a><a href="#h0-0-205" id="h0-0-205" class="i">+        case &#39;a&#39;: o.rec = 1; o.preserve = 1; p = 1; break;
+</a><a href="#h0-0-206" id="h0-0-206" class="i">+        case &#39;f&#39;: o.force = 1; o.ask = 0; break;
+</a><a href="#h0-0-207" id="h0-0-207" class="i">+        case &#39;i&#39;: o.ask = 1; o.keep = 0; break;
+</a><a href="#h0-0-208" id="h0-0-208" class="i">+        case &#39;n&#39;: o.keep = 1; o.ask = 0; break;
+</a><a href="#h0-0-209" id="h0-0-209" class="i">+        case &#39;v&#39;: o.verbose = 1; break;
+</a><a href="#h0-0-210" id="h0-0-210" class="i">+        case &#39;p&#39;: o.preserve = 1; break;
+</a><a href="#h0-0-211" id="h0-0-211" class="i">+        case &#39;P&#39;: p = 1; l = 0; h = 0; break;
+</a><a href="#h0-0-212" id="h0-0-212" class="i">+        case &#39;L&#39;: l = 1; p = 0; h = 0; break;
+</a><a href="#h0-0-213" id="h0-0-213" class="i">+        case &#39;H&#39;: h = 1; l = 0; p = 0; break;
+</a><a href="#h0-0-214" id="h0-0-214" class="i">+        case &#39;d&#39;: p = 1; l = 0; h = 0; break;
+</a><a href="#h0-0-215" id="h0-0-215" class="i">+        case &#39;l&#39;: o.hard = 1; break;
+</a><a href="#h0-0-216" id="h0-0-216" class="i">+        case &#39;s&#39;: o.sym = 1; break;
+</a><a href="#h0-0-217" id="h0-0-217" class="i">+        case &#39;u&#39;: o.update = 1; break;
+</a><a href="#h0-0-218" id="h0-0-218" class="i">+        case &#39;T&#39;: notdir = 1; break;
+</a><a href="#h0-0-219" id="h0-0-219" class="i">+        case &#39;t&#39;: tdir = optarg; break;
+</a><a href="#h0-0-220" id="h0-0-220" class="i">+        default: break;
+</a><a href="#h0-0-221" id="h0-0-221" class="i">+        }
+</a><a href="#h0-0-222" id="h0-0-222" class="i">+    o.um = current_umask();
+</a><a href="#h0-0-223" id="h0-0-223" class="i">+    o.follow_all = l || (!o.rec &amp;&amp; !p);
+</a><a href="#h0-0-224" id="h0-0-224" class="i">+    o.follow_top = l || h || o.follow_all;
+</a><a href="#h0-0-225" id="h0-0-225" class="i">+    plan_dest(tdir, notdir, 1, &amp;tdir, &amp;srcs, &amp;nsrc);
+</a><a href="#h0-0-226" id="h0-0-226" class="i">+    for (i = 0; i &lt; nsrc; i++) {
+</a><a href="#h0-0-227" id="h0-0-227" class="i">+        char *dest = tdir ? dest_in(tdir, srcs[i]) : xstrdup(ops[nops - 1]);
+</a><a href="#h0-0-228" id="h0-0-228" class="i">+        o.top_ino = 0;
+</a><a href="#h0-0-229" id="h0-0-229" class="i">+        bad |= cp_one(&amp;o, srcs[i], dest, 1);
+</a><a href="#h0-0-230" id="h0-0-230" class="i">+        free(dest);
+</a><a href="#h0-0-231" id="h0-0-231" class="i">+    }
+</a><a href="#h0-0-232" id="h0-0-232" class="i">+    return finish_stdout() ? 1 : bad;
+</a><a href="#h0-0-233" id="h0-0-233" class="i">+}
+</a><a href="#h0-0-234" id="h0-0-234" class="i">+
+</a><a href="#h0-0-235" id="h0-0-235" class="i">+static int t_mv(int argc, char **argv)
+</a><a href="#h0-0-236" id="h0-0-236" class="i">+{
+</a><a href="#h0-0-237" id="h0-0-237" class="i">+    static const struct opt lo[] = {
+</a><a href="#h0-0-238" id="h0-0-238" class="i">+        { &quot;force&quot;, 0, &#39;f&#39; }, { &quot;interactive&quot;, 0, &#39;i&#39; }, { &quot;no-clobber&quot;, 0, &#39;n&#39; }, { &quot;verbose&quot;, 0, &#39;v&#39; },
+</a><a href="#h0-0-239" id="h0-0-239" class="i">+        { &quot;update&quot;, 0, &#39;u&#39; }, { &quot;no-target-directory&quot;, 0, &#39;T&#39; }, { &quot;target-directory&quot;, 1, &#39;t&#39; }, { NULL, 0, 0 } };
+</a><a href="#h0-0-240" id="h0-0-240" class="i">+    int c, notdir = 0, bad = 0, i, nsrc, force = 0, ask = 0, keep = 0, verbose = 0, update = 0;
+</a><a href="#h0-0-241" id="h0-0-241" class="i">+    const char *tdir = NULL;
+</a><a href="#h0-0-242" id="h0-0-242" class="i">+    char **srcs;
+</a><a href="#h0-0-243" id="h0-0-243" class="i">+    opts_reset();
+</a><a href="#h0-0-244" id="h0-0-244" class="i">+    while ((c = getopts(argc, argv, &quot;finvuTt:&quot;, lo)))
+</a><a href="#h0-0-245" id="h0-0-245" class="i">+        switch (c) {
+</a><a href="#h0-0-246" id="h0-0-246" class="i">+        case &#39;f&#39;: force = 1; ask = 0; keep = 0; break;
+</a><a href="#h0-0-247" id="h0-0-247" class="i">+        case &#39;i&#39;: ask = 1; force = 0; keep = 0; break;
+</a><a href="#h0-0-248" id="h0-0-248" class="i">+        case &#39;n&#39;: keep = 1; ask = 0; force = 0; break;
+</a><a href="#h0-0-249" id="h0-0-249" class="i">+        case &#39;v&#39;: verbose = 1; break;
+</a><a href="#h0-0-250" id="h0-0-250" class="i">+        case &#39;u&#39;: update = 1; break;
+</a><a href="#h0-0-251" id="h0-0-251" class="i">+        case &#39;T&#39;: notdir = 1; break;
+</a><a href="#h0-0-252" id="h0-0-252" class="i">+        case &#39;t&#39;: tdir = optarg; break;
+</a><a href="#h0-0-253" id="h0-0-253" class="i">+        default: break;
+</a><a href="#h0-0-254" id="h0-0-254" class="i">+        }
+</a><a href="#h0-0-255" id="h0-0-255" class="i">+    plan_dest(tdir, notdir, 1, &amp;tdir, &amp;srcs, &amp;nsrc);
+</a><a href="#h0-0-256" id="h0-0-256" class="i">+    for (i = 0; i &lt; nsrc; i++) {
+</a><a href="#h0-0-257" id="h0-0-257" class="i">+        const char *src = srcs[i];
+</a><a href="#h0-0-258" id="h0-0-258" class="i">+        char *dest = tdir ? dest_in(tdir, src) : xstrdup(ops[nops - 1]);
+</a><a href="#h0-0-259" id="h0-0-259" class="i">+        struct stat s, d;
+</a><a href="#h0-0-260" id="h0-0-260" class="i">+        int have;
+</a><a href="#h0-0-261" id="h0-0-261" class="i">+        if (lstat(src, &amp;s) &lt; 0) { perr(&quot;cannot stat &#39;%s&#39;&quot;, src); bad = 1; goto next; }
+</a><a href="#h0-0-262" id="h0-0-262" class="i">+        have = lstat(dest, &amp;d) == 0;
+</a><a href="#h0-0-263" id="h0-0-263" class="i">+        if (have &amp;&amp; s.st_dev == d.st_dev &amp;&amp; s.st_ino == d.st_ino &amp;&amp; !S_ISLNK(s.st_mode)) {
+</a><a href="#h0-0-264" id="h0-0-264" class="i">+            say(&quot;&#39;%s&#39; and &#39;%s&#39; are the same file&quot;, src, dest); bad = 1; goto next;
+</a><a href="#h0-0-265" id="h0-0-265" class="i">+        }
+</a><a href="#h0-0-266" id="h0-0-266" class="i">+        if (have &amp;&amp; S_ISDIR(d.st_mode) &amp;&amp; !S_ISDIR(s.st_mode)) { say(&quot;cannot overwrite directory &#39;%s&#39; with non-directory&quot;, dest); bad = 1; goto next; }
+</a><a href="#h0-0-267" id="h0-0-267" class="i">+        if (have &amp;&amp; !S_ISDIR(d.st_mode) &amp;&amp; S_ISDIR(s.st_mode)) { say(&quot;cannot overwrite non-directory &#39;%s&#39; with directory &#39;%s&#39;&quot;, dest, src); bad = 1; goto next; }
+</a><a href="#h0-0-268" id="h0-0-268" class="i">+        if (have &amp;&amp; update &amp;&amp; s.st_mtime &lt; d.st_mtime) goto next;
+</a><a href="#h0-0-269" id="h0-0-269" class="i">+        if (have &amp;&amp; keep) goto next;
+</a><a href="#h0-0-270" id="h0-0-270" class="i">+        if (have &amp;&amp; (ask || (!force &amp;&amp; access(dest, W_OK) &lt; 0 &amp;&amp; !S_ISLNK(d.st_mode) &amp;&amp; isatty(0)))) {
+</a><a href="#h0-0-271" id="h0-0-271" class="i">+            fflush(stdout);
+</a><a href="#h0-0-272" id="h0-0-272" class="i">+            fprintf(stderr, ask ? &quot;%s: overwrite &#39;%s&#39;? &quot; : &quot;%s: replace &#39;%s&#39;, overriding mode? &quot;, prog, dest);
+</a><a href="#h0-0-273" id="h0-0-273" class="i">+            if (!yes_answer()) goto next;
+</a><a href="#h0-0-274" id="h0-0-274" class="i">+        }
+</a><a href="#h0-0-275" id="h0-0-275" class="i">+        if (rename(src, dest) == 0) {
+</a><a href="#h0-0-276" id="h0-0-276" class="i">+            if (verbose) printf(&quot;renamed &#39;%s&#39; -&gt; &#39;%s&#39;\n&quot;, src, dest);
+</a><a href="#h0-0-277" id="h0-0-277" class="i">+        } else if (errno == EXDEV) {
+</a><a href="#h0-0-278" id="h0-0-278" class="i">+            struct cp o = { 0 };
+</a><a href="#h0-0-279" id="h0-0-279" class="i">+            struct rm_opts r = { 1, 0, 1, 0, 0 };
+</a><a href="#h0-0-280" id="h0-0-280" class="i">+            o.rec = 1; o.preserve = 1; o.verbose = verbose; o.um = current_umask();
+</a><a href="#h0-0-281" id="h0-0-281" class="i">+            if (have &amp;&amp; !S_ISDIR(d.st_mode)) unlink(dest);
+</a><a href="#h0-0-282" id="h0-0-282" class="i">+            if (cp_one(&amp;o, src, dest, 1)) { bad = 1; goto next; }
+</a><a href="#h0-0-283" id="h0-0-283" class="i">+            if (rm_entry(AT_FDCWD, src, src, &amp;r)) bad = 1;
+</a><a href="#h0-0-284" id="h0-0-284" class="i">+        } else if (errno == EINVAL &amp;&amp; S_ISDIR(s.st_mode)) {
+</a><a href="#h0-0-285" id="h0-0-285" class="i">+            say(&quot;cannot move &#39;%s&#39; to a subdirectory of itself, &#39;%s&#39;&quot;, src, dest); bad = 1;
+</a><a href="#h0-0-286" id="h0-0-286" class="i">+        } else { perr(&quot;cannot move &#39;%s&#39; to &#39;%s&#39;&quot;, src, dest); bad = 1; }
+</a><a href="#h0-0-287" id="h0-0-287" class="i">+next:
+</a><a href="#h0-0-288" id="h0-0-288" class="i">+        free(dest);
+</a><a href="#h0-0-289" id="h0-0-289" class="i">+    }
+</a><a href="#h0-0-290" id="h0-0-290" class="i">+    return finish_stdout() ? 1 : bad;
+</a><a href="#h0-0-291" id="h0-0-291" class="i">+}
+</a><a href="#h0-0-292" id="h0-0-292" class="i">+
+</a> /* ---- readlink realpath ---- */
+ 
+ static int t_readlink(int argc, char **argv)
+<a href="#h0-1" id="h0-1" class="h">@@ -3478,6 +3768,7 @@ static const struct applet applets[] = {
+</a>     { &quot;chmod&quot;, t_chmod, &quot;[OPTION]... MODE[,MODE]... FILE...&quot;, &quot;Change the mode of each FILE to MODE.&quot; },
+     { &quot;chown&quot;, t_chown, &quot;[OPTION]... [OWNER][:[GROUP]] FILE...&quot;, &quot;Change the owner and/or group of each FILE.&quot; },
+     { &quot;comm&quot;, t_comm, &quot;[OPTION]... FILE1 FILE2&quot;, &quot;Compare sorted files FILE1 and FILE2 line by line.&quot; },
+<a href="#h0-1-3" id="h0-1-3" class="i">+    { &quot;cp&quot;, t_cp, &quot;[OPTION]... SOURCE... DEST&quot;, &quot;Copy SOURCE to DEST, or several SOURCEs to a DIRECTORY.&quot; },
+</a>     { &quot;cut&quot;, t_cut, &quot;OPTION... [FILE]...&quot;, &quot;Print selected parts of lines from each FILE.&quot; },
+     { &quot;dirname&quot;, t_dirname, &quot;[OPTION] NAME...&quot;, &quot;Print NAME with its last component removed.&quot; },
+     { &quot;echo&quot;, t_echo, &quot;[-neE] [STRING]...&quot;, &quot;Print the STRINGs, separated by spaces.&quot; },
+<a href="#h0-2" id="h0-2" class="h">@@ -3494,6 +3785,7 @@ static const struct applet applets[] = {
+</a>     { &quot;mkfifo&quot;, t_mkfifo, &quot;[OPTION]... NAME...&quot;, &quot;Create named pipes (FIFOs) with the given NAMEs.&quot; },
+     { &quot;mknod&quot;, t_mknod, &quot;[OPTION]... NAME TYPE [MAJOR MINOR]&quot;, &quot;Create the special file NAME of the given TYPE.&quot; },
+     { &quot;mktemp&quot;, t_mktemp, &quot;[OPTION]... [TEMPLATE]&quot;, &quot;Create a temporary file or directory and print its name.&quot; },
+<a href="#h0-2-3" id="h0-2-3" class="i">+    { &quot;mv&quot;, t_mv, &quot;[OPTION]... SOURCE... DEST&quot;, &quot;Rename SOURCE to DEST, or move SOURCEs to a DIRECTORY.&quot; },
+</a>     { &quot;nl&quot;, t_nl, &quot;[OPTION]... [FILE]&quot;, &quot;Number the lines of FILE.&quot; },
+     { &quot;nproc&quot;, t_nproc, &quot;[OPTION]...&quot;, &quot;Print the number of processing units available.&quot; },
+     { &quot;paste&quot;, t_paste, &quot;[OPTION]... [FILE]...&quot;, &quot;Merge lines of files side by side.&quot; },
+<b>diff --git a/<a id="h1" href="../file/tests/cases.html">tests/cases</a> b/<a href="../file/tests/cases.html">tests/cases</a></b>
+<a href="#h1-0" id="h1-0" class="h">@@ -504,3 +504,45 @@ printf &#39;a\nb\n&#39; | $X sort -R | wc -l
+</a> printf &#39;5\n3\n&#39; | $X sort --numeric-sort
+ printf &#39;5\n3\n&#39; | $X sort --reverse --numeric-sort
+ printf &#39;1\n2\n&#39; | $X sort --sort=numeric
+<a href="#h1-0-3" id="h1-0-3" class="i">+echo hi &gt;a; $X cp a b; cat b; ls
+</a><a href="#h1-0-4" id="h1-0-4" class="i">+echo hi &gt;a; mkdir d; $X cp a d; cat d/a
+</a><a href="#h1-0-5" id="h1-0-5" class="i">+echo hi &gt;a; echo yo &gt;b; $X cp -n a b; cat b
+</a><a href="#h1-0-6" id="h1-0-6" class="i">+echo hi &gt;a; $X cp -v a b
+</a><a href="#h1-0-7" id="h1-0-7" class="i">+echo hi &gt;a; $X cp a a
+</a><a href="#h1-0-8" id="h1-0-8" class="i">+$X cp nothere b
+</a><a href="#h1-0-9" id="h1-0-9" class="i">+mkdir d; $X cp d e
+</a><a href="#h1-0-10" id="h1-0-10" class="i">+mkdir -p d/x/y; echo 1 &gt;d/x/y/f; $X cp -r d e; cat e/x/y/f
+</a><a href="#h1-0-11" id="h1-0-11" class="i">+mkdir -p d/x; echo 1 &gt;d/x/f; $X cp -R d d/x; echo $?
+</a><a href="#h1-0-12" id="h1-0-12" class="i">+mkdir d; echo 1 &gt;d/f; $X cp -rv d e | sort
+</a><a href="#h1-0-13" id="h1-0-13" class="i">+echo hi &gt;a; ln -s a l; $X cp l m; test -L m &amp;&amp; echo link || echo file
+</a><a href="#h1-0-14" id="h1-0-14" class="i">+echo hi &gt;a; ln -s a l; $X cp -P l m; test -L m &amp;&amp; echo link || echo file
+</a><a href="#h1-0-15" id="h1-0-15" class="i">+echo hi &gt;a; ln -s a l; $X cp -a l m; readlink m
+</a><a href="#h1-0-16" id="h1-0-16" class="i">+echo hi &gt;a; chmod 640 a; $X cp a b; stat -c %a b
+</a><a href="#h1-0-17" id="h1-0-17" class="i">+echo hi &gt;a; chmod 640 a; $X cp -p a b; stat -c %a b
+</a><a href="#h1-0-18" id="h1-0-18" class="i">+echo hi &gt;a; touch -d 2001-02-03 a; $X cp -p a b; stat -c %Y b
+</a><a href="#h1-0-19" id="h1-0-19" class="i">+echo hi &gt;a; $X cp -t . a 2&gt;&amp;1; echo $?
+</a><a href="#h1-0-20" id="h1-0-20" class="i">+echo hi &gt;a; mkdir d; $X cp -t d a; cat d/a
+</a><a href="#h1-0-21" id="h1-0-21" class="i">+echo hi &gt;a; mkdir d; $X cp -T a d; echo $?
+</a><a href="#h1-0-22" id="h1-0-22" class="i">+echo hi &gt;a; $X cp -l a b; stat -c %h a
+</a><a href="#h1-0-23" id="h1-0-23" class="i">+echo hi &gt;a; $X cp -s a b; readlink b
+</a><a href="#h1-0-24" id="h1-0-24" class="i">+echo hi &gt;a; echo yo &gt;b; chmod 444 b; $X cp -f a b; cat b
+</a><a href="#h1-0-25" id="h1-0-25" class="i">+echo a &gt;a; echo b &gt;b; mkdir d; $X cp a b d; ls d
+</a><a href="#h1-0-26" id="h1-0-26" class="i">+echo a &gt;a; $X cp a b c
+</a><a href="#h1-0-27" id="h1-0-27" class="i">+echo a &gt;a; $X cp a
+</a><a href="#h1-0-28" id="h1-0-28" class="i">+$X cp
+</a><a href="#h1-0-29" id="h1-0-29" class="i">+echo hi &gt;a; $X mv a b; cat b; ls
+</a><a href="#h1-0-30" id="h1-0-30" class="i">+echo hi &gt;a; mkdir d; $X mv a d; cat d/a; ls
+</a><a href="#h1-0-31" id="h1-0-31" class="i">+echo hi &gt;a; echo yo &gt;b; $X mv -n a b; cat b; ls | wc -l
+</a><a href="#h1-0-32" id="h1-0-32" class="i">+echo hi &gt;a; $X mv -v a b
+</a><a href="#h1-0-33" id="h1-0-33" class="i">+echo hi &gt;a; $X mv a a
+</a><a href="#h1-0-34" id="h1-0-34" class="i">+$X mv nothere b
+</a><a href="#h1-0-35" id="h1-0-35" class="i">+mkdir -p d/x; echo 1 &gt;d/x/f; $X mv d e; cat e/x/f; ls
+</a><a href="#h1-0-36" id="h1-0-36" class="i">+mkdir d; $X mv d d/x; echo $?
+</a><a href="#h1-0-37" id="h1-0-37" class="i">+echo a &gt;a; echo b &gt;b; mkdir d; $X mv a b d; ls d
+</a><a href="#h1-0-38" id="h1-0-38" class="i">+echo a &gt;a; $X mv a b c
+</a><a href="#h1-0-39" id="h1-0-39" class="i">+echo a &gt;a; $X mv a
+</a><a href="#h1-0-40" id="h1-0-40" class="i">+echo a &gt;a; mkdir d; $X mv -T a d; echo $?
+</a><a href="#h1-0-41" id="h1-0-41" class="i">+echo a &gt;a; echo b &gt;b; $X mv -f a b; cat b
+</a><a href="#h1-0-42" id="h1-0-42" class="i">+echo a &gt;a; mkdir d; $X mv -t d a; ls d
+</a><a href="#h1-0-43" id="h1-0-43" class="i">+echo a &gt;a; ln -s a l; $X mv l m; readlink m
+</a><a href="#h1-0-44" id="h1-0-44" class="i">+echo a &gt;a; touch -d 2001-02-03 a; $X mv a b; stat -c %Y b
+</a></pre>
+</div>
+</body>
+</html>

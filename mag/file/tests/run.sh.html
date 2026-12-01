@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>run.sh - mag - a package manager in one C file that reads NetBSD pkgsrc
+</title>
+<link rel="icon" type="image/png" href="../../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="mag.git Atom Feed" href="../../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="mag.git Atom Feed (tags)" href="../../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../../"><img src="../../logo.png" alt="" width="32" height="32" /></a></td><td><h1>mag</h1><span class="desc">a package manager in one C file that reads NetBSD pkgsrc
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/mag">https://github.com/tortr-rs/mag</a></td></tr><tr><td></td><td>
+<a href="../../log.html">Log</a> | <a href="../../files.html">Files</a> | <a href="../../refs.html">Refs</a> | <a href="../../file/README.md.html">README</a> | <a href="../../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> run.sh (9124B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> #!/bin/sh
+<a href="#l2" class="line" id="l2">      2</a> # builds a fake repo with local tarballs and goes through install, upgrade, remove and the rest in a scratch root.
+<a href="#l3" class="line" id="l3">      3</a> # needs curl (for file:// urls), tar and the rifle tools in PATH
+<a href="#l4" class="line" id="l4">      4</a> cd &quot;$(dirname &quot;$0&quot;)/..&quot;
+<a href="#l5" class="line" id="l5">      5</a> MAG=$PWD/mag
+<a href="#l6" class="line" id="l6">      6</a> T=$(mktemp -d /var/tmp/mag-test.XXXXXX)
+<a href="#l7" class="line" id="l7">      7</a> trap &#39;rm -rf &quot;$T&quot;&#39; EXIT
+<a href="#l8" class="line" id="l8">      8</a> export MAG_ROOT=$T/root MAG_REPO=$T/repo MAG_FETCH=&#39;curl -fsSL -o&#39;
+<a href="#l9" class="line" id="l9">      9</a> mkdir -p &quot;$T/root&quot; &quot;$T/repo/lib&quot; &quot;$T/repo/app&quot; &quot;$T/src&quot;
+<a href="#l10" class="line" id="l10">     10</a> pass=0; fail=0
+<a href="#l11" class="line" id="l11">     11</a> check() {
+<a href="#l12" class="line" id="l12">     12</a> 	if [ &quot;$2&quot; = &quot;$3&quot; ]; then pass=$((pass+1)); else fail=$((fail+1)); printf &#39;FAIL: %s\n  want: %s\n  got:  %s\n&#39; &quot;$1&quot; &quot;$2&quot; &quot;$3&quot;; fi
+<a href="#l13" class="line" id="l13">     13</a> }
+<a href="#l14" class="line" id="l14">     14</a> 
+<a href="#l15" class="line" id="l15">     15</a> mktar() {
+<a href="#l16" class="line" id="l16">     16</a> 	d=$T/src/$1-$2; mkdir -p &quot;$d&quot;; printf &#39;%s\n&#39; &quot;$3&quot; &gt;&quot;$d/hello.txt&quot;
+<a href="#l17" class="line" id="l17">     17</a> 	tar -C &quot;$T/src&quot; -cf &quot;$T/src/$1-$2.tar&quot; &quot;$1-$2&quot;
+<a href="#l18" class="line" id="l18">     18</a> 	sha256sum &quot;$T/src/$1-$2.tar&quot; | cut -d&#39; &#39; -f1
+<a href="#l19" class="line" id="l19">     19</a> }
+<a href="#l20" class="line" id="l20">     20</a> 
+<a href="#l21" class="line" id="l21">     21</a> recipe() {
+<a href="#l22" class="line" id="l22">     22</a> 	# recipe CATEGORY/NAME VERSION DEPS
+<a href="#l23" class="line" id="l23">     23</a> 	n=${1#*/}; sum=$(mktar &quot;$n&quot; &quot;$2&quot; &quot;$n $2&quot;)
+<a href="#l24" class="line" id="l24">     24</a> 	cat &gt;&quot;$T/repo/$1&quot; &lt;&lt;R
+<a href="#l25" class="line" id="l25">     25</a> desc: the $n test package
+<a href="#l26" class="line" id="l26">     26</a> version: $2
+<a href="#l27" class="line" id="l27">     27</a> url: file://$T/src/$n-\${version}.tar
+<a href="#l28" class="line" id="l28">     28</a> sha256: $sum
+<a href="#l29" class="line" id="l29">     29</a> deps: $3
+<a href="#l30" class="line" id="l30">     30</a> steps:
+<a href="#l31" class="line" id="l31">     31</a> 	mkdir -p \$DESTDIR\$PREFIX/share/$n \$DESTDIR/etc
+<a href="#l32" class="line" id="l32">     32</a> 	cp hello.txt \$DESTDIR\$PREFIX/share/$n/hello.txt
+<a href="#l33" class="line" id="l33">     33</a> 	echo conf-$2 &gt;\$DESTDIR/etc/$n.conf
+<a href="#l34" class="line" id="l34">     34</a> 	ln -s hello.txt \$DESTDIR\$PREFIX/share/$n/link
+<a href="#l35" class="line" id="l35">     35</a> R
+<a href="#l36" class="line" id="l36">     36</a> }
+<a href="#l37" class="line" id="l37">     37</a> 
+<a href="#l38" class="line" id="l38">     38</a> recipe lib/zlib 1.0 &quot;&quot;
+<a href="#l39" class="line" id="l39">     39</a> recipe app/tool 1.0 &quot;lib/zlib&quot;
+<a href="#l40" class="line" id="l40">     40</a> 
+<a href="#l41" class="line" id="l41">     41</a> check &#39;info&#39; &quot;app/tool 1.0
+<a href="#l42" class="line" id="l42">     42</a>   the tool test package
+<a href="#l43" class="line" id="l43">     43</a>   source: file://$T/src/tool-1.0.tar
+<a href="#l44" class="line" id="l44">     44</a>   deps: lib/zlib
+<a href="#l45" class="line" id="l45">     45</a>   recipe: $T/repo/app/tool
+<a href="#l46" class="line" id="l46">     46</a>   not installed&quot; &quot;$($MAG info tool)&quot;
+<a href="#l47" class="line" id="l47">     47</a> check &#39;search&#39; &quot;lib/zlib 1.0  the zlib test package&quot; &quot;$($MAG search zlib)&quot;
+<a href="#l48" class="line" id="l48">     48</a> check &#39;deps&#39; &quot;lib/zlib&quot; &quot;$($MAG deps app/tool)&quot;
+<a href="#l49" class="line" id="l49">     49</a> check &#39;dry run&#39; &quot;will install: lib/zlib app/tool&quot; &quot;$($MAG -n install tool)&quot;
+<a href="#l50" class="line" id="l50">     50</a> 
+<a href="#l51" class="line" id="l51">     51</a> $MAG install tool &gt;&quot;$T/out&quot; 2&gt;&amp;1; check &#39;install exit&#39; 0 $?
+<a href="#l52" class="line" id="l52">     52</a> check &#39;file in root&#39; &quot;tool 1.0&quot; &quot;$(cat &quot;$T/root/usr/share/tool/hello.txt&quot;)&quot;
+<a href="#l53" class="line" id="l53">     53</a> check &#39;dep installed&#39; &quot;zlib 1.0&quot; &quot;$(cat &quot;$T/root/usr/share/zlib/hello.txt&quot;)&quot;
+<a href="#l54" class="line" id="l54">     54</a> check &#39;symlink&#39; &quot;hello.txt&quot; &quot;$(readlink &quot;$T/root/usr/share/tool/link&quot;)&quot;
+<a href="#l55" class="line" id="l55">     55</a> check &#39;list&#39; &quot;app/tool 1.0
+<a href="#l56" class="line" id="l56">     56</a> lib/zlib 1.0&quot; &quot;$($MAG list)&quot;
+<a href="#l57" class="line" id="l57">     57</a> check &#39;files&#39; &quot;/etc/tool.conf
+<a href="#l58" class="line" id="l58">     58</a> /usr/share/tool/hello.txt
+<a href="#l59" class="line" id="l59">     59</a> /usr/share/tool/link&quot; &quot;$($MAG files tool)&quot;
+<a href="#l60" class="line" id="l60">     60</a> check &#39;owns&#39; &quot;$T/root/usr/share/tool/hello.txt is owned by app/tool&quot; &quot;$($MAG owns &quot;$T/root/usr/share/tool/hello.txt&quot; | sed &quot;s|$T/root/usr/share/tool/hello.txt is|$T/root/usr/share/tool/hello.txt is|&quot;)&quot;
+<a href="#l61" class="line" id="l61">     61</a> check &#39;rdeps&#39; &quot;app/tool&quot; &quot;$($MAG rdeps zlib)&quot;
+<a href="#l62" class="line" id="l62">     62</a> check &#39;again&#39; &quot;app/tool 1.0 is installed already&quot; &quot;$($MAG install tool)&quot;
+<a href="#l63" class="line" id="l63">     63</a> check &#39;build dir gone&#39; &quot;&quot; &quot;$(ls &quot;$T/root/var/tmp/mag&quot; 2&gt;/dev/null)&quot;
+<a href="#l64" class="line" id="l64">     64</a> 
+<a href="#l65" class="line" id="l65">     65</a> $MAG remove zlib &gt;&quot;$T/out&quot; 2&gt;&amp;1; check &#39;remove needed&#39; 1 $?
+<a href="#l66" class="line" id="l66">     66</a> check &#39;still there&#39; 1 &quot;$(test -f &quot;$T/root/usr/share/zlib/hello.txt&quot; &amp;&amp; echo 1)&quot;
+<a href="#l67" class="line" id="l67">     67</a> 
+<a href="#l68" class="line" id="l68">     68</a> echo changed &gt;&quot;$T/root/etc/tool.conf&quot;
+<a href="#l69" class="line" id="l69">     69</a> recipe app/tool 2.0 &quot;lib/zlib&quot;
+<a href="#l70" class="line" id="l70">     70</a> $MAG upgrade &gt;&quot;$T/out&quot; 2&gt;&amp;1; check &#39;upgrade exit&#39; 0 $?
+<a href="#l71" class="line" id="l71">     71</a> check &#39;upgraded&#39; &quot;tool 2.0&quot; &quot;$(cat &quot;$T/root/usr/share/tool/hello.txt&quot;)&quot;
+<a href="#l72" class="line" id="l72">     72</a> check &#39;etc kept&#39; &quot;changed&quot; &quot;$(cat &quot;$T/root/etc/tool.conf&quot;)&quot;
+<a href="#l73" class="line" id="l73">     73</a> check &#39;etc new&#39; &quot;conf-2.0&quot; &quot;$(cat &quot;$T/root/etc/tool.conf.new&quot;)&quot;
+<a href="#l74" class="line" id="l74">     74</a> check &#39;upgrade again&#39; &quot;everything is up to date&quot; &quot;$($MAG upgrade)&quot;
+<a href="#l75" class="line" id="l75">     75</a> 
+<a href="#l76" class="line" id="l76">     76</a> printf &#39;x&#39; &gt;&quot;$T/root/usr/share/zlib/hello.txt&quot;
+<a href="#l77" class="line" id="l77">     77</a> $MAG -n remove tool &gt;/dev/null; check &#39;dry remove keeps&#39; &quot;tool 2.0&quot; &quot;$(cat &quot;$T/root/usr/share/tool/hello.txt&quot;)&quot;
+<a href="#l78" class="line" id="l78">     78</a> $MAG remove tool &gt;&quot;$T/out&quot; 2&gt;&amp;1; check &#39;remove exit&#39; 0 $?
+<a href="#l79" class="line" id="l79">     79</a> check &#39;gone&#39; &quot;&quot; &quot;$(ls &quot;$T/root/usr/share/tool&quot; 2&gt;/dev/null)&quot;
+<a href="#l80" class="line" id="l80">     80</a> check &#39;dir gone&#39; &quot;&quot; &quot;$(ls -d &quot;$T/root/usr/share/tool&quot; 2&gt;/dev/null)&quot;
+<a href="#l81" class="line" id="l81">     81</a> check &#39;dep left&#39; &quot;lib/zlib 1.0&quot; &quot;$($MAG list)&quot;
+<a href="#l82" class="line" id="l82">     82</a> $MAG autoremove &gt;&quot;$T/out&quot; 2&gt;&amp;1; check &#39;autoremove exit&#39; 0 $?
+<a href="#l83" class="line" id="l83">     83</a> check &#39;orphan gone&#39; &quot;&quot; &quot;$($MAG list)&quot;
+<a href="#l84" class="line" id="l84">     84</a> 
+<a href="#l85" class="line" id="l85">     85</a> $MAG install zlib &gt;/dev/null 2&gt;&amp;1
+<a href="#l86" class="line" id="l86">     86</a> mkdir -p &quot;$T/root/usr/share/tool&quot;; echo mine &gt;&quot;$T/root/usr/share/tool/hello.txt&quot;
+<a href="#l87" class="line" id="l87">     87</a> $MAG install tool &gt;&quot;$T/out&quot; 2&gt;&amp;1; check &#39;clash&#39; 1 $?
+<a href="#l88" class="line" id="l88">     88</a> check &#39;clash kept&#39; &quot;mine&quot; &quot;$(cat &quot;$T/root/usr/share/tool/hello.txt&quot;)&quot;
+<a href="#l89" class="line" id="l89">     89</a> 
+<a href="#l90" class="line" id="l90">     90</a> printf &#39;x\n&#39; &gt;&quot;$T/f&quot;
+<a href="#l91" class="line" id="l91">     91</a> check &#39;hash&#39; &quot;$(sha256sum &quot;$T/f&quot; | cut -d&#39; &#39; -f1)  $T/f&quot; &quot;$($MAG hash &quot;$T/f&quot;)&quot;
+<a href="#l92" class="line" id="l92">     92</a> 
+<a href="#l93" class="line" id="l93">     93</a> cat &gt;&quot;$T/repo/lib/bad&quot; &lt;&lt;R
+<a href="#l94" class="line" id="l94">     94</a> version: 1
+<a href="#l95" class="line" id="l95">     95</a> url: file://$T/src/zlib-1.0.tar
+<a href="#l96" class="line" id="l96">     96</a> sha256: 0000000000000000000000000000000000000000000000000000000000000000
+<a href="#l97" class="line" id="l97">     97</a> steps:
+<a href="#l98" class="line" id="l98">     98</a> 	true
+<a href="#l99" class="line" id="l99">     99</a> R
+<a href="#l100" class="line" id="l100">    100</a> $MAG install bad &gt;&quot;$T/out&quot; 2&gt;&amp;1; check &#39;bad sum&#39; 1 $?
+<a href="#l101" class="line" id="l101">    101</a> cat &gt;&quot;$T/repo/lib/loop1&quot; &lt;&lt;R
+<a href="#l102" class="line" id="l102">    102</a> deps: lib/loop2
+<a href="#l103" class="line" id="l103">    103</a> R
+<a href="#l104" class="line" id="l104">    104</a> cat &gt;&quot;$T/repo/lib/loop2&quot; &lt;&lt;R
+<a href="#l105" class="line" id="l105">    105</a> deps: lib/loop1
+<a href="#l106" class="line" id="l106">    106</a> R
+<a href="#l107" class="line" id="l107">    107</a> $MAG install loop1 &gt;&quot;$T/out&quot; 2&gt;&amp;1; check &#39;cycle&#39; 1 $?
+<a href="#l108" class="line" id="l108">    108</a> $MAG install nosuch &gt;&quot;$T/out&quot; 2&gt;&amp;1; check &#39;missing&#39; 1 $?
+<a href="#l109" class="line" id="l109">    109</a> cat &gt;&quot;$T/repo/lib/fails&quot; &lt;&lt;R
+<a href="#l110" class="line" id="l110">    110</a> steps:
+<a href="#l111" class="line" id="l111">    111</a> 	exit 3
+<a href="#l112" class="line" id="l112">    112</a> R
+<a href="#l113" class="line" id="l113">    113</a> $MAG install fails &gt;&quot;$T/out&quot; 2&gt;&amp;1; check &#39;failing steps&#39; 1 $?
+<a href="#l114" class="line" id="l114">    114</a> check &#39;not recorded&#39; &quot;&quot; &quot;$($MAG list | grep fails)&quot;
+<a href="#l115" class="line" id="l115">    115</a> 
+<a href="#l116" class="line" id="l116">    116</a> # pkgsrc builds with bmake: a stand-in that runs the host make
+<a href="#l117" class="line" id="l117">    117</a> mkdir -p &quot;$T/repo/devel&quot;
+<a href="#l118" class="line" id="l118">    118</a> sum=$(mktar bmake 1.0 &quot;bmake 1.0&quot;)
+<a href="#l119" class="line" id="l119">    119</a> cat &gt;&quot;$T/repo/devel/bmake&quot; &lt;&lt;R
+<a href="#l120" class="line" id="l120">    120</a> desc: bmake stand-in
+<a href="#l121" class="line" id="l121">    121</a> version: 1.0
+<a href="#l122" class="line" id="l122">    122</a> url: file://$T/src/bmake-\${version}.tar
+<a href="#l123" class="line" id="l123">    123</a> sha256: $sum
+<a href="#l124" class="line" id="l124">    124</a> deps:
+<a href="#l125" class="line" id="l125">    125</a> steps:
+<a href="#l126" class="line" id="l126">    126</a> 	mkdir -p \$DESTDIR\$PREFIX/bin
+<a href="#l127" class="line" id="l127">    127</a> 	printf &#39;#!/bin/sh\nexec make &quot;\$@&quot;\n&#39; &gt;\$DESTDIR\$PREFIX/bin/bmake
+<a href="#l128" class="line" id="l128">    128</a> 	chmod 755 \$DESTDIR\$PREFIX/bin/bmake
+<a href="#l129" class="line" id="l129">    129</a> R
+<a href="#l130" class="line" id="l130">    130</a> 
+<a href="#l131" class="line" id="l131">    131</a> sum=$(mktar nbpatch 1.0 &quot;nbpatch 1.0&quot;)
+<a href="#l132" class="line" id="l132">    132</a> cat &gt;&quot;$T/repo/devel/nbpatch&quot; &lt;&lt;R
+<a href="#l133" class="line" id="l133">    133</a> desc: nbpatch stand-in
+<a href="#l134" class="line" id="l134">    134</a> version: 1.0
+<a href="#l135" class="line" id="l135">    135</a> url: file://$T/src/nbpatch-\${version}.tar
+<a href="#l136" class="line" id="l136">    136</a> sha256: $sum
+<a href="#l137" class="line" id="l137">    137</a> deps:
+<a href="#l138" class="line" id="l138">    138</a> steps:
+<a href="#l139" class="line" id="l139">    139</a> 	mkdir -p \$DESTDIR\$PREFIX/bin
+<a href="#l140" class="line" id="l140">    140</a> 	printf &#39;#!/bin/sh\nexec patch &quot;\$@&quot;\n&#39; &gt;\$DESTDIR\$PREFIX/bin/nbpatch
+<a href="#l141" class="line" id="l141">    141</a> 	chmod 755 \$DESTDIR\$PREFIX/bin/nbpatch
+<a href="#l142" class="line" id="l142">    142</a> R
+<a href="#l143" class="line" id="l143">    143</a> 
+<a href="#l144" class="line" id="l144">    144</a> # pkgsrc packages: a Makefile and a distinfo, read in place
+<a href="#l145" class="line" id="l145">    145</a> mkdir -p &quot;$T/repo/mk/fetch&quot; &quot;$T/repo/devel/hello&quot; &quot;$T/repo/devel/hello/patches&quot; &quot;$T/repo/devel/base&quot; &quot;$T/src/hello-2.1&quot;
+<a href="#l146" class="line" id="l146">    146</a> printf &#39;MASTER_SITE_LOCAL+=\tfile://%s/src/\n&#39; &quot;$T&quot; &gt;&quot;$T/repo/mk/fetch/sites.mk&quot;
+<a href="#l147" class="line" id="l147">    147</a> printf &#39;all:\n\t@echo built\ninstall:\n\tmkdir -p $(DESTDIR)$(PREFIX)/share/hello\n\tcp hello.txt $(DESTDIR)$(PREFIX)/share/hello/hello.txt\n&#39; &gt;&quot;$T/src/hello-2.1/Makefile&quot;
+<a href="#l148" class="line" id="l148">    148</a> echo &#39;hello 2.1&#39; &gt;&quot;$T/src/hello-2.1/hello.txt&quot;
+<a href="#l149" class="line" id="l149">    149</a> tar -C &quot;$T/src&quot; -cf &quot;$T/src/hello-2.1.tar&quot; hello-2.1
+<a href="#l150" class="line" id="l150">    150</a> hsum=$(sha512sum &quot;$T/src/hello-2.1.tar&quot; | cut -d&#39; &#39; -f1)
+<a href="#l151" class="line" id="l151">    151</a> cat &gt;&quot;$T/repo/devel/hello/Makefile&quot; &lt;&lt;R
+<a href="#l152" class="line" id="l152">    152</a> # \$NetBSD\$
+<a href="#l153" class="line" id="l153">    153</a> 
+<a href="#l154" class="line" id="l154">    154</a> DISTNAME=	hello-2.1
+<a href="#l155" class="line" id="l155">    155</a> CATEGORIES=	devel
+<a href="#l156" class="line" id="l156">    156</a> MASTER_SITES=	file://$T/src/
+<a href="#l157" class="line" id="l157">    157</a> EXTRACT_SUFX=	.tar
+<a href="#l158" class="line" id="l158">    158</a> COMMENT=	a pkgsrc test package
+<a href="#l159" class="line" id="l159">    159</a> DEPENDS+=	base&gt;=1.0:../../devel/base
+<a href="#l160" class="line" id="l160">    160</a> MAKE_ENV+=	PREFIX=/usr
+<a href="#l161" class="line" id="l161">    161</a> .if \${OPSYS} == &quot;Linux&quot;
+<a href="#l162" class="line" id="l162">    162</a> MAKE_FLAGS+=	PREFIX=/usr
+<a href="#l163" class="line" id="l163">    163</a> .endif
+<a href="#l164" class="line" id="l164">    164</a> .include &quot;../../mk/bsd.pkg.mk&quot;
+<a href="#l165" class="line" id="l165">    165</a> R
+<a href="#l166" class="line" id="l166">    166</a> printf &#39;SHA512 (hello-2.1.tar) = %s\nSize (hello-2.1.tar) = 1 bytes\n&#39; &quot;$hsum&quot; &gt;&quot;$T/repo/devel/hello/distinfo&quot;
+<a href="#l167" class="line" id="l167">    167</a> printf &#39;DISTNAME=\tbase-1.0\nCOMMENT=\tthe base\nEXTRACT_SUFX=\t.tar\nMASTER_SITES=\tfile://%s/src/\n&#39; &quot;$T&quot; &gt;&quot;$T/repo/devel/base/Makefile&quot;
+<a href="#l168" class="line" id="l168">    168</a> mkdir -p &quot;$T/src/base-1.0&quot;; echo b &gt;&quot;$T/src/base-1.0/hello.txt&quot;; printf &#39;install:\n\tmkdir -p $(DESTDIR)/usr/share/base\n\tcp hello.txt $(DESTDIR)/usr/share/base/\n&#39; &gt;&quot;$T/src/base-1.0/Makefile&quot;
+<a href="#l169" class="line" id="l169">    169</a> tar -C &quot;$T/src&quot; -cf &quot;$T/src/base-1.0.tar&quot; base-1.0
+<a href="#l170" class="line" id="l170">    170</a> printf &#39;SHA512 (base-1.0.tar) = %s\n&#39; &quot;$(sha512sum &quot;$T/src/base-1.0.tar&quot; | cut -d&#39; &#39; -f1)&quot; &gt;&quot;$T/repo/devel/base/distinfo&quot;
+<a href="#l171" class="line" id="l171">    171</a> printf &#39;%s\n&#39; &#39;$NetBSD$&#39; &#39;&#39; &#39;--- hello.txt.orig&#39; &#39;+++ hello.txt&#39; &#39;@@ -1 +1 @@&#39; &#39;-hello 2.1&#39; &#39;+hello patched&#39; &gt;&quot;$T/repo/devel/hello/patches/patch-hello&quot;
+<a href="#l172" class="line" id="l172">    172</a> check &#39;pkgsrc info&#39; &quot;devel/hello 2.1
+<a href="#l173" class="line" id="l173">    173</a>   a pkgsrc test package
+<a href="#l174" class="line" id="l174">    174</a>   source: file://$T/src/hello-2.1.tar
+<a href="#l175" class="line" id="l175">    175</a>   deps: devel/base devel/nbpatch devel/bmake
+<a href="#l176" class="line" id="l176">    176</a>   recipe: $T/repo/devel/hello/Makefile
+<a href="#l177" class="line" id="l177">    177</a>   not installed&quot; &quot;$($MAG info devel/hello)&quot;
+<a href="#l178" class="line" id="l178">    178</a> $MAG install devel/hello &gt;&quot;$T/out&quot; 2&gt;&amp;1; check &#39;pkgsrc install&#39; 0 $?
+<a href="#l179" class="line" id="l179">    179</a> check &#39;pkgsrc patch&#39; &quot;hello patched&quot; &quot;$(cat &quot;$T/root/usr/share/hello/hello.txt&quot;)&quot;
+<a href="#l180" class="line" id="l180">    180</a> check &#39;pkgsrc dep&#39; &quot;b&quot; &quot;$(cat &quot;$T/root/usr/share/base/hello.txt&quot;)&quot;
+<a href="#l181" class="line" id="l181">    181</a> printf &#39;SHA512 (hello-2.1.tar) = %s\n&#39; &quot;0000&quot; &gt;&quot;$T/repo/devel/hello/distinfo&quot;
+<a href="#l182" class="line" id="l182">    182</a> rm -f &quot;$T/root/var/cache/mag/hello-2.1.tar&quot;
+<a href="#l183" class="line" id="l183">    183</a> $MAG remove hello &gt;/dev/null 2&gt;&amp;1; $MAG install devel/hello &gt;&quot;$T/out&quot; 2&gt;&amp;1; check &#39;pkgsrc wrong checksum&#39; 1 $?
+<a href="#l184" class="line" id="l184">    184</a> 
+<a href="#l185" class="line" id="l185">    185</a> # options and mag.conf
+<a href="#l186" class="line" id="l186">    186</a> mkdir -p &quot;$T/repo/devel/opt&quot; &quot;$T/root/etc&quot;
+<a href="#l187" class="line" id="l187">    187</a> cat &gt;&quot;$T/repo/devel/opt/Makefile&quot; &lt;&lt;&#39;R&#39;
+<a href="#l188" class="line" id="l188">    188</a> DISTNAME=	opt-1.0
+<a href="#l189" class="line" id="l189">    189</a> MASTER_SITES=	file:///nonexistent/
+<a href="#l190" class="line" id="l190">    190</a> COMMENT=	a package with options
+<a href="#l191" class="line" id="l191">    191</a> .include &quot;options.mk&quot;
+<a href="#l192" class="line" id="l192">    192</a> .include &quot;../../mk/bsd.pkg.mk&quot;
+<a href="#l193" class="line" id="l193">    193</a> R
+<a href="#l194" class="line" id="l194">    194</a> cat &gt;&quot;$T/repo/devel/opt/options.mk&quot; &lt;&lt;&#39;R&#39;
+<a href="#l195" class="line" id="l195">    195</a> PKG_OPTIONS_VAR=	PKG_OPTIONS.opt
+<a href="#l196" class="line" id="l196">    196</a> PKG_SUPPORTED_OPTIONS=	alpha beta gamma
+<a href="#l197" class="line" id="l197">    197</a> PKG_SUGGESTED_OPTIONS=	alpha beta
+<a href="#l198" class="line" id="l198">    198</a> .include &quot;../../mk/bsd.options.mk&quot;
+<a href="#l199" class="line" id="l199">    199</a> .if !empty(PKG_OPTIONS:Mbeta)
+<a href="#l200" class="line" id="l200">    200</a> DEPENDS+=	base&gt;=1:../../devel/base
+<a href="#l201" class="line" id="l201">    201</a> .endif
+<a href="#l202" class="line" id="l202">    202</a> R
+<a href="#l203" class="line" id="l203">    203</a> echo &#39;SHA512 (opt-1.0.tar.gz) = 00&#39; &gt;&quot;$T/repo/devel/opt/distinfo&quot;
+<a href="#l204" class="line" id="l204">    204</a> check &#39;options suggested&#39; &quot;  options: alpha beta&quot; &quot;$($MAG info devel/opt | grep &#39;^  options:&#39;)&quot;
+<a href="#l205" class="line" id="l205">    205</a> check &#39;options give a dep&#39; &quot;devel/base
+<a href="#l206" class="line" id="l206">    206</a> devel/bmake&quot; &quot;$($MAG deps devel/opt)&quot;
+<a href="#l207" class="line" id="l207">    207</a> printf &#39;PKG_DEFAULT_OPTIONS=-beta gamma\n&#39; &gt;&quot;$T/root/etc/mag.conf&quot;
+<a href="#l208" class="line" id="l208">    208</a> check &#39;mag.conf default options&#39; &quot;  options: alpha gamma&quot; &quot;$($MAG info devel/opt | grep &#39;^  options:&#39;)&quot;
+<a href="#l209" class="line" id="l209">    209</a> check &#39;options off, dep gone&#39; &quot;devel/bmake&quot; &quot;$($MAG deps devel/opt)&quot;
+<a href="#l210" class="line" id="l210">    210</a> printf &#39;PKG_DEFAULT_OPTIONS=-beta\nPKG_OPTIONS.opt=gamma -alpha\n&#39; &gt;&quot;$T/root/etc/mag.conf&quot;
+<a href="#l211" class="line" id="l211">    211</a> check &#39;package option variable&#39; &quot;  options: gamma&quot; &quot;$($MAG info devel/opt | grep &#39;^  options:&#39;)&quot;
+<a href="#l212" class="line" id="l212">    212</a> rm &quot;$T/root/etc/mag.conf&quot;
+<a href="#l213" class="line" id="l213">    213</a> 
+<a href="#l214" class="line" id="l214">    214</a> mkdir -p &quot;$T/ps/pkgsrc/cat/pkg&quot;; echo one &gt;&quot;$T/ps/pkgsrc/cat/pkg/Makefile&quot;
+<a href="#l215" class="line" id="l215">    215</a> tar -C &quot;$T/ps&quot; -cf &quot;$T/ps.tar&quot; pkgsrc
+<a href="#l216" class="line" id="l216">    216</a> MAG_SYNC_URL=file://$T/ps.tar $MAG sync &gt;/dev/null 2&gt;&amp;1; check &#39;sync&#39; &quot;one&quot; &quot;$(cat &quot;$T/root/usr/pkgsrc/cat/pkg/Makefile&quot;)&quot;
+<a href="#l217" class="line" id="l217">    217</a> echo two &gt;&quot;$T/ps/pkgsrc/cat/pkg/Makefile&quot;
+<a href="#l218" class="line" id="l218">    218</a> tar -C &quot;$T/ps&quot; -cf &quot;$T/ps.tar&quot; pkgsrc
+<a href="#l219" class="line" id="l219">    219</a> MAG_SYNC_URL=file://$T/ps.tar $MAG sync &gt;/dev/null 2&gt;&amp;1; check &#39;sync again&#39; &quot;two&quot; &quot;$(cat &quot;$T/root/usr/pkgsrc/cat/pkg/Makefile&quot;)&quot;
+<a href="#l220" class="line" id="l220">    220</a> 
+<a href="#l221" class="line" id="l221">    221</a> echo &quot;$pass passed, $fail failed&quot;
+<a href="#l222" class="line" id="l222">    222</a> [ $fail = 0 ]
+</pre>
+</div>
+</body>
+</html>

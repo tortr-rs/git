@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>build.sh - chamesle - Chamesle Linux: a Void-based desktop for people switching from Windows. Latest: 0.7 &quot;Be Kool&quot;
+</title>
+<link rel="icon" type="image/png" href="../../../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="chamesle.git Atom Feed" href="../../../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="chamesle.git Atom Feed (tags)" href="../../../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../../../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../../../"><img src="../../../logo.png" alt="" width="32" height="32" /></a></td><td><h1>chamesle</h1><span class="desc">Chamesle Linux: a Void-based desktop for people switching from Windows. Latest: 0.7 &quot;Be Kool&quot;
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/chamesle">https://github.com/tortr-rs/chamesle</a></td></tr><tr><td></td><td>
+<a href="../../../log.html">Log</a> | <a href="../../../files.html">Files</a> | <a href="../../../refs.html">Refs</a> | <a href="../../../file/README.md.html">README</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> build.sh (5138B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> #!/bin/bash
+<a href="#l2" class="line" id="l2">      2</a> # build one of our own packages into the repo: tools/pkg/build.sh python3-parted
+<a href="#l3" class="line" id="l3">      3</a> # a recipe sets name version rel desc url license source sha256 makedeps depends and build(),
+<a href="#l4" class="line" id="l4">      4</a> # which runs in a clean root and installs into $pkgdir
+<a href="#l5" class="line" id="l5">      5</a> # BASE=DIR starts from a copy of a root that has the makedeps already, for when the repo is slow
+<a href="#l6" class="line" id="l6">      6</a> set -euo pipefail
+<a href="#l7" class="line" id="l7">      7</a> HERE=$(cd &quot;$(dirname &quot;$0&quot;)&quot; &amp;&amp; pwd)
+<a href="#l8" class="line" id="l8">      8</a> TOP=$HERE/../..
+<a href="#l9" class="line" id="l9">      9</a> APK=${APK:-apk}
+<a href="#l10" class="line" id="l10">     10</a> REPO=${REPO:-$TOP/work/repo}
+<a href="#l11" class="line" id="l11">     11</a> SRC=${SRC_CACHE:-$HOME/.cache/chamesle-src}
+<a href="#l12" class="line" id="l12">     12</a> APKCACHE=${APK_CACHE:-$HOME/.cache/chamesle-apk}
+<a href="#l13" class="line" id="l13">     13</a> KEYDIR=${KEYDIR:-$HOME/.config/chamesle}
+<a href="#l14" class="line" id="l14">     14</a> KEY=$(ls &quot;$KEYDIR&quot;/chamesle-*.rsa | sort | tail -n1)
+<a href="#l15" class="line" id="l15">     15</a> ARCH=x86_64
+<a href="#l16" class="line" id="l16">     16</a> # what it builds with comes from the repo here, or the public one when there&#39;s no full copy here
+<a href="#l17" class="line" id="l17">     17</a> PULL=${PULL:-$( [ -f &quot;$REPO/$ARCH/Packages.adb&quot; ] &amp;&amp; echo &quot;$REPO&quot; || echo https://master.dl.sourceforge.net/project/chameslerepos)}
+<a href="#l18" class="line" id="l18">     18</a> 
+<a href="#l19" class="line" id="l19">     19</a> mkdir -p &quot;$APKCACHE&quot;
+<a href="#l20" class="line" id="l20">     20</a> [ $# = 1 ] &amp;&amp; [ -f &quot;$HERE/$1/recipe&quot; ] || { echo &quot;usage: $0 NAME   (one of: $(cd &quot;$HERE&quot; &amp;&amp; ls */recipe | sed &#39;s|/recipe||&#39; | tr &#39;\n&#39; &#39; &#39;))&quot; &gt;&amp;2; exit 1; }
+<a href="#l21" class="line" id="l21">     21</a> . &quot;$HERE/$1/recipe&quot;
+<a href="#l22" class="line" id="l22">     22</a> 
+<a href="#l23" class="line" id="l23">     23</a> # no source means the package is made of files that live here, in NAME/files
+<a href="#l24" class="line" id="l24">     24</a> if [ -n &quot;${source:-}&quot; ]; then
+<a href="#l25" class="line" id="l25">     25</a>     mkdir -p &quot;$SRC&quot;
+<a href="#l26" class="line" id="l26">     26</a>     file=$SRC/${source##*/}
+<a href="#l27" class="line" id="l27">     27</a>     [ -f &quot;$file&quot; ] || curl -fL -o &quot;$file&quot; &quot;$source&quot;
+<a href="#l28" class="line" id="l28">     28</a>     echo &quot;$sha256  $file&quot; | sha256sum -c --quiet
+<a href="#l29" class="line" id="l29">     29</a> fi
+<a href="#l30" class="line" id="l30">     30</a> 
+<a href="#l31" class="line" id="l31">     31</a> W=$TOP/work/pkg/$name
+<a href="#l32" class="line" id="l32">     32</a> unshare --map-root-user --map-auto rm -rf &quot;$W&quot;
+<a href="#l33" class="line" id="l33">     33</a> ROOT=$W/root
+<a href="#l34" class="line" id="l34">     34</a> mkdir -p &quot;$ROOT&quot;
+<a href="#l35" class="line" id="l35">     35</a> [ -z &quot;${BASE:-}&quot; ] || unshare --map-root-user --map-auto cp -a &quot;$BASE/.&quot; &quot;$ROOT/&quot;
+<a href="#l36" class="line" id="l36">     36</a> unshare --map-root-user --map-auto rm -rf &quot;$ROOT/build&quot;
+<a href="#l37" class="line" id="l37">     37</a> mkdir -p &quot;$ROOT/etc/apk/keys&quot; &quot;$ROOT/build/src&quot; &quot;$ROOT/build/pkg&quot;
+<a href="#l38" class="line" id="l38">     38</a> cp &quot;$TOP&quot;/keys/apk/*.pub &quot;$ROOT/etc/apk/keys/&quot;
+<a href="#l39" class="line" id="l39">     39</a> echo &quot;v3 $PULL&quot; &gt; &quot;$ROOT/etc/apk/repositories&quot;
+<a href="#l40" class="line" id="l40">     40</a> if [ -n &quot;${source:-}&quot; ]; then
+<a href="#l41" class="line" id="l41">     41</a>     # gnu tar doesn&#39;t open zips, some themes only come as one
+<a href="#l42" class="line" id="l42">     42</a>     case $file in *.zip) unzip -q &quot;$file&quot; -d &quot;$ROOT/build/src&quot;;; *) tar -xf &quot;$file&quot; -C &quot;$ROOT/build/src&quot;;; esac
+<a href="#l43" class="line" id="l43">     43</a> else
+<a href="#l44" class="line" id="l44">     44</a>     cp -r &quot;$HERE/$1/files&quot; &quot;$ROOT/build/src/files&quot;
+<a href="#l45" class="line" id="l45">     45</a> fi
+<a href="#l46" class="line" id="l46">     46</a> cp &quot;$HERE/$1/recipe&quot; &quot;$ROOT/build/&quot;
+<a href="#l47" class="line" id="l47">     47</a> [ -d &quot;$HERE/$1/patches&quot; ] &amp;&amp; cp -r &quot;$HERE/$1/patches&quot; &quot;$ROOT/build/&quot;
+<a href="#l48" class="line" id="l48">     48</a> 
+<a href="#l49" class="line" id="l49">     49</a> unshare --map-root-user --map-auto --mount --pid --fork bash -euo pipefail -c &#39;
+<a href="#l50" class="line" id="l50">     50</a> APK=$1 ROOT=$2 IN=$3 makedeps=$4 base=$5 CACHE=$6
+<a href="#l51" class="line" id="l51">     51</a> # downloads are kept in $CACHE, so a dropped connection only costs the file it dropped,
+<a href="#l52" class="line" id="l52">     52</a> # and each step gets three tries
+<a href="#l53" class="line" id="l53">     53</a> try() { &quot;$@&quot; || { sleep 5; &quot;$@&quot;; } || { sleep 20; &quot;$@&quot;; }; }
+<a href="#l54" class="line" id="l54">     54</a> if [ -z &quot;$base&quot; ]; then
+<a href="#l55" class="line" id="l55">     55</a> try &quot;$APK&quot; --root &quot;$ROOT&quot; --arch x86_64 add --initdb --cache-dir &quot;$CACHE&quot; --quiet --no-scripts base-files bash coreutils sed grep findutils
+<a href="#l56" class="line" id="l56">     56</a> try &quot;$APK&quot; --root &quot;$ROOT&quot; --arch x86_64 fix --cache-dir &quot;$CACHE&quot; --quiet --reinstall $(&quot;$APK&quot; --root &quot;$ROOT&quot; info --quiet)
+<a href="#l57" class="line" id="l57">     57</a> [ -z &quot;$makedeps&quot; ] || try &quot;$APK&quot; --root &quot;$ROOT&quot; --arch x86_64 add --cache-dir &quot;$CACHE&quot; --quiet $makedeps
+<a href="#l58" class="line" id="l58">     58</a> fi
+<a href="#l59" class="line" id="l59">     59</a> cat &gt; &quot;$ROOT/build/run&quot; &lt;&lt;&quot;EOF&quot;
+<a href="#l60" class="line" id="l60">     60</a> set -euo pipefail
+<a href="#l61" class="line" id="l61">     61</a> . /build/recipe
+<a href="#l62" class="line" id="l62">     62</a> pkgdir=/build/pkg
+<a href="#l63" class="line" id="l63">     63</a> cd /build/src/*/
+<a href="#l64" class="line" id="l64">     64</a> for p in /build/patches/*.patch; do [ -e &quot;$p&quot; ] &amp;&amp; patch -p1 &lt; &quot;$p&quot;; done
+<a href="#l65" class="line" id="l65">     65</a> export MAKEFLAGS=-j$(nproc) CFLAGS=&quot;-O2 -pipe&quot; CXXFLAGS=&quot;-O2 -pipe&quot;
+<a href="#l66" class="line" id="l66">     66</a> build
+<a href="#l67" class="line" id="l67">     67</a> EOF
+<a href="#l68" class="line" id="l68">     68</a> &quot;$IN&quot; &quot;$ROOT&quot; /bin/bash /build/run
+<a href="#l69" class="line" id="l69">     69</a>  &#39; - &quot;$APK&quot; &quot;$ROOT&quot; &quot;$TOP/tools/in-image.sh&quot; &quot;$makedeps&quot; &quot;${BASE:-}&quot; &quot;$APKCACHE&quot;
+<a href="#l70" class="line" id="l70">     70</a> 
+<a href="#l71" class="line" id="l71">     71</a> # shared libraries it links to, minus the ones it brings itself
+<a href="#l72" class="line" id="l72">     72</a> PKG=$ROOT/build/pkg
+<a href="#l73" class="line" id="l73">     73</a> own=$(find &quot;$PKG&quot; -type f -name &#39;*.so*&#39; -exec basename {} \; | sort -u)
+<a href="#l74" class="line" id="l74">     74</a> sodeps=$(find &quot;$PKG&quot; -type f \( -perm -u+x -o -name &#39;*.so*&#39; \) -exec readelf -d {} + 2&gt;/dev/null |
+<a href="#l75" class="line" id="l75">     75</a>     sed -n &#39;s/.*(NEEDED).*\[\(.*\)\]/\1/p&#39; | sort -u | grep -vxF &quot;$own&quot; | sed &#39;s/^/so:/&#39; | tr &#39;\n&#39; &#39; &#39; || true)
+<a href="#l76" class="line" id="l76">     76</a> provides=$(for f in $own; do case $f in *.so.[0-9]*) echo &quot;so:$f=${f#*.so.}&quot; | sed &#39;s/=\([0-9]*\).*/=\1/&#39;;; esac; done | tr &#39;\n&#39; &#39; &#39;)
+<a href="#l77" class="line" id="l77">     77</a> 
+<a href="#l78" class="line" id="l78">     78</a> mkdir -p &quot;$REPO/$ARCH&quot;
+<a href="#l79" class="line" id="l79">     79</a> out=$REPO/$ARCH/$name-$version-r$rel.apk
+<a href="#l80" class="line" id="l80">     80</a> info=(--info &quot;name:$name&quot; --info &quot;version:$version-r$rel&quot; --info &quot;arch:$ARCH&quot; --info &quot;description:$desc&quot;
+<a href="#l81" class="line" id="l81">     81</a>       --info &quot;url:$url&quot; --info &quot;license:$license&quot; --info &quot;maintainer:Chamesle Linux &lt;packages@chamesle.org&gt;&quot;)
+<a href="#l82" class="line" id="l82">     82</a> d=$(echo $depends $sodeps)
+<a href="#l83" class="line" id="l83">     83</a> [ -z &quot;$d&quot; ] || info+=(--info &quot;depends:$d&quot;)
+<a href="#l84" class="line" id="l84">     84</a> [ -z &quot;${provides// }&quot; ] || info+=(--info &quot;provides:$(echo $provides)&quot;)
+<a href="#l85" class="line" id="l85">     85</a> [ -z &quot;${replaces:-}&quot; ] || info+=(--info &quot;replaces:$replaces&quot;)
+<a href="#l86" class="line" id="l86">     86</a> # install scripts, if the package has any (NAME/post-install and so on); @VERSION@ becomes the package&#39;s version
+<a href="#l87" class="line" id="l87">     87</a> for k in pre-install post-install pre-upgrade post-upgrade pre-deinstall post-deinstall; do
+<a href="#l88" class="line" id="l88">     88</a>     [ -f &quot;$HERE/$1/$k&quot; ] || continue
+<a href="#l89" class="line" id="l89">     89</a>     sed &quot;s/@VERSION@/$version/g&quot; &quot;$HERE/$1/$k&quot; &gt; &quot;$W/$k&quot;
+<a href="#l90" class="line" id="l90">     90</a>     info+=(--script &quot;$k:$W/$k&quot;)
+<a href="#l91" class="line" id="l91">     91</a> done
+<a href="#l92" class="line" id="l92">     92</a> # packed as namespace root so the files are root&#39;s
+<a href="#l93" class="line" id="l93">     93</a> unshare --map-root-user --map-auto &quot;$APK&quot; mkpkg --files &quot;$PKG&quot; --output &quot;$out&quot; --sign-key &quot;$KEY&quot; &quot;${info[@]}&quot;
+<a href="#l94" class="line" id="l94">     94</a> if [ &quot;$PULL&quot; != &quot;$REPO&quot; ]; then
+<a href="#l95" class="line" id="l95">     95</a>     # an index of just what&#39;s here would hide the rest of the repo
+<a href="#l96" class="line" id="l96">     96</a>     echo &quot;built $out (put it in the public index with tools/repo/merge-index.sh)&quot;; exit 0
+<a href="#l97" class="line" id="l97">     97</a> fi
+<a href="#l98" class="line" id="l98">     98</a> &quot;$APK&quot; mkndx --keys-dir &quot;$TOP/keys/apk&quot; --sign-key &quot;$KEY&quot; --description &quot;chamesle $(date +%Y-%m-%d)&quot; \
+<a href="#l99" class="line" id="l99">     99</a>     --index &quot;$REPO/$ARCH/Packages.adb&quot; --output &quot;$REPO/$ARCH/Packages.adb.new&quot; &quot;$REPO/$ARCH&quot;/*.apk
+<a href="#l100" class="line" id="l100">    100</a> mv &quot;$REPO/$ARCH/Packages.adb.new&quot; &quot;$REPO/$ARCH/Packages.adb&quot;
+<a href="#l101" class="line" id="l101">    101</a> echo &quot;built $out&quot;
+</pre>
+</div>
+</body>
+</html>

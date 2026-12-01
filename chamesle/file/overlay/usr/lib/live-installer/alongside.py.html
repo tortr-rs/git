@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>alongside.py - chamesle - Chamesle Linux: a Void-based desktop for people switching from Windows. Latest: 0.7 &quot;Be Kool&quot;
+</title>
+<link rel="icon" type="image/png" href="../../../../../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="chamesle.git Atom Feed" href="../../../../../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="chamesle.git Atom Feed (tags)" href="../../../../../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../../../../../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../../../../../"><img src="../../../../../logo.png" alt="" width="32" height="32" /></a></td><td><h1>chamesle</h1><span class="desc">Chamesle Linux: a Void-based desktop for people switching from Windows. Latest: 0.7 &quot;Be Kool&quot;
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/chamesle">https://github.com/tortr-rs/chamesle</a></td></tr><tr><td></td><td>
+<a href="../../../../../log.html">Log</a> | <a href="../../../../../files.html">Files</a> | <a href="../../../../../refs.html">Refs</a> | <a href="../../../../../file/README.md.html">README</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> alongside.py (4691B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> # install next to windows: find it, shrink it, make a partition in the space freed up
+<a href="#l2" class="line" id="l2">      2</a> import json
+<a href="#l3" class="line" id="l3">      3</a> import os
+<a href="#l4" class="line" id="l4">      4</a> import re
+<a href="#l5" class="line" id="l5">      5</a> import subprocess
+<a href="#l6" class="line" id="l6">      6</a> import time
+<a href="#l7" class="line" id="l7">      7</a> 
+<a href="#l8" class="line" id="l8">      8</a> GB = 1000 ** 3
+<a href="#l9" class="line" id="l9">      9</a> MIB = 1024 * 1024
+<a href="#l10" class="line" id="l10">     10</a> MIN_CHAMESLE = 20 * GB
+<a href="#l11" class="line" id="l11">     11</a> # windows needs room to breathe after we take our share
+<a href="#l12" class="line" id="l12">     12</a> WINDOWS_SPARE = 10 * GB
+<a href="#l13" class="line" id="l13">     13</a> ESP_GUID = &quot;c12a7328-f81f-11d2-ba4b-00a0c93ec93b&quot;
+<a href="#l14" class="line" id="l14">     14</a> MOUNT = &quot;/tmp/alongside&quot;
+<a href="#l15" class="line" id="l15">     15</a> 
+<a href="#l16" class="line" id="l16">     16</a> 
+<a href="#l17" class="line" id="l17">     17</a> def run(cmd, input=None):
+<a href="#l18" class="line" id="l18">     18</a>     return subprocess.run(cmd, input=input, capture_output=True, text=True)
+<a href="#l19" class="line" id="l19">     19</a> 
+<a href="#l20" class="line" id="l20">     20</a> 
+<a href="#l21" class="line" id="l21">     21</a> def lsblk():
+<a href="#l22" class="line" id="l22">     22</a>     out = run([&quot;lsblk&quot;, &quot;-J&quot;, &quot;-b&quot;, &quot;-o&quot;, &quot;NAME,PATH,FSTYPE,SIZE,TYPE,PKNAME,PTTYPE,PARTTYPE,PARTN,MOUNTPOINT&quot;]).stdout
+<a href="#l23" class="line" id="l23">     23</a>     found = []
+<a href="#l24" class="line" id="l24">     24</a> 
+<a href="#l25" class="line" id="l25">     25</a>     def walk(devs):
+<a href="#l26" class="line" id="l26">     26</a>         for d in devs:
+<a href="#l27" class="line" id="l27">     27</a>             found.append(d)
+<a href="#l28" class="line" id="l28">     28</a>             walk(d.get(&quot;children&quot;, []))
+<a href="#l29" class="line" id="l29">     29</a>     walk(json.loads(out)[&quot;blockdevices&quot;])
+<a href="#l30" class="line" id="l30">     30</a>     return found
+<a href="#l31" class="line" id="l31">     31</a> 
+<a href="#l32" class="line" id="l32">     32</a> 
+<a href="#l33" class="line" id="l33">     33</a> def has_windows(path):
+<a href="#l34" class="line" id="l34">     34</a>     os.makedirs(MOUNT, exist_ok=True)
+<a href="#l35" class="line" id="l35">     35</a>     if run([&quot;mount&quot;, &quot;-o&quot;, &quot;ro&quot;, path, MOUNT]).returncode != 0:
+<a href="#l36" class="line" id="l36">     36</a>         return False
+<a href="#l37" class="line" id="l37">     37</a>     try:
+<a href="#l38" class="line" id="l38">     38</a>         return os.path.isdir(os.path.join(MOUNT, &quot;Windows&quot;, &quot;System32&quot;))
+<a href="#l39" class="line" id="l39">     39</a>     finally:
+<a href="#l40" class="line" id="l40">     40</a>         run([&quot;umount&quot;, MOUNT])
+<a href="#l41" class="line" id="l41">     41</a> 
+<a href="#l42" class="line" id="l42">     42</a> 
+<a href="#l43" class="line" id="l43">     43</a> def min_size(path):
+<a href="#l44" class="line" id="l44">     44</a>     # the smallest ntfsresize says the filesystem can go, None if it can&#39;t be resized (hibernated, dirty...)
+<a href="#l45" class="line" id="l45">     45</a>     r = run([&quot;ntfsresize&quot;, &quot;--info&quot;, &quot;--force&quot;, &quot;--no-progress-bar&quot;, path])
+<a href="#l46" class="line" id="l46">     46</a>     m = re.search(r&quot;You might resize at (\d+) bytes&quot;, r.stdout)
+<a href="#l47" class="line" id="l47">     47</a>     return int(m.group(1)) if m else None
+<a href="#l48" class="line" id="l48">     48</a> 
+<a href="#l49" class="line" id="l49">     49</a> 
+<a href="#l50" class="line" id="l50">     50</a> def find_windows():
+<a href="#l51" class="line" id="l51">     51</a>     &quot;&quot;&quot;the biggest ntfs partition with windows on it, as a dict, or None&quot;&quot;&quot;
+<a href="#l52" class="line" id="l52">     52</a>     devs = lsblk()
+<a href="#l53" class="line" id="l53">     53</a>     best = None
+<a href="#l54" class="line" id="l54">     54</a>     for d in devs:
+<a href="#l55" class="line" id="l55">     55</a>         if d.get(&quot;type&quot;) != &quot;part&quot; or d.get(&quot;fstype&quot;) != &quot;ntfs&quot; or d.get(&quot;mountpoint&quot;):
+<a href="#l56" class="line" id="l56">     56</a>             continue
+<a href="#l57" class="line" id="l57">     57</a>         disk = &quot;/dev/&quot; + d[&quot;pkname&quot;]
+<a href="#l58" class="line" id="l58">     58</a>         parts = [p for p in devs if p.get(&quot;pkname&quot;) == d[&quot;pkname&quot;] and p.get(&quot;type&quot;) == &quot;part&quot;]
+<a href="#l59" class="line" id="l59">     59</a>         if d.get(&quot;pttype&quot;) == &quot;dos&quot; and len(parts) &gt;= 4:
+<a href="#l60" class="line" id="l60">     60</a>             continue  # no room for another primary partition
+<a href="#l61" class="line" id="l61">     61</a>         if not has_windows(d[&quot;path&quot;]):
+<a href="#l62" class="line" id="l62">     62</a>             continue
+<a href="#l63" class="line" id="l63">     63</a>         smallest = min_size(d[&quot;path&quot;])
+<a href="#l64" class="line" id="l64">     64</a>         if smallest is None:
+<a href="#l65" class="line" id="l65">     65</a>             continue
+<a href="#l66" class="line" id="l66">     66</a>         size = int(d[&quot;size&quot;])
+<a href="#l67" class="line" id="l67">     67</a>         room = size - smallest - WINDOWS_SPARE
+<a href="#l68" class="line" id="l68">     68</a>         if room &lt; MIN_CHAMESLE:
+<a href="#l69" class="line" id="l69">     69</a>             continue
+<a href="#l70" class="line" id="l70">     70</a>         if best is None or size &gt; best[&quot;size&quot;]:
+<a href="#l71" class="line" id="l71">     71</a>             best = {&quot;path&quot;: d[&quot;path&quot;], &quot;disk&quot;: disk, &quot;partn&quot;: int(d[&quot;partn&quot;]), &quot;name&quot;: d[&quot;name&quot;],
+<a href="#l72" class="line" id="l72">     72</a>                     &quot;size&quot;: size, &quot;min&quot;: smallest + WINDOWS_SPARE, &quot;pttype&quot;: d.get(&quot;pttype&quot;)}
+<a href="#l73" class="line" id="l73">     73</a>     return best
+<a href="#l74" class="line" id="l74">     74</a> 
+<a href="#l75" class="line" id="l75">     75</a> 
+<a href="#l76" class="line" id="l76">     76</a> def find_esp(disk):
+<a href="#l77" class="line" id="l77">     77</a>     for d in lsblk():
+<a href="#l78" class="line" id="l78">     78</a>         if d.get(&quot;type&quot;) == &quot;part&quot; and &quot;/dev/&quot; + (d.get(&quot;pkname&quot;) or &quot;&quot;) == disk:
+<a href="#l79" class="line" id="l79">     79</a>             if (d.get(&quot;parttype&quot;) or &quot;&quot;).lower() in (ESP_GUID, &quot;0xef&quot;):
+<a href="#l80" class="line" id="l80">     80</a>                 return d[&quot;path&quot;]
+<a href="#l81" class="line" id="l81">     81</a>     return None
+<a href="#l82" class="line" id="l82">     82</a> 
+<a href="#l83" class="line" id="l83">     83</a> 
+<a href="#l84" class="line" id="l84">     84</a> def shrink_and_make_room(win, chamesle_bytes):
+<a href="#l85" class="line" id="l85">     85</a>     &quot;&quot;&quot;shrink windows so chamesle gets chamesle_bytes after it, returns the new partition&#39;s path&quot;&quot;&quot;
+<a href="#l86" class="line" id="l86">     86</a>     sector = 512
+<a href="#l87" class="line" id="l87">     87</a>     with open(&quot;/sys/class/block/%s/start&quot; % win[&quot;name&quot;]) as f:
+<a href="#l88" class="line" id="l88">     88</a>         start = int(f.read())
+<a href="#l89" class="line" id="l89">     89</a>     with open(&quot;/sys/class/block/%s/size&quot; % win[&quot;name&quot;]) as f:
+<a href="#l90" class="line" id="l90">     90</a>         old_sectors = int(f.read())
+<a href="#l91" class="line" id="l91">     91</a> 
+<a href="#l92" class="line" id="l92">     92</a>     keep = (win[&quot;size&quot;] - chamesle_bytes) // MIB * MIB
+<a href="#l93" class="line" id="l93">     93</a>     if keep &lt; win[&quot;min&quot;]:
+<a href="#l94" class="line" id="l94">     94</a>         raise Exception(&quot;Windows can&#39;t be made that small&quot;)
+<a href="#l95" class="line" id="l95">     95</a> 
+<a href="#l96" class="line" id="l96">     96</a>     # the filesystem first, then the partition around it (1 MiB bigger, to be safe)
+<a href="#l97" class="line" id="l97">     97</a>     r = run([&quot;ntfsresize&quot;, &quot;--force&quot;, &quot;--no-progress-bar&quot;, &quot;--size&quot;, str(keep), win[&quot;path&quot;]], input=&quot;y\n&quot;)
+<a href="#l98" class="line" id="l98">     98</a>     if r.returncode != 0:
+<a href="#l99" class="line" id="l99">     99</a>         raise Exception(&quot;Couldn&#39;t shrink Windows:\n&quot; + r.stdout + r.stderr +
+<a href="#l100" class="line" id="l100">    100</a>                         &quot;\nStart Windows, turn off Fast Startup and shut it down fully, then try again.&quot;)
+<a href="#l101" class="line" id="l101">    101</a>     part_sectors = (keep + MIB) // sector
+<a href="#l102" class="line" id="l102">    102</a>     r = run([&quot;sfdisk&quot;, &quot;--no-reread&quot;, &quot;--no-tell-kernel&quot;, &quot;-N&quot;, str(win[&quot;partn&quot;]), win[&quot;disk&quot;]],
+<a href="#l103" class="line" id="l103">    103</a>             input=&quot;,%d\n&quot; % part_sectors)
+<a href="#l104" class="line" id="l104">    104</a>     if r.returncode != 0:
+<a href="#l105" class="line" id="l105">    105</a>         raise Exception(&quot;Couldn&#39;t resize the Windows partition:\n&quot; + r.stderr)
+<a href="#l106" class="line" id="l106">    106</a> 
+<a href="#l107" class="line" id="l107">    107</a>     # the new one goes in the space that was freed, lined up on 1 MiB
+<a href="#l108" class="line" id="l108">    108</a>     new_start = (start + part_sectors + 2047) // 2048 * 2048
+<a href="#l109" class="line" id="l109">    109</a>     new_sectors = start + old_sectors - new_start
+<a href="#l110" class="line" id="l110">    110</a>     before = {d[&quot;path&quot;] for d in lsblk()}
+<a href="#l111" class="line" id="l111">    111</a>     kind = &quot;L&quot; if win[&quot;pttype&quot;] == &quot;gpt&quot; else &quot;83&quot;
+<a href="#l112" class="line" id="l112">    112</a>     r = run([&quot;sfdisk&quot;, &quot;--no-reread&quot;, &quot;--no-tell-kernel&quot;, &quot;--append&quot;, win[&quot;disk&quot;]],
+<a href="#l113" class="line" id="l113">    113</a>             input=&quot;%d,%d,%s\n&quot; % (new_start, new_sectors, kind))
+<a href="#l114" class="line" id="l114">    114</a>     if r.returncode != 0:
+<a href="#l115" class="line" id="l115">    115</a>         raise Exception(&quot;Couldn&#39;t create the new partition:\n&quot; + r.stderr)
+<a href="#l116" class="line" id="l116">    116</a>     run([&quot;partx&quot;, &quot;-u&quot;, win[&quot;disk&quot;]])
+<a href="#l117" class="line" id="l117">    117</a>     run([&quot;udevadm&quot;, &quot;settle&quot;])
+<a href="#l118" class="line" id="l118">    118</a>     for _ in range(20):
+<a href="#l119" class="line" id="l119">    119</a>         new = [d[&quot;path&quot;] for d in lsblk() if d[&quot;path&quot;] not in before and d.get(&quot;type&quot;) == &quot;part&quot;]
+<a href="#l120" class="line" id="l120">    120</a>         if new:
+<a href="#l121" class="line" id="l121">    121</a>             return new[0]
+<a href="#l122" class="line" id="l122">    122</a>         time.sleep(0.5)
+<a href="#l123" class="line" id="l123">    123</a>     raise Exception(&quot;The new partition didn&#39;t show up&quot;)
+</pre>
+</div>
+</body>
+</html>

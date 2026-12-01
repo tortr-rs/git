@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>mkpkgs - system - the Chamesle handbook, init, live ISO and install helpers
+</title>
+<link rel="icon" type="image/png" href="../../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="system.git Atom Feed" href="../../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="system.git Atom Feed (tags)" href="../../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../../"><img src="../../logo.png" alt="" width="32" height="32" /></a></td><td><h1>system</h1><span class="desc">the Chamesle handbook, init, live ISO and install helpers
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/system">https://github.com/tortr-rs/system</a></td></tr><tr><td></td><td>
+<a href="../../log.html">Log</a> | <a href="../../files.html">Files</a> | <a href="../../refs.html">Refs</a> | <a href="../../file/README.md.html">README</a> | <a href="../../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> mkpkgs (7492B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> #!/bin/sh
+<a href="#l2" class="line" id="l2">      2</a> # mkpkgs ARCH OUT: Chamesle&#39;s own packages for one arch, signed with KEY, and the index of OUT.
+<a href="#l3" class="line" id="l3">      3</a> #   KEY=~/.chamesle-keys/chamesle-20261118.rsa MAG=~/src/mag/mag RIFLE=~/src/rifle/rifle mkpkgs x86_64 repo/x86_64
+<a href="#l4" class="line" id="l4">      4</a> # RIFLE is the rifle binary for this ARCH (x86_64, or i386 from ./build.sh 32 for x86). REL is the -rN of the base&#39;s version.
+<a href="#l5" class="line" id="l5">      5</a> # REACH is reach built on c.h for ARCH (./build.sh, or ./build.sh 32 for x86); it is static, the same for musl and glibc
+<a href="#l6" class="line" id="l6">      6</a> # WMREL makes slate too, with that -rN; DOCKAPPS is what desktop/slate/dockapps built for this arch, for chamesle-dockapps.
+<a href="#l7" class="line" id="l7">      7</a> # LIBC=glibc makes the packages of the glibc Chamesle instead, for repo/glibc. KEYRINGS is a directory with artix.gpg and
+<a href="#l8" class="line" id="l8">      8</a> # archlinux.gpg (from a root where mag installed artix-keyring and archlinux-keyring): the base gets them so its
+<a href="#l9" class="line" id="l9">      9</a> # chamesle-bootstrap can make a glibc system
+<a href="#l10" class="line" id="l10">     10</a> set -e
+<a href="#l11" class="line" id="l11">     11</a> here=$(cd &quot;$(dirname &quot;$0&quot;)/..&quot; &amp;&amp; pwd)
+<a href="#l12" class="line" id="l12">     12</a> [ $# = 2 ] &amp;&amp; [ -f &quot;$KEY&quot; ] &amp;&amp; [ -x &quot;$MAG&quot; ] || { echo &quot;usage: KEY=... MAG=... [RIFLE=...] mkpkgs ARCH OUT&quot; &gt;&amp;2; exit 2; }
+<a href="#l13" class="line" id="l13">     13</a> arch=$1 out=$2
+<a href="#l14" class="line" id="l14">     14</a> mkdir -p &quot;$out&quot;
+<a href="#l15" class="line" id="l15">     15</a> tmp=$(mktemp -d &quot;$out/.mkpkgs.XXXXXX&quot;)
+<a href="#l16" class="line" id="l16">     16</a> trap &#39;rm -rf &quot;$tmp&quot;&#39; EXIT
+<a href="#l17" class="line" id="l17">     17</a> mkapk() { &quot;$here/tools/mkapk&quot; -k &quot;$KEY&quot; -a &quot;$arch&quot; -o &quot;$out&quot; &quot;$@&quot;; }
+<a href="#l18" class="line" id="l18">     18</a> 
+<a href="#l19" class="line" id="l19">     19</a> mkdir -p &quot;$tmp/mag/usr/bin&quot;
+<a href="#l20" class="line" id="l20">     20</a> install -m755 &quot;$MAG&quot; &quot;$tmp/mag/usr/bin/mag&quot;
+<a href="#l21" class="line" id="l21">     21</a> mkapk -n mag -v &quot;$(&quot;$MAG&quot; --version | cut -d&#39; &#39; -f2)&quot; -d &quot;the package manager&quot; -s &quot;$here/pkg/mag&quot; -t /etc/init.d &quot;$tmp/mag&quot;
+<a href="#l22" class="line" id="l22">     22</a> 
+<a href="#l23" class="line" id="l23">     23</a> if [ -n &quot;$REACH&quot; ]; then
+<a href="#l24" class="line" id="l24">     24</a> 	mkdir -p &quot;$tmp/reach/usr/bin&quot;
+<a href="#l25" class="line" id="l25">     25</a> 	install -m755 &quot;$REACH&quot; &quot;$tmp/reach/usr/bin/reach&quot;
+<a href="#l26" class="line" id="l26">     26</a> 	[ &quot;$LIBC&quot; = glibc ] &amp;&amp; ssh=openssh || ssh=openssh-client-default
+<a href="#l27" class="line" id="l27">     27</a> 	mkapk -n reach -v 1 -d &quot;ssh by name on the local network&quot; -D &quot;$ssh&quot; &quot;$tmp/reach&quot;
+<a href="#l28" class="line" id="l28">     28</a> fi
+<a href="#l29" class="line" id="l29">     29</a> 
+<a href="#l30" class="line" id="l30">     30</a> # the files every base has: the tools, the handbook, what makes a glibc system
+<a href="#l31" class="line" id="l31">     31</a> common() {
+<a href="#l32" class="line" id="l32">     32</a> 	mkdir -p &quot;$1/etc/mag/keys&quot; &quot;$1/usr/bin&quot; &quot;$1/usr/share/doc/chamesle&quot; &quot;$1/usr/share/chamesle&quot;
+<a href="#l33" class="line" id="l33">     33</a> 	cp &quot;$here/keys/&quot;*.pub &quot;$1/etc/mag/keys/&quot;
+<a href="#l34" class="line" id="l34">     34</a> 	cp &quot;$here/pkg/chamesle-base/os-release&quot; &quot;$1/etc/&quot;
+<a href="#l35" class="line" id="l35">     35</a> 	for t in chamesle-bootstrap chamesle-disk chamesle-boot chamesle-install; do install -m755 &quot;$here/tools/$t&quot; &quot;$1/usr/bin/$t&quot;; done
+<a href="#l36" class="line" id="l36">     36</a> 	cp &quot;$here/handbook/handbook.md&quot; &quot;$1/usr/share/doc/chamesle/handbook.md&quot;
+<a href="#l37" class="line" id="l37">     37</a> 	cp &quot;$here/files/usr/share/chamesle/logo.txt&quot; &quot;$1/usr/share/chamesle/&quot;
+<a href="#l38" class="line" id="l38">     38</a> 	if [ -n &quot;$KEYRINGS&quot; ]; then
+<a href="#l39" class="line" id="l39">     39</a> 		mkdir -p &quot;$1/usr/share/chamesle/glibc/keys&quot;
+<a href="#l40" class="line" id="l40">     40</a> 		cp &quot;$here/pkg/chamesle-base-glibc/repos&quot; &quot;$1/usr/share/chamesle/glibc/repos&quot;
+<a href="#l41" class="line" id="l41">     41</a> 		cp &quot;$here/keys/&quot;*.pub &quot;$KEYRINGS/artix.gpg&quot; &quot;$KEYRINGS/archlinux.gpg&quot; &quot;$1/usr/share/chamesle/glibc/keys/&quot;
+<a href="#l42" class="line" id="l42">     42</a> 	fi
+<a href="#l43" class="line" id="l43">     43</a> }
+<a href="#l44" class="line" id="l44">     44</a> 
+<a href="#l45" class="line" id="l45">     45</a> if [ &quot;$LIBC&quot; = glibc ]; then
+<a href="#l46" class="line" id="l46">     46</a> 	[ -n &quot;$RIFLE&quot; ] &amp;&amp; [ -n &quot;$KEYRINGS&quot; ] || { echo &quot;mkpkgs: LIBC=glibc needs RIFLE and KEYRINGS&quot; &gt;&amp;2; exit 2; }
+<a href="#l47" class="line" id="l47">     47</a> 	r=$tmp/rifle
+<a href="#l48" class="line" id="l48">     48</a> 	mkdir -p &quot;$r/usr/bin&quot; &quot;$r/usr/lib/rifle/bin&quot; &quot;$r/etc/profile.d&quot;
+<a href="#l49" class="line" id="l49">     49</a> 	install -m755 &quot;$RIFLE&quot; &quot;$r/usr/bin/rifle&quot;
+<a href="#l50" class="line" id="l50">     50</a> 	for t in $(&quot;$RIFLE&quot; --list); do ln -s ../../../bin/rifle &quot;$r/usr/lib/rifle/bin/$t&quot;; done
+<a href="#l51" class="line" id="l51">     51</a> 	cp &quot;$here/pkg/chamesle-base-glibc/rifle.sh&quot; &quot;$r/etc/profile.d/&quot;
+<a href="#l52" class="line" id="l52">     52</a> 	mkapk -n rifle -v &quot;$(&quot;$RIFLE&quot; --version | head -n 1 | cut -d&#39; &#39; -f2)&quot; -d &quot;the coreutils, in one program&quot; &quot;$r&quot;
+<a href="#l53" class="line" id="l53">     53</a> 	# the 64-bit base rides on Artix (openrc, elogind, the service scripts); there is no Artix for i686, so the
+<a href="#l54" class="line" id="l54">     54</a> 	# 32-bit base takes its packages from Arch Linux 32 (systemd) and gets openrc from Chamesle&#39;s own repo (Gentoo
+<a href="#l55" class="line" id="l55">     55</a> 	# binpkg, see mkopenrc). base and mkinitcpio pull systemd on arch32, so the essentials are named by hand and
+<a href="#l56" class="line" id="l56">     56</a> 	# dracut makes the initramfs. the per-daemon openrc scripts arch32 lacks (dhcpcd) are baked into the base.
+<a href="#l57" class="line" id="l57">     57</a> 	if [ &quot;$arch&quot; = x86 ]; then
+<a href="#l58" class="line" id="l58">     58</a> 		gconf=chamesle-base-glibc32
+<a href="#l59" class="line" id="l59">     59</a> 		# no pacman: it hard-pulls systemd on arch32, and mag is the package manager and runs the alpm hooks itself.
+<a href="#l60" class="line" id="l60">     60</a> 		# the keyring packages pull pacman too, so the base bakes the arch32 and arch keyrings in (below) instead.
+<a href="#l61" class="line" id="l61">     61</a> 		gdeps=&quot;filesystem glibc bash coreutils util-linux shadow procps-ng iproute2 iputils findutils grep sed gawk tar gzip xz bzip2 file pciutils psmisc licenses dracut kmod opendoas dhcpcd nftables e2fsprogs dosfstools curl mag rifle openrc&quot;
+<a href="#l62" class="line" id="l62">     62</a> 	else
+<a href="#l63" class="line" id="l63">     63</a> 		gconf=chamesle-base-glibc
+<a href="#l64" class="line" id="l64">     64</a> 		gdeps=&quot;base openrc elogind-openrc mkinitcpio dhcpcd dhcpcd-openrc opendoas arch-install-scripts artix-keyring archlinux-keyring e2fsprogs dosfstools curl mag rifle&quot;
+<a href="#l65" class="line" id="l65">     65</a> 	fi
+<a href="#l66" class="line" id="l66">     66</a> 	b=$tmp/base
+<a href="#l67" class="line" id="l67">     67</a> 	common &quot;$b&quot;
+<a href="#l68" class="line" id="l68">     68</a> 	[ -d &quot;$here/pkg/$gconf/files&quot; ] &amp;&amp; cp -R &quot;$here/pkg/$gconf/files/.&quot; &quot;$b/&quot;
+<a href="#l69" class="line" id="l69">     69</a> 	# the secure defaults the musl base gets from its files overlay: the firewall and the umask (sysctl is below)
+<a href="#l70" class="line" id="l70">     70</a> 	mkdir -p &quot;$b/etc/profile.d&quot;
+<a href="#l71" class="line" id="l71">     71</a> 	cp &quot;$here/files/etc/nftables.nft&quot; &quot;$b/etc/&quot;
+<a href="#l72" class="line" id="l72">     72</a> 	cp &quot;$here/files/etc/profile.d/00-umask.sh&quot; &quot;$b/etc/profile.d/&quot;
+<a href="#l73" class="line" id="l73">     73</a> 	if [ &quot;$arch&quot; = x86 ]; then
+<a href="#l74" class="line" id="l74">     74</a> 		# the running system verifies arch32 packages with these, baked in since the keyring packages pull pacman
+<a href="#l75" class="line" id="l75">     75</a> 		mkdir -p &quot;$b/usr/share/pacman/keyrings&quot;
+<a href="#l76" class="line" id="l76">     76</a> 		cp &quot;$KEYRINGS/archlinux32.gpg&quot; &quot;$KEYRINGS/archlinux.gpg&quot; &quot;$b/usr/share/pacman/keyrings/&quot;
+<a href="#l77" class="line" id="l77">     77</a> 	fi
+<a href="#l78" class="line" id="l78">     78</a> 	cp &quot;$here/pkg/$gconf/repos&quot; &quot;$b/etc/mag/repos&quot;
+<a href="#l79" class="line" id="l79">     79</a> 	mkdir -p &quot;$b/usr/lib/chamesle&quot; &quot;$b/usr/share/libalpm/hooks&quot;
+<a href="#l80" class="line" id="l80">     80</a> 	install -m755 &quot;$here/pkg/chamesle-base-glibc/brand&quot; &quot;$b/usr/lib/chamesle/brand&quot;
+<a href="#l81" class="line" id="l81">     81</a> 	cp &quot;$here/pkg/chamesle-base-glibc/brand.hook&quot; &quot;$b/usr/share/libalpm/hooks/zz-chamesle-brand.hook&quot;
+<a href="#l82" class="line" id="l82">     82</a> 	cp &quot;$here/pkg/chamesle-base/os-release&quot; &quot;$b/usr/share/chamesle/os-release&quot;
+<a href="#l83" class="line" id="l83">     83</a> 	mkdir -p &quot;$b/etc/xdg/fastfetch&quot;
+<a href="#l84" class="line" id="l84">     84</a> 	cp &quot;$here/files/etc/xdg/fastfetch/config.jsonc&quot; &quot;$b/etc/xdg/fastfetch/&quot;
+<a href="#l85" class="line" id="l85">     85</a> 	mkdir -p &quot;$b/etc/sysctl.d&quot; &quot;$b/var/lib/pacman/local&quot;
+<a href="#l86" class="line" id="l86">     86</a> 	cp &quot;$here/files/etc/sysctl.d/10-chamesle.conf&quot; &quot;$b/etc/sysctl.d/&quot;
+<a href="#l87" class="line" id="l87">     87</a> 	echo 9 &gt; &quot;$b/var/lib/pacman/local/ALPM_DB_VERSION&quot;
+<a href="#l88" class="line" id="l88">     88</a> 	mkapk -n chamesle-base -v &quot;$(date +%Y%m%d)-r${REL:-0}&quot; -d &quot;the files in /etc and the tools of Chamesle, on glibc&quot; \
+<a href="#l89" class="line" id="l89">     89</a> 		-D &quot;$gdeps&quot; -s &quot;$here/pkg/chamesle-base-glibc&quot; &quot;$b&quot;
+<a href="#l90" class="line" id="l90">     90</a> 	&quot;$here/tools/mkrepo&quot; &quot;$out&quot; &quot;$KEY&quot;
+<a href="#l91" class="line" id="l91">     91</a> 	exit 0
+<a href="#l92" class="line" id="l92">     92</a> fi
+<a href="#l93" class="line" id="l93">     93</a> 
+<a href="#l94" class="line" id="l94">     94</a> mkdir -p &quot;$tmp/init&quot;
+<a href="#l95" class="line" id="l95">     95</a> mkapk -n chamesle-init -v 1 -d &quot;moves a base from before r20 over to OpenRC&quot; -s &quot;$here/pkg/chamesle-init&quot; &quot;$tmp/init&quot;
+<a href="#l96" class="line" id="l96">     96</a> 
+<a href="#l97" class="line" id="l97">     97</a> deps=&quot;alpine-baselayout busybox busybox-binsh busybox-suid doas mksh agetty bash mount umount findmnt util-linux-misc chamesle-init openrc busybox-openrc eudev eudev-openrc udev-init-scripts udev-init-scripts-openrc dhcpcd-openrc kmod dhcpcd nftables nftables-openrc e2fsprogs dosfstools curl mag&quot;
+<a href="#l98" class="line" id="l98">     98</a> if [ -n &quot;$RIFLE&quot; ]; then
+<a href="#l99" class="line" id="l99">     99</a> 	mkdir -p &quot;$tmp/rifle/usr/bin&quot;
+<a href="#l100" class="line" id="l100">    100</a> 	install -m755 &quot;$RIFLE&quot; &quot;$tmp/rifle/usr/bin/rifle&quot;
+<a href="#l101" class="line" id="l101">    101</a> 	for t in $(&quot;$RIFLE&quot; --list); do ln -s rifle &quot;$tmp/rifle/usr/bin/$t&quot;; done
+<a href="#l102" class="line" id="l102">    102</a> 	mkapk -n rifle -v &quot;$(&quot;$RIFLE&quot; --version | head -n 1 | cut -d&#39; &#39; -f2)&quot; -d &quot;the coreutils, in one program&quot; &quot;$tmp/rifle&quot;
+<a href="#l103" class="line" id="l103">    103</a> 	deps=&quot;$deps rifle&quot;
+<a href="#l104" class="line" id="l104">    104</a> fi
+<a href="#l105" class="line" id="l105">    105</a> 
+<a href="#l106" class="line" id="l106">    106</a> b=$tmp/base
+<a href="#l107" class="line" id="l107">    107</a> cp -R &quot;$here/files&quot; &quot;$b&quot;
+<a href="#l108" class="line" id="l108">    108</a> rm -f &quot;$b/etc/hosts&quot; &quot;$b/etc/services&quot;
+<a href="#l109" class="line" id="l109">    109</a> common &quot;$b&quot;
+<a href="#l110" class="line" id="l110">    110</a> mkdir -p &quot;$b/etc/apk&quot;
+<a href="#l111" class="line" id="l111">    111</a> ln -s ../mag/keys &quot;$b/etc/apk/keys&quot;
+<a href="#l112" class="line" id="l112">    112</a> cp &quot;$here/pkg/chamesle-base/repos&quot; &quot;$b/etc/mag/repos&quot;
+<a href="#l113" class="line" id="l113">    113</a> cp &quot;$here/pkg/chamesle-base/issue&quot; &quot;$b/etc/&quot;
+<a href="#l114" class="line" id="l114">    114</a> mkapk -n chamesle-base -v &quot;$(date +%Y%m%d)-r${REL:-0}&quot; -d &quot;the files in /etc and the tools of Chamesle&quot; \
+<a href="#l115" class="line" id="l115">    115</a> 	-D &quot;$deps&quot; -s &quot;$here/pkg/chamesle-base&quot; &quot;$b&quot;
+<a href="#l116" class="line" id="l116">    116</a> 
+<a href="#l117" class="line" id="l117">    117</a> if [ -n &quot;$WMREL&quot; ]; then
+<a href="#l118" class="line" id="l118">    118</a> 	d=$tmp/slate
+<a href="#l119" class="line" id="l119">    119</a> 	DESTDIR=$d &quot;$here/desktop/slate/install&quot; /usr
+<a href="#l120" class="line" id="l120">    120</a> 	cp -Rp &quot;$here/desktop/slate/chamesle/.&quot; &quot;$d/&quot;
+<a href="#l121" class="line" id="l121">    121</a> 	mkapk -n slate -v &quot;$(date +%Y%m%d)-r$WMREL&quot; -d &quot;Window Maker with the dock apps and the NeXT look&quot; \
+<a href="#l122" class="line" id="l122">    122</a> 		-D &quot;windowmaker st xfe xsetroot xmessage xdm tint2 dunst xscreensaver arandr pavucontrol font-urw-base35 font-misc-misc${DOCKAPPS:+ chamesle-dockapps}&quot; &quot;$d&quot;
+<a href="#l123" class="line" id="l123">    123</a> fi
+<a href="#l124" class="line" id="l124">    124</a> if [ -n &quot;$WMREL&quot; ] &amp;&amp; [ -n &quot;$DOCKAPPS&quot; ]; then
+<a href="#l125" class="line" id="l125">    125</a> 	mkapk -n chamesle-dockapps -v &quot;$(date +%Y%m%d)-r$WMREL&quot; -d &quot;wmclock, wmcpuload, wmmemload, wmnet, wmix, wmbattery and wmsystemtray&quot; \
+<a href="#l126" class="line" id="l126">    126</a> 		-D &quot;libx11 libxext libxpm alsa-lib upower&quot; &quot;$DOCKAPPS&quot;
+<a href="#l127" class="line" id="l127">    127</a> fi
+<a href="#l128" class="line" id="l128">    128</a> &quot;$here/tools/mkrepo&quot; &quot;$out&quot; &quot;$KEY&quot;
+</pre>
+</div>
+</body>
+</html>

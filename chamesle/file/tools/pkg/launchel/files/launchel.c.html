@@ -1,0 +1,706 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>launchel.c - chamesle - Chamesle Linux: a Void-based desktop for people switching from Windows. Latest: 0.7 &quot;Be Kool&quot;
+</title>
+<link rel="icon" type="image/png" href="../../../../../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="chamesle.git Atom Feed" href="../../../../../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="chamesle.git Atom Feed (tags)" href="../../../../../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../../../../../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../../../../../"><img src="../../../../../logo.png" alt="" width="32" height="32" /></a></td><td><h1>chamesle</h1><span class="desc">Chamesle Linux: a Void-based desktop for people switching from Windows. Latest: 0.7 &quot;Be Kool&quot;
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/chamesle">https://github.com/tortr-rs/chamesle</a></td></tr><tr><td></td><td>
+<a href="../../../../../log.html">Log</a> | <a href="../../../../../files.html">Files</a> | <a href="../../../../../refs.html">Refs</a> | <a href="../../../../../file/README.md.html">README</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> launchel.c (17100B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> /* launchel - one line to type what you want to run, like window maker&#39;s */
+<a href="#l2" class="line" id="l2">      2</a> #include &lt;ctype.h&gt;
+<a href="#l3" class="line" id="l3">      3</a> #include &lt;dirent.h&gt;
+<a href="#l4" class="line" id="l4">      4</a> #include &lt;locale.h&gt;
+<a href="#l5" class="line" id="l5">      5</a> #include &lt;stdio.h&gt;
+<a href="#l6" class="line" id="l6">      6</a> #include &lt;stdlib.h&gt;
+<a href="#l7" class="line" id="l7">      7</a> #include &lt;string.h&gt;
+<a href="#l8" class="line" id="l8">      8</a> #include &lt;strings.h&gt;
+<a href="#l9" class="line" id="l9">      9</a> #include &lt;time.h&gt;
+<a href="#l10" class="line" id="l10">     10</a> #include &lt;unistd.h&gt;
+<a href="#l11" class="line" id="l11">     11</a> #include &lt;sys/stat.h&gt;
+<a href="#l12" class="line" id="l12">     12</a> #include &lt;sys/wait.h&gt;
+<a href="#l13" class="line" id="l13">     13</a> #include &lt;X11/Xlib.h&gt;
+<a href="#l14" class="line" id="l14">     14</a> #include &lt;X11/Xutil.h&gt;
+<a href="#l15" class="line" id="l15">     15</a> #include &lt;X11/keysym.h&gt;
+<a href="#l16" class="line" id="l16">     16</a> #include &lt;X11/Xft/Xft.h&gt;
+<a href="#l17" class="line" id="l17">     17</a> 
+<a href="#l18" class="line" id="l18">     18</a> #define LENGTH(X)       (sizeof(X) / sizeof(X)[0])
+<a href="#l19" class="line" id="l19">     19</a> #define MIN(A, B)       ((A) &lt; (B) ? (A) : (B))
+<a href="#l20" class="line" id="l20">     20</a> #define MAX(A, B)       ((A) &gt; (B) ? (A) : (B))
+<a href="#l21" class="line" id="l21">     21</a> #define MAXITEMS        8192
+<a href="#l22" class="line" id="l22">     22</a> 
+<a href="#l23" class="line" id="l23">     23</a> typedef struct {
+<a href="#l24" class="line" id="l24">     24</a> 	char *name;	/* what you see and type */
+<a href="#l25" class="line" id="l25">     25</a> 	char *cmd;	/* what runs */
+<a href="#l26" class="line" id="l26">     26</a> 	int used;	/* how often, from the history */
+<a href="#l27" class="line" id="l27">     27</a> 	int app;	/* from a .desktop file */
+<a href="#l28" class="line" id="l28">     28</a> } Item;
+<a href="#l29" class="line" id="l29">     29</a> 
+<a href="#l30" class="line" id="l30">     30</a> /* settings, from ~/.config/launchel/config */
+<a href="#l31" class="line" id="l31">     31</a> static char fontname[256] = &quot;VGA&quot;, fgname[32] = &quot;grey&quot;, bgname[32] = &quot;black&quot;, selname[32] = &quot;grey&quot;;
+<a href="#l32" class="line" id="l32">     32</a> static char terminal[256] = &quot;ttywm-term&quot;, place[16] = &quot;bottom&quot;;
+<a href="#l33" class="line" id="l33">     33</a> static int fontsize;
+<a href="#l34" class="line" id="l34">     34</a> 
+<a href="#l35" class="line" id="l35">     35</a> static const char defaultconfig[] =
+<a href="#l36" class="line" id="l36">     36</a> &quot;# launchel settings\n&quot;
+<a href="#l37" class="line" id="l37">     37</a> &quot;\n&quot;
+<a href="#l38" class="line" id="l38">     38</a> &quot;font = VGA\n&quot;
+<a href="#l39" class="line" id="l39">     39</a> &quot;# nothing means ttywm&#39;s size, or 16\n&quot;
+<a href="#l40" class="line" id="l40">     40</a> &quot;font size =\n&quot;
+<a href="#l41" class="line" id="l41">     41</a> &quot;# top or bottom of the screen\n&quot;
+<a href="#l42" class="line" id="l42">     42</a> &quot;place = bottom\n&quot;
+<a href="#l43" class="line" id="l43">     43</a> &quot;# what runs programs that want a terminal, and anything you start with !\n&quot;
+<a href="#l44" class="line" id="l44">     44</a> &quot;terminal = ttywm-term\n&quot;
+<a href="#l45" class="line" id="l45">     45</a> &quot;\n&quot;
+<a href="#l46" class="line" id="l46">     46</a> &quot;# colours: black blue green cyan red magenta brown grey\n&quot;
+<a href="#l47" class="line" id="l47">     47</a> &quot;#          dark grey, light blue, light green, light cyan, light red, pink, yellow, white\n&quot;
+<a href="#l48" class="line" id="l48">     48</a> &quot;#          or #rrggbb\n&quot;
+<a href="#l49" class="line" id="l49">     49</a> &quot;text colour = grey\n&quot;
+<a href="#l50" class="line" id="l50">     50</a> &quot;background colour = black\n&quot;
+<a href="#l51" class="line" id="l51">     51</a> &quot;highlight colour = grey\n&quot;
+<a href="#l52" class="line" id="l52">     52</a> &quot;\n&quot;
+<a href="#l53" class="line" id="l53">     53</a> &quot;# type and press enter. tab and the arrows pick another match,\n&quot;
+<a href="#l54" class="line" id="l54">     54</a> &quot;# shift+enter runs exactly what you typed, !htop runs htop in a terminal, escape goes away\n&quot;;
+<a href="#l55" class="line" id="l55">     55</a> 
+<a href="#l56" class="line" id="l56">     56</a> static Display *dpy;
+<a href="#l57" class="line" id="l57">     57</a> static Window win, root;
+<a href="#l58" class="line" id="l58">     58</a> static int scr, sw, sh, cw, ch, ascent;
+<a href="#l59" class="line" id="l59">     59</a> static XftFont *font;
+<a href="#l60" class="line" id="l60">     60</a> static XftDraw *draw;
+<a href="#l61" class="line" id="l61">     61</a> static XftColor fg, bg, hl;
+<a href="#l62" class="line" id="l62">     62</a> static Pixmap buf;
+<a href="#l63" class="line" id="l63">     63</a> static GC gc;
+<a href="#l64" class="line" id="l64">     64</a> static XIC xic;
+<a href="#l65" class="line" id="l65">     65</a> 
+<a href="#l66" class="line" id="l66">     66</a> static Item items[MAXITEMS];
+<a href="#l67" class="line" id="l67">     67</a> static int nitems;
+<a href="#l68" class="line" id="l68">     68</a> static Item *match[MAXITEMS];
+<a href="#l69" class="line" id="l69">     69</a> static int nmatch, cur, first;	/* first: the leftmost match shown */
+<a href="#l70" class="line" id="l70">     70</a> static char text[1024];
+<a href="#l71" class="line" id="l71">     71</a> static size_t len;
+<a href="#l72" class="line" id="l72">     72</a> static char histpath[1100];
+<a href="#l73" class="line" id="l73">     73</a> 
+<a href="#l74" class="line" id="l74">     74</a> /* ---- small things ---- */
+<a href="#l75" class="line" id="l75">     75</a> 
+<a href="#l76" class="line" id="l76">     76</a> static void
+<a href="#l77" class="line" id="l77">     77</a> die(const char *msg)
+<a href="#l78" class="line" id="l78">     78</a> {
+<a href="#l79" class="line" id="l79">     79</a> 	fprintf(stderr, &quot;launchel: %s\n&quot;, msg);
+<a href="#l80" class="line" id="l80">     80</a> 	exit(1);
+<a href="#l81" class="line" id="l81">     81</a> }
+<a href="#l82" class="line" id="l82">     82</a> 
+<a href="#l83" class="line" id="l83">     83</a> static char *
+<a href="#l84" class="line" id="l84">     84</a> trim(char *s)
+<a href="#l85" class="line" id="l85">     85</a> {
+<a href="#l86" class="line" id="l86">     86</a> 	char *e;
+<a href="#l87" class="line" id="l87">     87</a> 
+<a href="#l88" class="line" id="l88">     88</a> 	while (isspace((unsigned char)*s))
+<a href="#l89" class="line" id="l89">     89</a> 		s++;
+<a href="#l90" class="line" id="l90">     90</a> 	for (e = s + strlen(s); e &gt; s &amp;&amp; isspace((unsigned char)e[-1]); e--);
+<a href="#l91" class="line" id="l91">     91</a> 	*e = &#39;\0&#39;;
+<a href="#l92" class="line" id="l92">     92</a> 	return s;
+<a href="#l93" class="line" id="l93">     93</a> }
+<a href="#l94" class="line" id="l94">     94</a> 
+<a href="#l95" class="line" id="l95">     95</a> static void
+<a href="#l96" class="line" id="l96">     96</a> squash(char *dst, const char *src, size_t n)
+<a href="#l97" class="line" id="l97">     97</a> {
+<a href="#l98" class="line" id="l98">     98</a> 	size_t i = 0;
+<a href="#l99" class="line" id="l99">     99</a> 
+<a href="#l100" class="line" id="l100">    100</a> 	for (; *src &amp;&amp; i &lt; n - 1; src++)
+<a href="#l101" class="line" id="l101">    101</a> 		if (!isspace((unsigned char)*src))
+<a href="#l102" class="line" id="l102">    102</a> 			dst[i++] = tolower((unsigned char)*src);
+<a href="#l103" class="line" id="l103">    103</a> 	dst[i] = &#39;\0&#39;;
+<a href="#l104" class="line" id="l104">    104</a> }
+<a href="#l105" class="line" id="l105">    105</a> 
+<a href="#l106" class="line" id="l106">    106</a> static const char *
+<a href="#l107" class="line" id="l107">    107</a> colourhex(const char *name)
+<a href="#l108" class="line" id="l108">    108</a> {
+<a href="#l109" class="line" id="l109">    109</a> 	static const char *vga[][2] = {
+<a href="#l110" class="line" id="l110">    110</a> 		{ &quot;black&quot;, &quot;#000000&quot; }, { &quot;blue&quot;, &quot;#0000aa&quot; }, { &quot;green&quot;, &quot;#00aa00&quot; }, { &quot;cyan&quot;, &quot;#00aaaa&quot; },
+<a href="#l111" class="line" id="l111">    111</a> 		{ &quot;red&quot;, &quot;#aa0000&quot; }, { &quot;magenta&quot;, &quot;#aa00aa&quot; }, { &quot;brown&quot;, &quot;#aa5500&quot; }, { &quot;grey&quot;, &quot;#aaaaaa&quot; },
+<a href="#l112" class="line" id="l112">    112</a> 		{ &quot;gray&quot;, &quot;#aaaaaa&quot; }, { &quot;darkgrey&quot;, &quot;#555555&quot; }, { &quot;darkgray&quot;, &quot;#555555&quot; },
+<a href="#l113" class="line" id="l113">    113</a> 		{ &quot;lightblue&quot;, &quot;#5555ff&quot; }, { &quot;lightgreen&quot;, &quot;#55ff55&quot; }, { &quot;lightcyan&quot;, &quot;#55ffff&quot; },
+<a href="#l114" class="line" id="l114">    114</a> 		{ &quot;lightred&quot;, &quot;#ff5555&quot; }, { &quot;pink&quot;, &quot;#ff55ff&quot; }, { &quot;yellow&quot;, &quot;#ffff55&quot; }, { &quot;white&quot;, &quot;#ffffff&quot; },
+<a href="#l115" class="line" id="l115">    115</a> 	};
+<a href="#l116" class="line" id="l116">    116</a> 	char s[32];
+<a href="#l117" class="line" id="l117">    117</a> 	unsigned int i;
+<a href="#l118" class="line" id="l118">    118</a> 
+<a href="#l119" class="line" id="l119">    119</a> 	squash(s, name, sizeof s);
+<a href="#l120" class="line" id="l120">    120</a> 	for (i = 0; i &lt; LENGTH(vga); i++)
+<a href="#l121" class="line" id="l121">    121</a> 		if (!strcmp(s, vga[i][0]))
+<a href="#l122" class="line" id="l122">    122</a> 			return vga[i][1];
+<a href="#l123" class="line" id="l123">    123</a> 	return name[0] == &#39;#&#39; ? name : &quot;#aaaaaa&quot;;
+<a href="#l124" class="line" id="l124">    124</a> }
+<a href="#l125" class="line" id="l125">    125</a> 
+<a href="#l126" class="line" id="l126">    126</a> static void
+<a href="#l127" class="line" id="l127">    127</a> colour(const char *name, XftColor *c)
+<a href="#l128" class="line" id="l128">    128</a> {
+<a href="#l129" class="line" id="l129">    129</a> 	if (!XftColorAllocName(dpy, DefaultVisual(dpy, scr), DefaultColormap(dpy, scr), colourhex(name), c))
+<a href="#l130" class="line" id="l130">    130</a> 		XftColorAllocName(dpy, DefaultVisual(dpy, scr), DefaultColormap(dpy, scr), &quot;#aaaaaa&quot;, c);
+<a href="#l131" class="line" id="l131">    131</a> }
+<a href="#l132" class="line" id="l132">    132</a> 
+<a href="#l133" class="line" id="l133">    133</a> static int
+<a href="#l134" class="line" id="l134">    134</a> textw(const char *s)
+<a href="#l135" class="line" id="l135">    135</a> {
+<a href="#l136" class="line" id="l136">    136</a> 	XGlyphInfo gi;
+<a href="#l137" class="line" id="l137">    137</a> 
+<a href="#l138" class="line" id="l138">    138</a> 	XftTextExtentsUtf8(dpy, font, (const FcChar8 *)s, strlen(s), &amp;gi);
+<a href="#l139" class="line" id="l139">    139</a> 	return gi.xOff;
+<a href="#l140" class="line" id="l140">    140</a> }
+<a href="#l141" class="line" id="l141">    141</a> 
+<a href="#l142" class="line" id="l142">    142</a> /* ---- settings ---- */
+<a href="#l143" class="line" id="l143">    143</a> 
+<a href="#l144" class="line" id="l144">    144</a> static void
+<a href="#l145" class="line" id="l145">    145</a> loadconfig(const char *path)
+<a href="#l146" class="line" id="l146">    146</a> {
+<a href="#l147" class="line" id="l147">    147</a> 	char line[1024], key[64], *name, *value, *eq;
+<a href="#l148" class="line" id="l148">    148</a> 	struct stat st;
+<a href="#l149" class="line" id="l149">    149</a> 	FILE *f;
+<a href="#l150" class="line" id="l150">    150</a> 
+<a href="#l151" class="line" id="l151">    151</a> 	if (stat(path, &amp;st) &lt; 0 &amp;&amp; (f = fopen(path, &quot;w&quot;))) {
+<a href="#l152" class="line" id="l152">    152</a> 		fputs(defaultconfig, f);
+<a href="#l153" class="line" id="l153">    153</a> 		fclose(f);
+<a href="#l154" class="line" id="l154">    154</a> 	}
+<a href="#l155" class="line" id="l155">    155</a> 	if (!(f = fopen(path, &quot;r&quot;)))
+<a href="#l156" class="line" id="l156">    156</a> 		return;
+<a href="#l157" class="line" id="l157">    157</a> 	while (fgets(line, sizeof line, f)) {
+<a href="#l158" class="line" id="l158">    158</a> 		if (*trim(line) == &#39;#&#39; || !(eq = strchr(line, &#39;=&#39;)))
+<a href="#l159" class="line" id="l159">    159</a> 			continue;
+<a href="#l160" class="line" id="l160">    160</a> 		*eq = &#39;\0&#39;;
+<a href="#l161" class="line" id="l161">    161</a> 		name = trim(line);
+<a href="#l162" class="line" id="l162">    162</a> 		value = trim(eq + 1);
+<a href="#l163" class="line" id="l163">    163</a> 		squash(key, name, sizeof key);
+<a href="#l164" class="line" id="l164">    164</a> 		if (!strcmp(key, &quot;font&quot;))
+<a href="#l165" class="line" id="l165">    165</a> 			snprintf(fontname, sizeof fontname, &quot;%s&quot;, *value ? value : &quot;VGA&quot;);
+<a href="#l166" class="line" id="l166">    166</a> 		else if (!strcmp(key, &quot;fontsize&quot;))
+<a href="#l167" class="line" id="l167">    167</a> 			fontsize = atoi(value);
+<a href="#l168" class="line" id="l168">    168</a> 		else if (!strcmp(key, &quot;place&quot;))
+<a href="#l169" class="line" id="l169">    169</a> 			squash(place, value, sizeof place);
+<a href="#l170" class="line" id="l170">    170</a> 		else if (!strcmp(key, &quot;terminal&quot;))
+<a href="#l171" class="line" id="l171">    171</a> 			snprintf(terminal, sizeof terminal, &quot;%s&quot;, *value ? value : &quot;ttywm-term&quot;);
+<a href="#l172" class="line" id="l172">    172</a> 		else if (!strcmp(key, &quot;textcolour&quot;) || !strcmp(key, &quot;textcolor&quot;))
+<a href="#l173" class="line" id="l173">    173</a> 			snprintf(fgname, sizeof fgname, &quot;%s&quot;, value);
+<a href="#l174" class="line" id="l174">    174</a> 		else if (!strcmp(key, &quot;backgroundcolour&quot;) || !strcmp(key, &quot;backgroundcolor&quot;))
+<a href="#l175" class="line" id="l175">    175</a> 			snprintf(bgname, sizeof bgname, &quot;%s&quot;, value);
+<a href="#l176" class="line" id="l176">    176</a> 		else if (!strcmp(key, &quot;highlightcolour&quot;) || !strcmp(key, &quot;highlightcolor&quot;))
+<a href="#l177" class="line" id="l177">    177</a> 			snprintf(selname, sizeof selname, &quot;%s&quot;, value);
+<a href="#l178" class="line" id="l178">    178</a> 		else
+<a href="#l179" class="line" id="l179">    179</a> 			fprintf(stderr, &quot;launchel: %s: don&#39;t know &#39;%s&#39;\n&quot;, path, name);
+<a href="#l180" class="line" id="l180">    180</a> 	}
+<a href="#l181" class="line" id="l181">    181</a> 	fclose(f);
+<a href="#l182" class="line" id="l182">    182</a> }
+<a href="#l183" class="line" id="l183">    183</a> 
+<a href="#l184" class="line" id="l184">    184</a> /* ---- what there is to run ---- */
+<a href="#l185" class="line" id="l185">    185</a> 
+<a href="#l186" class="line" id="l186">    186</a> static Item *
+<a href="#l187" class="line" id="l187">    187</a> find(const char *name)
+<a href="#l188" class="line" id="l188">    188</a> {
+<a href="#l189" class="line" id="l189">    189</a> 	int i;
+<a href="#l190" class="line" id="l190">    190</a> 
+<a href="#l191" class="line" id="l191">    191</a> 	for (i = 0; i &lt; nitems; i++)
+<a href="#l192" class="line" id="l192">    192</a> 		if (!strcmp(items[i].name, name))
+<a href="#l193" class="line" id="l193">    193</a> 			return &amp;items[i];
+<a href="#l194" class="line" id="l194">    194</a> 	return NULL;
+<a href="#l195" class="line" id="l195">    195</a> }
+<a href="#l196" class="line" id="l196">    196</a> 
+<a href="#l197" class="line" id="l197">    197</a> static void
+<a href="#l198" class="line" id="l198">    198</a> add(const char *name, const char *cmd, int app)
+<a href="#l199" class="line" id="l199">    199</a> {
+<a href="#l200" class="line" id="l200">    200</a> 	Item *it;
+<a href="#l201" class="line" id="l201">    201</a> 
+<a href="#l202" class="line" id="l202">    202</a> 	if (nitems == MAXITEMS || !*name || ((it = find(name)) &amp;&amp; (it-&gt;app || !app)))
+<a href="#l203" class="line" id="l203">    203</a> 		return;
+<a href="#l204" class="line" id="l204">    204</a> 	if (it) {
+<a href="#l205" class="line" id="l205">    205</a> 		/* an app by the same name as a program: the app wins, it knows its arguments */
+<a href="#l206" class="line" id="l206">    206</a> 		free(it-&gt;cmd);
+<a href="#l207" class="line" id="l207">    207</a> 		it-&gt;cmd = strdup(cmd);
+<a href="#l208" class="line" id="l208">    208</a> 		it-&gt;app = app;
+<a href="#l209" class="line" id="l209">    209</a> 		return;
+<a href="#l210" class="line" id="l210">    210</a> 	}
+<a href="#l211" class="line" id="l211">    211</a> 	items[nitems].name = strdup(name);
+<a href="#l212" class="line" id="l212">    212</a> 	items[nitems].cmd = strdup(cmd);
+<a href="#l213" class="line" id="l213">    213</a> 	items[nitems].app = app;
+<a href="#l214" class="line" id="l214">    214</a> 	items[nitems++].used = 0;
+<a href="#l215" class="line" id="l215">    215</a> }
+<a href="#l216" class="line" id="l216">    216</a> 
+<a href="#l217" class="line" id="l217">    217</a> /* Exec= without the %f and %u bits */
+<a href="#l218" class="line" id="l218">    218</a> static void
+<a href="#l219" class="line" id="l219">    219</a> cleanexec(char *dst, const char *src, size_t n)
+<a href="#l220" class="line" id="l220">    220</a> {
+<a href="#l221" class="line" id="l221">    221</a> 	size_t i = 0;
+<a href="#l222" class="line" id="l222">    222</a> 
+<a href="#l223" class="line" id="l223">    223</a> 	for (; *src &amp;&amp; i &lt; n - 1; src++) {
+<a href="#l224" class="line" id="l224">    224</a> 		if (*src == &#39;%&#39; &amp;&amp; src[1]) {
+<a href="#l225" class="line" id="l225">    225</a> 			src++;
+<a href="#l226" class="line" id="l226">    226</a> 			if (*src == &#39;%&#39;)
+<a href="#l227" class="line" id="l227">    227</a> 				dst[i++] = &#39;%&#39;;
+<a href="#l228" class="line" id="l228">    228</a> 			continue;
+<a href="#l229" class="line" id="l229">    229</a> 		}
+<a href="#l230" class="line" id="l230">    230</a> 		dst[i++] = *src;
+<a href="#l231" class="line" id="l231">    231</a> 	}
+<a href="#l232" class="line" id="l232">    232</a> 	while (i &gt; 0 &amp;&amp; dst[i - 1] == &#39; &#39;)
+<a href="#l233" class="line" id="l233">    233</a> 		i--;
+<a href="#l234" class="line" id="l234">    234</a> 	dst[i] = &#39;\0&#39;;
+<a href="#l235" class="line" id="l235">    235</a> }
+<a href="#l236" class="line" id="l236">    236</a> 
+<a href="#l237" class="line" id="l237">    237</a> static void
+<a href="#l238" class="line" id="l238">    238</a> readdesktop(const char *path)
+<a href="#l239" class="line" id="l239">    239</a> {
+<a href="#l240" class="line" id="l240">    240</a> 	char line[2048], name[256] = &quot;&quot;, exec[1024] = &quot;&quot;, cmd[1400], *v;
+<a href="#l241" class="line" id="l241">    241</a> 	int inentry = 0, hidden = 0, term = 0;
+<a href="#l242" class="line" id="l242">    242</a> 	FILE *f;
+<a href="#l243" class="line" id="l243">    243</a> 
+<a href="#l244" class="line" id="l244">    244</a> 	if (!(f = fopen(path, &quot;r&quot;)))
+<a href="#l245" class="line" id="l245">    245</a> 		return;
+<a href="#l246" class="line" id="l246">    246</a> 	while (fgets(line, sizeof line, f)) {
+<a href="#l247" class="line" id="l247">    247</a> 		trim(line);
+<a href="#l248" class="line" id="l248">    248</a> 		if (line[0] == &#39;[&#39;) {
+<a href="#l249" class="line" id="l249">    249</a> 			inentry = !strcmp(line, &quot;[Desktop Entry]&quot;);
+<a href="#l250" class="line" id="l250">    250</a> 			continue;
+<a href="#l251" class="line" id="l251">    251</a> 		}
+<a href="#l252" class="line" id="l252">    252</a> 		if (!inentry || !(v = strchr(line, &#39;=&#39;)))
+<a href="#l253" class="line" id="l253">    253</a> 			continue;
+<a href="#l254" class="line" id="l254">    254</a> 		*v++ = &#39;\0&#39;;
+<a href="#l255" class="line" id="l255">    255</a> 		if (!strcmp(line, &quot;Name&quot;) &amp;&amp; !*name)
+<a href="#l256" class="line" id="l256">    256</a> 			snprintf(name, sizeof name, &quot;%s&quot;, v);
+<a href="#l257" class="line" id="l257">    257</a> 		else if (!strcmp(line, &quot;Exec&quot;))
+<a href="#l258" class="line" id="l258">    258</a> 			cleanexec(exec, v, sizeof exec);
+<a href="#l259" class="line" id="l259">    259</a> 		else if ((!strcmp(line, &quot;NoDisplay&quot;) || !strcmp(line, &quot;Hidden&quot;)) &amp;&amp; !strcmp(v, &quot;true&quot;))
+<a href="#l260" class="line" id="l260">    260</a> 			hidden = 1;
+<a href="#l261" class="line" id="l261">    261</a> 		else if (!strcmp(line, &quot;Terminal&quot;) &amp;&amp; !strcmp(v, &quot;true&quot;))
+<a href="#l262" class="line" id="l262">    262</a> 			term = 1;
+<a href="#l263" class="line" id="l263">    263</a> 		else if (!strcmp(line, &quot;Type&quot;) &amp;&amp; strcmp(v, &quot;Application&quot;))
+<a href="#l264" class="line" id="l264">    264</a> 			hidden = 1;
+<a href="#l265" class="line" id="l265">    265</a> 	}
+<a href="#l266" class="line" id="l266">    266</a> 	fclose(f);
+<a href="#l267" class="line" id="l267">    267</a> 	if (hidden || !*name || !*exec)
+<a href="#l268" class="line" id="l268">    268</a> 		return;
+<a href="#l269" class="line" id="l269">    269</a> 	if (term)
+<a href="#l270" class="line" id="l270">    270</a> 		snprintf(cmd, sizeof cmd, &quot;%s -e %s&quot;, terminal, exec);
+<a href="#l271" class="line" id="l271">    271</a> 	else
+<a href="#l272" class="line" id="l272">    272</a> 		snprintf(cmd, sizeof cmd, &quot;%s&quot;, exec);
+<a href="#l273" class="line" id="l273">    273</a> 	add(name, cmd, 1);
+<a href="#l274" class="line" id="l274">    274</a> }
+<a href="#l275" class="line" id="l275">    275</a> 
+<a href="#l276" class="line" id="l276">    276</a> static void
+<a href="#l277" class="line" id="l277">    277</a> readapps(const char *dir)
+<a href="#l278" class="line" id="l278">    278</a> {
+<a href="#l279" class="line" id="l279">    279</a> 	char path[2048];
+<a href="#l280" class="line" id="l280">    280</a> 	struct dirent *d;
+<a href="#l281" class="line" id="l281">    281</a> 	DIR *dp;
+<a href="#l282" class="line" id="l282">    282</a> 	size_t n;
+<a href="#l283" class="line" id="l283">    283</a> 
+<a href="#l284" class="line" id="l284">    284</a> 	if (!(dp = opendir(dir)))
+<a href="#l285" class="line" id="l285">    285</a> 		return;
+<a href="#l286" class="line" id="l286">    286</a> 	while ((d = readdir(dp))) {
+<a href="#l287" class="line" id="l287">    287</a> 		n = strlen(d-&gt;d_name);
+<a href="#l288" class="line" id="l288">    288</a> 		if (n &gt; 8 &amp;&amp; !strcmp(d-&gt;d_name + n - 8, &quot;.desktop&quot;)) {
+<a href="#l289" class="line" id="l289">    289</a> 			snprintf(path, sizeof path, &quot;%s/%s&quot;, dir, d-&gt;d_name);
+<a href="#l290" class="line" id="l290">    290</a> 			readdesktop(path);
+<a href="#l291" class="line" id="l291">    291</a> 		}
+<a href="#l292" class="line" id="l292">    292</a> 	}
+<a href="#l293" class="line" id="l293">    293</a> 	closedir(dp);
+<a href="#l294" class="line" id="l294">    294</a> }
+<a href="#l295" class="line" id="l295">    295</a> 
+<a href="#l296" class="line" id="l296">    296</a> static void
+<a href="#l297" class="line" id="l297">    297</a> readpath(void)
+<a href="#l298" class="line" id="l298">    298</a> {
+<a href="#l299" class="line" id="l299">    299</a> 	char *path = getenv(&quot;PATH&quot;), *p, *dir, file[4096];
+<a href="#l300" class="line" id="l300">    300</a> 	struct dirent *d;
+<a href="#l301" class="line" id="l301">    301</a> 	struct stat st;
+<a href="#l302" class="line" id="l302">    302</a> 	DIR *dp;
+<a href="#l303" class="line" id="l303">    303</a> 
+<a href="#l304" class="line" id="l304">    304</a> 	if (!path)
+<a href="#l305" class="line" id="l305">    305</a> 		return;
+<a href="#l306" class="line" id="l306">    306</a> 	p = path = strdup(path);
+<a href="#l307" class="line" id="l307">    307</a> 	while ((dir = strsep(&amp;p, &quot;:&quot;))) {
+<a href="#l308" class="line" id="l308">    308</a> 		if (!*dir || !(dp = opendir(dir)))
+<a href="#l309" class="line" id="l309">    309</a> 			continue;
+<a href="#l310" class="line" id="l310">    310</a> 		while ((d = readdir(dp))) {
+<a href="#l311" class="line" id="l311">    311</a> 			if (d-&gt;d_name[0] == &#39;.&#39;)
+<a href="#l312" class="line" id="l312">    312</a> 				continue;
+<a href="#l313" class="line" id="l313">    313</a> 			snprintf(file, sizeof file, &quot;%s/%s&quot;, dir, d-&gt;d_name);
+<a href="#l314" class="line" id="l314">    314</a> 			if (stat(file, &amp;st) == 0 &amp;&amp; S_ISREG(st.st_mode) &amp;&amp; (st.st_mode &amp; 0111))
+<a href="#l315" class="line" id="l315">    315</a> 				add(d-&gt;d_name, d-&gt;d_name, 0);
+<a href="#l316" class="line" id="l316">    316</a> 		}
+<a href="#l317" class="line" id="l317">    317</a> 		closedir(dp);
+<a href="#l318" class="line" id="l318">    318</a> 	}
+<a href="#l319" class="line" id="l319">    319</a> 	free(path);
+<a href="#l320" class="line" id="l320">    320</a> }
+<a href="#l321" class="line" id="l321">    321</a> 
+<a href="#l322" class="line" id="l322">    322</a> /* the history: one name a line, the newest at the bottom */
+<a href="#l323" class="line" id="l323">    323</a> static void
+<a href="#l324" class="line" id="l324">    324</a> readhistory(void)
+<a href="#l325" class="line" id="l325">    325</a> {
+<a href="#l326" class="line" id="l326">    326</a> 	char line[1100];
+<a href="#l327" class="line" id="l327">    327</a> 	Item *it;
+<a href="#l328" class="line" id="l328">    328</a> 	FILE *f;
+<a href="#l329" class="line" id="l329">    329</a> 
+<a href="#l330" class="line" id="l330">    330</a> 	if (!(f = fopen(histpath, &quot;r&quot;)))
+<a href="#l331" class="line" id="l331">    331</a> 		return;
+<a href="#l332" class="line" id="l332">    332</a> 	while (fgets(line, sizeof line, f)) {
+<a href="#l333" class="line" id="l333">    333</a> 		trim(line);
+<a href="#l334" class="line" id="l334">    334</a> 		if ((it = find(line)))
+<a href="#l335" class="line" id="l335">    335</a> 			it-&gt;used++;
+<a href="#l336" class="line" id="l336">    336</a> 		else if (*line) {
+<a href="#l337" class="line" id="l337">    337</a> 			/* the list can be full, then it isn&#39;t added */
+<a href="#l338" class="line" id="l338">    338</a> 			add(line, line, 0);
+<a href="#l339" class="line" id="l339">    339</a> 			if ((it = find(line)))
+<a href="#l340" class="line" id="l340">    340</a> 				it-&gt;used = 1;
+<a href="#l341" class="line" id="l341">    341</a> 		}
+<a href="#l342" class="line" id="l342">    342</a> 	}
+<a href="#l343" class="line" id="l343">    343</a> 	fclose(f);
+<a href="#l344" class="line" id="l344">    344</a> }
+<a href="#l345" class="line" id="l345">    345</a> 
+<a href="#l346" class="line" id="l346">    346</a> static void
+<a href="#l347" class="line" id="l347">    347</a> remember(const char *name)
+<a href="#l348" class="line" id="l348">    348</a> {
+<a href="#l349" class="line" id="l349">    349</a> 	char *lines[500], line[1100];
+<a href="#l350" class="line" id="l350">    350</a> 	int n = 0, i;
+<a href="#l351" class="line" id="l351">    351</a> 	FILE *f;
+<a href="#l352" class="line" id="l352">    352</a> 
+<a href="#l353" class="line" id="l353">    353</a> 	/* keep the last 500 */
+<a href="#l354" class="line" id="l354">    354</a> 	if ((f = fopen(histpath, &quot;r&quot;))) {
+<a href="#l355" class="line" id="l355">    355</a> 		while (n &lt; (int)LENGTH(lines) &amp;&amp; fgets(line, sizeof line, f))
+<a href="#l356" class="line" id="l356">    356</a> 			lines[n++] = strdup(line);
+<a href="#l357" class="line" id="l357">    357</a> 		fclose(f);
+<a href="#l358" class="line" id="l358">    358</a> 	}
+<a href="#l359" class="line" id="l359">    359</a> 	if (!(f = fopen(histpath, &quot;w&quot;)))
+<a href="#l360" class="line" id="l360">    360</a> 		return;
+<a href="#l361" class="line" id="l361">    361</a> 	for (i = n &gt;= (int)LENGTH(lines) ? 1 : 0; i &lt; n; i++)
+<a href="#l362" class="line" id="l362">    362</a> 		fputs(lines[i], f);
+<a href="#l363" class="line" id="l363">    363</a> 	fprintf(f, &quot;%s\n&quot;, name);
+<a href="#l364" class="line" id="l364">    364</a> 	fclose(f);
+<a href="#l365" class="line" id="l365">    365</a> 	for (i = 0; i &lt; n; i++)
+<a href="#l366" class="line" id="l366">    366</a> 		free(lines[i]);
+<a href="#l367" class="line" id="l367">    367</a> }
+<a href="#l368" class="line" id="l368">    368</a> 
+<a href="#l369" class="line" id="l369">    369</a> /* ---- matching ---- */
+<a href="#l370" class="line" id="l370">    370</a> 
+<a href="#l371" class="line" id="l371">    371</a> static int
+<a href="#l372" class="line" id="l372">    372</a> score(Item *it, const char *q)
+<a href="#l373" class="line" id="l373">    373</a> {
+<a href="#l374" class="line" id="l374">    374</a> 	size_t n = strlen(q);
+<a href="#l375" class="line" id="l375">    375</a> 
+<a href="#l376" class="line" id="l376">    376</a> 	if (!n)
+<a href="#l377" class="line" id="l377">    377</a> 		return it-&gt;used ? 1000 + it-&gt;used : -1;
+<a href="#l378" class="line" id="l378">    378</a> 	if (!strncasecmp(it-&gt;name, q, n))
+<a href="#l379" class="line" id="l379">    379</a> 		return 3000 + it-&gt;used * 10 + (it-&gt;app ? 5 : 0) - (int)strlen(it-&gt;name);
+<a href="#l380" class="line" id="l380">    380</a> 	/* the start of a word in it: &quot;fox&quot; finds &quot;Firefox&quot; less than &quot;fir&quot; does */
+<a href="#l381" class="line" id="l381">    381</a> 	if (strcasestr(it-&gt;name, q))
+<a href="#l382" class="line" id="l382">    382</a> 		return 2000 + it-&gt;used * 10 + (it-&gt;app ? 5 : 0) - (int)strlen(it-&gt;name);
+<a href="#l383" class="line" id="l383">    383</a> 	return -1;
+<a href="#l384" class="line" id="l384">    384</a> }
+<a href="#l385" class="line" id="l385">    385</a> 
+<a href="#l386" class="line" id="l386">    386</a> static int scores[MAXITEMS];
+<a href="#l387" class="line" id="l387">    387</a> 
+<a href="#l388" class="line" id="l388">    388</a> static int
+<a href="#l389" class="line" id="l389">    389</a> bysc(const void *a, const void *b)
+<a href="#l390" class="line" id="l390">    390</a> {
+<a href="#l391" class="line" id="l391">    391</a> 	const Item *x = *(Item *const *)a, *y = *(Item *const *)b;
+<a href="#l392" class="line" id="l392">    392</a> 	int d = scores[y - items] - scores[x - items];
+<a href="#l393" class="line" id="l393">    393</a> 
+<a href="#l394" class="line" id="l394">    394</a> 	return d ? d : strcasecmp(x-&gt;name, y-&gt;name);
+<a href="#l395" class="line" id="l395">    395</a> }
+<a href="#l396" class="line" id="l396">    396</a> 
+<a href="#l397" class="line" id="l397">    397</a> static void
+<a href="#l398" class="line" id="l398">    398</a> domatch(void)
+<a href="#l399" class="line" id="l399">    399</a> {
+<a href="#l400" class="line" id="l400">    400</a> 	char q[1024], *sp;
+<a href="#l401" class="line" id="l401">    401</a> 	int i;
+<a href="#l402" class="line" id="l402">    402</a> 
+<a href="#l403" class="line" id="l403">    403</a> 	/* only the first word is matched: &quot;firefox github.com&quot; still finds firefox */
+<a href="#l404" class="line" id="l404">    404</a> 	snprintf(q, sizeof q, &quot;%s&quot;, text[0] == &#39;!&#39; ? text + 1 : text);
+<a href="#l405" class="line" id="l405">    405</a> 	if ((sp = strchr(q, &#39; &#39;)))
+<a href="#l406" class="line" id="l406">    406</a> 		*sp = &#39;\0&#39;;
+<a href="#l407" class="line" id="l407">    407</a> 	nmatch = 0;
+<a href="#l408" class="line" id="l408">    408</a> 	for (i = 0; i &lt; nitems; i++)
+<a href="#l409" class="line" id="l409">    409</a> 		if ((scores[i] = score(&amp;items[i], q)) &gt;= 0)
+<a href="#l410" class="line" id="l410">    410</a> 			match[nmatch++] = &amp;items[i];
+<a href="#l411" class="line" id="l411">    411</a> 	qsort(match, nmatch, sizeof *match, bysc);
+<a href="#l412" class="line" id="l412">    412</a> 	cur = first = 0;
+<a href="#l413" class="line" id="l413">    413</a> }
+<a href="#l414" class="line" id="l414">    414</a> 
+<a href="#l415" class="line" id="l415">    415</a> /* ---- running it ---- */
+<a href="#l416" class="line" id="l416">    416</a> 
+<a href="#l417" class="line" id="l417">    417</a> static void
+<a href="#l418" class="line" id="l418">    418</a> spawn(const char *cmd)
+<a href="#l419" class="line" id="l419">    419</a> {
+<a href="#l420" class="line" id="l420">    420</a> 	pid_t pid;
+<a href="#l421" class="line" id="l421">    421</a> 
+<a href="#l422" class="line" id="l422">    422</a> 	if ((pid = fork()) == 0) {
+<a href="#l423" class="line" id="l423">    423</a> 		/* twice, so it isn&#39;t ours when we&#39;re gone */
+<a href="#l424" class="line" id="l424">    424</a> 		if (fork() == 0) {
+<a href="#l425" class="line" id="l425">    425</a> 			setsid();
+<a href="#l426" class="line" id="l426">    426</a> 			execl(&quot;/bin/sh&quot;, &quot;sh&quot;, &quot;-c&quot;, cmd, (char *)NULL);
+<a href="#l427" class="line" id="l427">    427</a> 			_exit(127);
+<a href="#l428" class="line" id="l428">    428</a> 		}
+<a href="#l429" class="line" id="l429">    429</a> 		_exit(0);
+<a href="#l430" class="line" id="l430">    430</a> 	}
+<a href="#l431" class="line" id="l431">    431</a> 	if (pid &gt; 0)
+<a href="#l432" class="line" id="l432">    432</a> 		waitpid(pid, NULL, 0);
+<a href="#l433" class="line" id="l433">    433</a> }
+<a href="#l434" class="line" id="l434">    434</a> 
+<a href="#l435" class="line" id="l435">    435</a> static void
+<a href="#l436" class="line" id="l436">    436</a> go(int exact)
+<a href="#l437" class="line" id="l437">    437</a> {
+<a href="#l438" class="line" id="l438">    438</a> 	char cmd[2400], *args;
+<a href="#l439" class="line" id="l439">    439</a> 	const char *t = text[0] == &#39;!&#39; ? text + 1 : text;
+<a href="#l440" class="line" id="l440">    440</a> 	Item *it = !exact &amp;&amp; nmatch ? match[cur] : NULL;
+<a href="#l441" class="line" id="l441">    441</a> 
+<a href="#l442" class="line" id="l442">    442</a> 	while (*t == &#39; &#39;)
+<a href="#l443" class="line" id="l443">    443</a> 		t++;
+<a href="#l444" class="line" id="l444">    444</a> 	if (!*t &amp;&amp; !it)
+<a href="#l445" class="line" id="l445">    445</a> 		return;
+<a href="#l446" class="line" id="l446">    446</a> 	args = strchr(t, &#39; &#39;);
+<a href="#l447" class="line" id="l447">    447</a> 	if (it &amp;&amp; args)
+<a href="#l448" class="line" id="l448">    448</a> 		/* the match, and what you typed after its name */
+<a href="#l449" class="line" id="l449">    449</a> 		snprintf(cmd, sizeof cmd, &quot;%s%s&quot;, it-&gt;cmd, args);
+<a href="#l450" class="line" id="l450">    450</a> 	else if (it)
+<a href="#l451" class="line" id="l451">    451</a> 		snprintf(cmd, sizeof cmd, &quot;%s&quot;, it-&gt;cmd);
+<a href="#l452" class="line" id="l452">    452</a> 	else
+<a href="#l453" class="line" id="l453">    453</a> 		snprintf(cmd, sizeof cmd, &quot;%s&quot;, t);
+<a href="#l454" class="line" id="l454">    454</a> 	if (text[0] == &#39;!&#39;) {
+<a href="#l455" class="line" id="l455">    455</a> 		char c2[2600];
+<a href="#l456" class="line" id="l456">    456</a> 
+<a href="#l457" class="line" id="l457">    457</a> 		if (strchr(cmd, &#39;\&#39;&#39;))
+<a href="#l458" class="line" id="l458">    458</a> 			snprintf(c2, sizeof c2, &quot;%s -hold -e %s&quot;, terminal, cmd);
+<a href="#l459" class="line" id="l459">    459</a> 		else
+<a href="#l460" class="line" id="l460">    460</a> 			snprintf(c2, sizeof c2, &quot;%s -hold -e sh -c &#39;%s&#39;&quot;, terminal, cmd);
+<a href="#l461" class="line" id="l461">    461</a> 		snprintf(cmd, sizeof cmd, &quot;%s&quot;, c2);
+<a href="#l462" class="line" id="l462">    462</a> 	}
+<a href="#l463" class="line" id="l463">    463</a> 	remember(it ? it-&gt;name : t);
+<a href="#l464" class="line" id="l464">    464</a> 	spawn(cmd);
+<a href="#l465" class="line" id="l465">    465</a> }
+<a href="#l466" class="line" id="l466">    466</a> 
+<a href="#l467" class="line" id="l467">    467</a> /* ---- drawing ---- */
+<a href="#l468" class="line" id="l468">    468</a> 
+<a href="#l469" class="line" id="l469">    469</a> static void
+<a href="#l470" class="line" id="l470">    470</a> drawbar(void)
+<a href="#l471" class="line" id="l471">    471</a> {
+<a href="#l472" class="line" id="l472">    472</a> 	char s[1100];
+<a href="#l473" class="line" id="l473">    473</a> 	int x, w, i, avail;
+<a href="#l474" class="line" id="l474">    474</a> 
+<a href="#l475" class="line" id="l475">    475</a> 	XftDrawRect(draw, &amp;bg, 0, 0, sw, ch);
+<a href="#l476" class="line" id="l476">    476</a> 	snprintf(s, sizeof s, &quot;run: %s&quot;, text);
+<a href="#l477" class="line" id="l477">    477</a> 	XftDrawStringUtf8(draw, &amp;fg, font, 0, ascent, (FcChar8 *)s, strlen(s));
+<a href="#l478" class="line" id="l478">    478</a> 	x = textw(s);
+<a href="#l479" class="line" id="l479">    479</a> 	XftDrawRect(draw, &amp;fg, x, 0, cw, ch);	/* the cursor */
+<a href="#l480" class="line" id="l480">    480</a> 	x += cw * 3;
+<a href="#l481" class="line" id="l481">    481</a> 	/* keep the one picked in sight */
+<a href="#l482" class="line" id="l482">    482</a> 	avail = sw - x;
+<a href="#l483" class="line" id="l483">    483</a> 	if (cur &lt; first)
+<a href="#l484" class="line" id="l484">    484</a> 		first = cur;
+<a href="#l485" class="line" id="l485">    485</a> 	for (;;) {
+<a href="#l486" class="line" id="l486">    486</a> 		w = 0;
+<a href="#l487" class="line" id="l487">    487</a> 		for (i = first; i &lt;= cur &amp;&amp; i &lt; nmatch; i++)
+<a href="#l488" class="line" id="l488">    488</a> 			w += textw(match[i]-&gt;name) + cw * 2;
+<a href="#l489" class="line" id="l489">    489</a> 		if (w &lt;= avail || first &gt;= cur)
+<a href="#l490" class="line" id="l490">    490</a> 			break;
+<a href="#l491" class="line" id="l491">    491</a> 		first++;
+<a href="#l492" class="line" id="l492">    492</a> 	}
+<a href="#l493" class="line" id="l493">    493</a> 	if (first &gt; 0) {
+<a href="#l494" class="line" id="l494">    494</a> 		XftDrawStringUtf8(draw, &amp;fg, font, x, ascent, (FcChar8 *)&quot;&lt;&quot;, 1);
+<a href="#l495" class="line" id="l495">    495</a> 		x += cw * 2;
+<a href="#l496" class="line" id="l496">    496</a> 	}
+<a href="#l497" class="line" id="l497">    497</a> 	for (i = first; i &lt; nmatch; i++) {
+<a href="#l498" class="line" id="l498">    498</a> 		w = textw(match[i]-&gt;name);
+<a href="#l499" class="line" id="l499">    499</a> 		if (x + w + cw * 2 &gt; sw) {
+<a href="#l500" class="line" id="l500">    500</a> 			XftDrawStringUtf8(draw, &amp;fg, font, sw - cw, ascent, (FcChar8 *)&quot;&gt;&quot;, 1);
+<a href="#l501" class="line" id="l501">    501</a> 			break;
+<a href="#l502" class="line" id="l502">    502</a> 		}
+<a href="#l503" class="line" id="l503">    503</a> 		if (i == cur) {
+<a href="#l504" class="line" id="l504">    504</a> 			XftDrawRect(draw, &amp;hl, x - cw / 2, 0, w + cw, ch);
+<a href="#l505" class="line" id="l505">    505</a> 			XftDrawStringUtf8(draw, &amp;bg, font, x, ascent, (FcChar8 *)match[i]-&gt;name, strlen(match[i]-&gt;name));
+<a href="#l506" class="line" id="l506">    506</a> 		} else
+<a href="#l507" class="line" id="l507">    507</a> 			XftDrawStringUtf8(draw, &amp;fg, font, x, ascent, (FcChar8 *)match[i]-&gt;name, strlen(match[i]-&gt;name));
+<a href="#l508" class="line" id="l508">    508</a> 		x += w + cw * 2;
+<a href="#l509" class="line" id="l509">    509</a> 	}
+<a href="#l510" class="line" id="l510">    510</a> 	XCopyArea(dpy, buf, win, gc, 0, 0, sw, ch, 0, 0);
+<a href="#l511" class="line" id="l511">    511</a> }
+<a href="#l512" class="line" id="l512">    512</a> 
+<a href="#l513" class="line" id="l513">    513</a> /* ---- keys ---- */
+<a href="#l514" class="line" id="l514">    514</a> 
+<a href="#l515" class="line" id="l515">    515</a> static int
+<a href="#l516" class="line" id="l516">    516</a> keypress(XKeyEvent *e)
+<a href="#l517" class="line" id="l517">    517</a> {
+<a href="#l518" class="line" id="l518">    518</a> 	char s[64];
+<a href="#l519" class="line" id="l519">    519</a> 	KeySym sym;
+<a href="#l520" class="line" id="l520">    520</a> 	Status st;
+<a href="#l521" class="line" id="l521">    521</a> 	int n = xic ? Xutf8LookupString(xic, e, s, sizeof s - 1, &amp;sym, &amp;st) : XLookupString(e, s, sizeof s - 1, &amp;sym, NULL);
+<a href="#l522" class="line" id="l522">    522</a> 	int ctrl = e-&gt;state &amp; ControlMask, shift = e-&gt;state &amp; ShiftMask;
+<a href="#l523" class="line" id="l523">    523</a> 
+<a href="#l524" class="line" id="l524">    524</a> 	s[MAX(n, 0)] = &#39;\0&#39;;
+<a href="#l525" class="line" id="l525">    525</a> 	if (ctrl) {
+<a href="#l526" class="line" id="l526">    526</a> 		switch (sym) {
+<a href="#l527" class="line" id="l527">    527</a> 		case XK_u: len = 0; text[0] = &#39;\0&#39;; domatch(); return 0;
+<a href="#l528" class="line" id="l528">    528</a> 		case XK_w:
+<a href="#l529" class="line" id="l529">    529</a> 			while (len &gt; 0 &amp;&amp; text[len - 1] == &#39; &#39;)
+<a href="#l530" class="line" id="l530">    530</a> 				len--;
+<a href="#l531" class="line" id="l531">    531</a> 			while (len &gt; 0 &amp;&amp; text[len - 1] != &#39; &#39;)
+<a href="#l532" class="line" id="l532">    532</a> 				len--;
+<a href="#l533" class="line" id="l533">    533</a> 			text[len] = &#39;\0&#39;;
+<a href="#l534" class="line" id="l534">    534</a> 			domatch();
+<a href="#l535" class="line" id="l535">    535</a> 			return 0;
+<a href="#l536" class="line" id="l536">    536</a> 		case XK_n: sym = XK_Right; break;
+<a href="#l537" class="line" id="l537">    537</a> 		case XK_p: sym = XK_Left; break;
+<a href="#l538" class="line" id="l538">    538</a> 		case XK_c: case XK_g: case XK_bracketleft: return 1;
+<a href="#l539" class="line" id="l539">    539</a> 		case XK_Return: go(1); return 1;
+<a href="#l540" class="line" id="l540">    540</a> 		default: return 0;
+<a href="#l541" class="line" id="l541">    541</a> 		}
+<a href="#l542" class="line" id="l542">    542</a> 	}
+<a href="#l543" class="line" id="l543">    543</a> 	switch (sym) {
+<a href="#l544" class="line" id="l544">    544</a> 	case XK_Escape:
+<a href="#l545" class="line" id="l545">    545</a> 		return 1;
+<a href="#l546" class="line" id="l546">    546</a> 	case XK_Return: case XK_KP_Enter:
+<a href="#l547" class="line" id="l547">    547</a> 		go(shift);
+<a href="#l548" class="line" id="l548">    548</a> 		return 1;
+<a href="#l549" class="line" id="l549">    549</a> 	case XK_Tab: case XK_Right: case XK_Down:
+<a href="#l550" class="line" id="l550">    550</a> 		if (nmatch)
+<a href="#l551" class="line" id="l551">    551</a> 			cur = (cur + 1) % nmatch;
+<a href="#l552" class="line" id="l552">    552</a> 		return 0;
+<a href="#l553" class="line" id="l553">    553</a> 	case XK_ISO_Left_Tab: case XK_Left: case XK_Up:
+<a href="#l554" class="line" id="l554">    554</a> 		if (nmatch)
+<a href="#l555" class="line" id="l555">    555</a> 			cur = (cur + nmatch - 1) % nmatch;
+<a href="#l556" class="line" id="l556">    556</a> 		return 0;
+<a href="#l557" class="line" id="l557">    557</a> 	case XK_BackSpace:
+<a href="#l558" class="line" id="l558">    558</a> 		/* a whole letter, not a byte of it */
+<a href="#l559" class="line" id="l559">    559</a> 		while (len &gt; 0 &amp;&amp; (text[--len] &amp; 0xc0) == 0x80);
+<a href="#l560" class="line" id="l560">    560</a> 		text[len] = &#39;\0&#39;;
+<a href="#l561" class="line" id="l561">    561</a> 		domatch();
+<a href="#l562" class="line" id="l562">    562</a> 		return 0;
+<a href="#l563" class="line" id="l563">    563</a> 	}
+<a href="#l564" class="line" id="l564">    564</a> 	if (n &gt; 0 &amp;&amp; (unsigned char)s[0] &gt;= 0x20 &amp;&amp; s[0] != 0x7f &amp;&amp; len + n &lt; sizeof text) {
+<a href="#l565" class="line" id="l565">    565</a> 		memcpy(text + len, s, n);
+<a href="#l566" class="line" id="l566">    566</a> 		len += n;
+<a href="#l567" class="line" id="l567">    567</a> 		text[len] = &#39;\0&#39;;
+<a href="#l568" class="line" id="l568">    568</a> 		domatch();
+<a href="#l569" class="line" id="l569">    569</a> 	}
+<a href="#l570" class="line" id="l570">    570</a> 	return 0;
+<a href="#l571" class="line" id="l571">    571</a> }
+<a href="#l572" class="line" id="l572">    572</a> 
+<a href="#l573" class="line" id="l573">    573</a> static void
+<a href="#l574" class="line" id="l574">    574</a> grab(void)
+<a href="#l575" class="line" id="l575">    575</a> {
+<a href="#l576" class="line" id="l576">    576</a> 	struct timespec ts = { 0, 1000000 };
+<a href="#l577" class="line" id="l577">    577</a> 	int i;
+<a href="#l578" class="line" id="l578">    578</a> 
+<a href="#l579" class="line" id="l579">    579</a> 	/* the window manager might still have the keyboard for the key that started us */
+<a href="#l580" class="line" id="l580">    580</a> 	for (i = 0; i &lt; 1000; i++) {
+<a href="#l581" class="line" id="l581">    581</a> 		if (XGrabKeyboard(dpy, root, True, GrabModeAsync, GrabModeAsync, CurrentTime) == GrabSuccess)
+<a href="#l582" class="line" id="l582">    582</a> 			return;
+<a href="#l583" class="line" id="l583">    583</a> 		nanosleep(&amp;ts, NULL);
+<a href="#l584" class="line" id="l584">    584</a> 	}
+<a href="#l585" class="line" id="l585">    585</a> 	die(&quot;can&#39;t have the keyboard&quot;);
+<a href="#l586" class="line" id="l586">    586</a> }
+<a href="#l587" class="line" id="l587">    587</a> 
+<a href="#l588" class="line" id="l588">    588</a> int
+<a href="#l589" class="line" id="l589">    589</a> main(int argc, char *argv[])
+<a href="#l590" class="line" id="l590">    590</a> {
+<a href="#l591" class="line" id="l591">    591</a> 	XSetWindowAttributes wa;
+<a href="#l592" class="line" id="l592">    592</a> 	XClassHint hint = { &quot;launchel&quot;, &quot;launchel&quot; };
+<a href="#l593" class="line" id="l593">    593</a> 	XIM xim;
+<a href="#l594" class="line" id="l594">    594</a> 	XEvent ev;
+<a href="#l595" class="line" id="l595">    595</a> 	char dir[1100], path[1200];
+<a href="#l596" class="line" id="l596">    596</a> 	const char *home = getenv(&quot;HOME&quot;) ? getenv(&quot;HOME&quot;) : &quot;.&quot;, *xdg, *size;
+<a href="#l597" class="line" id="l597">    597</a> 	int y;
+<a href="#l598" class="line" id="l598">    598</a> 
+<a href="#l599" class="line" id="l599">    599</a> 	if (argc == 2 &amp;&amp; !strcmp(argv[1], &quot;-v&quot;)) {
+<a href="#l600" class="line" id="l600">    600</a> 		puts(&quot;launchel-&quot; VERSION);
+<a href="#l601" class="line" id="l601">    601</a> 		return 0;
+<a href="#l602" class="line" id="l602">    602</a> 	} else if (argc != 1)
+<a href="#l603" class="line" id="l603">    603</a> 		die(&quot;usage: launchel [-v]&quot;);
+<a href="#l604" class="line" id="l604">    604</a> 	setlocale(LC_CTYPE, &quot;&quot;);
+<a href="#l605" class="line" id="l605">    605</a> 	XSetLocaleModifiers(&quot;&quot;);
+<a href="#l606" class="line" id="l606">    606</a> 	if (!(dpy = XOpenDisplay(NULL)))
+<a href="#l607" class="line" id="l607">    607</a> 		die(&quot;can&#39;t open the display&quot;);
+<a href="#l608" class="line" id="l608">    608</a> 	scr = DefaultScreen(dpy);
+<a href="#l609" class="line" id="l609">    609</a> 	root = RootWindow(dpy, scr);
+<a href="#l610" class="line" id="l610">    610</a> 	sw = DisplayWidth(dpy, scr);
+<a href="#l611" class="line" id="l611">    611</a> 	sh = DisplayHeight(dpy, scr);
+<a href="#l612" class="line" id="l612">    612</a> 
+<a href="#l613" class="line" id="l613">    613</a> 	if ((xdg = getenv(&quot;XDG_CONFIG_HOME&quot;)) &amp;&amp; *xdg)
+<a href="#l614" class="line" id="l614">    614</a> 		snprintf(dir, sizeof dir, &quot;%s/launchel&quot;, xdg);
+<a href="#l615" class="line" id="l615">    615</a> 	else
+<a href="#l616" class="line" id="l616">    616</a> 		snprintf(dir, sizeof dir, &quot;%s/.config/launchel&quot;, home);
+<a href="#l617" class="line" id="l617">    617</a> 	snprintf(path, sizeof path, &quot;%s/.config&quot;, home);
+<a href="#l618" class="line" id="l618">    618</a> 	mkdir(path, 0755);
+<a href="#l619" class="line" id="l619">    619</a> 	mkdir(dir, 0755);
+<a href="#l620" class="line" id="l620">    620</a> 	snprintf(path, sizeof path, &quot;%s/config&quot;, dir);
+<a href="#l621" class="line" id="l621">    621</a> 	loadconfig(path);
+<a href="#l622" class="line" id="l622">    622</a> 	snprintf(histpath, sizeof histpath, &quot;%s/history&quot;, dir);
+<a href="#l623" class="line" id="l623">    623</a> 
+<a href="#l624" class="line" id="l624">    624</a> 	if (!fontsize)
+<a href="#l625" class="line" id="l625">    625</a> 		fontsize = (size = getenv(&quot;TTYWM_SIZE&quot;)) &amp;&amp; atoi(size) &gt; 3 ? atoi(size) : 16;
+<a href="#l626" class="line" id="l626">    626</a> 	snprintf(path, sizeof path, &quot;%s:pixelsize=%d&quot;, fontname, fontsize);
+<a href="#l627" class="line" id="l627">    627</a> 	if (!(font = XftFontOpenName(dpy, scr, path)) &amp;&amp; !(font = XftFontOpenName(dpy, scr, &quot;monospace:pixelsize=16&quot;)))
+<a href="#l628" class="line" id="l628">    628</a> 		die(&quot;no font&quot;);
+<a href="#l629" class="line" id="l629">    629</a> 	cw = textw(&quot;M&quot;);
+<a href="#l630" class="line" id="l630">    630</a> 	ch = font-&gt;ascent + font-&gt;descent;
+<a href="#l631" class="line" id="l631">    631</a> 	ascent = font-&gt;ascent;
+<a href="#l632" class="line" id="l632">    632</a> 	colour(fgname, &amp;fg);
+<a href="#l633" class="line" id="l633">    633</a> 	colour(bgname, &amp;bg);
+<a href="#l634" class="line" id="l634">    634</a> 	colour(selname, &amp;hl);
+<a href="#l635" class="line" id="l635">    635</a> 
+<a href="#l636" class="line" id="l636">    636</a> 	/* show the bar before reading every program there is */
+<a href="#l637" class="line" id="l637">    637</a> 	y = !strcmp(place, &quot;top&quot;) ? 0 : sh - ch;
+<a href="#l638" class="line" id="l638">    638</a> 	wa.override_redirect = True;
+<a href="#l639" class="line" id="l639">    639</a> 	wa.background_pixel = BlackPixel(dpy, scr);
+<a href="#l640" class="line" id="l640">    640</a> 	wa.event_mask = ExposureMask | KeyPressMask | ButtonPressMask;
+<a href="#l641" class="line" id="l641">    641</a> 	win = XCreateWindow(dpy, root, 0, y, sw, ch, 0, CopyFromParent, CopyFromParent, CopyFromParent,
+<a href="#l642" class="line" id="l642">    642</a> 	                    CWOverrideRedirect | CWBackPixel | CWEventMask, &amp;wa);
+<a href="#l643" class="line" id="l643">    643</a> 	XSetClassHint(dpy, win, &amp;hint);
+<a href="#l644" class="line" id="l644">    644</a> 	XStoreName(dpy, win, &quot;launchel&quot;);
+<a href="#l645" class="line" id="l645">    645</a> 	buf = XCreatePixmap(dpy, win, sw, ch, DefaultDepth(dpy, scr));
+<a href="#l646" class="line" id="l646">    646</a> 	draw = XftDrawCreate(dpy, buf, DefaultVisual(dpy, scr), DefaultColormap(dpy, scr));
+<a href="#l647" class="line" id="l647">    647</a> 	gc = XCreateGC(dpy, win, 0, NULL);
+<a href="#l648" class="line" id="l648">    648</a> 	if ((xim = XOpenIM(dpy, NULL, NULL, NULL)))
+<a href="#l649" class="line" id="l649">    649</a> 		xic = XCreateIC(xim, XNInputStyle, XIMPreeditNothing | XIMStatusNothing, XNClientWindow, win,
+<a href="#l650" class="line" id="l650">    650</a> 		                XNFocusWindow, win, NULL);
+<a href="#l651" class="line" id="l651">    651</a> 	XMapRaised(dpy, win);
+<a href="#l652" class="line" id="l652">    652</a> 	grab();
+<a href="#l653" class="line" id="l653">    653</a> 	drawbar();
+<a href="#l654" class="line" id="l654">    654</a> 	XFlush(dpy);
+<a href="#l655" class="line" id="l655">    655</a> 
+<a href="#l656" class="line" id="l656">    656</a> 	snprintf(path, sizeof path, &quot;%s/.local/share/applications&quot;, home);
+<a href="#l657" class="line" id="l657">    657</a> 	readapps(path);
+<a href="#l658" class="line" id="l658">    658</a> 	readapps(&quot;/usr/local/share/applications&quot;);
+<a href="#l659" class="line" id="l659">    659</a> 	readapps(&quot;/usr/share/applications&quot;);
+<a href="#l660" class="line" id="l660">    660</a> 	readapps(&quot;/var/lib/flatpak/exports/share/applications&quot;);
+<a href="#l661" class="line" id="l661">    661</a> 	snprintf(path, sizeof path, &quot;%s/.local/share/flatpak/exports/share/applications&quot;, home);
+<a href="#l662" class="line" id="l662">    662</a> 	readapps(path);
+<a href="#l663" class="line" id="l663">    663</a> 	readpath();
+<a href="#l664" class="line" id="l664">    664</a> 	readhistory();
+<a href="#l665" class="line" id="l665">    665</a> 	domatch();
+<a href="#l666" class="line" id="l666">    666</a> 	drawbar();
+<a href="#l667" class="line" id="l667">    667</a> 
+<a href="#l668" class="line" id="l668">    668</a> 	while (!XNextEvent(dpy, &amp;ev)) {
+<a href="#l669" class="line" id="l669">    669</a> 		if (XFilterEvent(&amp;ev, None))
+<a href="#l670" class="line" id="l670">    670</a> 			continue;
+<a href="#l671" class="line" id="l671">    671</a> 		if (ev.type == Expose)
+<a href="#l672" class="line" id="l672">    672</a> 			drawbar();
+<a href="#l673" class="line" id="l673">    673</a> 		else if (ev.type == KeyPress) {
+<a href="#l674" class="line" id="l674">    674</a> 			if (keypress(&amp;ev.xkey))
+<a href="#l675" class="line" id="l675">    675</a> 				break;
+<a href="#l676" class="line" id="l676">    676</a> 			drawbar();
+<a href="#l677" class="line" id="l677">    677</a> 		} else if (ev.type == ButtonPress)
+<a href="#l678" class="line" id="l678">    678</a> 			break;	/* a click anywhere: never mind */
+<a href="#l679" class="line" id="l679">    679</a> 	}
+<a href="#l680" class="line" id="l680">    680</a> 	XUngrabKeyboard(dpy, CurrentTime);
+<a href="#l681" class="line" id="l681">    681</a> 	XCloseDisplay(dpy);
+<a href="#l682" class="line" id="l682">    682</a> 	return 0;
+<a href="#l683" class="line" id="l683">    683</a> }
+</pre>
+</div>
+</body>
+</html>

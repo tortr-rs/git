@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>chamesle-access - chamesle - Chamesle Linux: a Void-based desktop for people switching from Windows. Latest: 0.7 &quot;Be Kool&quot;
+</title>
+<link rel="icon" type="image/png" href="../../../../../../../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="chamesle.git Atom Feed" href="../../../../../../../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="chamesle.git Atom Feed (tags)" href="../../../../../../../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../../../../../../../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../../../../../../../"><img src="../../../../../../../logo.png" alt="" width="32" height="32" /></a></td><td><h1>chamesle</h1><span class="desc">Chamesle Linux: a Void-based desktop for people switching from Windows. Latest: 0.7 &quot;Be Kool&quot;
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/chamesle">https://github.com/tortr-rs/chamesle</a></td></tr><tr><td></td><td>
+<a href="../../../../../../../log.html">Log</a> | <a href="../../../../../../../files.html">Files</a> | <a href="../../../../../../../refs.html">Refs</a> | <a href="../../../../../../../file/README.md.html">README</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> chamesle-access (11703B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> #!/usr/bin/python3
+<a href="#l2" class="line" id="l2">      2</a> # Chamesle Accessibility: screen reader, high contrast and large text, the same three on every desktop
+<a href="#l3" class="line" id="l3">      3</a> #   chamesle-access              the window
+<a href="#l4" class="line" id="l4">      4</a> #   chamesle-access apply        at sign-in: puts the saved settings back, the first time from what jiggity saved
+<a href="#l5" class="line" id="l5">      5</a> #   chamesle-access reader       the screen reader on or off, what Super+Alt+S runs
+<a href="#l6" class="line" id="l6">      6</a> #   chamesle-access set KEY 0|1  reader, contrast or text
+<a href="#l7" class="line" id="l7">      7</a> #   chamesle-access env          for window maker&#39;s session script: the theme and text size, as shell lines
+<a href="#l8" class="line" id="l8">      8</a> import ast, gettext, os, subprocess, sys, time
+<a href="#l9" class="line" id="l9">      9</a> 
+<a href="#l10" class="line" id="l10">     10</a> gettext.textdomain(&quot;chamesle&quot;)
+<a href="#l11" class="line" id="l11">     11</a> _ = gettext.gettext
+<a href="#l12" class="line" id="l12">     12</a> 
+<a href="#l13" class="line" id="l13">     13</a> SYSTEM = &quot;/etc/chamesle/access&quot;
+<a href="#l14" class="line" id="l14">     14</a> CONF = os.path.join(os.environ.get(&quot;XDG_CONFIG_HOME&quot;) or os.path.expanduser(&quot;~/.config&quot;), &quot;chamesle/access&quot;)
+<a href="#l15" class="line" id="l15">     15</a> CMD = &quot;chamesle-access reader&quot;
+<a href="#l16" class="line" id="l16">     16</a> CUSTOM = &quot;/org/cinnamon/desktop/keybindings/custom-keybindings/chamesle-reader/&quot;
+<a href="#l17" class="line" id="l17">     17</a> MATE_KEY = &quot;/org/mate/desktop/keybindings/chamesle-reader/&quot;
+<a href="#l18" class="line" id="l18">     18</a> DPI = 120
+<a href="#l19" class="line" id="l19">     19</a> 
+<a href="#l20" class="line" id="l20">     20</a> 
+<a href="#l21" class="line" id="l21">     21</a> def run(*cmd):
+<a href="#l22" class="line" id="l22">     22</a>     return subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True).stdout.strip()
+<a href="#l23" class="line" id="l23">     23</a> 
+<a href="#l24" class="line" id="l24">     24</a> 
+<a href="#l25" class="line" id="l25">     25</a> def gs(schema, key, value):
+<a href="#l26" class="line" id="l26">     26</a>     run(&quot;gsettings&quot;, &quot;set&quot;, schema, key, value)
+<a href="#l27" class="line" id="l27">     27</a> 
+<a href="#l28" class="line" id="l28">     28</a> 
+<a href="#l29" class="line" id="l29">     29</a> def gs_get(schema, key):
+<a href="#l30" class="line" id="l30">     30</a>     return run(&quot;gsettings&quot;, &quot;get&quot;, schema, key)
+<a href="#l31" class="line" id="l31">     31</a> 
+<a href="#l32" class="line" id="l32">     32</a> 
+<a href="#l33" class="line" id="l33">     33</a> def load(path):
+<a href="#l34" class="line" id="l34">     34</a>     conf = {}
+<a href="#l35" class="line" id="l35">     35</a>     try:
+<a href="#l36" class="line" id="l36">     36</a>         for line in open(path):
+<a href="#l37" class="line" id="l37">     37</a>             k, _, v = line.strip().partition(&quot;=&quot;)
+<a href="#l38" class="line" id="l38">     38</a>             if k:
+<a href="#l39" class="line" id="l39">     39</a>                 conf[k] = v
+<a href="#l40" class="line" id="l40">     40</a>     except OSError:
+<a href="#l41" class="line" id="l41">     41</a>         pass
+<a href="#l42" class="line" id="l42">     42</a>     return conf
+<a href="#l43" class="line" id="l43">     43</a> 
+<a href="#l44" class="line" id="l44">     44</a> 
+<a href="#l45" class="line" id="l45">     45</a> def save(conf):
+<a href="#l46" class="line" id="l46">     46</a>     os.makedirs(os.path.dirname(CONF), exist_ok=True)
+<a href="#l47" class="line" id="l47">     47</a>     with open(CONF, &quot;w&quot;) as f:
+<a href="#l48" class="line" id="l48">     48</a>         f.writelines(&quot;%s=%s\n&quot; % kv for kv in conf.items())
+<a href="#l49" class="line" id="l49">     49</a> 
+<a href="#l50" class="line" id="l50">     50</a> 
+<a href="#l51" class="line" id="l51">     51</a> def desktop():
+<a href="#l52" class="line" id="l52">     52</a>     d = os.environ.get(&quot;XDG_CURRENT_DESKTOP&quot;, &quot;&quot;).upper()
+<a href="#l53" class="line" id="l53">     53</a>     for name in (&quot;KDE&quot;, &quot;CINNAMON&quot;, &quot;MATE&quot;, &quot;XFCE&quot;, &quot;GNOME&quot;, &quot;WINDOWMAKER&quot;):
+<a href="#l54" class="line" id="l54">     54</a>         if name in d:
+<a href="#l55" class="line" id="l55">     55</a>             return name
+<a href="#l56" class="line" id="l56">     56</a>     return &quot;&quot;
+<a href="#l57" class="line" id="l57">     57</a> 
+<a href="#l58" class="line" id="l58">     58</a> 
+<a href="#l59" class="line" id="l59">     59</a> # the sound server pipewire runs for pulseaudio apps. at sign-in it comes up next to us: orca&#39;s speech started
+<a href="#l60" class="line" id="l60">     60</a> # before it goes to the sound card directly, and then pipewire can&#39;t have the card and there&#39;s no sound at all
+<a href="#l61" class="line" id="l61">     61</a> def sound_server(wait=20):
+<a href="#l62" class="line" id="l62">     62</a>     sock = os.path.join(os.environ.get(&quot;XDG_RUNTIME_DIR&quot;) or &quot;/run/user/%d&quot; % os.getuid(), &quot;pulse/native&quot;)
+<a href="#l63" class="line" id="l63">     63</a>     for _ in range(wait * 4):
+<a href="#l64" class="line" id="l64">     64</a>         if os.path.exists(sock):
+<a href="#l65" class="line" id="l65">     65</a>             return
+<a href="#l66" class="line" id="l66">     66</a>         time.sleep(0.25)
+<a href="#l67" class="line" id="l67">     67</a> 
+<a href="#l68" class="line" id="l68">     68</a> 
+<a href="#l69" class="line" id="l69">     69</a> # orca itself, where the desktop doesn&#39;t start it
+<a href="#l70" class="line" id="l70">     70</a> def orca(on):
+<a href="#l71" class="line" id="l71">     71</a>     if on:
+<a href="#l72" class="line" id="l72">     72</a>         sound_server()
+<a href="#l73" class="line" id="l73">     73</a>         subprocess.Popen([&quot;orca&quot;, &quot;--replace&quot;], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+<a href="#l74" class="line" id="l74">     74</a>                          start_new_session=True)
+<a href="#l75" class="line" id="l75">     75</a>     else:
+<a href="#l76" class="line" id="l76">     76</a>         subprocess.run([&quot;pkill&quot;, &quot;-x&quot;, &quot;orca&quot;])
+<a href="#l77" class="line" id="l77">     77</a> 
+<a href="#l78" class="line" id="l78">     78</a> 
+<a href="#l79" class="line" id="l79">     79</a> def reader(on, login=False):
+<a href="#l80" class="line" id="l80">     80</a>     d = desktop()
+<a href="#l81" class="line" id="l81">     81</a>     if d == &quot;GNOME&quot;:
+<a href="#l82" class="line" id="l82">     82</a>         gs(&quot;org.gnome.desktop.a11y.applications&quot;, &quot;screen-reader-enabled&quot;, str(on).lower())
+<a href="#l83" class="line" id="l83">     83</a>         return
+<a href="#l84" class="line" id="l84">     84</a>     if d == &quot;KDE&quot;:
+<a href="#l85" class="line" id="l85">     85</a>         # kaccess runs orca on plasma, and Super+Alt+S is its shortcut. it reads the setting when it starts and only
+<a href="#l86" class="line" id="l86">     86</a>         # stops an orca it started itself: so the setting, then kaccess again
+<a href="#l87" class="line" id="l87">     87</a>         run(&quot;kwriteconfig6&quot;, &quot;--file&quot;, &quot;kaccessrc&quot;, &quot;--group&quot;, &quot;ScreenReader&quot;, &quot;--key&quot;, &quot;Enabled&quot;, str(on).lower())
+<a href="#l88" class="line" id="l88">     88</a>         if login:
+<a href="#l89" class="line" id="l89">     89</a>             return
+<a href="#l90" class="line" id="l90">     90</a>         sound_server()
+<a href="#l91" class="line" id="l91">     91</a>         run(&quot;pkill&quot;, &quot;-x&quot;, &quot;orca&quot;)
+<a href="#l92" class="line" id="l92">     92</a>         run(&quot;pkill&quot;, &quot;-x&quot;, &quot;kaccess&quot;)
+<a href="#l93" class="line" id="l93">     93</a>         subprocess.Popen([&quot;kaccess&quot;], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+<a href="#l94" class="line" id="l94">     94</a>         plasma_shortcut()
+<a href="#l95" class="line" id="l95">     95</a>         return
+<a href="#l96" class="line" id="l96">     96</a>     if on or not login:
+<a href="#l97" class="line" id="l97">     97</a>         orca(on)
+<a href="#l98" class="line" id="l98">     98</a> 
+<a href="#l99" class="line" id="l99">     99</a> 
+<a href="#l100" class="line" id="l100">    100</a> # the theme a desktop had, to go back to. saved once, when high contrast goes on
+<a href="#l101" class="line" id="l101">    101</a> def theme(conf, on, get, put, value, key=&quot;theme&quot;):
+<a href="#l102" class="line" id="l102">    102</a>     if on:
+<a href="#l103" class="line" id="l103">    103</a>         conf.setdefault(key, get())
+<a href="#l104" class="line" id="l104">    104</a>         put(value)
+<a href="#l105" class="line" id="l105">    105</a>     elif key in conf:
+<a href="#l106" class="line" id="l106">    106</a>         put(conf.pop(key))
+<a href="#l107" class="line" id="l107">    107</a> 
+<a href="#l108" class="line" id="l108">    108</a> 
+<a href="#l109" class="line" id="l109">    109</a> def contrast(conf, on):
+<a href="#l110" class="line" id="l110">    110</a>     # gtk 4 and libadwaita apps read this one on every desktop, through the portal
+<a href="#l111" class="line" id="l111">    111</a>     gs(&quot;org.gnome.desktop.a11y.interface&quot;, &quot;high-contrast&quot;, str(on).lower())
+<a href="#l112" class="line" id="l112">    112</a>     d = desktop()
+<a href="#l113" class="line" id="l113">    113</a>     if d == &quot;CINNAMON&quot;:
+<a href="#l114" class="line" id="l114">    114</a>         k = (&quot;org.cinnamon.desktop.interface&quot;, &quot;gtk-theme&quot;)
+<a href="#l115" class="line" id="l115">    115</a>         theme(conf, on, lambda: gs_get(*k), lambda v: gs(*k, v), &quot;&#39;HighContrast&#39;&quot;)
+<a href="#l116" class="line" id="l116">    116</a>     elif d == &quot;MATE&quot;:
+<a href="#l117" class="line" id="l117">    117</a>         k = (&quot;org.mate.interface&quot;, &quot;gtk-theme&quot;)
+<a href="#l118" class="line" id="l118">    118</a>         theme(conf, on, lambda: gs_get(*k), lambda v: gs(*k, v), &quot;&#39;HighContrast&#39;&quot;)
+<a href="#l119" class="line" id="l119">    119</a>     elif d == &quot;XFCE&quot;:
+<a href="#l120" class="line" id="l120">    120</a>         k = (&quot;xfconf-query&quot;, &quot;-c&quot;, &quot;xsettings&quot;, &quot;-p&quot;, &quot;/Net/ThemeName&quot;)
+<a href="#l121" class="line" id="l121">    121</a>         theme(conf, on, lambda: run(*k), lambda v: run(*k, &quot;-s&quot;, v), &quot;HighContrast&quot;)
+<a href="#l122" class="line" id="l122">    122</a>     elif d == &quot;KDE&quot;:
+<a href="#l123" class="line" id="l123">    123</a>         theme(conf, on, lambda: run(&quot;kreadconfig6&quot;, &quot;--group&quot;, &quot;General&quot;, &quot;--key&quot;, &quot;ColorScheme&quot;) or &quot;BreezeLight&quot;,
+<a href="#l124" class="line" id="l124">    124</a>               lambda v: run(&quot;plasma-apply-colorscheme&quot;, v), &quot;ChamesleHighContrast&quot;)
+<a href="#l125" class="line" id="l125">    125</a>         # the panel stays gray, black on gray is strong already and the tray icons are dark. 0.1 made it
+<a href="#l126" class="line" id="l126">    126</a>         # breeze-dark, where they hardly show: back to what it was
+<a href="#l127" class="line" id="l127">    127</a>         if not on and &quot;panel&quot; in conf:
+<a href="#l128" class="line" id="l128">    128</a>             run(&quot;plasma-apply-desktoptheme&quot;, conf.pop(&quot;panel&quot;))
+<a href="#l129" class="line" id="l129">    129</a> 
+<a href="#l130" class="line" id="l130">    130</a> 
+<a href="#l131" class="line" id="l131">    131</a> # &quot;Inter,10,-1,5,...&quot; with a bigger second field
+<a href="#l132" class="line" id="l132">    132</a> def bigger(font):
+<a href="#l133" class="line" id="l133">    133</a>     f = font.split(&quot;,&quot;)
+<a href="#l134" class="line" id="l134">    134</a>     f[1] = str(round(float(f[1]) * 1.25))
+<a href="#l135" class="line" id="l135">    135</a>     return &quot;,&quot;.join(f)
+<a href="#l136" class="line" id="l136">    136</a> 
+<a href="#l137" class="line" id="l137">    137</a> 
+<a href="#l138" class="line" id="l138">    138</a> # plasma 6 has no dpi setting left: the fonts themselves. what they were is saved
+<a href="#l139" class="line" id="l139">    139</a> def plasma_fonts(conf, on):
+<a href="#l140" class="line" id="l140">    140</a>     for group, key in ((&quot;General&quot;, &quot;font&quot;), (&quot;General&quot;, &quot;fixed&quot;), (&quot;General&quot;, &quot;menuFont&quot;), (&quot;General&quot;, &quot;toolBarFont&quot;),
+<a href="#l141" class="line" id="l141">    141</a>                        (&quot;General&quot;, &quot;smallestReadableFont&quot;), (&quot;WM&quot;, &quot;activeFont&quot;)):
+<a href="#l142" class="line" id="l142">    142</a>         name = &quot;font-%s-%s&quot; % (group, key)
+<a href="#l143" class="line" id="l143">    143</a>         if on:
+<a href="#l144" class="line" id="l144">    144</a>             old = run(&quot;kreadconfig6&quot;, &quot;--group&quot;, group, &quot;--key&quot;, key)
+<a href="#l145" class="line" id="l145">    145</a>             if old and name not in conf:
+<a href="#l146" class="line" id="l146">    146</a>                 conf[name] = old
+<a href="#l147" class="line" id="l147">    147</a>                 run(&quot;kwriteconfig6&quot;, &quot;--notify&quot;, &quot;--group&quot;, group, &quot;--key&quot;, key, bigger(old))
+<a href="#l148" class="line" id="l148">    148</a>         elif name in conf:
+<a href="#l149" class="line" id="l149">    149</a>             run(&quot;kwriteconfig6&quot;, &quot;--notify&quot;, &quot;--group&quot;, group, &quot;--key&quot;, key, conf.pop(name))
+<a href="#l150" class="line" id="l150">    150</a> 
+<a href="#l151" class="line" id="l151">    151</a> 
+<a href="#l152" class="line" id="l152">    152</a> def text(conf, on):
+<a href="#l153" class="line" id="l153">    153</a>     d = desktop()
+<a href="#l154" class="line" id="l154">    154</a>     dpi = DPI if on else 96
+<a href="#l155" class="line" id="l155">    155</a>     if d == &quot;GNOME&quot;:
+<a href="#l156" class="line" id="l156">    156</a>         gs(&quot;org.gnome.desktop.interface&quot;, &quot;text-scaling-factor&quot;, &quot;1.25&quot; if on else &quot;1.0&quot;)
+<a href="#l157" class="line" id="l157">    157</a>     elif d == &quot;CINNAMON&quot;:
+<a href="#l158" class="line" id="l158">    158</a>         gs(&quot;org.cinnamon.desktop.interface&quot;, &quot;text-scaling-factor&quot;, &quot;1.25&quot; if on else &quot;1.0&quot;)
+<a href="#l159" class="line" id="l159">    159</a>     elif d == &quot;MATE&quot;:
+<a href="#l160" class="line" id="l160">    160</a>         gs(&quot;org.mate.font-rendering&quot;, &quot;dpi&quot;, str(dpi))
+<a href="#l161" class="line" id="l161">    161</a>     elif d == &quot;XFCE&quot;:
+<a href="#l162" class="line" id="l162">    162</a>         run(&quot;xfconf-query&quot;, &quot;-c&quot;, &quot;xsettings&quot;, &quot;-p&quot;, &quot;/Xft/DPI&quot;, &quot;-n&quot;, &quot;-t&quot;, &quot;int&quot;, &quot;-s&quot;, str(dpi))
+<a href="#l163" class="line" id="l163">    163</a>     elif d == &quot;KDE&quot;:
+<a href="#l164" class="line" id="l164">    164</a>         plasma_fonts(conf, on)
+<a href="#l165" class="line" id="l165">    165</a>     elif d == &quot;WINDOWMAKER&quot;:
+<a href="#l166" class="line" id="l166">    166</a>         xdpi(dpi)
+<a href="#l167" class="line" id="l167">    167</a> 
+<a href="#l168" class="line" id="l168">    168</a> 
+<a href="#l169" class="line" id="l169">    169</a> # window maker has no settings daemon: gtk and qt take the size from the X resources
+<a href="#l170" class="line" id="l170">    170</a> def xdpi(dpi):
+<a href="#l171" class="line" id="l171">    171</a>     subprocess.run([&quot;xrdb&quot;, &quot;-merge&quot;], input=&quot;Xft.dpi: %d\n&quot; % dpi, text=True)
+<a href="#l172" class="line" id="l172">    172</a> 
+<a href="#l173" class="line" id="l173">    173</a> 
+<a href="#l174" class="line" id="l174">    174</a> # plasma&#39;s is kaccess&#39;s, Meta+Alt+S by default but not bound to anything. set it, unless someone did already.
+<a href="#l175" class="line" id="l175">    175</a> # kglobalaccel only takes it once kaccess has told it about the action, so it tries for a few seconds
+<a href="#l176" class="line" id="l176">    176</a> KACCESS = &quot;[&#39;kaccess&#39;, &#39;Toggle Screen Reader On and Off&#39;, &#39;&#39;, &#39;&#39;]&quot;
+<a href="#l177" class="line" id="l177">    177</a> META_ALT_S = 0x10000000 | 0x08000000 | 0x53
+<a href="#l178" class="line" id="l178">    178</a> 
+<a href="#l179" class="line" id="l179">    179</a> 
+<a href="#l180" class="line" id="l180">    180</a> def plasma_shortcut():
+<a href="#l181" class="line" id="l181">    181</a>     call = [&quot;gdbus&quot;, &quot;call&quot;, &quot;--session&quot;, &quot;-d&quot;, &quot;org.kde.kglobalaccel&quot;, &quot;-o&quot;, &quot;/kglobalaccel&quot;, &quot;-m&quot;]
+<a href="#l182" class="line" id="l182">    182</a>     for _ in range(10):
+<a href="#l183" class="line" id="l183">    183</a>         keys = run(*call, &quot;org.kde.KGlobalAccel.shortcutKeys&quot;, KACCESS)
+<a href="#l184" class="line" id="l184">    184</a>         if keys and &quot;[]&quot; not in keys:
+<a href="#l185" class="line" id="l185">    185</a>             return
+<a href="#l186" class="line" id="l186">    186</a>         run(*call, &quot;org.kde.KGlobalAccel.setForeignShortcut&quot;, KACCESS, &quot;[%d]&quot; % META_ALT_S)
+<a href="#l187" class="line" id="l187">    187</a>         time.sleep(0.5)
+<a href="#l188" class="line" id="l188">    188</a> 
+<a href="#l189" class="line" id="l189">    189</a> 
+<a href="#l190" class="line" id="l190">    190</a> # Super+Alt+S. gnome has it already, plasma has it switched off
+<a href="#l191" class="line" id="l191">    191</a> def shortcut():
+<a href="#l192" class="line" id="l192">    192</a>     d = desktop()
+<a href="#l193" class="line" id="l193">    193</a>     if d == &quot;KDE&quot;:
+<a href="#l194" class="line" id="l194">    194</a>         plasma_shortcut()
+<a href="#l195" class="line" id="l195">    195</a>     if d == &quot;XFCE&quot;:
+<a href="#l196" class="line" id="l196">    196</a>         run(&quot;xfconf-query&quot;, &quot;-c&quot;, &quot;xfce4-keyboard-shortcuts&quot;, &quot;-p&quot;, &quot;/commands/custom/&lt;Alt&gt;&lt;Super&gt;s&quot;,
+<a href="#l197" class="line" id="l197">    197</a>             &quot;-n&quot;, &quot;-t&quot;, &quot;string&quot;, &quot;-s&quot;, CMD)
+<a href="#l198" class="line" id="l198">    198</a>     elif d == &quot;MATE&quot;:
+<a href="#l199" class="line" id="l199">    199</a>         s = &quot;org.mate.control-center.keybinding:&quot; + MATE_KEY
+<a href="#l200" class="line" id="l200">    200</a>         gs(s, &quot;name&quot;, repr(_(&quot;Screen reader&quot;)))
+<a href="#l201" class="line" id="l201">    201</a>         gs(s, &quot;action&quot;, &quot;&#39;%s&#39;&quot; % CMD)
+<a href="#l202" class="line" id="l202">    202</a>         gs(s, &quot;binding&quot;, &quot;&#39;&lt;Mod4&gt;&lt;Alt&gt;s&#39;&quot;)
+<a href="#l203" class="line" id="l203">    203</a>     elif d == &quot;CINNAMON&quot;:
+<a href="#l204" class="line" id="l204">    204</a>         s = &quot;org.cinnamon.desktop.keybindings.custom-keybinding:&quot; + CUSTOM
+<a href="#l205" class="line" id="l205">    205</a>         gs(s, &quot;name&quot;, repr(_(&quot;Screen reader&quot;)))
+<a href="#l206" class="line" id="l206">    206</a>         gs(s, &quot;command&quot;, &quot;&#39;%s&#39;&quot; % CMD)
+<a href="#l207" class="line" id="l207">    207</a>         gs(s, &quot;binding&quot;, &quot;[&#39;&lt;Super&gt;&lt;Alt&gt;s&#39;]&quot;)
+<a href="#l208" class="line" id="l208">    208</a>         gs(&quot;org.cinnamon.desktop.keybindings.media-keys&quot;, &quot;screenreader&quot;, &quot;@as []&quot;)
+<a href="#l209" class="line" id="l209">    209</a>         old = gs_get(&quot;org.cinnamon.desktop.keybindings&quot;, &quot;custom-list&quot;)
+<a href="#l210" class="line" id="l210">    210</a>         if &quot;chamesle-reader&quot; not in old:
+<a href="#l211" class="line" id="l211">    211</a>             names = [] if old.startswith(&quot;@&quot;) else ast.literal_eval(old)
+<a href="#l212" class="line" id="l212">    212</a>             gs(&quot;org.cinnamon.desktop.keybindings&quot;, &quot;custom-list&quot;, repr(names + [&quot;chamesle-reader&quot;]))
+<a href="#l213" class="line" id="l213">    213</a> 
+<a href="#l214" class="line" id="l214">    214</a> 
+<a href="#l215" class="line" id="l215">    215</a> # gnome and plasma take Super+Alt+S themselves, so theirs is the truth about the reader. plasma doesn&#39;t save
+<a href="#l216" class="line" id="l216">    216</a> # that toggle, so there it&#39;s whether orca runs, which says nothing yet at sign-in
+<a href="#l217" class="line" id="l217">    217</a> def sync(conf, login=False):
+<a href="#l218" class="line" id="l218">    218</a>     d = desktop()
+<a href="#l219" class="line" id="l219">    219</a>     if d == &quot;GNOME&quot;:
+<a href="#l220" class="line" id="l220">    220</a>         conf[&quot;reader&quot;] = &quot;1&quot; if gs_get(&quot;org.gnome.desktop.a11y.applications&quot;, &quot;screen-reader-enabled&quot;) == &quot;true&quot; else &quot;0&quot;
+<a href="#l221" class="line" id="l221">    221</a>     elif d == &quot;KDE&quot; and not login:
+<a href="#l222" class="line" id="l222">    222</a>         conf[&quot;reader&quot;] = &quot;1&quot; if run(&quot;pgrep&quot;, &quot;-x&quot;, &quot;orca&quot;) else &quot;0&quot;
+<a href="#l223" class="line" id="l223">    223</a>     return conf
+<a href="#l224" class="line" id="l224">    224</a> 
+<a href="#l225" class="line" id="l225">    225</a> 
+<a href="#l226" class="line" id="l226">    226</a> def change(key, on):
+<a href="#l227" class="line" id="l227">    227</a>     conf = load(CONF)
+<a href="#l228" class="line" id="l228">    228</a>     conf[key] = &quot;1&quot; if on else &quot;0&quot;
+<a href="#l229" class="line" id="l229">    229</a>     if key == &quot;reader&quot;:
+<a href="#l230" class="line" id="l230">    230</a>         reader(on)
+<a href="#l231" class="line" id="l231">    231</a>     elif key == &quot;contrast&quot;:
+<a href="#l232" class="line" id="l232">    232</a>         contrast(conf, on)
+<a href="#l233" class="line" id="l233">    233</a>     else:
+<a href="#l234" class="line" id="l234">    234</a>         text(conf, on)
+<a href="#l235" class="line" id="l235">    235</a>     save(conf)
+<a href="#l236" class="line" id="l236">    236</a> 
+<a href="#l237" class="line" id="l237">    237</a> 
+<a href="#l238" class="line" id="l238">    238</a> # what&#39;s saved, or the first time what was picked at install
+<a href="#l239" class="line" id="l239">    239</a> def saved():
+<a href="#l240" class="line" id="l240">    240</a>     return load(CONF) if os.path.exists(CONF) else load(SYSTEM)
+<a href="#l241" class="line" id="l241">    241</a> 
+<a href="#l242" class="line" id="l242">    242</a> 
+<a href="#l243" class="line" id="l243">    243</a> def env():
+<a href="#l244" class="line" id="l244">    244</a>     conf = saved()
+<a href="#l245" class="line" id="l245">    245</a>     if conf.get(&quot;contrast&quot;) == &quot;1&quot;:
+<a href="#l246" class="line" id="l246">    246</a>         print(&quot;export GTK_THEME=HighContrast&quot;)
+<a href="#l247" class="line" id="l247">    247</a> 
+<a href="#l248" class="line" id="l248">    248</a> 
+<a href="#l249" class="line" id="l249">    249</a> def apply():
+<a href="#l250" class="line" id="l250">    250</a>     first = not os.path.exists(CONF)
+<a href="#l251" class="line" id="l251">    251</a>     conf = load(SYSTEM) if first else sync(load(CONF), True)
+<a href="#l252" class="line" id="l252">    252</a>     shortcut()
+<a href="#l253" class="line" id="l253">    253</a>     # only what&#39;s on: off leaves the desktop&#39;s own settings alone. the reader last, it waits for the sound
+<a href="#l254" class="line" id="l254">    254</a>     if conf.get(&quot;contrast&quot;) == &quot;1&quot;:
+<a href="#l255" class="line" id="l255">    255</a>         contrast(conf, True)
+<a href="#l256" class="line" id="l256">    256</a>     if conf.get(&quot;text&quot;) == &quot;1&quot;:
+<a href="#l257" class="line" id="l257">    257</a>         text(conf, True)
+<a href="#l258" class="line" id="l258">    258</a>     save(conf)
+<a href="#l259" class="line" id="l259">    259</a>     if conf.get(&quot;reader&quot;) == &quot;1&quot;:
+<a href="#l260" class="line" id="l260">    260</a>         reader(True, not first)
+<a href="#l261" class="line" id="l261">    261</a> 
+<a href="#l262" class="line" id="l262">    262</a> 
+<a href="#l263" class="line" id="l263">    263</a> def window():
+<a href="#l264" class="line" id="l264">    264</a>     import gi
+<a href="#l265" class="line" id="l265">    265</a>     gi.require_version(&quot;Gtk&quot;, &quot;4.0&quot;)
+<a href="#l266" class="line" id="l266">    266</a>     gi.require_version(&quot;Adw&quot;, &quot;1&quot;)
+<a href="#l267" class="line" id="l267">    267</a>     from gi.repository import Adw, Gtk
+<a href="#l268" class="line" id="l268">    268</a> 
+<a href="#l269" class="line" id="l269">    269</a>     def activate(app):
+<a href="#l270" class="line" id="l270">    270</a>         conf = sync(load(CONF))
+<a href="#l271" class="line" id="l271">    271</a>         win = Adw.ApplicationWindow(application=app, title=_(&quot;Accessibility&quot;), default_width=520, default_height=420)
+<a href="#l272" class="line" id="l272">    272</a>         group = Adw.PreferencesGroup(description=_(&quot;Changes apply right away. Some apps show them when you open them again.&quot;))
+<a href="#l273" class="line" id="l273">    273</a>         for key, title, sub in (
+<a href="#l274" class="line" id="l274">    274</a>                 (&quot;reader&quot;, _(&quot;Screen reader&quot;), _(&quot;Reads the screen aloud. Super+Alt+S turns it on or off anywhere.&quot;)),
+<a href="#l275" class="line" id="l275">    275</a>                 (&quot;contrast&quot;, _(&quot;High contrast&quot;), _(&quot;Strong colors that are easier to tell apart.&quot;)),
+<a href="#l276" class="line" id="l276">    276</a>                 (&quot;text&quot;, _(&quot;Large text&quot;), _(&quot;Makes text bigger everywhere.&quot;))):
+<a href="#l277" class="line" id="l277">    277</a>             row = Adw.SwitchRow(title=title, subtitle=sub, active=conf.get(key) == &quot;1&quot;)
+<a href="#l278" class="line" id="l278">    278</a>             row.connect(&quot;notify::active&quot;, lambda r, _p, k=key: change(k, r.get_active()))
+<a href="#l279" class="line" id="l279">    279</a>             group.add(row)
+<a href="#l280" class="line" id="l280">    280</a>         page = Adw.PreferencesPage()
+<a href="#l281" class="line" id="l281">    281</a>         page.add(group)
+<a href="#l282" class="line" id="l282">    282</a>         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+<a href="#l283" class="line" id="l283">    283</a>         box.append(Adw.HeaderBar())
+<a href="#l284" class="line" id="l284">    284</a>         box.append(page)
+<a href="#l285" class="line" id="l285">    285</a>         page.set_vexpand(True)
+<a href="#l286" class="line" id="l286">    286</a>         win.set_content(box)
+<a href="#l287" class="line" id="l287">    287</a>         win.present()
+<a href="#l288" class="line" id="l288">    288</a> 
+<a href="#l289" class="line" id="l289">    289</a>     app = Adw.Application(application_id=&quot;org.chamesle.Access&quot;)
+<a href="#l290" class="line" id="l290">    290</a>     app.connect(&quot;activate&quot;, activate)
+<a href="#l291" class="line" id="l291">    291</a>     app.run([])
+<a href="#l292" class="line" id="l292">    292</a> 
+<a href="#l293" class="line" id="l293">    293</a> 
+<a href="#l294" class="line" id="l294">    294</a> def main():
+<a href="#l295" class="line" id="l295">    295</a>     a = sys.argv[1:]
+<a href="#l296" class="line" id="l296">    296</a>     if not a:
+<a href="#l297" class="line" id="l297">    297</a>         window()
+<a href="#l298" class="line" id="l298">    298</a>     elif a == [&quot;apply&quot;]:
+<a href="#l299" class="line" id="l299">    299</a>         apply()
+<a href="#l300" class="line" id="l300">    300</a>     elif a == [&quot;env&quot;]:
+<a href="#l301" class="line" id="l301">    301</a>         env()
+<a href="#l302" class="line" id="l302">    302</a>     elif a == [&quot;reader&quot;]:
+<a href="#l303" class="line" id="l303">    303</a>         change(&quot;reader&quot;, sync(load(CONF)).get(&quot;reader&quot;) != &quot;1&quot;)
+<a href="#l304" class="line" id="l304">    304</a>     elif len(a) == 3 and a[0] == &quot;set&quot; and a[1] in (&quot;reader&quot;, &quot;contrast&quot;, &quot;text&quot;) and a[2] in (&quot;0&quot;, &quot;1&quot;):
+<a href="#l305" class="line" id="l305">    305</a>         change(a[1], a[2] == &quot;1&quot;)
+<a href="#l306" class="line" id="l306">    306</a>     else:
+<a href="#l307" class="line" id="l307">    307</a>         sys.exit(&quot;usage: chamesle-access [apply | env | reader | set reader|contrast|text 0|1]&quot;)
+<a href="#l308" class="line" id="l308">    308</a> 
+<a href="#l309" class="line" id="l309">    309</a> 
+<a href="#l310" class="line" id="l310">    310</a> if __name__ == &quot;__main__&quot;:
+<a href="#l311" class="line" id="l311">    311</a>     main()
+</pre>
+</div>
+</body>
+</html>

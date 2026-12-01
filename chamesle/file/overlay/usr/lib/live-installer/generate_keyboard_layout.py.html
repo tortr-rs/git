@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>generate_keyboard_layout.py - chamesle - Chamesle Linux: a Void-based desktop for people switching from Windows. Latest: 0.7 &quot;Be Kool&quot;
+</title>
+<link rel="icon" type="image/png" href="../../../../../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="chamesle.git Atom Feed" href="../../../../../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="chamesle.git Atom Feed (tags)" href="../../../../../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../../../../../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../../../../../"><img src="../../../../../logo.png" alt="" width="32" height="32" /></a></td><td><h1>chamesle</h1><span class="desc">Chamesle Linux: a Void-based desktop for people switching from Windows. Latest: 0.7 &quot;Be Kool&quot;
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/chamesle">https://github.com/tortr-rs/chamesle</a></td></tr><tr><td></td><td>
+<a href="../../../../../log.html">Log</a> | <a href="../../../../../files.html">Files</a> | <a href="../../../../../refs.html">Refs</a> | <a href="../../../../../file/README.md.html">README</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> generate_keyboard_layout.py (14841B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> #!/usr/bin/python3
+<a href="#l2" class="line" id="l2">      2</a> 
+<a href="#l3" class="line" id="l3">      3</a> import subprocess
+<a href="#l4" class="line" id="l4">      4</a> import sys
+<a href="#l5" class="line" id="l5">      5</a> from PIL import Image, ImageDraw, ImageFont
+<a href="#l6" class="line" id="l6">      6</a> 
+<a href="#l7" class="line" id="l7">      7</a> FONT_NAME = &quot;/usr/share/live-installer/GoNotoCurrent-Regular.ttf&quot;
+<a href="#l8" class="line" id="l8">      8</a> 
+<a href="#l9" class="line" id="l9">      9</a> LARGE_FONT_SIZE = 14
+<a href="#l10" class="line" id="l10">     10</a> REG_FONT_SIZE = 12
+<a href="#l11" class="line" id="l11">     11</a> META_FONT_SIZE = 18
+<a href="#l12" class="line" id="l12">     12</a> 
+<a href="#l13" class="line" id="l13">     13</a> WIDTH = 640
+<a href="#l14" class="line" id="l14">     14</a> HEIGHT = 178
+<a href="#l15" class="line" id="l15">     15</a> 
+<a href="#l16" class="line" id="l16">     16</a> key_color = (0x58, 0x58, 0x58)
+<a href="#l17" class="line" id="l17">     17</a> meta_key_color = (0x50, 0x50, 0x50)
+<a href="#l18" class="line" id="l18">     18</a> border_color = (0x99, 0x99, 0x99)
+<a href="#l19" class="line" id="l19">     19</a> primary_text_color = (0xff, 0xff, 0xff)
+<a href="#l20" class="line" id="l20">     20</a> secondary_text_color = (0x9e, 0xde, 0xff)
+<a href="#l21" class="line" id="l21">     21</a> 
+<a href="#l22" class="line" id="l22">     22</a> CAP_FONT_OFFSET_X = 6
+<a href="#l23" class="line" id="l23">     23</a> CAP_FONT_OFFSET_Y = 3
+<a href="#l24" class="line" id="l24">     24</a> REG_FONT_OFFSET_X = 6
+<a href="#l25" class="line" id="l25">     25</a> REG_FONT_OFFSET_Y = 19
+<a href="#l26" class="line" id="l26">     26</a> CTRL_FONT_OFFSET_X = 23
+<a href="#l27" class="line" id="l27">     27</a> CTRL_FONT_OFFSET_Y = 19
+<a href="#l28" class="line" id="l28">     28</a> 
+<a href="#l29" class="line" id="l29">     29</a> UNICODE_RETURN = &quot;\u21B5&quot; # ⏎
+<a href="#l30" class="line" id="l30">     30</a> 
+<a href="#l31" class="line" id="l31">     31</a> # Dead key mappings
+<a href="#l32" class="line" id="l32">     32</a> DEAD_KEYS = {
+<a href="#l33" class="line" id="l33">     33</a>     &quot;dead_circumflex&quot;: &quot;\u005E&quot;,    # ^ (Circumflex Accent)
+<a href="#l34" class="line" id="l34">     34</a>     &quot;dead_acute&quot;: &quot;\u00B4&quot;,         # ´ (Acute Accent)
+<a href="#l35" class="line" id="l35">     35</a>     &quot;dead_grave&quot;: &quot;\u0060&quot;,         # ` (Grave Accent)
+<a href="#l36" class="line" id="l36">     36</a>     &quot;dead_tilde&quot;: &quot;\u007E&quot;,         # ~ (Tilde)
+<a href="#l37" class="line" id="l37">     37</a>     &quot;dead_diaeresis&quot;: &quot;\u00A8&quot;,     # ¨ (Diaeresis/Umlaut)
+<a href="#l38" class="line" id="l38">     38</a>     &quot;dead_cedilla&quot;: &quot;\u00B8&quot;,       # ¸ (Cedilla)
+<a href="#l39" class="line" id="l39">     39</a>     &quot;dead_macron&quot;: &quot;\u00AF&quot;,        # ¯ (Macron)
+<a href="#l40" class="line" id="l40">     40</a>     &quot;dead_breve&quot;: &quot;\u02D8&quot;,         # ˘ (Breve)
+<a href="#l41" class="line" id="l41">     41</a>     &quot;dead_abovedot&quot;: &quot;\u02D9&quot;,      # ˙ (Dot Above)
+<a href="#l42" class="line" id="l42">     42</a>     &quot;dead_ogonek&quot;: &quot;\u02DB&quot;,        # ˛ (Ogonek)
+<a href="#l43" class="line" id="l43">     43</a>     &quot;dead_caron&quot;: &quot;\u02C7&quot;,         # ˇ (Caron/Hacek)
+<a href="#l44" class="line" id="l44">     44</a>     &quot;dead_doubleacute&quot;: &quot;\u02DD&quot;,   # ˝ (Double Acute)
+<a href="#l45" class="line" id="l45">     45</a>     &quot;dead_abovering&quot;: &quot;\u02DA&quot;,     # ˚ (Ring Above)
+<a href="#l46" class="line" id="l46">     46</a>     &quot;dead_iota&quot;: &quot;\u037A&quot;,          # ͺ (Greek Iota Subscript)
+<a href="#l47" class="line" id="l47">     47</a>     &quot;dead_greek&quot;: &quot;\u037E&quot;,         # ; (Greek Question Mark, often for Greek tone)
+<a href="#l48" class="line" id="l48">     48</a>     &quot;dead_semivoiced_sound&quot;: &quot;\u309A&quot;,  # ゚ (Katakana Semivoiced Sound)
+<a href="#l49" class="line" id="l49">     49</a>     &quot;dead_voiced_sound&quot;: &quot;\u3099&quot;   # ゛ (Katakana Voiced Sound)
+<a href="#l50" class="line" id="l50">     50</a> }
+<a href="#l51" class="line" id="l51">     51</a> 
+<a href="#l52" class="line" id="l52">     52</a> # U+ , or +U+ ... to string
+<a href="#l53" class="line" id="l53">     53</a> def fromUnicodeString(raw):
+<a href="#l54" class="line" id="l54">     54</a>     if raw[0:2] == &quot;U+&quot;:
+<a href="#l55" class="line" id="l55">     55</a>         return chr(int(raw[2:], 16))
+<a href="#l56" class="line" id="l56">     56</a>     elif raw[0:2] == &quot;+U&quot;:
+<a href="#l57" class="line" id="l57">     57</a>         return chr(int(raw[3:], 16))
+<a href="#l58" class="line" id="l58">     58</a>     elif raw in DEAD_KEYS:
+<a href="#l59" class="line" id="l59">     59</a>         return DEAD_KEYS[raw]
+<a href="#l60" class="line" id="l60">     60</a>     elif raw.startswith(&quot;dead_&quot;):
+<a href="#l61" class="line" id="l61">     61</a>         return &quot;&quot;
+<a href="#l62" class="line" id="l62">     62</a>     elif raw.startswith(&quot;KP_&quot;):
+<a href="#l63" class="line" id="l63">     63</a>         return &quot;&quot;
+<a href="#l64" class="line" id="l64">     64</a>     elif raw in [&quot;Delete&quot;, &quot;Shift&quot;, &quot;Return&quot;, &quot;Caps_Lock&quot;, &quot;Left&quot;, &quot;Right&quot;, &quot;Alt&quot;, &quot;Control&quot;]:
+<a href="#l65" class="line" id="l65">     65</a>         return &quot;&quot;
+<a href="#l66" class="line" id="l66">     66</a>     return raw
+<a href="#l67" class="line" id="l67">     67</a> 
+<a href="#l68" class="line" id="l68">     68</a> class KeyboardRenderer:
+<a href="#l69" class="line" id="l69">     69</a>     # Keyboard layouts
+<a href="#l70" class="line" id="l70">     70</a>     kb_104 = {
+<a href="#l71" class="line" id="l71">     71</a>         &quot;extended_return&quot;: False,
+<a href="#l72" class="line" id="l72">     72</a>         &quot;keys&quot;: [
+<a href="#l73" class="line" id="l73">     73</a>         (0x29, 0x2, 0x3, 0x4, 0x5, 0x6, 0x7, 0x8, 0x9, 0xa, 0xb, 0xc, 0xd),
+<a href="#l74" class="line" id="l74">     74</a>         (0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x1b, 0x2b),
+<a href="#l75" class="line" id="l75">     75</a>         (0x1e, 0x1f, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28),
+<a href="#l76" class="line" id="l76">     76</a>         (0x2c, 0x2d, 0x2e, 0x2f, 0x30, 0x31, 0x32, 0x33, 0x34, 0x35),
+<a href="#l77" class="line" id="l77">     77</a>         ()]
+<a href="#l78" class="line" id="l78">     78</a>     }
+<a href="#l79" class="line" id="l79">     79</a> 
+<a href="#l80" class="line" id="l80">     80</a>     kb_105 = {
+<a href="#l81" class="line" id="l81">     81</a>         &quot;extended_return&quot;: True,
+<a href="#l82" class="line" id="l82">     82</a>         &quot;keys&quot;: [
+<a href="#l83" class="line" id="l83">     83</a>         (0x29, 0x2, 0x3, 0x4, 0x5, 0x6, 0x7, 0x8, 0x9, 0xa, 0xb, 0xc, 0xd),
+<a href="#l84" class="line" id="l84">     84</a>         (0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x1b),
+<a href="#l85" class="line" id="l85">     85</a>         (0x1e, 0x1f, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2b),
+<a href="#l86" class="line" id="l86">     86</a>         (0x55, 0x2c, 0x2d, 0x2e, 0x2f, 0x30, 0x31, 0x32, 0x33, 0x34, 0x35),
+<a href="#l87" class="line" id="l87">     87</a>         ()]
+<a href="#l88" class="line" id="l88">     88</a>     }
+<a href="#l89" class="line" id="l89">     89</a> 
+<a href="#l90" class="line" id="l90">     90</a>     kb_106 = {
+<a href="#l91" class="line" id="l91">     91</a>         &quot;extended_return&quot;: True,
+<a href="#l92" class="line" id="l92">     92</a>         &quot;keys&quot;: [
+<a href="#l93" class="line" id="l93">     93</a>         (0x29, 0x2, 0x3, 0x4, 0x5, 0x6, 0x7, 0x8, 0x9, 0xa, 0xb, 0xc, 0xd, 0xe),
+<a href="#l94" class="line" id="l94">     94</a>         (0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x1b),
+<a href="#l95" class="line" id="l95">     95</a>         (0x1e, 0x1f, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x29),
+<a href="#l96" class="line" id="l96">     96</a>         (0x2c, 0x2d, 0x2e, 0x2f, 0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36),
+<a href="#l97" class="line" id="l97">     97</a>         ()]
+<a href="#l98" class="line" id="l98">     98</a>     }
+<a href="#l99" class="line" id="l99">     99</a> 
+<a href="#l100" class="line" id="l100">    100</a>     def __init__(self, layout, variant, scale, filename):
+<a href="#l101" class="line" id="l101">    101</a>         self.codes = []
+<a href="#l102" class="line" id="l102">    102</a>         self.layout = layout
+<a href="#l103" class="line" id="l103">    103</a>         self.variant = variant
+<a href="#l104" class="line" id="l104">    104</a>         self.scale = scale
+<a href="#l105" class="line" id="l105">    105</a>         self.kb = None
+<a href="#l106" class="line" id="l106">    106</a>         self.width = WIDTH
+<a href="#l107" class="line" id="l107">    107</a>         self.height = HEIGHT
+<a href="#l108" class="line" id="l108">    108</a>         self.filename = filename
+<a href="#l109" class="line" id="l109">    109</a>         self.space = 6
+<a href="#l110" class="line" id="l110">    110</a>         self.usable_width = self.width - 6
+<a href="#l111" class="line" id="l111">    111</a>         self.key_w = round((self.usable_width - 14 * self.space) / 15)
+<a href="#l112" class="line" id="l112">    112</a> 
+<a href="#l113" class="line" id="l113">    113</a>         try:
+<a href="#l114" class="line" id="l114">    114</a>             self.large_font = ImageFont.truetype(FONT_NAME, LARGE_FONT_SIZE * self.scale)
+<a href="#l115" class="line" id="l115">    115</a>             self.regular_font = ImageFont.truetype(FONT_NAME, REG_FONT_SIZE * self.scale)
+<a href="#l116" class="line" id="l116">    116</a>             self.meta_font = ImageFont.truetype(FONT_NAME, META_FONT_SIZE * self.scale)
+<a href="#l117" class="line" id="l117">    117</a>         except IOError:
+<a href="#l118" class="line" id="l118">    118</a>             print(&quot;Error: Could not load fonts!&quot;)
+<a href="#l119" class="line" id="l119">    119</a>             sys.exit(1)
+<a href="#l120" class="line" id="l120">    120</a> 
+<a href="#l121" class="line" id="l121">    121</a>         self.loadCodes()
+<a href="#l122" class="line" id="l122">    122</a>         self.loadInfo()
+<a href="#l123" class="line" id="l123">    123</a>         self.render()
+<a href="#l124" class="line" id="l124">    124</a> 
+<a href="#l125" class="line" id="l125">    125</a>     def loadInfo(self):
+<a href="#l126" class="line" id="l126">    126</a>         kbl_104 = [&quot;us&quot;, &quot;th&quot;]
+<a href="#l127" class="line" id="l127">    127</a>         kbl_106 = [&quot;jp&quot;]
+<a href="#l128" class="line" id="l128">    128</a> 
+<a href="#l129" class="line" id="l129">    129</a>         # most keyboards are 105 key so default to that
+<a href="#l130" class="line" id="l130">    130</a>         if self.layout in kbl_104:
+<a href="#l131" class="line" id="l131">    131</a>             self.kb = self.kb_104
+<a href="#l132" class="line" id="l132">    132</a>         elif self.layout in kbl_106:
+<a href="#l133" class="line" id="l133">    133</a>             self.kb = self.kb_106
+<a href="#l134" class="line" id="l134">    134</a>         elif self.kb != self.kb_105:
+<a href="#l135" class="line" id="l135">    135</a>             self.kb = self.kb_105
+<a href="#l136" class="line" id="l136">    136</a> 
+<a href="#l137" class="line" id="l137">    137</a>     def regular_text(self, index):
+<a href="#l138" class="line" id="l138">    138</a>         return self.codes[index - 1][0]
+<a href="#l139" class="line" id="l139">    139</a> 
+<a href="#l140" class="line" id="l140">    140</a>     def shift_text(self, index):
+<a href="#l141" class="line" id="l141">    141</a>         return self.codes[index - 1][1]
+<a href="#l142" class="line" id="l142">    142</a> 
+<a href="#l143" class="line" id="l143">    143</a>     def ctrl_text(self, index):
+<a href="#l144" class="line" id="l144">    144</a>         return self.codes[index - 1][2]
+<a href="#l145" class="line" id="l145">    145</a> 
+<a href="#l146" class="line" id="l146">    146</a>     def alt_text(self, index):
+<a href="#l147" class="line" id="l147">    147</a>         return self.codes[index - 1][3]
+<a href="#l148" class="line" id="l148">    148</a> 
+<a href="#l149" class="line" id="l149">    149</a>     def loadCodes(self):
+<a href="#l150" class="line" id="l150">    150</a>         if self.layout is None:
+<a href="#l151" class="line" id="l151">    151</a>             return
+<a href="#l152" class="line" id="l152">    152</a> 
+<a href="#l153" class="line" id="l153">    153</a>         variantParam = &quot;&quot;
+<a href="#l154" class="line" id="l154">    154</a>         if self.variant is not None and self.variant != &quot;None&quot;:
+<a href="#l155" class="line" id="l155">    155</a>             variantParam = &quot;-variant %s&quot; % self.variant
+<a href="#l156" class="line" id="l156">    156</a> 
+<a href="#l157" class="line" id="l157">    157</a>         cmd = &quot;ckbcomp -model pc106 -layout %s %s -compact&quot; % (self.layout, variantParam)
+<a href="#l158" class="line" id="l158">    158</a> 
+<a href="#l159" class="line" id="l159">    159</a>         pipe = subprocess.Popen(cmd, shell=True, encoding=&#39;utf-8&#39;, errors=&#39;ignore&#39;, stdout=subprocess.PIPE, stderr=None)
+<a href="#l160" class="line" id="l160">    160</a>         cfile = pipe.communicate()[0]
+<a href="#l161" class="line" id="l161">    161</a> 
+<a href="#l162" class="line" id="l162">    162</a>         # clear the current codes
+<a href="#l163" class="line" id="l163">    163</a>         del self.codes[:]
+<a href="#l164" class="line" id="l164">    164</a> 
+<a href="#l165" class="line" id="l165">    165</a>         for l in cfile.split(&#39;\n&#39;):
+<a href="#l166" class="line" id="l166">    166</a>             if l[:7] != &quot;keycode&quot;:
+<a href="#l167" class="line" id="l167">    167</a>                 continue
+<a href="#l168" class="line" id="l168">    168</a> 
+<a href="#l169" class="line" id="l169">    169</a>             codes = l.split(&#39;=&#39;)[1].strip().split(&#39; &#39;)
+<a href="#l170" class="line" id="l170">    170</a> 
+<a href="#l171" class="line" id="l171">    171</a>             plain = fromUnicodeString(codes[0])
+<a href="#l172" class="line" id="l172">    172</a>             shift = fromUnicodeString(codes[1])
+<a href="#l173" class="line" id="l173">    173</a>             ctrl = fromUnicodeString(codes[2])
+<a href="#l174" class="line" id="l174">    174</a>             alt = fromUnicodeString(codes[3])
+<a href="#l175" class="line" id="l175">    175</a> 
+<a href="#l176" class="line" id="l176">    176</a>             if ctrl == plain:
+<a href="#l177" class="line" id="l177">    177</a>                 ctrl = &quot;&quot;
+<a href="#l178" class="line" id="l178">    178</a> 
+<a href="#l179" class="line" id="l179">    179</a>             if alt == plain:
+<a href="#l180" class="line" id="l180">    180</a>                 alt = &quot;&quot;
+<a href="#l181" class="line" id="l181">    181</a> 
+<a href="#l182" class="line" id="l182">    182</a>             self.codes.append((plain, shift, ctrl, alt))
+<a href="#l183" class="line" id="l183">    183</a> 
+<a href="#l184" class="line" id="l184">    184</a>     def rounded_rectangle(self, draw, xy, radius, fill, outline=None, width=1):
+<a href="#l185" class="line" id="l185">    185</a>         x1, y1, x2, y2 = xy
+<a href="#l186" class="line" id="l186">    186</a>         r = radius
+<a href="#l187" class="line" id="l187">    187</a>         draw.ellipse((x1, y1, x1 + r*2, y1 + r*2), fill=fill, outline=outline, width=width)
+<a href="#l188" class="line" id="l188">    188</a>         draw.ellipse((x2 - r*2, y1, x2, y1 + r*2), fill=fill, outline=outline, width=width)
+<a href="#l189" class="line" id="l189">    189</a>         draw.ellipse((x1, y2 - r*2, x1 + r*2, y2), fill=fill, outline=outline, width=width)
+<a href="#l190" class="line" id="l190">    190</a>         draw.ellipse((x2 - r*2, y2 - r*2, x2, y2), fill=fill, outline=outline, width=width)
+<a href="#l191" class="line" id="l191">    191</a>         draw.rectangle((x1 + r, y1, x2 - r, y2), fill=fill, outline=outline, width=0)
+<a href="#l192" class="line" id="l192">    192</a>         draw.rectangle((x1, y1 + r, x2, y2 - r), fill=fill, outline=outline, width=0)
+<a href="#l193" class="line" id="l193">    193</a>         if outline:
+<a href="#l194" class="line" id="l194">    194</a>             draw.line((x1 + r, y1, x2 - r, y1), fill=outline, width=width)
+<a href="#l195" class="line" id="l195">    195</a>             draw.line((x1 + r, y2, x2 - r, y2), fill=outline, width=width)
+<a href="#l196" class="line" id="l196">    196</a>             draw.line((x1, y1 + r, x1, y2 - r), fill=outline, width=width)
+<a href="#l197" class="line" id="l197">    197</a>             draw.line((x2, y1 + r, x2, y2 - r), fill=outline, width=width)
+<a href="#l198" class="line" id="l198">    198</a> 
+<a href="#l199" class="line" id="l199">    199</a>     def render(self):
+<a href="#l200" class="line" id="l200">    200</a>         width = self.width * self.scale
+<a href="#l201" class="line" id="l201">    201</a>         height = self.height * self.scale
+<a href="#l202" class="line" id="l202">    202</a>         key_w = self.key_w * self.scale
+<a href="#l203" class="line" id="l203">    203</a>         space = self.space * self.scale
+<a href="#l204" class="line" id="l204">    204</a> 
+<a href="#l205" class="line" id="l205">    205</a>         # Create a transparent image
+<a href="#l206" class="line" id="l206">    206</a>         img = Image.new(&#39;RGBA&#39;, (width, height), (255, 255, 255, 0))
+<a href="#l207" class="line" id="l207">    207</a>         draw = ImageDraw.Draw(img)
+<a href="#l208" class="line" id="l208">    208</a> 
+<a href="#l209" class="line" id="l209">    209</a>         rx = 3 * self.scale  # Corner radius
+<a href="#l210" class="line" id="l210">    210</a> 
+<a href="#l211" class="line" id="l211">    211</a>         def draw_row(row_index, row, sx, sy, last_end=False):
+<a href="#l212" class="line" id="l212">    212</a>             x = sx
+<a href="#l213" class="line" id="l213">    213</a>             y = sy
+<a href="#l214" class="line" id="l214">    214</a>             keys = row
+<a href="#l215" class="line" id="l215">    215</a>             rw = self.usable_width * self.scale - sx
+<a href="#l216" class="line" id="l216">    216</a>             i = 0
+<a href="#l217" class="line" id="l217">    217</a> 
+<a href="#l218" class="line" id="l218">    218</a>             for k in keys:
+<a href="#l219" class="line" id="l219">    219</a>                 rect_width = key_w
+<a href="#l220" class="line" id="l220">    220</a> 
+<a href="#l221" class="line" id="l221">    221</a>                 if i == len(keys) - 1 and last_end:
+<a href="#l222" class="line" id="l222">    222</a>                     rect_width = rw
+<a href="#l223" class="line" id="l223">    223</a> 
+<a href="#l224" class="line" id="l224">    224</a>                 # Draw key
+<a href="#l225" class="line" id="l225">    225</a>                 self.rounded_rectangle(draw, (x, y, x + rect_width, y + key_w), rx,
+<a href="#l226" class="line" id="l226">    226</a>                                       fill=key_color, outline=border_color, width=1)
+<a href="#l227" class="line" id="l227">    227</a> 
+<a href="#l228" class="line" id="l228">    228</a> 
+<a href="#l229" class="line" id="l229">    229</a>                 shift_text = self.shift_text(k)
+<a href="#l230" class="line" id="l230">    230</a>                 regular_text = self.regular_text(k)
+<a href="#l231" class="line" id="l231">    231</a>                 ctrl_text = self.ctrl_text(k)
+<a href="#l232" class="line" id="l232">    232</a>                 if shift_text == regular_text or shift_text == regular_text.upper():
+<a href="#l233" class="line" id="l233">    233</a>                     # Draw shift text (center)
+<a href="#l234" class="line" id="l234">    234</a>                     bbox = draw.textbbox((0, 0), shift_text, font=self.large_font)
+<a href="#l235" class="line" id="l235">    235</a>                     text_x = x + key_w // 2 - bbox[2] // 2
+<a href="#l236" class="line" id="l236">    236</a>                     text_y = y + key_w // 2 - bbox[3] // 2
+<a href="#l237" class="line" id="l237">    237</a>                     draw.text((text_x, text_y), shift_text, font=self.large_font, fill=primary_text_color)
+<a href="#l238" class="line" id="l238">    238</a>                 else:
+<a href="#l239" class="line" id="l239">    239</a>                     # Draw shift text (top)
+<a href="#l240" class="line" id="l240">    240</a>                     text_x = x + CAP_FONT_OFFSET_X * self.scale
+<a href="#l241" class="line" id="l241">    241</a>                     text_y = y + CAP_FONT_OFFSET_Y * self.scale
+<a href="#l242" class="line" id="l242">    242</a>                     draw.text((text_x, text_y), shift_text, font=self.regular_font, fill=primary_text_color)
+<a href="#l243" class="line" id="l243">    243</a> 
+<a href="#l244" class="line" id="l244">    244</a>                     # Draw regular text (bottom)
+<a href="#l245" class="line" id="l245">    245</a>                     text_x = x + REG_FONT_OFFSET_X * self.scale
+<a href="#l246" class="line" id="l246">    246</a>                     text_y = y + REG_FONT_OFFSET_Y * self.scale
+<a href="#l247" class="line" id="l247">    247</a>                     draw.text((text_x, text_y), regular_text, font=self.regular_font, fill=primary_text_color)
+<a href="#l248" class="line" id="l248">    248</a> 
+<a href="#l249" class="line" id="l249">    249</a>                     # Control text
+<a href="#l250" class="line" id="l250">    250</a>                     ctrl_text = self.ctrl_text(k)
+<a href="#l251" class="line" id="l251">    251</a>                     if ctrl_text and row_index == 0:
+<a href="#l252" class="line" id="l252">    252</a>                         ctrl_bbox = draw.textbbox((0, 0), ctrl_text, font=self.regular_font)
+<a href="#l253" class="line" id="l253">    253</a>                         text_x = x + CTRL_FONT_OFFSET_X * self.scale
+<a href="#l254" class="line" id="l254">    254</a>                         text_y = y + CTRL_FONT_OFFSET_Y * self.scale
+<a href="#l255" class="line" id="l255">    255</a>                         draw.text((text_x, text_y), ctrl_text, font=self.regular_font, fill=secondary_text_color)
+<a href="#l256" class="line" id="l256">    256</a> 
+<a href="#l257" class="line" id="l257">    257</a>                 rw = rw - space - key_w
+<a href="#l258" class="line" id="l258">    258</a>                 x = x + space + key_w
+<a href="#l259" class="line" id="l259">    259</a>                 i = i + 1
+<a href="#l260" class="line" id="l260">    260</a> 
+<a href="#l261" class="line" id="l261">    261</a>             return (x, rw)
+<a href="#l262" class="line" id="l262">    262</a> 
+<a href="#l263" class="line" id="l263">    263</a>         x = 6 * self.scale
+<a href="#l264" class="line" id="l264">    264</a>         y = 6 * self.scale
+<a href="#l265" class="line" id="l265">    265</a> 
+<a href="#l266" class="line" id="l266">    266</a>         keys = self.kb[&quot;keys&quot;]
+<a href="#l267" class="line" id="l267">    267</a>         ext_return = self.kb[&quot;extended_return&quot;]
+<a href="#l268" class="line" id="l268">    268</a> 
+<a href="#l269" class="line" id="l269">    269</a>         first_key_w = 0
+<a href="#l270" class="line" id="l270">    270</a> 
+<a href="#l271" class="line" id="l271">    271</a>         rows = 4
+<a href="#l272" class="line" id="l272">    272</a>         remaining_x = [0, 0, 0, 0]
+<a href="#l273" class="line" id="l273">    273</a>         remaining_widths = [0, 0, 0, 0]
+<a href="#l274" class="line" id="l274">    274</a> 
+<a href="#l275" class="line" id="l275">    275</a>         left_keys = []
+<a href="#l276" class="line" id="l276">    276</a>         left_keys.append(0) # not used..
+<a href="#l277" class="line" id="l277">    277</a>         left_keys.append(&quot;\u21E5&quot;) # ⇥
+<a href="#l278" class="line" id="l278">    278</a>         left_keys.append(&quot;\u21EA&quot;) # ⇪
+<a href="#l279" class="line" id="l279">    279</a>         left_keys.append(&quot;\u21E7&quot;) # ⇧
+<a href="#l280" class="line" id="l280">    280</a> 
+<a href="#l281" class="line" id="l281">    281</a>         right_keys = []
+<a href="#l282" class="line" id="l282">    282</a>         right_keys.append(&quot;←&quot;) # backspace
+<a href="#l283" class="line" id="l283">    283</a>         right_keys.append(0) # not used..
+<a href="#l284" class="line" id="l284">    284</a>         right_keys.append(0) # not used..
+<a href="#l285" class="line" id="l285">    285</a>         right_keys.append(&quot;\u21E7&quot;) # ⇧
+<a href="#l286" class="line" id="l286">    286</a> 
+<a href="#l287" class="line" id="l287">    287</a>         for i in range(0, rows):
+<a href="#l288" class="line" id="l288">    288</a>             if first_key_w &gt; 0:
+<a href="#l289" class="line" id="l289">    289</a>                 first_key_w = first_key_w * 1.375
+<a href="#l290" class="line" id="l290">    290</a> 
+<a href="#l291" class="line" id="l291">    291</a>                 if self.kb == self.kb_105 and i == 3:
+<a href="#l292" class="line" id="l292">    292</a>                     first_key_w = key_w * 1.275
+<a href="#l293" class="line" id="l293">    293</a> 
+<a href="#l294" class="line" id="l294">    294</a>                 # Draw first key
+<a href="#l295" class="line" id="l295">    295</a>                 self.rounded_rectangle(draw, (6 * self.scale, y, 6 * self.scale + first_key_w, y + key_w),
+<a href="#l296" class="line" id="l296">    296</a>                                       rx, fill=meta_key_color, outline=border_color, width=1)
+<a href="#l297" class="line" id="l297">    297</a> 
+<a href="#l298" class="line" id="l298">    298</a>                 # Draw regular text (bottom)
+<a href="#l299" class="line" id="l299">    299</a>                 regular_text = left_keys[i]
+<a href="#l300" class="line" id="l300">    300</a>                 bbox = draw.textbbox((0, 0), regular_text, font=self.meta_font)
+<a href="#l301" class="line" id="l301">    301</a>                 text_x = x + REG_FONT_OFFSET_X * self.scale
+<a href="#l302" class="line" id="l302">    302</a>                 text_y = y + key_w // 2 - bbox[3] // 2
+<a href="#l303" class="line" id="l303">    303</a>                 draw.text((text_x, text_y), regular_text, font=self.meta_font, fill=secondary_text_color)
+<a href="#l304" class="line" id="l304">    304</a> 
+<a href="#l305" class="line" id="l305">    305</a>                 x = 6 * self.scale + first_key_w + space
+<a href="#l306" class="line" id="l306">    306</a>             else:
+<a href="#l307" class="line" id="l307">    307</a>                 first_key_w = key_w
+<a href="#l308" class="line" id="l308">    308</a> 
+<a href="#l309" class="line" id="l309">    309</a>             x, rw = draw_row(i, keys[i], x, y, i == 1 and not ext_return)
+<a href="#l310" class="line" id="l310">    310</a> 
+<a href="#l311" class="line" id="l311">    311</a>             remaining_x[i] = x
+<a href="#l312" class="line" id="l312">    312</a>             remaining_widths[i] = rw
+<a href="#l313" class="line" id="l313">    313</a> 
+<a href="#l314" class="line" id="l314">    314</a>             if i != 1 and i != 2:
+<a href="#l315" class="line" id="l315">    315</a>                 # Draw remaining keys
+<a href="#l316" class="line" id="l316">    316</a>                 self.rounded_rectangle(draw, (x, y, x + rw, y + key_w),
+<a href="#l317" class="line" id="l317">    317</a>                                       rx, fill=meta_key_color, outline=border_color, width=1)
+<a href="#l318" class="line" id="l318">    318</a> 
+<a href="#l319" class="line" id="l319">    319</a>                 # Draw regular text (bottom)
+<a href="#l320" class="line" id="l320">    320</a>                 regular_text = right_keys[i]
+<a href="#l321" class="line" id="l321">    321</a>                 bbox = draw.textbbox((0, 0), regular_text, font=self.meta_font)
+<a href="#l322" class="line" id="l322">    322</a>                 text_x = x + REG_FONT_OFFSET_X * self.scale
+<a href="#l323" class="line" id="l323">    323</a>                 text_y = y + key_w // 2 - bbox[3] // 2
+<a href="#l324" class="line" id="l324">    324</a>                 draw.text((text_x, text_y), regular_text, font=self.meta_font, fill=secondary_text_color)
+<a href="#l325" class="line" id="l325">    325</a> 
+<a href="#l326" class="line" id="l326">    326</a>             x = 6 * self.scale
+<a href="#l327" class="line" id="l327">    327</a>             y = y + space + key_w
+<a href="#l328" class="line" id="l328">    328</a> 
+<a href="#l329" class="line" id="l329">    329</a>         if ext_return:
+<a href="#l330" class="line" id="l330">    330</a>             # Draw extended return key
+<a href="#l331" class="line" id="l331">    331</a>             x1 = remaining_x[1]
+<a href="#l332" class="line" id="l332">    332</a>             y1 = 6 * self.scale + key_w * 1 + space * 1
+<a href="#l333" class="line" id="l333">    333</a>             w1 = remaining_widths[1]
+<a href="#l334" class="line" id="l334">    334</a>             x2 = remaining_x[2]
+<a href="#l335" class="line" id="l335">    335</a>             y2 = 6 * self.scale + key_w * 2 + space * 2
+<a href="#l336" class="line" id="l336">    336</a> 
+<a href="#l337" class="line" id="l337">    337</a>             # Create a polygon for the extended return key
+<a href="#l338" class="line" id="l338">    338</a>             # This is a simplified approach that doesn&#39;t perfectly match the rounded corners
+<a href="#l339" class="line" id="l339">    339</a>             # of the original, but it&#39;s close enough
+<a href="#l340" class="line" id="l340">    340</a>             poly = [
+<a href="#l341" class="line" id="l341">    341</a>                 (x1, y1 + rx),                # Start from left side
+<a href="#l342" class="line" id="l342">    342</a>                 (x1 + rx, y1),                # Top left corner
+<a href="#l343" class="line" id="l343">    343</a>                 (x1 + w1 - rx, y1),           # Top right corner (almost)
+<a href="#l344" class="line" id="l344">    344</a>                 (x1 + w1, y1 + rx),           # Top right corner
+<a href="#l345" class="line" id="l345">    345</a>                 (x1 + w1, y2 + key_w - rx),   # Bottom right corner (almost)
+<a href="#l346" class="line" id="l346">    346</a>                 (x1 + w1 - rx, y2 + key_w),   # Bottom right corner
+<a href="#l347" class="line" id="l347">    347</a>                 (x2 + rx, y2 + key_w),        # Bottom left of the second part
+<a href="#l348" class="line" id="l348">    348</a>                 (x2, y2 + key_w - rx),        # Bottom left corner
+<a href="#l349" class="line" id="l349">    349</a>                 (x2, y1 + key_w),             # Middle left edge
+<a href="#l350" class="line" id="l350">    350</a>                 (x1 + rx, y1 + key_w),        # Bottom of top part
+<a href="#l351" class="line" id="l351">    351</a>                 (x1, y1 + key_w - rx)         # Bottom left corner of top part
+<a href="#l352" class="line" id="l352">    352</a>             ]
+<a href="#l353" class="line" id="l353">    353</a> 
+<a href="#l354" class="line" id="l354">    354</a>             draw.polygon(poly, fill=meta_key_color, outline=border_color)
+<a href="#l355" class="line" id="l355">    355</a>             # Draw regular text (bottom)
+<a href="#l356" class="line" id="l356">    356</a>             regular_text = UNICODE_RETURN
+<a href="#l357" class="line" id="l357">    357</a>             bbox = draw.textbbox((0, 0), regular_text, font=self.meta_font)
+<a href="#l358" class="line" id="l358">    358</a>             text_x = x1 + REG_FONT_OFFSET_X * self.scale
+<a href="#l359" class="line" id="l359">    359</a>             text_y = y1 + 12 * self.scale
+<a href="#l360" class="line" id="l360">    360</a>             draw.text((text_x, text_y), regular_text, font=self.meta_font, fill=secondary_text_color)
+<a href="#l361" class="line" id="l361">    361</a> 
+<a href="#l362" class="line" id="l362">    362</a>         else:
+<a href="#l363" class="line" id="l363">    363</a>             # Draw regular return key
+<a href="#l364" class="line" id="l364">    364</a>             x = remaining_x[2]
+<a href="#l365" class="line" id="l365">    365</a>             y = 6 * self.scale + key_w * 2 + space * 2
+<a href="#l366" class="line" id="l366">    366</a>             self.rounded_rectangle(draw, (x, y, x + remaining_widths[2], y + key_w),
+<a href="#l367" class="line" id="l367">    367</a>                                   rx, fill=key_color, outline=border_color, width=1)
+<a href="#l368" class="line" id="l368">    368</a> 
+<a href="#l369" class="line" id="l369">    369</a>             # Draw regular text (bottom)
+<a href="#l370" class="line" id="l370">    370</a>             regular_text = UNICODE_RETURN
+<a href="#l371" class="line" id="l371">    371</a>             bbox = draw.textbbox((0, 0), regular_text, font=self.meta_font)
+<a href="#l372" class="line" id="l372">    372</a>             text_x = x + REG_FONT_OFFSET_X * self.scale
+<a href="#l373" class="line" id="l373">    373</a>             text_y = y + key_w // 2 - bbox[3] // 2
+<a href="#l374" class="line" id="l374">    374</a>             draw.text((text_x, text_y), regular_text, font=self.meta_font, fill=secondary_text_color)
+<a href="#l375" class="line" id="l375">    375</a> 
+<a href="#l376" class="line" id="l376">    376</a> 
+<a href="#l377" class="line" id="l377">    377</a>         # Save to file
+<a href="#l378" class="line" id="l378">    378</a>         img.save(filename, &quot;PNG&quot;)
+<a href="#l379" class="line" id="l379">    379</a> 
+<a href="#l380" class="line" id="l380">    380</a> # Command line usage
+<a href="#l381" class="line" id="l381">    381</a> if __name__ == &quot;__main__&quot;:
+<a href="#l382" class="line" id="l382">    382</a>     layout = sys.argv[1]
+<a href="#l383" class="line" id="l383">    383</a>     variant = sys.argv[2]
+<a href="#l384" class="line" id="l384">    384</a>     filename = sys.argv[3]
+<a href="#l385" class="line" id="l385">    385</a>     scale = 1
+<a href="#l386" class="line" id="l386">    386</a>     if len(sys.argv) &gt; 4 and sys.argv[4] == &quot;hidpi&quot;:
+<a href="#l387" class="line" id="l387">    387</a>         scale = 2
+<a href="#l388" class="line" id="l388">    388</a>         print(&quot;Keyboard layout being generated for hidpi&quot;)
+<a href="#l389" class="line" id="l389">    389</a> 
+<a href="#l390" class="line" id="l390">    390</a>     kb = KeyboardRenderer(layout, variant, scale, filename)
+</pre>
+</div>
+</body>
+</html>

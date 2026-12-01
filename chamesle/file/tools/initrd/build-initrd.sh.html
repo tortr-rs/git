@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>build-initrd.sh - chamesle - Chamesle Linux: a Void-based desktop for people switching from Windows. Latest: 0.7 &quot;Be Kool&quot;
+</title>
+<link rel="icon" type="image/png" href="../../../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="chamesle.git Atom Feed" href="../../../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="chamesle.git Atom Feed (tags)" href="../../../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../../../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../../../"><img src="../../../logo.png" alt="" width="32" height="32" /></a></td><td><h1>chamesle</h1><span class="desc">Chamesle Linux: a Void-based desktop for people switching from Windows. Latest: 0.7 &quot;Be Kool&quot;
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/chamesle">https://github.com/tortr-rs/chamesle</a></td></tr><tr><td></td><td>
+<a href="../../../log.html">Log</a> | <a href="../../../files.html">Files</a> | <a href="../../../refs.html">Refs</a> | <a href="../../../file/README.md.html">README</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> build-initrd.sh (6059B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> #!/bin/bash
+<a href="#l2" class="line" id="l2">      2</a> # makes the live initramfs, everything taken from the image ROOT
+<a href="#l3" class="line" id="l3">      3</a> # usage: build-initrd.sh ROOT KVER OUTPUT [BUILD_ID]
+<a href="#l4" class="line" id="l4">      4</a> set -euo pipefail
+<a href="#l5" class="line" id="l5">      5</a> HERE=$(cd &quot;$(dirname &quot;$0&quot;)&quot; &amp;&amp; pwd)
+<a href="#l6" class="line" id="l6">      6</a> ROOT=$(readlink -f &quot;${1:?usage: build-initrd.sh ROOT KVER OUTPUT [BUILD_ID]}&quot;); KVER=${2:?}; OUT=${3:?}; BUILD_ID=${4:-}
+<a href="#l7" class="line" id="l7">      7</a> W=$(mktemp -d); trap &#39;rm -rf &quot;$W&quot;&#39; EXIT
+<a href="#l8" class="line" id="l8">      8</a> R=$W/root
+<a href="#l9" class="line" id="l9">      9</a> mkdir -p &quot;$R&quot;/usr/bin &quot;$R&quot;/usr/lib &quot;$R&quot;/{proc,sys,dev,mnt,newroot,overlay,etc}
+<a href="#l10" class="line" id="l10">     10</a> ln -s usr/bin &quot;$R/bin&quot;; ln -s usr/bin &quot;$R/sbin&quot;; ln -s usr/lib &quot;$R/lib&quot;; ln -s usr/lib &quot;$R/lib64&quot;
+<a href="#l11" class="line" id="l11">     11</a> ln -s lib &quot;$R/usr/lib64&quot;   # the loader looks in /usr/lib64
+<a href="#l12" class="line" id="l12">     12</a> 
+<a href="#l13" class="line" id="l13">     13</a> # follow symlinks inside the image
+<a href="#l14" class="line" id="l14">     14</a> resolve() {
+<a href="#l15" class="line" id="l15">     15</a>     local p=$1 t i
+<a href="#l16" class="line" id="l16">     16</a>     for i in 1 2 3 4 5 6 7 8 9 10; do
+<a href="#l17" class="line" id="l17">     17</a>         [ -L &quot;$ROOT$p&quot; ] || break
+<a href="#l18" class="line" id="l18">     18</a>         t=$(readlink &quot;$ROOT$p&quot;); case &quot;$t&quot; in /*) p=$t ;; *) p=$(dirname &quot;$p&quot;)/$t ;; esac
+<a href="#l19" class="line" id="l19">     19</a>     done
+<a href="#l20" class="line" id="l20">     20</a>     [ -e &quot;$ROOT$p&quot; ] &amp;&amp; printf &#39;%s\n&#39; &quot;$p&quot;
+<a href="#l21" class="line" id="l21">     21</a> }
+<a href="#l22" class="line" id="l22">     22</a> # copy a binary and the libs it needs
+<a href="#l23" class="line" id="l23">     23</a> seen=&quot; &quot;
+<a href="#l24" class="line" id="l24">     24</a> copy_elf() {
+<a href="#l25" class="line" id="l25">     25</a>     local p real lib interp
+<a href="#l26" class="line" id="l26">     26</a>     real=$(resolve &quot;$1&quot;) || { echo &quot;initrd: $1 is not in the image&quot; &gt;&amp;2; exit 1; }
+<a href="#l27" class="line" id="l27">     27</a>     case &quot;$seen&quot; in *&quot; $real &quot;*) return 0 ;; esac
+<a href="#l28" class="line" id="l28">     28</a>     seen=&quot;$seen$real &quot;
+<a href="#l29" class="line" id="l29">     29</a>     mkdir -p &quot;$R$(dirname &quot;$1&quot;)&quot;; cp -L &quot;$ROOT$real&quot; &quot;$R$1&quot;
+<a href="#l30" class="line" id="l30">     30</a>     interp=$(readelf -l &quot;$ROOT$real&quot; 2&gt;/dev/null | sed -n &#39;s/.*Requesting program interpreter: \(.*\)]/\1/p&#39;)
+<a href="#l31" class="line" id="l31">     31</a>     [ -z &quot;$interp&quot; ] || copy_elf &quot;$interp&quot;
+<a href="#l32" class="line" id="l32">     32</a>     for lib in $(readelf -d &quot;$ROOT$real&quot; 2&gt;/dev/null | sed -n &#39;s/.*NEEDED.*\[\(.*\)\]/\1/p&#39;); do
+<a href="#l33" class="line" id="l33">     33</a>         p=$(resolve &quot;/usr/lib/$lib&quot;) || { echo &quot;initrd: $1 needs $lib, which is not in the image&quot; &gt;&amp;2; exit 1; }
+<a href="#l34" class="line" id="l34">     34</a>         copy_elf &quot;/usr/lib/$lib&quot;
+<a href="#l35" class="line" id="l35">     35</a>     done
+<a href="#l36" class="line" id="l36">     36</a> }
+<a href="#l37" class="line" id="l37">     37</a> 
+<a href="#l38" class="line" id="l38">     38</a> echo &quot;== busybox and cryptsetup from the image&quot;
+<a href="#l39" class="line" id="l39">     39</a> copy_elf /usr/bin/busybox
+<a href="#l40" class="line" id="l40">     40</a> copy_elf /usr/bin/cryptsetup
+<a href="#l41" class="line" id="l41">     41</a> BB() { &quot;$ROOT/usr/lib/ld-linux-x86-64.so.2&quot; --library-path &quot;$ROOT/usr/lib&quot; &quot;$ROOT/usr/bin/busybox&quot; &quot;$@&quot; 2&gt;/dev/null \
+<a href="#l42" class="line" id="l42">     42</a>        || &quot;$ROOT/usr/bin/busybox&quot; &quot;$@&quot;; }
+<a href="#l43" class="line" id="l43">     43</a> applets=$(BB --list)
+<a href="#l44" class="line" id="l44">     44</a> [ -n &quot;$applets&quot; ] || { echo &quot;initrd: cannot list busybox&#39;s applets&quot; &gt;&amp;2; exit 1; }
+<a href="#l45" class="line" id="l45">     45</a> for a in $applets; do [ -e &quot;$R/usr/bin/$a&quot; ] || ln -s busybox &quot;$R/usr/bin/$a&quot;; done
+<a href="#l46" class="line" id="l46">     46</a> echo &quot;$applets&quot; | grep -x modprobe &gt;/dev/null || { echo &quot;initrd: busybox has no modprobe applet&quot; &gt;&amp;2; exit 1; }
+<a href="#l47" class="line" id="l47">     47</a> # plymouth
+<a href="#l48" class="line" id="l48">     48</a> if [ -x &quot;$ROOT/usr/bin/plymouthd&quot; ]; then
+<a href="#l49" class="line" id="l49">     49</a>     echo &quot;== plymouth&quot;
+<a href="#l50" class="line" id="l50">     50</a>     copy_elf /usr/bin/plymouthd
+<a href="#l51" class="line" id="l51">     51</a>     copy_elf /usr/bin/plymouth
+<a href="#l52" class="line" id="l52">     52</a>     copy_elf /usr/bin/udevd
+<a href="#l53" class="line" id="l53">     53</a>     copy_elf /usr/bin/udevadm
+<a href="#l54" class="line" id="l54">     54</a>     install -Dm644 &quot;$ROOT/usr/lib/udev/rules.d/71-plymouth-seat.rules&quot; &quot;$R/usr/lib/udev/rules.d/71-plymouth-seat.rules&quot;
+<a href="#l55" class="line" id="l55">     55</a>     for p in script text details label renderers/frame-buffer renderers/drm; do
+<a href="#l56" class="line" id="l56">     56</a>         [ -e &quot;$ROOT/usr/lib/plymouth/$p.so&quot; ] &amp;&amp; copy_elf &quot;/usr/lib/plymouth/$p.so&quot;
+<a href="#l57" class="line" id="l57">     57</a>     done
+<a href="#l58" class="line" id="l58">     58</a>     theme=$(sed -n &#39;s/^Theme=//p&#39; &quot;$ROOT/etc/plymouth/plymouthd.conf&quot; 2&gt;/dev/null)
+<a href="#l59" class="line" id="l59">     59</a>     mkdir -p &quot;$R/usr/share/plymouth/themes&quot; &quot;$R/etc/plymouth&quot;
+<a href="#l60" class="line" id="l60">     60</a>     cp &quot;$ROOT/usr/share/plymouth/plymouthd.defaults&quot; &quot;$R/usr/share/plymouth/&quot;
+<a href="#l61" class="line" id="l61">     61</a>     cp &quot;$ROOT/etc/plymouth/plymouthd.conf&quot; &quot;$R/etc/plymouth/&quot; 2&gt;/dev/null || true
+<a href="#l62" class="line" id="l62">     62</a>     [ -n &quot;$theme&quot; ] &amp;&amp; cp -a &quot;$ROOT/usr/share/plymouth/themes/$theme&quot; &quot;$R/usr/share/plymouth/themes/&quot;
+<a href="#l63" class="line" id="l63">     63</a>     # a font for the passphrase prompt
+<a href="#l64" class="line" id="l64">     64</a>     cp -a &quot;$ROOT/etc/fonts&quot; &quot;$R/etc/&quot; 2&gt;/dev/null || true
+<a href="#l65" class="line" id="l65">     65</a>     font=$(find &quot;$ROOT/usr/share/fonts&quot; -name DejaVuSans.ttf 2&gt;/dev/null | head -n1 || true)
+<a href="#l66" class="line" id="l66">     66</a>     [ -n &quot;$font&quot; ] &amp;&amp; install -Dm644 &quot;$font&quot; &quot;$R/usr/share/fonts/DejaVuSans.ttf&quot;
+<a href="#l67" class="line" id="l67">     67</a> fi
+<a href="#l68" class="line" id="l68">     68</a> 
+<a href="#l69" class="line" id="l69">     69</a> install -m755 &quot;$HERE/init&quot; &quot;$R/init&quot;
+<a href="#l70" class="line" id="l70">     70</a> [ -z &quot;$BUILD_ID&quot; ] || echo &quot;$BUILD_ID&quot; &gt; &quot;$R/build-id&quot;
+<a href="#l71" class="line" id="l71">     71</a> 
+<a href="#l72" class="line" id="l72">     72</a> echo &quot;== kernel modules for finding the medium and the root ($KVER)&quot;
+<a href="#l73" class="line" id="l73">     73</a> MODDIR=$ROOT/usr/lib/modules/$KVER
+<a href="#l74" class="line" id="l74">     74</a> [ -f &quot;$MODDIR/modules.dep&quot; ] || { echo &quot;initrd: no modules.dep for $KVER in the image&quot; &gt;&amp;2; exit 1; }
+<a href="#l75" class="line" id="l75">     75</a> INITRD_MODULES=${INITRD_MODULES:-&quot;isofs udf squashfs overlay loop sr_mod cdrom sd_mod usb_storage uas
+<a href="#l76" class="line" id="l76">     76</a>     xhci_pci xhci_hcd ehci_pci ehci_hcd ohci_pci ohci_hcd uhci_hcd ahci libahci nvme nvme_core mmc_block
+<a href="#l77" class="line" id="l77">     77</a>     virtio_blk virtio_scsi virtio_pci virtio virtio_ring scsi_mod scsi_common libata ata_piix ata_generic pata_acpi
+<a href="#l78" class="line" id="l78">     78</a>     vmw_pvscsi mptspi mptsas BusLogic hv_storvsc hv_vmbus vfat fat exfat ext4 xfs btrfs f2fs nls_cp437 nls_ascii nls_utf8
+<a href="#l79" class="line" id="l79">     79</a>     dm_mod dm_crypt&quot;}
+<a href="#l80" class="line" id="l80">     80</a> # whole driver dirs, the stick could be behind any controller
+<a href="#l81" class="line" id="l81">     81</a> INITRD_MODDIRS=${INITRD_MODDIRS:-&quot;kernel/drivers/ata/ kernel/drivers/scsi/ kernel/drivers/nvme/host/ kernel/drivers/mmc/host/
+<a href="#l82" class="line" id="l82">     82</a>     kernel/drivers/usb/storage/ kernel/drivers/usb/host/ kernel/drivers/block/virtio_blk kernel/drivers/cdrom/
+<a href="#l83" class="line" id="l83">     83</a>     kernel/drivers/virtio/ kernel/drivers/hv/&quot;}
+<a href="#l84" class="line" id="l84">     84</a> INITRD_EXCLUDE=${INITRD_EXCLUDE:-&quot;scsi_debug null_blk brd ublk_drv zram&quot;}
+<a href="#l85" class="line" id="l85">     85</a> DEST=$R/usr/lib/modules/$KVER
+<a href="#l86" class="line" id="l86">     86</a> mkdir -p &quot;$DEST&quot;
+<a href="#l87" class="line" id="l87">     87</a> wanted=$(awk -v mods=&quot;$INITRD_MODULES&quot; -v dirs=&quot;$INITRD_MODDIRS&quot; -v excl=&quot;$INITRD_EXCLUDE&quot; &#39;
+<a href="#l88" class="line" id="l88">     88</a>     BEGIN { n = split(mods, a, /[ \t\n]+/); for (i = 1; i &lt;= n; i++) if (a[i] != &quot;&quot;) want[a[i]] = 1
+<a href="#l89" class="line" id="l89">     89</a>             n = split(excl, a, /[ \t\n]+/); for (i = 1; i &lt;= n; i++) if (a[i] != &quot;&quot;) skip[a[i]] = 1
+<a href="#l90" class="line" id="l90">     90</a>             nd = split(dirs, dl, /[ \t\n]+/) }
+<a href="#l91" class="line" id="l91">     91</a>     { split($0, kv, &quot;:&quot;); f = kv[1]; b = f; sub(/.*\//, &quot;&quot;, b); sub(/\.ko.*/, &quot;&quot;, b); gsub(/-/, &quot;_&quot;, b)
+<a href="#l92" class="line" id="l92">     92</a>       if (!(b in want) &amp;&amp; !(b in skip)) for (i = 1; i &lt;= nd; i++) if (dl[i] != &quot;&quot; &amp;&amp; index(f, dl[i]) == 1) want[b] = 1
+<a href="#l93" class="line" id="l93">     93</a>       if ((b in want) &amp;&amp; !(b in skip)) { print f; m = split(kv[2], d, &quot; &quot;); for (i = 1; i &lt;= m; i++) print d[i] } }&#39; \
+<a href="#l94" class="line" id="l94">     94</a>     &quot;$MODDIR/modules.dep&quot; | sort -u)
+<a href="#l95" class="line" id="l95">     95</a> count=0
+<a href="#l96" class="line" id="l96">     96</a> for f in $wanted; do
+<a href="#l97" class="line" id="l97">     97</a>     src=$MODDIR/$f; [ -f &quot;$src&quot; ] || continue
+<a href="#l98" class="line" id="l98">     98</a>     out=$DEST/${f%.ko*}.ko; mkdir -p &quot;$(dirname &quot;$out&quot;)&quot;
+<a href="#l99" class="line" id="l99">     99</a>     case &quot;$src&quot; in
+<a href="#l100" class="line" id="l100">    100</a>         *.ko)     cp &quot;$src&quot; &quot;$out&quot; ;;
+<a href="#l101" class="line" id="l101">    101</a>         *.ko.zst) zstd -dqc &quot;$src&quot; &gt; &quot;$out&quot; ;;
+<a href="#l102" class="line" id="l102">    102</a>         *.ko.xz)  xz -dc &quot;$src&quot; &gt; &quot;$out&quot; ;;
+<a href="#l103" class="line" id="l103">    103</a>         *.ko.gz)  gzip -dc &quot;$src&quot; &gt; &quot;$out&quot; ;;
+<a href="#l104" class="line" id="l104">    104</a>         *) continue ;;
+<a href="#l105" class="line" id="l105">    105</a>     esac
+<a href="#l106" class="line" id="l106">    106</a>     count=$((count + 1))
+<a href="#l107" class="line" id="l107">    107</a> done
+<a href="#l108" class="line" id="l108">    108</a> cp &quot;$MODDIR&quot;/modules.order &quot;$MODDIR&quot;/modules.builtin &quot;$MODDIR&quot;/modules.builtin.modinfo &quot;$DEST/&quot; 2&gt;/dev/null || true
+<a href="#l109" class="line" id="l109">    109</a> depmod -b &quot;$R/usr&quot; &quot;$KVER&quot; 2&gt;/dev/null || depmod -b &quot;$R&quot; &quot;$KVER&quot;
+<a href="#l110" class="line" id="l110">    110</a> [ &quot;$count&quot; -gt 0 ] || { echo &quot;initrd: no kernel modules copied&quot; &gt;&amp;2; exit 1; }
+<a href="#l111" class="line" id="l111">    111</a> echo &quot;   $count kernel modules&quot;
+<a href="#l112" class="line" id="l112">    112</a> 
+<a href="#l113" class="line" id="l113">    113</a> ( cd &quot;$R&quot; &amp;&amp; find . | sort | cpio -o -H newc -R 0:0 --quiet ) | zstd -q -19 -T0 &gt; &quot;$OUT&quot;
+<a href="#l114" class="line" id="l114">    114</a> ls -lh &quot;$OUT&quot;
+</pre>
+</div>
+</body>
+</html>

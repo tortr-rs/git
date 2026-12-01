@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>build.sh - chamesle - Chamesle Linux: a Void-based desktop for people switching from Windows. Latest: 0.7 &quot;Be Kool&quot;
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="chamesle.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="chamesle.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>chamesle</h1><span class="desc">Chamesle Linux: a Void-based desktop for people switching from Windows. Latest: 0.7 &quot;Be Kool&quot;
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/chamesle">https://github.com/tortr-rs/chamesle</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> build.sh (18230B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> #!/bin/bash
+<a href="#l2" class="line" id="l2">      2</a> # builds the iso for one edition
+<a href="#l3" class="line" id="l3">      3</a> #   sudo EDITION=xfce ./build.sh   -&gt; out/chamesle-VERSION-EDITION-x86_64.iso
+<a href="#l4" class="line" id="l4">      4</a> #   sudo EDITION=netinst ./build.sh -&gt; out/chamesle-x86_64.iso, the one that installs any of them
+<a href="#l5" class="line" id="l5">      5</a> # REPO= a dir or url with x86_64/Packages.adb (default work/repo, else the public one), WORK= OUT=
+<a href="#l6" class="line" id="l6">      6</a> # needs apk-tools 3, mksquashfs, xorriso, grub-mkrescue (bios + efi), readelf, zstd, cpio, depmod, curl
+<a href="#l7" class="line" id="l7">      7</a> set -euo pipefail
+<a href="#l8" class="line" id="l8">      8</a> HERE=$(cd &quot;$(dirname &quot;$0&quot;)&quot; &amp;&amp; pwd)
+<a href="#l9" class="line" id="l9">      9</a> EDITION=${EDITION:-xfce}
+<a href="#l10" class="line" id="l10">     10</a> [ -f &quot;$HERE/editions/$EDITION/packages&quot; ] || { echo &quot;build: no edition &#39;$EDITION&#39; (editions/*/packages)&quot; &gt;&amp;2; exit 1; }
+<a href="#l11" class="line" id="l11">     11</a> VERSION=$(cat &quot;$HERE/VERSION&quot;); CODENAME=$(cat &quot;$HERE/CODENAME&quot; 2&gt;/dev/null || true)
+<a href="#l12" class="line" id="l12">     12</a> # each update has its own name on top of the codename, 0.7 is &quot;Be Kool&quot;
+<a href="#l13" class="line" id="l13">     13</a> UPDATE=$(cat &quot;$HERE/UPDATE&quot; 2&gt;/dev/null || true)
+<a href="#l14" class="line" id="l14">     14</a> # a flavor (astro) is an edition on top of another one: base=gnome brings that edition&#39;s packages, overlay, session and
+<a href="#l15" class="line" id="l15">     15</a> # login, the flavor adds its own
+<a href="#l16" class="line" id="l16">     16</a> BASE=$(sed -n &#39;s/^base=//p&#39; &quot;$HERE/editions/$EDITION/edition&quot; 2&gt;/dev/null)
+<a href="#l17" class="line" id="l17">     17</a> EDS=&quot;$BASE $EDITION&quot;
+<a href="#l18" class="line" id="l18">     18</a> # edval KEY: from the edition file, else from its base&#39;s
+<a href="#l19" class="line" id="l19">     19</a> edval() { local e v; for e in $EDITION $BASE; do v=$(sed -n &quot;s/^$1=//p&quot; &quot;$HERE/editions/$e/edition&quot; 2&gt;/dev/null); [ -n &quot;$v&quot; ] &amp;&amp; { echo &quot;$v&quot;; return; }; done; return 0; }
+<a href="#l20" class="line" id="l20">     20</a> EDITION_NAME=$(sed -n &#39;s/^name=//p&#39; &quot;$HERE/editions/$EDITION/edition&quot; 2&gt;/dev/null); EDITION_NAME=${EDITION_NAME:-$EDITION}
+<a href="#l21" class="line" id="l21">     21</a> WORK=${WORK:-$HERE/work/$EDITION}; ROOT=$WORK/root; ISO_DIR=$WORK/iso
+<a href="#l22" class="line" id="l22">     22</a> OUT=${OUT:-$HERE/out}; ISO=$OUT/chamesle-$VERSION-$EDITION-x86_64.iso
+<a href="#l23" class="line" id="l23">     23</a> NETINST=$(edval netinst)
+<a href="#l24" class="line" id="l24">     24</a> # no version: it installs whatever the repo has, the same link always gets the current one
+<a href="#l25" class="line" id="l25">     25</a> [ &quot;$NETINST&quot; = yes ] &amp;&amp; ISO=$OUT/chamesle-x86_64.iso
+<a href="#l26" class="line" id="l26">     26</a> # sourceforge&#39;s own server, not downloads.sourceforge.net: that one sends each file to a random mirror,
+<a href="#l27" class="line" id="l27">     27</a> # some of them crawl, and apk waits on them forever
+<a href="#l28" class="line" id="l28">     28</a> PUBLIC_REPO=https://master.dl.sourceforge.net/project/chameslerepos
+<a href="#l29" class="line" id="l29">     29</a> # where the netinst installs from: the public repo. NETREPO=&quot;v3 URL;v3 URL&quot; to test against others
+<a href="#l30" class="line" id="l30">     30</a> NETREPO=${NETREPO:-v3 $PUBLIC_REPO}
+<a href="#l31" class="line" id="l31">     31</a> REPO=${REPO:-$( [ -f &quot;$HERE/work/repo/x86_64/Packages.adb&quot; ] &amp;&amp; echo &quot;$HERE/work/repo&quot; || echo &quot;$PUBLIC_REPO&quot;)}
+<a href="#l32" class="line" id="l32">     32</a> APK=${APK:-apk}
+<a href="#l33" class="line" id="l33">     33</a> IN=$HERE/tools/in-image.sh
+<a href="#l34" class="line" id="l34">     34</a> 
+<a href="#l35" class="line" id="l35">     35</a> missing=
+<a href="#l36" class="line" id="l36">     36</a> for t in &quot;$APK&quot; mksquashfs xorriso readelf zstd cpio depmod curl; do command -v &quot;$t&quot; &gt;/dev/null || missing=&quot;$missing $t&quot;; done
+<a href="#l37" class="line" id="l37">     37</a> command -v grub-mkrescue &gt;/dev/null || command -v grub2-mkrescue &gt;/dev/null || missing=&quot;$missing grub-mkrescue&quot;
+<a href="#l38" class="line" id="l38">     38</a> [ -z &quot;$missing&quot; ] || { echo &quot;build: missing tools:$missing&quot; &gt;&amp;2; exit 1; }
+<a href="#l39" class="line" id="l39">     39</a> GRUB_MKRESCUE=$(command -v grub-mkrescue || command -v grub2-mkrescue)
+<a href="#l40" class="line" id="l40">     40</a> # an edition with desktop-packages=no (server) lists everything itself, without base.packages&#39; desktop parts
+<a href="#l41" class="line" id="l41">     41</a> BASEPKGS=$HERE/editions/base.packages; [ &quot;$(edval desktop-packages)&quot; = no ] &amp;&amp; BASEPKGS=
+<a href="#l42" class="line" id="l42">     42</a> packages() { sed &#39;s/#.*//&#39; $BASEPKGS $(for e in $EDS; do echo &quot;$HERE/editions/$e/packages&quot;; done) | tr &#39; \t&#39; &#39;\n\n&#39; | grep -v &#39;^$&#39; | sort -u; }
+<a href="#l43" class="line" id="l43">     43</a> 
+<a href="#l44" class="line" id="l44">     44</a> echo &quot;=== [1/5] INSTALLING THE SYSTEM ($EDITION_NAME, from $REPO)&quot;
+<a href="#l45" class="line" id="l45">     45</a> rm -rf &quot;$WORK&quot;; mkdir -p &quot;$ROOT/etc/apk/keys&quot; &quot;$ISO_DIR/live&quot; &quot;$OUT&quot;
+<a href="#l46" class="line" id="l46">     46</a> cp &quot;$HERE&quot;/keys/apk/*.pub &quot;$ROOT/etc/apk/keys/&quot;
+<a href="#l47" class="line" id="l47">     47</a> echo &quot;v3 $REPO&quot; &gt; &quot;$ROOT/etc/apk/repositories&quot;
+<a href="#l48" class="line" id="l48">     48</a> # install scripts need /dev and /proc
+<a href="#l49" class="line" id="l49">     49</a> mkdir -p &quot;$ROOT/dev&quot; &quot;$ROOT/proc&quot;
+<a href="#l50" class="line" id="l50">     50</a> mount --rbind /dev &quot;$ROOT/dev&quot;; mount --make-rslave &quot;$ROOT/dev&quot;; mount -t proc proc &quot;$ROOT/proc&quot;
+<a href="#l51" class="line" id="l51">     51</a> trap &#39;umount &quot;$ROOT/proc&quot; 2&gt;/dev/null; umount -lR &quot;$ROOT/dev&quot; 2&gt;/dev/null; true&#39; EXIT
+<a href="#l52" class="line" id="l52">     52</a> pkg() { &quot;$APK&quot; --root &quot;$ROOT&quot; --arch x86_64 --no-cache --no-interactive &quot;$@&quot;; }
+<a href="#l53" class="line" id="l53">     53</a> # scripts need sh and coreutils, so those go first without scripts
+<a href="#l54" class="line" id="l54">     54</a> pkg add --initdb --no-scripts base-files bash coreutils sed grep findutils
+<a href="#l55" class="line" id="l55">     55</a> pkg fix --reinstall $(pkg info --quiet)
+<a href="#l56" class="line" id="l56">     56</a> # no runit, ever
+<a href="#l57" class="line" id="l57">     57</a> pkg add &#39;!runit&#39; &#39;!runit-void&#39; $(packages)
+<a href="#l58" class="line" id="l58">     58</a> # apk runs a package&#39;s script right after unpacking it, so many ran before what they need (useradd, icon and
+<a href="#l59" class="line" id="l59">     59</a> # font caches...) was there. now everything is: run them all again
+<a href="#l60" class="line" id="l60">     60</a> mkdir -p &quot;$ROOT/tmp/scripts&quot;
+<a href="#l61" class="line" id="l61">     61</a> tar -xzf &quot;$ROOT/lib/apk/db/scripts.tar.gz&quot; -C &quot;$ROOT/tmp/scripts&quot;
+<a href="#l62" class="line" id="l62">     62</a> chroot &quot;$ROOT&quot; /bin/sh -c &#39;cd / &amp;&amp; for s in /tmp/scripts/*.post-install; do sh &quot;$s&quot; &gt;/dev/null; done&#39;
+<a href="#l63" class="line" id="l63">     63</a> rm -rf &quot;$ROOT/tmp/scripts&quot;
+<a href="#l64" class="line" id="l64">     64</a> umount &quot;$ROOT/proc&quot; 2&gt;/dev/null || true; umount -lR &quot;$ROOT/dev&quot; 2&gt;/dev/null || true; trap - EXIT
+<a href="#l65" class="line" id="l65">     65</a> # what the installed system updates from
+<a href="#l66" class="line" id="l66">     66</a> echo &quot;v3 $PUBLIC_REPO&quot; &gt; &quot;$ROOT/etc/apk/repositories&quot;
+<a href="#l67" class="line" id="l67">     67</a> mkdir -p &quot;$ROOT/usr/share/chamesle&quot;
+<a href="#l68" class="line" id="l68">     68</a> cp &quot;$ROOT/etc/apk/repositories&quot; &quot;$ROOT/usr/share/chamesle/repositories&quot;
+<a href="#l69" class="line" id="l69">     69</a> if [ &quot;$NETINST&quot; = yes ]; then
+<a href="#l70" class="line" id="l70">     70</a>     echo &quot;$NETREPO&quot; | tr &#39;;&#39; &#39;\n&#39; &gt; &quot;$ROOT/etc/apk/repositories&quot;
+<a href="#l71" class="line" id="l71">     71</a>     # the kernel brings all of linux-firmware: only the wi-fi and ethernet parts stay. the installed system gets
+<a href="#l72" class="line" id="l72">     72</a>     # the rest back, chamesle-desktop reinstalls what /etc/chamesle/trimmed names
+<a href="#l73" class="line" id="l73">     73</a>     FWD=$ROOT/usr/lib/firmware; rm -rf &quot;$WORK/firmware&quot;; mv &quot;$FWD&quot; &quot;$WORK/firmware&quot;; mkdir -p &quot;$FWD&quot;
+<a href="#l74" class="line" id="l74">     74</a>     for d in $(sed &#39;s/#.*//&#39; &quot;$HERE/editions/$EDITION/firmware&quot;); do
+<a href="#l75" class="line" id="l75">     75</a>         mkdir -p &quot;$FWD/$(dirname &quot;$d&quot;)&quot;
+<a href="#l76" class="line" id="l76">     76</a>         cp -a &quot;$WORK/firmware/$d&quot; &quot;$FWD/$(dirname &quot;$d&quot;)/&quot;
+<a href="#l77" class="line" id="l77">     77</a>     done
+<a href="#l78" class="line" id="l78">     78</a>     mkdir -p &quot;$ROOT/etc/chamesle&quot;
+<a href="#l79" class="line" id="l79">     79</a>     pkg info --quiet | grep -E &#39;^(linux-firmware|intel-ucode)&#39; &gt; &quot;$ROOT/etc/chamesle/trimmed&quot;
+<a href="#l80" class="line" id="l80">     80</a>     # iwlwifi: the 3 newest of each chip, the kernel takes the newest it knows
+<a href="#l81" class="line" id="l81">     81</a>     ls &quot;$ROOT/usr/lib/firmware/intel/iwlwifi&quot; | sed -n &#39;s/-\([0-9]*\)\.ucode\.zst$/ \1/p&#39; | sort -k1,1 -k2,2nr |
+<a href="#l82" class="line" id="l82">     82</a>         awk &#39;n[$1]++ &gt;= 3 { print $1 &quot;-&quot; $2 &quot;.ucode.zst&quot; }&#39; | sed &quot;s|^|$ROOT/usr/lib/firmware/intel/iwlwifi/|&quot; | xargs -r rm -f
+<a href="#l83" class="line" id="l83">     83</a> fi
+<a href="#l84" class="line" id="l84">     84</a> # flathub apps on the iso (play: steam). this machine&#39;s flatpak installs them into the image&#39;s system flatpaks
+<a href="#l85" class="line" id="l85">     85</a> FLATPAKS=$(edval flatpaks)
+<a href="#l86" class="line" id="l86">     86</a> if [ -n &quot;$FLATPAKS&quot; ]; then
+<a href="#l87" class="line" id="l87">     87</a>     command -v flatpak &gt;/dev/null || { echo &quot;build: flatpaks=$FLATPAKS needs flatpak on this machine&quot; &gt;&amp;2; exit 1; }
+<a href="#l88" class="line" id="l88">     88</a>     export FLATPAK_SYSTEM_DIR=$ROOT/var/lib/flatpak
+<a href="#l89" class="line" id="l89">     89</a>     # a copy from an earlier build saves the download: install then only brings what&#39;s new
+<a href="#l90" class="line" id="l90">     90</a>     FLATPAK_SEED=${FLATPAK_SEED:-$HERE/work/flatpak-seed}
+<a href="#l91" class="line" id="l91">     91</a>     [ -d &quot;$FLATPAK_SEED&quot; ] &amp;&amp; { mkdir -p &quot;$FLATPAK_SYSTEM_DIR&quot;; cp -a &quot;$FLATPAK_SEED/.&quot; &quot;$FLATPAK_SYSTEM_DIR/&quot;; }
+<a href="#l92" class="line" id="l92">     92</a>     flatpak remote-add --system --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+<a href="#l93" class="line" id="l93">     93</a>     flatpak install --system -y --noninteractive flathub $FLATPAKS
+<a href="#l94" class="line" id="l94">     94</a>     flatpak update --system -y --noninteractive
+<a href="#l95" class="line" id="l95">     95</a>     unset FLATPAK_SYSTEM_DIR
+<a href="#l96" class="line" id="l96">     96</a> fi
+<a href="#l97" class="line" id="l97">     97</a> 
+<a href="#l98" class="line" id="l98">     98</a> echo &quot;=== [2/5] CHAMESLE: SERVICES, LOOK AND BRANDING&quot;
+<a href="#l99" class="line" id="l99">     99</a> cp -a &quot;$HERE/overlay/.&quot; &quot;$ROOT/&quot;
+<a href="#l100" class="line" id="l100">    100</a> for e in $EDS; do [ -d &quot;$HERE/editions/$e/overlay&quot; ] &amp;&amp; cp -a &quot;$HERE/editions/$e/overlay/.&quot; &quot;$ROOT/&quot;; done
+<a href="#l101" class="line" id="l101">    101</a> # services turned on for programs this edition doesn&#39;t have (the server has no bluetooth or printing) go off again
+<a href="#l102" class="line" id="l102">    102</a> for l in &quot;$ROOT&quot;/etc/dinit.d/boot.d/*; do
+<a href="#l103" class="line" id="l103">    103</a>     c=$(sed -n &#39;s/^command *= *\([^ ]*\).*/\1/p&#39; &quot;$ROOT/etc/dinit.d/${l##*/}&quot; 2&gt;/dev/null)
+<a href="#l104" class="line" id="l104">    104</a>     [ -n &quot;$c&quot; ] &amp;&amp; [ ! -e &quot;$ROOT$c&quot; ] &amp;&amp; rm -f &quot;$l&quot;
+<a href="#l105" class="line" id="l105">    105</a> done
+<a href="#l106" class="line" id="l106">    106</a> # every edition, for chamesle-desktop: what jiggity installs on the netinst, and sudo chamesle-desktop later
+<a href="#l107" class="line" id="l107">    107</a> ED_DIR=$ROOT/usr/share/chamesle/editions; mkdir -p &quot;$ED_DIR&quot;
+<a href="#l108" class="line" id="l108">    108</a> cp -a &quot;$HERE&quot;/editions/* &quot;$ED_DIR/&quot;
+<a href="#l109" class="line" id="l109">    109</a> ls &quot;$HERE/overlay/etc/dinit.d/boot.d&quot; &gt; &quot;$ED_DIR/services&quot;
+<a href="#l110" class="line" id="l110">    110</a> # the installer&#39;s slideshow starts with this edition&#39;s desktop (the website&#39;s picture of it) and how to get around
+<a href="#l111" class="line" id="l111">    111</a> SLIDES=$ROOT/usr/share/live-installer/slideshow
+<a href="#l112" class="line" id="l112">    112</a> SHOT=; for e in $EDITION $BASE; do [ -z &quot;$SHOT&quot; ] &amp;&amp; [ -f &quot;$HERE/docs/img/$e.png&quot; ] &amp;&amp; SHOT=$HERE/docs/img/$e.png; done
+<a href="#l113" class="line" id="l113">    113</a> if [ -d &quot;$SLIDES&quot; ] &amp;&amp; [ -n &quot;$SHOT&quot; ]; then cp &quot;$SHOT&quot; &quot;$SLIDES/desktop.png&quot;; else rm -f &quot;$SLIDES/desktop.png&quot;; fi
+<a href="#l114" class="line" id="l114">    114</a> TOUR=$(edval tour)
+<a href="#l115" class="line" id="l115">    115</a> if [ -d &quot;$SLIDES&quot; ] &amp;&amp; [ -n &quot;$TOUR&quot; ]; then
+<a href="#l116" class="line" id="l116">    116</a>     sed -i &quot;s|&lt;p id=\&quot;tour\&quot;&gt;[^&lt;]*&lt;/p&gt;|&lt;p id=\&quot;tour\&quot;&gt;${TOUR//&amp;/\\&amp;}&lt;/p&gt;|&quot; &quot;$SLIDES/index.html&quot;
+<a href="#l117" class="line" id="l117">    117</a> fi
+<a href="#l118" class="line" id="l118">    118</a> # xfce&#39;s stock wallpapers -&gt; ours, for monitors xfce4-desktop.xml doesn&#39;t name
+<a href="#l119" class="line" id="l119">    119</a> for f in xfce-x.svg xfce-shapes.svg xfce-stripes.png xfce-teal.png xfce-verticals.png; do
+<a href="#l120" class="line" id="l120">    120</a>     [ -d &quot;$ROOT/usr/share/backgrounds/xfce&quot; ] &amp;&amp; ln -sf ../chamesle/default.png &quot;$ROOT/usr/share/backgrounds/xfce/$f&quot;
+<a href="#l121" class="line" id="l121">    121</a> done
+<a href="#l122" class="line" id="l122">    122</a> # the Windows key opens the Start menu
+<a href="#l123" class="line" id="l123">    123</a> KS=$ROOT/etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfce4-keyboard-shortcuts.xml
+<a href="#l124" class="line" id="l124">    124</a> if [ -f &quot;$KS&quot; ] &amp;&amp; ! grep -q &#39;xfce4-popup-whiskermenu&#39; &quot;$KS&quot;; then
+<a href="#l125" class="line" id="l125">    125</a>     sed -i &#39;s|^\( *\)&lt;property name=&quot;&amp;lt;Super&amp;gt;e&quot; type=&quot;string&quot; value=&quot;thunar&quot;/&gt;|&amp;\n\1&lt;property name=&quot;Super_L&quot; type=&quot;string&quot; value=&quot;xfce4-popup-whiskermenu&quot;/&gt;|&#39; &quot;$KS&quot;
+<a href="#l126" class="line" id="l126">    126</a> fi
+<a href="#l127" class="line" id="l127">    127</a> # identity
+<a href="#l128" class="line" id="l128">    128</a> SUFFIX=${UPDATE:+ $UPDATE}
+<a href="#l129" class="line" id="l129">    129</a> cat &gt; &quot;$ROOT/etc/os-release&quot; &lt;&lt;EOF
+<a href="#l130" class="line" id="l130">    130</a> NAME=&quot;Chamesle Linux&quot;
+<a href="#l131" class="line" id="l131">    131</a> PRETTY_NAME=&quot;Chamesle Linux $VERSION$SUFFIX ($EDITION_NAME)&quot;
+<a href="#l132" class="line" id="l132">    132</a> ID=chamesle
+<a href="#l133" class="line" id="l133">    133</a> VERSION=&quot;$VERSION${UPDATE:+ $UPDATE}${CODENAME:+ ($CODENAME)}&quot;
+<a href="#l134" class="line" id="l134">    134</a> VERSION_ID=&quot;$VERSION&quot;
+<a href="#l135" class="line" id="l135">    135</a> ${CODENAME:+VERSION_CODENAME=$(echo &quot;$CODENAME&quot; | tr &#39;[:upper:]&#39; &#39;[:lower:]&#39;)}
+<a href="#l136" class="line" id="l136">    136</a> VARIANT=&quot;$EDITION_NAME&quot;
+<a href="#l137" class="line" id="l137">    137</a> VARIANT_ID=$EDITION
+<a href="#l138" class="line" id="l138">    138</a> HOME_URL=&quot;https://chamesle.org/&quot;
+<a href="#l139" class="line" id="l139">    139</a> LOGO=chamesle-start
+<a href="#l140" class="line" id="l140">    140</a> EOF
+<a href="#l141" class="line" id="l141">    141</a> rm -f &quot;$ROOT/usr/lib/os-release&quot;; ln -sf ../../etc/os-release &quot;$ROOT/usr/lib/os-release&quot;
+<a href="#l142" class="line" id="l142">    142</a> printf &#39;Chamesle Linux %s%s \\r (\\l)\n\n&#39; &quot;$VERSION&quot; &quot;$SUFFIX&quot; &gt; &quot;$ROOT/etc/issue&quot;
+<a href="#l143" class="line" id="l143">    143</a> echo chamesle &gt; &quot;$ROOT/etc/hostname&quot;
+<a href="#l144" class="line" id="l144">    144</a> mkdir -p &quot;$ROOT/usr/share/chamesle&quot;
+<a href="#l145" class="line" id="l145">    145</a> echo &quot;$VERSION&quot; &gt; &quot;$ROOT/usr/share/chamesle/version&quot;; echo &quot;$EDITION&quot; &gt; &quot;$ROOT/usr/share/chamesle/edition&quot;
+<a href="#l146" class="line" id="l146">    146</a> grep -qx &#39;en_US.UTF-8 UTF-8&#39; &quot;$ROOT/etc/default/libc-locales&quot; 2&gt;/dev/null || echo &#39;en_US.UTF-8 UTF-8&#39; &gt;&gt; &quot;$ROOT/etc/default/libc-locales&quot;
+<a href="#l147" class="line" id="l147">    147</a> echo &#39;LANG=en_US.UTF-8&#39; &gt; &quot;$ROOT/etc/locale.conf&quot;
+<a href="#l148" class="line" id="l148">    148</a> ln -sf /usr/share/zoneinfo/UTC &quot;$ROOT/etc/localtime&quot;
+<a href="#l149" class="line" id="l149">    149</a> &quot;$IN&quot; &quot;$ROOT&quot; /usr/bin/locale-gen
+<a href="#l150" class="line" id="l150">    150</a> &quot;$IN&quot; &quot;$ROOT&quot; /usr/bin/fc-cache -f
+<a href="#l151" class="line" id="l151">    151</a> &quot;$IN&quot; &quot;$ROOT&quot; /usr/bin/gtk-update-icon-cache -q -f /usr/share/icons/hicolor 2&gt;/dev/null || true
+<a href="#l152" class="line" id="l152">    152</a> 
+<a href="#l153" class="line" id="l153">    153</a> if [ &quot;$NETINST&quot; = yes ]; then
+<a href="#l154" class="line" id="l154">    154</a> # no live session: every boot entry is jiggity on tty1
+<a href="#l155" class="line" id="l155">    155</a> rm -f &quot;$ROOT/etc/dinit.d/boot.d/display-manager&quot;
+<a href="#l156" class="line" id="l156">    156</a> mkdir -p &quot;$ROOT/etc/chamesle&quot;; echo console &gt; &quot;$ROOT/etc/chamesle/login&quot;
+<a href="#l157" class="line" id="l157">    157</a> else
+<a href="#l158" class="line" id="l158">    158</a> echo &quot;=== [3/5] THE LIVE USER&quot;
+<a href="#l159" class="line" id="l159">    159</a> # live user: no password, autologin, sudo. the installer removes all that
+<a href="#l160" class="line" id="l160">    160</a> &quot;$IN&quot; &quot;$ROOT&quot; /usr/bin/useradd -m -c &quot;Live session&quot; -s /bin/bash -G wheel,audio,video,input,network,storage,optical,scanner,lp,plugdev,users live
+<a href="#l161" class="line" id="l161">    161</a> &quot;$IN&quot; &quot;$ROOT&quot; /usr/bin/passwd -d live
+<a href="#l162" class="line" id="l162">    162</a> &quot;$IN&quot; &quot;$ROOT&quot; /usr/bin/passwd -l root
+<a href="#l163" class="line" id="l163">    163</a> echo &#39;live ALL=(ALL:ALL) NOPASSWD: ALL&#39; &gt; &quot;$ROOT/etc/sudoers.d/live&quot;; chmod 440 &quot;$ROOT/etc/sudoers.d/live&quot;
+<a href="#l164" class="line" id="l164">    164</a> # same for the password prompts of the store, drivers and updates: live has no password to type
+<a href="#l165" class="line" id="l165">    165</a> mkdir -p &quot;$ROOT/etc/polkit-1/rules.d&quot;
+<a href="#l166" class="line" id="l166">    166</a> printf &#39;polkit.addRule(function(action, subject) {\n    if (subject.user == &quot;live&quot;) return polkit.Result.YES;\n});\n&#39; &gt; &quot;$ROOT/etc/polkit-1/rules.d/49-live.rules&quot;
+<a href="#l167" class="line" id="l167">    167</a> # no lock screen when idle: live has no password, so a locked live session can&#39;t be opened again
+<a href="#l168" class="line" id="l168">    168</a> mkdir -p &quot;$ROOT/home/live/.config&quot;
+<a href="#l169" class="line" id="l169">    169</a> printf &#39;[Daemon]\nAutolock=false\nLockOnResume=false\n&#39; &gt; &quot;$ROOT/home/live/.config/kscreenlockerrc&quot;
+<a href="#l170" class="line" id="l170">    170</a> printf &#39;[org.gnome.desktop.screensaver]\nlock-enabled=false\n\n[org.cinnamon.desktop.screensaver]\nlock-enabled=false\n\n[org.mate.screensaver]\nlock-enabled=false\n&#39; &gt; &quot;$ROOT/usr/share/glib-2.0/schemas/99_chamesle-live.gschema.override&quot;
+<a href="#l171" class="line" id="l171">    171</a> &quot;$IN&quot; &quot;$ROOT&quot; /usr/bin/glib-compile-schemas /usr/share/glib-2.0/schemas 2&gt;/dev/null || true
+<a href="#l172" class="line" id="l172">    172</a> SESSION=$(edval session); SESSION=${SESSION:-${BASE:-$EDITION}}
+<a href="#l173" class="line" id="l173">    173</a> LOGIN=$(edval login); LOGIN=${LOGIN:-sddm}
+<a href="#l174" class="line" id="l174">    174</a> # what an installed system starts: the live one, unless the edition says otherwise (gnome and kde: x11 live, where
+<a href="#l175" class="line" id="l175">    175</a> # the installer is at home, wayland once installed). the installer reads it for autologin
+<a href="#l176" class="line" id="l176">    176</a> INSTALLED=$(edval installed-session); INSTALLED=${INSTALLED:-$SESSION}
+<a href="#l177" class="line" id="l177">    177</a> mkdir -p &quot;$ROOT/etc/chamesle&quot;; echo &quot;$INSTALLED&quot; &gt; &quot;$ROOT/etc/chamesle/session&quot;; echo &quot;$LOGIN&quot; &gt; &quot;$ROOT/etc/chamesle/login&quot;
+<a href="#l178" class="line" id="l178">    178</a> if [ &quot;$LOGIN&quot; = sddm ]; then
+<a href="#l179" class="line" id="l179">    179</a>     mkdir -p &quot;$ROOT/etc/sddm.conf.d&quot;
+<a href="#l180" class="line" id="l180">    180</a>     printf &#39;# the live session only (the installer removes this file)\n[Autologin]\nUser=live\nSession=%s.desktop\n&#39; &quot;$SESSION&quot; \
+<a href="#l181" class="line" id="l181">    181</a>         &gt; &quot;$ROOT/etc/sddm.conf.d/90-live.conf&quot;
+<a href="#l182" class="line" id="l182">    182</a> elif [ &quot;$LOGIN&quot; = console ]; then
+<a href="#l183" class="line" id="l183">    183</a>     # no sign-in screen: tty1 logs live in, and Install runs jiggity in text there
+<a href="#l184" class="line" id="l184">    184</a>     echo live &gt; &quot;$ROOT/etc/chamesle/autologin&quot;
+<a href="#l185" class="line" id="l185">    185</a>     rm -f &quot;$ROOT/etc/dinit.d/boot.d/display-manager&quot;
+<a href="#l186" class="line" id="l186">    186</a> elif [ &quot;$LOGIN&quot; = gdm ]; then
+<a href="#l187" class="line" id="l187">    187</a>     # gdm has a single config file, the installer takes these lines out again. the session comes from accountsservice
+<a href="#l188" class="line" id="l188">    188</a>     sed -i &#39;s/^\[daemon\]$/&amp;\n# the live session only\nAutomaticLoginEnable=True\nAutomaticLogin=live/&#39; &quot;$ROOT/etc/gdm/custom.conf&quot;
+<a href="#l189" class="line" id="l189">    189</a>     mkdir -p &quot;$ROOT/var/lib/AccountsService/users&quot;
+<a href="#l190" class="line" id="l190">    190</a>     printf &#39;[User]\nSession=%s\nSystemAccount=false\n&#39; &quot;$SESSION&quot; &gt; &quot;$ROOT/var/lib/AccountsService/users/live&quot;
+<a href="#l191" class="line" id="l191">    191</a> else
+<a href="#l192" class="line" id="l192">    192</a>     printf &#39;# the live session only (the installer removes this file)\n[Seat:*]\nautologin-user=live\nautologin-session=%s\n&#39; &quot;$SESSION&quot; \
+<a href="#l193" class="line" id="l193">    193</a>         &gt; &quot;$ROOT/etc/lightdm/lightdm.conf.d/90-live.conf&quot;
+<a href="#l194" class="line" id="l194">    194</a> fi
+<a href="#l195" class="line" id="l195">    195</a> &quot;$IN&quot; &quot;$ROOT&quot; /usr/bin/xdg-user-dirs-update 2&gt;/dev/null || true
+<a href="#l196" class="line" id="l196">    196</a> # installer icon on the desktop, marked trusted at login or xfce and caja ask first
+<a href="#l197" class="line" id="l197">    197</a> mkdir -p &quot;$ROOT/home/live/Desktop&quot; &quot;$ROOT/home/live/.config/autostart&quot;
+<a href="#l198" class="line" id="l198">    198</a> [ -f &quot;$ROOT/usr/share/applications/chamesle-install.desktop&quot; ] &amp;&amp;
+<a href="#l199" class="line" id="l199">    199</a>     install -m755 &quot;$ROOT/usr/share/applications/chamesle-install.desktop&quot; &quot;$ROOT/home/live/Desktop/&quot;
+<a href="#l200" class="line" id="l200">    200</a> cat &gt; &quot;$ROOT/home/live/.config/autostart/trust-installer.desktop&quot; &lt;&lt;&#39;EOF&#39;
+<a href="#l201" class="line" id="l201">    201</a> [Desktop Entry]
+<a href="#l202" class="line" id="l202">    202</a> Type=Application
+<a href="#l203" class="line" id="l203">    203</a> Name=Trust the installer icon
+<a href="#l204" class="line" id="l204">    204</a> Exec=sh -c &#39;f=$HOME/Desktop/chamesle-install.desktop; gio set &quot;$f&quot; metadata::xfce-exe-checksum &quot;$(sha256sum &quot;$f&quot; | cut -d&quot; &quot; -f1)&quot;; gio set &quot;$f&quot; metadata::trusted true&#39;
+<a href="#l205" class="line" id="l205">    205</a> NoDisplay=true
+<a href="#l206" class="line" id="l206">    206</a> EOF
+<a href="#l207" class="line" id="l207">    207</a> # gnome has no desktop icons: the installer goes first in the dock instead
+<a href="#l208" class="line" id="l208">    208</a> # the dock of a flavor wins over gnome&#39;s: its override sorts last
+<a href="#l209" class="line" id="l209">    209</a> GNOME_LOOK=$(grep -l &#39;^favorite-apps=&#39; &quot;$ROOT&quot;/usr/share/glib-2.0/schemas/*_chamesle-*.gschema.override 2&gt;/dev/null | sort | tail -n1 || true)
+<a href="#l210" class="line" id="l210">    210</a> if [ -n &quot;$GNOME_LOOK&quot; ]; then
+<a href="#l211" class="line" id="l211">    211</a>     mkdir -p &quot;$ROOT/home/live/.config/dconf&quot; &quot;$ROOT/tmp/live-dconf&quot;
+<a href="#l212" class="line" id="l212">    212</a>     { echo &#39;[org/gnome/shell]&#39;; sed -n &quot;s/^favorite-apps=\[/&amp;&#39;chamesle-install.desktop&#39;, /p&quot; &quot;$GNOME_LOOK&quot;; } &gt; &quot;$ROOT/tmp/live-dconf/live&quot;
+<a href="#l213" class="line" id="l213">    213</a>     &quot;$IN&quot; &quot;$ROOT&quot; /usr/bin/dconf compile /home/live/.config/dconf/user /tmp/live-dconf
+<a href="#l214" class="line" id="l214">    214</a>     rm -rf &quot;$ROOT/tmp/live-dconf&quot;
+<a href="#l215" class="line" id="l215">    215</a> fi
+<a href="#l216" class="line" id="l216">    216</a> &quot;$IN&quot; &quot;$ROOT&quot; /usr/bin/chown -R live:live /home/live
+<a href="#l217" class="line" id="l217">    217</a> fi
+<a href="#l218" class="line" id="l218">    218</a> rm -f &quot;$ROOT/etc/machine-id&quot; &quot;$ROOT/var/lib/dbus/machine-id&quot;
+<a href="#l219" class="line" id="l219">    219</a> rm -rf &quot;$ROOT/var/cache/apk&quot;/*
+<a href="#l220" class="line" id="l220">    220</a> 
+<a href="#l221" class="line" id="l221">    221</a> echo &quot;=== [4/5] KERNEL AND INITRAMFS&quot;
+<a href="#l222" class="line" id="l222">    222</a> # our kernel, not void&#39;s fallback next to it, even when void&#39;s has the higher version
+<a href="#l223" class="line" id="l223">    223</a> KVER=$(ls &quot;$ROOT/usr/lib/modules&quot; | grep -- &#39;-cachyos-lts$&#39; | sort -V | tail -n1)
+<a href="#l224" class="line" id="l224">    224</a> [ -n &quot;$KVER&quot; ] || KVER=$(ls &quot;$ROOT/usr/lib/modules&quot; | sort -V | tail -n1)
+<a href="#l225" class="line" id="l225">    225</a> BUILD_ID=&quot;$VERSION-$EDITION-$(date +%s)&quot;
+<a href="#l226" class="line" id="l226">    226</a> cp &quot;$ROOT/boot/vmlinuz-$KVER&quot; &quot;$ISO_DIR/live/vmlinuz&quot;
+<a href="#l227" class="line" id="l227">    227</a> &quot;$HERE/tools/initrd/build-initrd.sh&quot; &quot;$ROOT&quot; &quot;$KVER&quot; &quot;$ISO_DIR/live/initrd.img&quot; &quot;$BUILD_ID&quot;
+<a href="#l228" class="line" id="l228">    228</a> echo &quot;$BUILD_ID&quot; &gt; &quot;$ISO_DIR/live/build-id&quot;
+<a href="#l229" class="line" id="l229">    229</a> cp &quot;$ISO_DIR/live/initrd.img&quot; &quot;$ROOT/boot/initramfs-$KVER.img&quot;
+<a href="#l230" class="line" id="l230">    230</a> 
+<a href="#l231" class="line" id="l231">    231</a> echo &quot;=== [5/5] SQUASHFS AND ISO&quot;
+<a href="#l232" class="line" id="l232">    232</a> mksquashfs &quot;$ROOT&quot; &quot;$ISO_DIR/live/rootfs.squashfs&quot; -comp zstd -Xcompression-level 15 -b 1M -noappend -no-xattrs -quiet
+<a href="#l233" class="line" id="l233">    233</a> mkdir -p &quot;$ISO_DIR/boot/grub&quot;
+<a href="#l234" class="line" id="l234">    234</a> # the same boot menu theme an installed system gets
+<a href="#l235" class="line" id="l235">    235</a> THEME=$ROOT/usr/share/grub/themes/chamesle
+<a href="#l236" class="line" id="l236">    236</a> [ -d &quot;$THEME&quot; ] &amp;&amp; mkdir -p &quot;$ISO_DIR/boot/grub/themes&quot; &amp;&amp; cp -r &quot;$THEME&quot; &quot;$ISO_DIR/boot/grub/themes/&quot;
+<a href="#l237" class="line" id="l237">    237</a> cat &gt; &quot;$ISO_DIR/boot/grub/grub.cfg&quot; &lt;&lt;EOF
+<a href="#l238" class="line" id="l238">    238</a> set default=0
+<a href="#l239" class="line" id="l239">    239</a> set timeout=5
+<a href="#l240" class="line" id="l240">    240</a> insmod all_video
+<a href="#l241" class="line" id="l241">    241</a> insmod gfxterm
+<a href="#l242" class="line" id="l242">    242</a> set gfxmode=1280x800,1024x768,auto
+<a href="#l243" class="line" id="l243">    243</a> set gfxpayload=keep
+<a href="#l244" class="line" id="l244">    244</a> terminal_output gfxterm
+<a href="#l245" class="line" id="l245">    245</a> if [ -f \$prefix/themes/chamesle/theme.txt ]; then
+<a href="#l246" class="line" id="l246">    246</a>     insmod png
+<a href="#l247" class="line" id="l247">    247</a>     loadfont \$prefix/fonts/unicode.pf2
+<a href="#l248" class="line" id="l248">    248</a>     loadfont \$prefix/themes/chamesle/inter-16.pf2
+<a href="#l249" class="line" id="l249">    249</a>     loadfont \$prefix/themes/chamesle/inter-20.pf2
+<a href="#l250" class="line" id="l250">    250</a>     loadfont \$prefix/themes/chamesle/inter-bold-32.pf2
+<a href="#l251" class="line" id="l251">    251</a>     set theme=\$prefix/themes/chamesle/theme.txt
+<a href="#l252" class="line" id="l252">    252</a> fi
+<a href="#l253" class="line" id="l253">    253</a> if [ ! -f /live/vmlinuz ]; then search --no-floppy --set=root --file /live/vmlinuz; fi
+<a href="#l254" class="line" id="l254">    254</a> # a beep when the menu is up, for whoever can&#39;t see it. S starts the installer with a screen reader
+<a href="#l255" class="line" id="l255">    255</a> insmod play
+<a href="#l256" class="line" id="l256">    256</a> play 480 440 1
+<a href="#l257" class="line" id="l257">    257</a> 
+<a href="#l258" class="line" id="l258">    258</a> # two choices, like a Windows USB: try it, or install it. Install starts Jiggity alone on the screen, with no desktop
+<a href="#l259" class="line" id="l259">    259</a> menuentry &quot;Try Chamesle&quot; {
+<a href="#l260" class="line" id="l260">    260</a>     linux /live/vmlinuz quiet splash loglevel=3 drm.panic_screen=qr_code
+<a href="#l261" class="line" id="l261">    261</a>     initrd /live/initrd.img
+<a href="#l262" class="line" id="l262">    262</a> }
+<a href="#l263" class="line" id="l263">    263</a> menuentry &quot;Install Chamesle&quot; {
+<a href="#l264" class="line" id="l264">    264</a>     linux /live/vmlinuz chamesle.install=1 quiet splash loglevel=3 drm.panic_screen=qr_code
+<a href="#l265" class="line" id="l265">    265</a>     initrd /live/initrd.img
+<a href="#l266" class="line" id="l266">    266</a> }
+<a href="#l267" class="line" id="l267">    267</a> menuentry &quot;Install Chamesle with a screen reader&quot; --hotkey=s {
+<a href="#l268" class="line" id="l268">    268</a>     linux /live/vmlinuz chamesle.install=1 chamesle.speech=1 quiet loglevel=3 drm.panic_screen=qr_code
+<a href="#l269" class="line" id="l269">    269</a>     initrd /live/initrd.img
+<a href="#l270" class="line" id="l270">    270</a> }
+<a href="#l271" class="line" id="l271">    271</a> submenu &quot;More options&quot; {
+<a href="#l272" class="line" id="l272">    272</a>     menuentry &quot;Try Chamesle (safe graphics)&quot; {
+<a href="#l273" class="line" id="l273">    273</a>         linux /live/vmlinuz quiet loglevel=3 nomodeset drm.panic_screen=qr_code
+<a href="#l274" class="line" id="l274">    274</a>         initrd /live/initrd.img
+<a href="#l275" class="line" id="l275">    275</a>     }
+<a href="#l276" class="line" id="l276">    276</a>     menuentry &quot;Install Chamesle (safe graphics)&quot; {
+<a href="#l277" class="line" id="l277">    277</a>         linux /live/vmlinuz chamesle.install=1 quiet loglevel=3 nomodeset drm.panic_screen=qr_code
+<a href="#l278" class="line" id="l278">    278</a>         initrd /live/initrd.img
+<a href="#l279" class="line" id="l279">    279</a>     }
+<a href="#l280" class="line" id="l280">    280</a>     menuentry &quot;Try Chamesle (copy to RAM)&quot; {
+<a href="#l281" class="line" id="l281">    281</a>         linux /live/vmlinuz chamesle.toram=1 quiet splash loglevel=3 drm.panic_screen=qr_code
+<a href="#l282" class="line" id="l282">    282</a>         initrd /live/initrd.img
+<a href="#l283" class="line" id="l283">    283</a>     }
+<a href="#l284" class="line" id="l284">    284</a>     menuentry &quot;Try Chamesle (show boot messages)&quot; {
+<a href="#l285" class="line" id="l285">    285</a>         linux /live/vmlinuz loglevel=4 console=tty0 console=ttyS0,115200 drm.panic_screen=qr_code
+<a href="#l286" class="line" id="l286">    286</a>         initrd /live/initrd.img
+<a href="#l287" class="line" id="l287">    287</a>     }
+<a href="#l288" class="line" id="l288">    288</a> }
+<a href="#l289" class="line" id="l289">    289</a> EOF
+<a href="#l290" class="line" id="l290">    290</a> if [ &quot;$NETINST&quot; = yes ]; then
+<a href="#l291" class="line" id="l291">    291</a>     # no live session to try: install, nothing else. no drivers that need firmware the iso hasn&#39;t got: the
+<a href="#l292" class="line" id="l292">    292</a>     # firmware&#39;s own screen does for text
+<a href="#l293" class="line" id="l293">    293</a>     sed -i &#39;/^# two choices/,$d&#39; &quot;$ISO_DIR/boot/grub/grub.cfg&quot;
+<a href="#l294" class="line" id="l294">    294</a>     cat &gt;&gt; &quot;$ISO_DIR/boot/grub/grub.cfg&quot; &lt;&lt;&#39;EOF&#39;
+<a href="#l295" class="line" id="l295">    295</a> menuentry &quot;Install Chamesle&quot; {
+<a href="#l296" class="line" id="l296">    296</a>     linux /live/vmlinuz chamesle.install=1 modprobe.blacklist=amdgpu,radeon,nouveau,xe quiet loglevel=3
+<a href="#l297" class="line" id="l297">    297</a>     initrd /live/initrd.img
+<a href="#l298" class="line" id="l298">    298</a> }
+<a href="#l299" class="line" id="l299">    299</a> menuentry &quot;Install Chamesle with a screen reader&quot; --hotkey=s {
+<a href="#l300" class="line" id="l300">    300</a>     linux /live/vmlinuz chamesle.install=1 chamesle.speech=1 modprobe.blacklist=amdgpu,radeon,nouveau,xe quiet loglevel=3
+<a href="#l301" class="line" id="l301">    301</a>     initrd /live/initrd.img
+<a href="#l302" class="line" id="l302">    302</a> }
+<a href="#l303" class="line" id="l303">    303</a> menuentry &quot;Install Chamesle (show boot messages)&quot; {
+<a href="#l304" class="line" id="l304">    304</a>     linux /live/vmlinuz chamesle.install=1 modprobe.blacklist=amdgpu,radeon,nouveau,xe loglevel=4 console=tty0 console=ttyS0,115200
+<a href="#l305" class="line" id="l305">    305</a>     initrd /live/initrd.img
+<a href="#l306" class="line" id="l306">    306</a> }
+<a href="#l307" class="line" id="l307">    307</a> EOF
+<a href="#l308" class="line" id="l308">    308</a> fi
+<a href="#l309" class="line" id="l309">    309</a> &quot;$GRUB_MKRESCUE&quot; -o &quot;$ISO&quot; &quot;$ISO_DIR&quot; -volid CHAMESLE
+<a href="#l310" class="line" id="l310">    310</a> (cd &quot;$OUT&quot; &amp;&amp; sha256sum &quot;$(basename &quot;$ISO&quot;)&quot; &gt; &quot;$(basename &quot;$ISO&quot;).sha256&quot;)
+<a href="#l311" class="line" id="l311">    311</a> ls -lh &quot;$ISO&quot;
+<a href="#l312" class="line" id="l312">    312</a> echo &quot;SUCCESS: $ISO&quot;
+</pre>
+</div>
+</body>
+</html>

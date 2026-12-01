@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>firstboot.py - chamesle - Chamesle Linux: a Void-based desktop for people switching from Windows. Latest: 0.7 &quot;Be Kool&quot;
+</title>
+<link rel="icon" type="image/png" href="../../../../../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="chamesle.git Atom Feed" href="../../../../../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="chamesle.git Atom Feed (tags)" href="../../../../../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../../../../../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../../../../../"><img src="../../../../../logo.png" alt="" width="32" height="32" /></a></td><td><h1>chamesle</h1><span class="desc">Chamesle Linux: a Void-based desktop for people switching from Windows. Latest: 0.7 &quot;Be Kool&quot;
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/chamesle">https://github.com/tortr-rs/chamesle</a></td></tr><tr><td></td><td>
+<a href="../../../../../log.html">Log</a> | <a href="../../../../../files.html">Files</a> | <a href="../../../../../refs.html">Refs</a> | <a href="../../../../../file/README.md.html">README</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> firstboot.py (7996B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> #!/usr/bin/python3
+<a href="#l2" class="line" id="l2">      2</a> # first boot setup: time zone, wi-fi, user account
+<a href="#l3" class="line" id="l3">      3</a> import re
+<a href="#l4" class="line" id="l4">      4</a> import subprocess
+<a href="#l5" class="line" id="l5">      5</a> import sys
+<a href="#l6" class="line" id="l6">      6</a> import threading
+<a href="#l7" class="line" id="l7">      7</a> 
+<a href="#l8" class="line" id="l8">      8</a> import gi
+<a href="#l9" class="line" id="l9">      9</a> gi.require_version(&quot;Gtk&quot;, &quot;3.0&quot;)
+<a href="#l10" class="line" id="l10">     10</a> from gi.repository import Gtk, GLib
+<a href="#l11" class="line" id="l11">     11</a> 
+<a href="#l12" class="line" id="l12">     12</a> sys.path.insert(0, &quot;/usr/lib/jiggity&quot;)
+<a href="#l13" class="line" id="l13">     13</a> import account
+<a href="#l14" class="line" id="l14">     14</a> import ui
+<a href="#l15" class="line" id="l15">     15</a> from account import zones, online
+<a href="#l16" class="line" id="l16">     16</a> from ui import _
+<a href="#l17" class="line" id="l17">     17</a> 
+<a href="#l18" class="line" id="l18">     18</a> 
+<a href="#l19" class="line" id="l19">     19</a> # button labels: kept in english to find the buttons by, translated when they&#39;re drawn
+<a href="#l20" class="line" id="l20">     20</a> def N_(s):
+<a href="#l21" class="line" id="l21">     21</a>     return s
+<a href="#l22" class="line" id="l22">     22</a> 
+<a href="#l23" class="line" id="l23">     23</a> 
+<a href="#l24" class="line" id="l24">     24</a> class FirstBoot(ui.SetupWindow):
+<a href="#l25" class="line" id="l25">     25</a>     def __init__(self):
+<a href="#l26" class="line" id="l26">     26</a>         super().__init__(&quot;Chamesle&quot;)
+<a href="#l27" class="line" id="l27">     27</a>         self.pages = [self.page_zone(), self.page_wifi(), self.page_account(), self.page_wait()]
+<a href="#l28" class="line" id="l28">     28</a>         self.show_page(0)
+<a href="#l29" class="line" id="l29">     29</a> 
+<a href="#l30" class="line" id="l30">     30</a>     # time zone
+<a href="#l31" class="line" id="l31">     31</a>     def page_zone(self):
+<a href="#l32" class="line" id="l32">     32</a>         box = ui.page(_(&quot;Let&#39;s start with your time zone. Is this the right one?&quot;),
+<a href="#l33" class="line" id="l33">     33</a>                       _(&quot;It sets your clock. Type a city to find yours.&quot;))
+<a href="#l34" class="line" id="l34">     34</a>         self.zone_filter = Gtk.SearchEntry(margin_top=10)
+<a href="#l35" class="line" id="l35">     35</a>         box.pack_start(self.zone_filter, False, False, 0)
+<a href="#l36" class="line" id="l36">     36</a>         self.zone_store = Gtk.ListStore(str, str)
+<a href="#l37" class="line" id="l37">     37</a>         for z in zones():
+<a href="#l38" class="line" id="l38">     38</a>             self.zone_store.append([z.replace(&quot;_&quot;, &quot; &quot;).replace(&quot;/&quot;, &quot; / &quot;), z])
+<a href="#l39" class="line" id="l39">     39</a>         filt = self.zone_store.filter_new()
+<a href="#l40" class="line" id="l40">     40</a>         filt.set_visible_func(lambda m, it, d: self.zone_filter.get_text().lower() in m[it][0].lower())
+<a href="#l41" class="line" id="l41">     41</a>         self.zone_filter.connect(&quot;search-changed&quot;, lambda *a: filt.refilter())
+<a href="#l42" class="line" id="l42">     42</a>         view = Gtk.TreeView(model=filt, headers_visible=False)
+<a href="#l43" class="line" id="l43">     43</a>         view.append_column(Gtk.TreeViewColumn(&quot;&quot;, Gtk.CellRendererText(), text=0))
+<a href="#l44" class="line" id="l44">     44</a>         self.zone_sel = view.get_selection()
+<a href="#l45" class="line" id="l45">     45</a>         self.zone_sel.connect(&quot;changed&quot;, lambda s: self.set_button_sensitive(&quot;Yes&quot;, s.get_selected()[1] is not None))
+<a href="#l46" class="line" id="l46">     46</a>         scroll = Gtk.ScrolledWindow(min_content_height=260)
+<a href="#l47" class="line" id="l47">     47</a>         scroll.add(view)
+<a href="#l48" class="line" id="l48">     48</a>         scroll.get_style_context().add_class(&quot;table&quot;)
+<a href="#l49" class="line" id="l49">     49</a>         box.pack_start(scroll, True, True, 6)
+<a href="#l50" class="line" id="l50">     50</a>         return box, [(N_(&quot;Yes&quot;), self.after_zone)]
+<a href="#l51" class="line" id="l51">     51</a> 
+<a href="#l52" class="line" id="l52">     52</a>     def after_zone(self, *a):
+<a href="#l53" class="line" id="l53">     53</a>         model, it = self.zone_sel.get_selected()
+<a href="#l54" class="line" id="l54">     54</a>         self.zone = model[it][1]
+<a href="#l55" class="line" id="l55">     55</a>         self.show_page(2 if online() else 1)
+<a href="#l56" class="line" id="l56">     56</a> 
+<a href="#l57" class="line" id="l57">     57</a>     # wi-fi
+<a href="#l58" class="line" id="l58">     58</a>     def page_wifi(self):
+<a href="#l59" class="line" id="l59">     59</a>         box = ui.page(_(&quot;Let&#39;s connect you to a network&quot;), _(&quot;You need the internet for updates and the app store.&quot;))
+<a href="#l60" class="line" id="l60">     60</a>         self.wifi_store = Gtk.ListStore(str, str, str)
+<a href="#l61" class="line" id="l61">     61</a>         view = Gtk.TreeView(model=self.wifi_store, headers_visible=False)
+<a href="#l62" class="line" id="l62">     62</a>         view.append_column(Gtk.TreeViewColumn(&quot;&quot;, Gtk.CellRendererText(), text=0))
+<a href="#l63" class="line" id="l63">     63</a>         view.append_column(Gtk.TreeViewColumn(&quot;&quot;, Gtk.CellRendererText(xalign=1), text=1))
+<a href="#l64" class="line" id="l64">     64</a>         self.wifi_sel = view.get_selection()
+<a href="#l65" class="line" id="l65">     65</a>         self.wifi_sel.connect(&quot;changed&quot;, self.on_wifi)
+<a href="#l66" class="line" id="l66">     66</a>         scroll = Gtk.ScrolledWindow(min_content_height=200, margin_top=10)
+<a href="#l67" class="line" id="l67">     67</a>         scroll.add(view)
+<a href="#l68" class="line" id="l68">     68</a>         scroll.get_style_context().add_class(&quot;table&quot;)
+<a href="#l69" class="line" id="l69">     69</a>         box.pack_start(scroll, True, True, 0)
+<a href="#l70" class="line" id="l70">     70</a>         row = Gtk.Box(spacing=10, margin_top=8)
+<a href="#l71" class="line" id="l71">     71</a>         row.pack_start(Gtk.Label(label=_(&quot;Password:&quot;)), False, False, 0)
+<a href="#l72" class="line" id="l72">     72</a>         self.wifi_pass = Gtk.Entry(visibility=False, width_chars=28)
+<a href="#l73" class="line" id="l73">     73</a>         row.pack_start(self.wifi_pass, False, False, 0)
+<a href="#l74" class="line" id="l74">     74</a>         box.pack_start(row, False, False, 0)
+<a href="#l75" class="line" id="l75">     75</a>         self.wifi_note = Gtk.Label(xalign=0, wrap=True)
+<a href="#l76" class="line" id="l76">     76</a>         self.wifi_note.get_style_context().add_class(&quot;note&quot;)
+<a href="#l77" class="line" id="l77">     77</a>         box.pack_start(self.wifi_note, False, False, 0)
+<a href="#l78" class="line" id="l78">     78</a>         return box, [(N_(&quot;Connect&quot;), self.on_connect), (N_(&quot;Skip for now&quot;), lambda *a: self.show_page(2))]
+<a href="#l79" class="line" id="l79">     79</a> 
+<a href="#l80" class="line" id="l80">     80</a>     def fill_wifi(self):
+<a href="#l81" class="line" id="l81">     81</a>         self.wifi_store.clear()
+<a href="#l82" class="line" id="l82">     82</a>         r = subprocess.run([&quot;nmcli&quot;, &quot;-t&quot;, &quot;-f&quot;, &quot;SSID,SIGNAL,SECURITY&quot;, &quot;device&quot;, &quot;wifi&quot;, &quot;list&quot;, &quot;--rescan&quot;, &quot;yes&quot;],
+<a href="#l83" class="line" id="l83">     83</a>                            text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+<a href="#l84" class="line" id="l84">     84</a>         seen = set()
+<a href="#l85" class="line" id="l85">     85</a>         for line in r.stdout.splitlines():
+<a href="#l86" class="line" id="l86">     86</a>             f = re.split(r&quot;(?&lt;!\\):&quot;, line)
+<a href="#l87" class="line" id="l87">     87</a>             if len(f) &lt; 3 or not f[0] or f[0] in seen:
+<a href="#l88" class="line" id="l88">     88</a>                 continue
+<a href="#l89" class="line" id="l89">     89</a>             seen.add(f[0])
+<a href="#l90" class="line" id="l90">     90</a>             self.wifi_store.append([f[0].replace(&quot;\\:&quot;, &quot;:&quot;), &quot;%s%%%s&quot; % (f[1], &quot;  \U0001F512&quot; if f[2] else &quot;&quot;), f[2]])
+<a href="#l91" class="line" id="l91">     91</a>         self.wifi_note.set_text(&quot;&quot; if len(self.wifi_store) else _(&quot;No Wi-Fi networks found. You can skip this and connect later.&quot;))
+<a href="#l92" class="line" id="l92">     92</a>         self.on_wifi()
+<a href="#l93" class="line" id="l93">     93</a> 
+<a href="#l94" class="line" id="l94">     94</a>     def on_wifi(self, *a):
+<a href="#l95" class="line" id="l95">     95</a>         self.set_button_sensitive(&quot;Connect&quot;, self.wifi_sel.get_selected()[1] is not None)
+<a href="#l96" class="line" id="l96">     96</a> 
+<a href="#l97" class="line" id="l97">     97</a>     def on_connect(self, *a):
+<a href="#l98" class="line" id="l98">     98</a>         model, it = self.wifi_sel.get_selected()
+<a href="#l99" class="line" id="l99">     99</a>         ssid, secure = model[it][0], model[it][2]
+<a href="#l100" class="line" id="l100">    100</a>         cmd = [&quot;nmcli&quot;, &quot;device&quot;, &quot;wifi&quot;, &quot;connect&quot;, ssid]
+<a href="#l101" class="line" id="l101">    101</a>         if secure:
+<a href="#l102" class="line" id="l102">    102</a>             cmd += [&quot;password&quot;, self.wifi_pass.get_text()]
+<a href="#l103" class="line" id="l103">    103</a>         self.wifi_note.set_text(_(&quot;Connecting to %s...&quot;) % ssid)
+<a href="#l104" class="line" id="l104">    104</a> 
+<a href="#l105" class="line" id="l105">    105</a>         def go():
+<a href="#l106" class="line" id="l106">    106</a>             ok = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+<a href="#l107" class="line" id="l107">    107</a>             GLib.idle_add(lambda: self.show_page(2) if ok else
+<a href="#l108" class="line" id="l108">    108</a>                           self.wifi_note.set_text(_(&quot;Couldn&#39;t connect to %s. Check the password and try again.&quot;) % ssid))
+<a href="#l109" class="line" id="l109">    109</a>         threading.Thread(target=go, daemon=True).start()
+<a href="#l110" class="line" id="l110">    110</a> 
+<a href="#l111" class="line" id="l111">    111</a>     # the account
+<a href="#l112" class="line" id="l112">    112</a>     def page_account(self):
+<a href="#l113" class="line" id="l113">    113</a>         box = ui.page(_(&quot;Who&#39;s going to use this PC?&quot;), &quot;&quot;)
+<a href="#l114" class="line" id="l114">    114</a>         grid = Gtk.Grid(column_spacing=12, row_spacing=10, margin_top=14)
+<a href="#l115" class="line" id="l115">    115</a>         self.name = Gtk.Entry(width_chars=30, placeholder_text=_(&quot;Your name&quot;))
+<a href="#l116" class="line" id="l116">    116</a>         self.user = Gtk.Entry(width_chars=30)
+<a href="#l117" class="line" id="l117">    117</a>         self.pw1 = Gtk.Entry(width_chars=30, visibility=False)
+<a href="#l118" class="line" id="l118">    118</a>         self.pw2 = Gtk.Entry(width_chars=30, visibility=False)
+<a href="#l119" class="line" id="l119">    119</a>         for r, (text, e) in enumerate([(_(&quot;Name:&quot;), self.name), (_(&quot;Username:&quot;), self.user), (_(&quot;Password:&quot;), self.pw1),
+<a href="#l120" class="line" id="l120">    120</a>                                        (_(&quot;Confirm password:&quot;), self.pw2)]):
+<a href="#l121" class="line" id="l121">    121</a>             grid.attach(Gtk.Label(label=text, xalign=1), 0, r, 1, 1)
+<a href="#l122" class="line" id="l122">    122</a>             grid.attach(e, 1, r, 1, 1)
+<a href="#l123" class="line" id="l123">    123</a>             e.connect(&quot;changed&quot;, self.on_account)
+<a href="#l124" class="line" id="l124">    124</a>         self.user_edited = False
+<a href="#l125" class="line" id="l125">    125</a>         self.user.connect(&quot;key-press-event&quot;, lambda *a: setattr(self, &quot;user_edited&quot;, True))
+<a href="#l126" class="line" id="l126">    126</a>         box.pack_start(grid, False, False, 0)
+<a href="#l127" class="line" id="l127">    127</a>         self.account_note = Gtk.Label(xalign=0, wrap=True, margin_top=10)
+<a href="#l128" class="line" id="l128">    128</a>         self.account_note.get_style_context().add_class(&quot;note&quot;)
+<a href="#l129" class="line" id="l129">    129</a>         box.pack_start(self.account_note, False, False, 0)
+<a href="#l130" class="line" id="l130">    130</a>         return box, [(N_(&quot;Next&quot;), self.on_done), (N_(&quot;Back&quot;), lambda *a: self.show_page(0))]
+<a href="#l131" class="line" id="l131">    131</a> 
+<a href="#l132" class="line" id="l132">    132</a>     def on_account(self, entry):
+<a href="#l133" class="line" id="l133">    133</a>         if entry is self.name and not self.user_edited:
+<a href="#l134" class="line" id="l134">    134</a>             self.user.set_text(account.username_from(self.name.get_text()))
+<a href="#l135" class="line" id="l135">    135</a>         u, p1, p2 = self.user.get_text(), self.pw1.get_text(), self.pw2.get_text()
+<a href="#l136" class="line" id="l136">    136</a>         note = account.bad_username(u)
+<a href="#l137" class="line" id="l137">    137</a>         ok = not note
+<a href="#l138" class="line" id="l138">    138</a>         if ok and p2 and p1 != p2:
+<a href="#l139" class="line" id="l139">    139</a>             note, ok = _(&quot;The passwords don&#39;t match.&quot;), False
+<a href="#l140" class="line" id="l140">    140</a>         self.account_note.set_text(note)
+<a href="#l141" class="line" id="l141">    141</a>         self.set_button_sensitive(&quot;Next&quot;, ok and bool(u and p1 and p1 == p2))
+<a href="#l142" class="line" id="l142">    142</a> 
+<a href="#l143" class="line" id="l143">    143</a>     def on_done(self, *a):
+<a href="#l144" class="line" id="l144">    144</a>         self.show_page(3)
+<a href="#l145" class="line" id="l145">    145</a>         threading.Thread(target=self.make_account, daemon=True).start()
+<a href="#l146" class="line" id="l146">    146</a> 
+<a href="#l147" class="line" id="l147">    147</a>     # just a moment
+<a href="#l148" class="line" id="l148">    148</a>     def page_wait(self):
+<a href="#l149" class="line" id="l149">    149</a>         box = ui.page(_(&quot;Just a moment...&quot;), &quot;&quot;)
+<a href="#l150" class="line" id="l150">    150</a>         spinner = Gtk.Spinner(margin_top=40, halign=Gtk.Align.CENTER)
+<a href="#l151" class="line" id="l151">    151</a>         spinner.set_size_request(48, 48)
+<a href="#l152" class="line" id="l152">    152</a>         spinner.start()
+<a href="#l153" class="line" id="l153">    153</a>         box.pack_start(spinner, False, False, 0)
+<a href="#l154" class="line" id="l154">    154</a>         return box, []
+<a href="#l155" class="line" id="l155">    155</a> 
+<a href="#l156" class="line" id="l156">    156</a>     def make_account(self):
+<a href="#l157" class="line" id="l157">    157</a>         try:
+<a href="#l158" class="line" id="l158">    158</a>             account.make(self.zone, self.user.get_text(), self.name.get_text(), self.pw1.get_text())
+<a href="#l159" class="line" id="l159">    159</a>         except Exception as e:
+<a href="#l160" class="line" id="l160">    160</a>             print(&quot;firstboot:&quot;, e)
+<a href="#l161" class="line" id="l161">    161</a>             GLib.idle_add(self.account_failed, str(e))
+<a href="#l162" class="line" id="l162">    162</a>             return
+<a href="#l163" class="line" id="l163">    163</a>         GLib.idle_add(Gtk.main_quit)
+<a href="#l164" class="line" id="l164">    164</a> 
+<a href="#l165" class="line" id="l165">    165</a>     def account_failed(self, why):
+<a href="#l166" class="line" id="l166">    166</a>         self.show_page(2)
+<a href="#l167" class="line" id="l167">    167</a>         self.account_note.set_text(_(&quot;That didn&#39;t work (%s). Try another username.&quot;) % why)
+<a href="#l168" class="line" id="l168">    168</a> 
+<a href="#l169" class="line" id="l169">    169</a>     def show_page(self, n):
+<a href="#l170" class="line" id="l170">    170</a>         super().show_page(n)
+<a href="#l171" class="line" id="l171">    171</a>         if n == 1:
+<a href="#l172" class="line" id="l172">    172</a>             GLib.idle_add(self.fill_wifi)
+<a href="#l173" class="line" id="l173">    173</a>         if n == 0:
+<a href="#l174" class="line" id="l174">    174</a>             self.set_button_sensitive(&quot;Yes&quot;, False)
+<a href="#l175" class="line" id="l175">    175</a>         if n == 2:
+<a href="#l176" class="line" id="l176">    176</a>             self.set_button_sensitive(&quot;Next&quot;, False)
+<a href="#l177" class="line" id="l177">    177</a>             self.name.grab_focus()
+<a href="#l178" class="line" id="l178">    178</a> 
+<a href="#l179" class="line" id="l179">    179</a> 
+<a href="#l180" class="line" id="l180">    180</a> if __name__ == &quot;__main__&quot;:
+<a href="#l181" class="line" id="l181">    181</a>     FirstBoot()
+<a href="#l182" class="line" id="l182">    182</a>     Gtk.main()
+</pre>
+</div>
+</body>
+</html>

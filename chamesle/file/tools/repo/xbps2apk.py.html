@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>xbps2apk.py - chamesle - Chamesle Linux: a Void-based desktop for people switching from Windows. Latest: 0.7 &quot;Be Kool&quot;
+</title>
+<link rel="icon" type="image/png" href="../../../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="chamesle.git Atom Feed" href="../../../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="chamesle.git Atom Feed (tags)" href="../../../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../../../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../../../"><img src="../../../logo.png" alt="" width="32" height="32" /></a></td><td><h1>chamesle</h1><span class="desc">Chamesle Linux: a Void-based desktop for people switching from Windows. Latest: 0.7 &quot;Be Kool&quot;
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/chamesle">https://github.com/tortr-rs/chamesle</a></td></tr><tr><td></td><td>
+<a href="../../../log.html">Log</a> | <a href="../../../files.html">Files</a> | <a href="../../../refs.html">Refs</a> | <a href="../../../file/README.md.html">README</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> xbps2apk.py (12151B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> #!/usr/bin/env python3
+<a href="#l2" class="line" id="l2">      2</a> # turn an .xbps package into an apk v3 package
+<a href="#l3" class="line" id="l3">      3</a> # usage: xbps2apk.py PKG.xbps OUTDIR   (APK=path/to/apk, SIGN_KEY=key.rsa)
+<a href="#l4" class="line" id="l4">      4</a> #        xbps2apk.py --verify PKG.xbps ...  checks void&#39;s signature (PKG.xbps.sig2) on each, names the bad ones
+<a href="#l5" class="line" id="l5">      5</a> #        xbps2apk.py --todo CACHEDIR OUTDIR   prints the .xbps files that have no .apk yet
+<a href="#l6" class="line" id="l6">      6</a> import functools, os, plistlib, re, shutil, subprocess, sys, tempfile
+<a href="#l7" class="line" id="l7">      7</a> 
+<a href="#l8" class="line" id="l8">      8</a> APK = os.environ.get(&#39;APK&#39;, &#39;apk&#39;)
+<a href="#l9" class="line" id="l9">      9</a> 
+<a href="#l10" class="line" id="l10">     10</a> # these alternatives are real symlinks in the package, so /usr/bin/sh is there before any script runs.
+<a href="#l11" class="line" id="l11">     11</a> # the others get made by post-install, first come first served like xbps does
+<a href="#l12" class="line" id="l12">     12</a> OWNS = {&#39;sh&#39;: &#39;bash&#39;, &#39;awk&#39;: &#39;gawk&#39;}
+<a href="#l13" class="line" id="l13">     13</a> 
+<a href="#l14" class="line" id="l14">     14</a> # upstream&#39;s own branding, docs and repo setup: not ours to ship
+<a href="#l15" class="line" id="l15">     15</a> SKIP = re.compile(r&#39;^(void-|runit-void|socklog-void|slim-void-theme|lxdm-theme-vdojo|fortune-mod-void|base-voidstrap|tmplgen-)&#39;)
+<a href="#l16" class="line" id="l16">     16</a> 
+<a href="#l17" class="line" id="l17">     17</a> 
+<a href="#l18" class="line" id="l18">     18</a> def desc(d):
+<a href="#l19" class="line" id="l19">     19</a>     d = re.sub(r&#39;Void Linux|voidlinux&#39;, &#39;Chamesle Linux&#39;, d)
+<a href="#l20" class="line" id="l20">     20</a>     d = re.sub(r&#39;\bVoid cross toolchain&#39;, &#39;Cross toolchain&#39;, d)
+<a href="#l21" class="line" id="l21">     21</a>     return re.sub(r&#39;\b(for|on) Void\b&#39;, r&#39;\1 Chamesle&#39;, d)
+<a href="#l22" class="line" id="l22">     22</a> 
+<a href="#l23" class="line" id="l23">     23</a> # names more than one package provides, from --multi (MULTI_PROVIDES=file)
+<a href="#l24" class="line" id="l24">     24</a> MULTI = set(open(os.environ[&#39;MULTI_PROVIDES&#39;]).read().split()) if os.environ.get(&#39;MULTI_PROVIDES&#39;) else set()
+<a href="#l25" class="line" id="l25">     25</a> 
+<a href="#l26" class="line" id="l26">     26</a> OS_RELEASE = &#39;&#39;&#39;NAME=&quot;Chamesle Linux&quot;
+<a href="#l27" class="line" id="l27">     27</a> PRETTY_NAME=&quot;Chamesle Linux&quot;
+<a href="#l28" class="line" id="l28">     28</a> ID=chamesle
+<a href="#l29" class="line" id="l29">     29</a> HOME_URL=&quot;https://chamesle.org/&quot;
+<a href="#l30" class="line" id="l30">     30</a> BUG_REPORT_URL=&quot;https://github.com/tortr-rs/chamesle/issues&quot;
+<a href="#l31" class="line" id="l31">     31</a> LOGO=chamesle-start
+<a href="#l32" class="line" id="l32">     32</a> &#39;&#39;&#39;
+<a href="#l33" class="line" id="l33">     33</a> 
+<a href="#l34" class="line" id="l34">     34</a> 
+<a href="#l35" class="line" id="l35">     35</a> def ver(v):
+<a href="#l36" class="line" id="l36">     36</a>     # xbps: 1.2.3_4  -&gt;  apk: 1.2.3-r4
+<a href="#l37" class="line" id="l37">     37</a>     v, _, rev = v.rpartition(&#39;_&#39;)
+<a href="#l38" class="line" id="l38">     38</a>     # 14.2.1+20250405 -&gt; 14.2.1_p20250405
+<a href="#l39" class="line" id="l39">     39</a>     v = re.sub(r&#39;\+[a-z]*&#39;, &#39;_p&#39;, v.lower()).replace(&#39;~&#39;, &#39;_&#39;)
+<a href="#l40" class="line" id="l40">     40</a>     # 1.4rc5 -&gt; 1.4_rc5, 0.99.beta20 -&gt; 0.99_beta20, 10.6p1 -&gt; 10.6_p1
+<a href="#l41" class="line" id="l41">     41</a>     v = re.sub(r&#39;\.?(alpha|beta|pre|rc|p)([0-9]+)&#39;, r&#39;_\1\2&#39;, v)
+<a href="#l42" class="line" id="l42">     42</a>     if not re.fullmatch(r&#39;[0-9]+(\.[0-9]+)*[a-z]?(_(alpha|beta|pre|rc|cvs|svn|git|hg|p)[0-9]*)*&#39;, v):
+<a href="#l43" class="line" id="l43">     43</a>         m = re.match(r&#39;[0-9]+(\.[0-9]+)*&#39;, v)
+<a href="#l44" class="line" id="l44">     44</a>         v = (m.group(0) if m else &#39;0&#39;) + &#39;_p0&#39;
+<a href="#l45" class="line" id="l45">     45</a>     return f&#39;{v}-r{rev}&#39;
+<a href="#l46" class="line" id="l46">     46</a> 
+<a href="#l47" class="line" id="l47">     47</a> 
+<a href="#l48" class="line" id="l48">     48</a> def dep(d):
+<a href="#l49" class="line" id="l49">     49</a>     # glibc&gt;=2.41_1, foo-1.0_1, foo&lt;2, bar&gt;=0
+<a href="#l50" class="line" id="l50">     50</a>     d = re.sub(r&#39;(.)[&lt;&gt;]=?[^&lt;&gt;=]*$&#39;, r&#39;\1&#39;, d) if re.search(r&#39;[&lt;&gt;=].*[&lt;&gt;]&#39;, d) else d
+<a href="#l51" class="line" id="l51">     51</a>     m = re.match(r&#39;^([^&lt;&gt;=]+?)([&lt;&gt;]=?|=)(.+)$&#39;, d)
+<a href="#l52" class="line" id="l52">     52</a>     if m:
+<a href="#l53" class="line" id="l53">     53</a>         name, op, v = m.groups()
+<a href="#l54" class="line" id="l54">     54</a>         if &#39;_&#39; in v and re.match(r&#39;^[0-9]&#39;, v):
+<a href="#l55" class="line" id="l55">     55</a>             v = ver(v)
+<a href="#l56" class="line" id="l56">     56</a>         elif op == &#39;&gt;=&#39; and v == &#39;0&#39;:
+<a href="#l57" class="line" id="l57">     57</a>             return name
+<a href="#l58" class="line" id="l58">     58</a>         return f&#39;{name}{op}{v}&#39;
+<a href="#l59" class="line" id="l59">     59</a>     m = re.match(r&#39;^(.+)-([^-]+_[0-9]+)$&#39;, d)
+<a href="#l60" class="line" id="l60">     60</a>     if m:
+<a href="#l61" class="line" id="l61">     61</a>         return f&#39;{m.group(1)}={ver(m.group(2))}&#39;
+<a href="#l62" class="line" id="l62">     62</a>     return d
+<a href="#l63" class="line" id="l63">     63</a> 
+<a href="#l64" class="line" id="l64">     64</a> 
+<a href="#l65" class="line" id="l65">     65</a> def soname(lib):
+<a href="#l66" class="line" id="l66">     66</a>     m = re.search(r&#39;\.so\.([0-9]+)&#39;, lib)
+<a href="#l67" class="line" id="l67">     67</a>     return f&#39;so:{lib}={m.group(1) if m else 0}&#39;
+<a href="#l68" class="line" id="l68">     68</a> 
+<a href="#l69" class="line" id="l69">     69</a> 
+<a href="#l70" class="line" id="l70">     70</a> def apkname(xbps):
+<a href="#l71" class="line" id="l71">     71</a>     # foo-1.2_3.x86_64.xbps -&gt; foo-1.2-r3.apk
+<a href="#l72" class="line" id="l72">     72</a>     b = re.sub(r&#39;\.(x86_64|noarch)\.xbps$&#39;, &#39;&#39;, os.path.basename(xbps))
+<a href="#l73" class="line" id="l73">     73</a>     n, _, v = b.rpartition(&#39;-&#39;)
+<a href="#l74" class="line" id="l74">     74</a>     return f&#39;{n}-{ver(v)}.apk&#39;
+<a href="#l75" class="line" id="l75">     75</a> 
+<a href="#l76" class="line" id="l76">     76</a> 
+<a href="#l77" class="line" id="l77">     77</a> def alternatives(p, root):
+<a href="#l78" class="line" id="l78">     78</a>     # &quot;sh:/usr/bin/bash&quot; means /usr/bin/sh -&gt; bash. returns shell to add and to remove the links
+<a href="#l79" class="line" id="l79">     79</a>     links = []
+<a href="#l80" class="line" id="l80">     80</a>     for group, items in p.get(&#39;alternatives&#39;, {}).items():
+<a href="#l81" class="line" id="l81">     81</a>         for it in items:
+<a href="#l82" class="line" id="l82">     82</a>             link, target = it.split(&#39;:&#39;, 1)
+<a href="#l83" class="line" id="l83">     83</a>             if not link.startswith(&#39;/&#39;):
+<a href="#l84" class="line" id="l84">     84</a>                 link = os.path.join(os.path.dirname(target), link)
+<a href="#l85" class="line" id="l85">     85</a>             if not target.startswith(&#39;/&#39;):
+<a href="#l86" class="line" id="l86">     86</a>                 target = os.path.join(os.path.dirname(link), target)
+<a href="#l87" class="line" id="l87">     87</a>             rel = os.path.relpath(target, os.path.dirname(link))
+<a href="#l88" class="line" id="l88">     88</a>             if OWNS.get(group) == p[&#39;pkgname&#39;]:
+<a href="#l89" class="line" id="l89">     89</a>                 dst = root + link
+<a href="#l90" class="line" id="l90">     90</a>                 os.makedirs(os.path.dirname(dst), exist_ok=True)
+<a href="#l91" class="line" id="l91">     91</a>                 if not os.path.lexists(dst):
+<a href="#l92" class="line" id="l92">     92</a>                     os.symlink(rel, dst)
+<a href="#l93" class="line" id="l93">     93</a>             else:
+<a href="#l94" class="line" id="l94">     94</a>                 links.append((link, rel))
+<a href="#l95" class="line" id="l95">     95</a>     add = &#39;&#39;.join(f&#39;[ -e {l} ] || [ -L {l} ] || {{ mkdir -p {os.path.dirname(l)}; ln -s {t} {l}; }}\n&#39;
+<a href="#l96" class="line" id="l96">     96</a>                   for l, t in links)
+<a href="#l97" class="line" id="l97">     97</a>     rm = &#39;&#39;.join(f&#39;[ &quot;$(readlink {l})&quot; = {t} ] &amp;&amp; rm -f {l}\n&#39; for l, t in links)
+<a href="#l98" class="line" id="l98">     98</a>     return add, rm
+<a href="#l99" class="line" id="l99">     99</a> 
+<a href="#l100" class="line" id="l100">    100</a> 
+<a href="#l101" class="line" id="l101">    101</a> # void&#39;s key, a copy kept in the repo (same as void-linux/xbps data/). what we sign must be what void built:
+<a href="#l102" class="line" id="l102">    102</a> # no .sig2 or a bad one and the package isn&#39;t converted
+<a href="#l103" class="line" id="l103">    103</a> VOID_KEY = os.path.join(os.path.dirname(os.path.abspath(__file__)), &#39;../../keys/void/60:ae:0c:d6:f0:95:17:80:bc:93:46:7a:89:af:a3:2d.pem&#39;)
+<a href="#l104" class="line" id="l104">    104</a> 
+<a href="#l105" class="line" id="l105">    105</a> 
+<a href="#l106" class="line" id="l106">    106</a> def signed(src):
+<a href="#l107" class="line" id="l107">    107</a>     if not os.path.exists(src + &#39;.sig2&#39;):
+<a href="#l108" class="line" id="l108">    108</a>         return False
+<a href="#l109" class="line" id="l109">    109</a>     return subprocess.run([&#39;openssl&#39;, &#39;dgst&#39;, &#39;-sha256&#39;, &#39;-verify&#39;, VOID_KEY, &#39;-signature&#39;, src + &#39;.sig2&#39;, src],
+<a href="#l110" class="line" id="l110">    110</a>                           capture_output=True).returncode == 0
+<a href="#l111" class="line" id="l111">    111</a> 
+<a href="#l112" class="line" id="l112">    112</a> 
+<a href="#l113" class="line" id="l113">    113</a> def convert(src, outdir):
+<a href="#l114" class="line" id="l114">    114</a>     if not signed(src):
+<a href="#l115" class="line" id="l115">    115</a>         sys.exit(&#39;xbps2apk: %s: no good void signature, not converting it&#39; % src)
+<a href="#l116" class="line" id="l116">    116</a>     tmp = tempfile.mkdtemp(prefix=&#39;x2a.&#39;)
+<a href="#l117" class="line" id="l117">    117</a>     try:
+<a href="#l118" class="line" id="l118">    118</a>         root = os.path.join(tmp, &#39;root&#39;)
+<a href="#l119" class="line" id="l119">    119</a>         os.mkdir(root)
+<a href="#l120" class="line" id="l120">    120</a>         subprocess.run([&#39;tar&#39;, &#39;-xpf&#39;, src, &#39;-C&#39;, root], check=True)
+<a href="#l121" class="line" id="l121">    121</a>         with open(os.path.join(root, &#39;props.plist&#39;), &#39;rb&#39;) as f:
+<a href="#l122" class="line" id="l122">    122</a>             p = plistlib.load(f)
+<a href="#l123" class="line" id="l123">    123</a>         for meta in (&#39;props.plist&#39;, &#39;files.plist&#39;):
+<a href="#l124" class="line" id="l124">    124</a>             os.remove(os.path.join(root, meta))
+<a href="#l125" class="line" id="l125">    125</a> 
+<a href="#l126" class="line" id="l126">    126</a>         name = p[&#39;pkgname&#39;]
+<a href="#l127" class="line" id="l127">    127</a>         v = ver(p[&#39;version&#39;])
+<a href="#l128" class="line" id="l128">    128</a>         if name == &#39;base-files&#39;:
+<a href="#l129" class="line" id="l129">    129</a>             for f in (&#39;etc/os-release&#39;, &#39;usr/lib/os-release&#39;):
+<a href="#l130" class="line" id="l130">    130</a>                 f = os.path.join(root, f)
+<a href="#l131" class="line" id="l131">    131</a>                 if os.path.lexists(f):
+<a href="#l132" class="line" id="l132">    132</a>                     os.remove(f)
+<a href="#l133" class="line" id="l133">    133</a>                     with open(f, &#39;w&#39;) as o:
+<a href="#l134" class="line" id="l134">    134</a>                         o.write(OS_RELEASE)
+<a href="#l135" class="line" id="l135">    135</a>             with open(os.path.join(root, &#39;etc/issue&#39;), &#39;w&#39;) as o:
+<a href="#l136" class="line" id="l136">    136</a>                 o.write(&#39;Chamesle Linux \\r (\\l)\n\n&#39;)
+<a href="#l137" class="line" id="l137">    137</a>         arch = p.get(&#39;architecture&#39;, &#39;noarch&#39;)
+<a href="#l138" class="line" id="l138">    138</a>         deps = [dep(d) for d in p.get(&#39;run_depends&#39;, []) if not SKIP.match(d)]
+<a href="#l139" class="line" id="l139">    139</a>         deps += [&#39;so:&#39; + l for l in p.get(&#39;shlib-requires&#39;, [])]
+<a href="#l140" class="line" id="l140">    140</a>         provides = [soname(l) for l in p.get(&#39;shlib-provides&#39;, [])]
+<a href="#l141" class="line" id="l141">    141</a>         # things several packages provide (cmd:sh, awk) have to be unversioned for apk, the rest keep theirs
+<a href="#l142" class="line" id="l142">    142</a>         for x in p.get(&#39;provides&#39;, []):
+<a href="#l143" class="line" id="l143">    143</a>             x = dep(x).replace(&#39;&gt;=&#39;, &#39;=&#39;)
+<a href="#l144" class="line" id="l144">    144</a>             provides.append(x.split(&#39;=&#39;)[0] if x.split(&#39;=&#39;)[0] in MULTI else x)
+<a href="#l145" class="line" id="l145">    145</a>         replaces = [re.split(r&#39;[&lt;&gt;=]&#39;, x)[0] for x in p.get(&#39;replaces&#39;, [])]
+<a href="#l146" class="line" id="l146">    146</a> 
+<a href="#l147" class="line" id="l147">    147</a>         info = {
+<a href="#l148" class="line" id="l148">    148</a>             &#39;name&#39;: name, &#39;version&#39;: v, &#39;arch&#39;: arch,
+<a href="#l149" class="line" id="l149">    149</a>             &#39;description&#39;: desc(p.get(&#39;short_desc&#39;, name)),
+<a href="#l150" class="line" id="l150">    150</a>             &#39;license&#39;: p.get(&#39;license&#39;, &#39;unknown&#39;),
+<a href="#l151" class="line" id="l151">    151</a>             &#39;url&#39;: p.get(&#39;homepage&#39;, &#39;&#39;),
+<a href="#l152" class="line" id="l152">    152</a>             &#39;origin&#39;: p.get(&#39;sourcepkg&#39;, name),
+<a href="#l153" class="line" id="l153">    153</a>             &#39;maintainer&#39;: &#39;Chamesle Linux &lt;packages@chamesle.org&gt;&#39;,
+<a href="#l154" class="line" id="l154">    154</a>         }
+<a href="#l155" class="line" id="l155">    155</a>         args = [APK, &#39;mkpkg&#39;, &#39;--files&#39;, root, &#39;--output&#39;, os.path.join(outdir, f&#39;{name}-{v}.apk&#39;)]
+<a href="#l156" class="line" id="l156">    156</a>         for k, val in info.items():
+<a href="#l157" class="line" id="l157">    157</a>             if val:
+<a href="#l158" class="line" id="l158">    158</a>                 args += [&#39;--info&#39;, f&#39;{k}:{val}&#39;]
+<a href="#l159" class="line" id="l159">    159</a>         if any(re.split(r&#39;[&lt;&gt;=]&#39;, dep(x))[0] in MULTI for x in p.get(&#39;provides&#39;, [])):
+<a href="#l160" class="line" id="l160">    160</a>             args += [&#39;--info&#39;, &#39;provider-priority:10&#39;]
+<a href="#l161" class="line" id="l161">    161</a>         for k, lst in ((&#39;depends&#39;, deps), (&#39;provides&#39;, provides), (&#39;replaces&#39;, replaces)):
+<a href="#l162" class="line" id="l162">    162</a>             lst = [x for x in dict.fromkeys(lst) if x and x != name]
+<a href="#l163" class="line" id="l163">    163</a>             if lst:
+<a href="#l164" class="line" id="l164">    164</a>                 args += [&#39;--info&#39;, f&#39;{k}:&#39; + &#39; &#39;.join(lst)]
+<a href="#l165" class="line" id="l165">    165</a> 
+<a href="#l166" class="line" id="l166">    166</a>         # xbps INSTALL/REMOVE take &quot;pre&quot;/&quot;post&quot; as the first argument
+<a href="#l167" class="line" id="l167">    167</a>         add, rm = alternatives(p, root)
+<a href="#l168" class="line" id="l168">    168</a>         for script, kinds in ((&#39;INSTALL&#39;, (&#39;pre-install&#39;, &#39;post-install&#39;, &#39;pre-upgrade&#39;, &#39;post-upgrade&#39;)),
+<a href="#l169" class="line" id="l169">    169</a>                               (&#39;REMOVE&#39;, (&#39;pre-deinstall&#39;, &#39;post-deinstall&#39;))):
+<a href="#l170" class="line" id="l170">    170</a>             path = os.path.join(root, script)
+<a href="#l171" class="line" id="l171">    171</a>             body = &#39;&#39;
+<a href="#l172" class="line" id="l172">    172</a>             if os.path.exists(path):
+<a href="#l173" class="line" id="l173">    173</a>                 body = open(path).read()
+<a href="#l174" class="line" id="l174">    174</a>                 os.remove(path)
+<a href="#l175" class="line" id="l175">    175</a>             for kind in kinds:
+<a href="#l176" class="line" id="l176">    176</a>                 extra = {&#39;post-install&#39;: add, &#39;post-upgrade&#39;: add, &#39;pre-deinstall&#39;: rm}.get(kind, &#39;&#39;)
+<a href="#l177" class="line" id="l177">    177</a>                 if not body and not extra:
+<a href="#l178" class="line" id="l178">    178</a>                     continue
+<a href="#l179" class="line" id="l179">    179</a>                 when = kind.split(&#39;-&#39;)[0]
+<a href="#l180" class="line" id="l180">    180</a>                 upd = &#39;yes&#39; if kind.endswith(&#39;upgrade&#39;) else &#39;no&#39;
+<a href="#l181" class="line" id="l181">    181</a>                 out = os.path.join(tmp, kind)
+<a href="#l182" class="line" id="l182">    182</a>                 with open(out, &#39;w&#39;) as f:
+<a href="#l183" class="line" id="l183">    183</a>                     f.write(&#39;#!/bin/sh\n&#39;)
+<a href="#l184" class="line" id="l184">    184</a>                     if body:
+<a href="#l185" class="line" id="l185">    185</a>                         # subshell: some of these scripts exit early
+<a href="#l186" class="line" id="l186">    186</a>                         f.write(f&#39;(\nset -- {when} {name} {p[&quot;version&quot;]} {upd} no x86_64\n&#39;
+<a href="#l187" class="line" id="l187">    187</a>                                 f&#39;export XBPS_TARGET_ARCH=x86_64\n{body}\n) || exit $?\n&#39;)
+<a href="#l188" class="line" id="l188">    188</a>                     f.write(extra + &#39;exit 0\n&#39;)
+<a href="#l189" class="line" id="l189">    189</a>                 os.chmod(out, 0o755)
+<a href="#l190" class="line" id="l190">    190</a>                 args += [&#39;--script&#39;, f&#39;{kind}:{out}&#39;]
+<a href="#l191" class="line" id="l191">    191</a> 
+<a href="#l192" class="line" id="l192">    192</a>         if os.environ.get(&#39;SIGN_KEY&#39;):
+<a href="#l193" class="line" id="l193">    193</a>             args += [&#39;--sign-key&#39;, os.environ[&#39;SIGN_KEY&#39;]]
+<a href="#l194" class="line" id="l194">    194</a>         r = subprocess.run(args, capture_output=True, text=True)
+<a href="#l195" class="line" id="l195">    195</a>         if r.returncode:
+<a href="#l196" class="line" id="l196">    196</a>             sys.exit(f&#39;{os.path.basename(src)}: {r.stderr.strip() or r.stdout.strip()}&#39;)
+<a href="#l197" class="line" id="l197">    197</a>     finally:
+<a href="#l198" class="line" id="l198">    198</a>         shutil.rmtree(tmp, ignore_errors=True)
+<a href="#l199" class="line" id="l199">    199</a> 
+<a href="#l200" class="line" id="l200">    200</a> 
+<a href="#l201" class="line" id="l201">    201</a> def newest(files):
+<a href="#l202" class="line" id="l202">    202</a>     # {name: [(version, file), ...]} -&gt; the newest of each, using apk&#39;s own ordering
+<a href="#l203" class="line" id="l203">    203</a>     def cmp(a, b):
+<a href="#l204" class="line" id="l204">    204</a>         r = subprocess.run([APK, &#39;version&#39;, &#39;-t&#39;, a[0], b[0]], capture_output=True, text=True).stdout.strip()
+<a href="#l205" class="line" id="l205">    205</a>         return {&#39;&lt;&#39;: -1, &#39;&gt;&#39;: 1}.get(r, 0)
+<a href="#l206" class="line" id="l206">    206</a>     out = {}
+<a href="#l207" class="line" id="l207">    207</a>     for name, vs in files.items():
+<a href="#l208" class="line" id="l208">    208</a>         if len(vs) &gt; 1:
+<a href="#l209" class="line" id="l209">    209</a>             vs.sort(key=functools.cmp_to_key(cmp))
+<a href="#l210" class="line" id="l210">    210</a>         out[name] = vs
+<a href="#l211" class="line" id="l211">    211</a>     return out
+<a href="#l212" class="line" id="l212">    212</a> 
+<a href="#l213" class="line" id="l213">    213</a> 
+<a href="#l214" class="line" id="l214">    214</a> def split(f):
+<a href="#l215" class="line" id="l215">    215</a>     m = re.match(r&#39;^(.+)-([^-]+-r[0-9]+)\.apk$&#39;, f)
+<a href="#l216" class="line" id="l216">    216</a>     return m.groups() if m else (None, None)
+<a href="#l217" class="line" id="l217">    217</a> 
+<a href="#l218" class="line" id="l218">    218</a> 
+<a href="#l219" class="line" id="l219">    219</a> def closure(indexes, names):
+<a href="#l220" class="line" id="l220">    220</a>     # everything the given packages pull in, going by the upstream index
+<a href="#l221" class="line" id="l221">    221</a>     pkgs, shlibs, virtual = {}, {}, {}
+<a href="#l222" class="line" id="l222">    222</a>     for i in indexes:
+<a href="#l223" class="line" id="l223">    223</a>         with open(i, &#39;rb&#39;) as f:
+<a href="#l224" class="line" id="l224">    224</a>             pkgs.update(plistlib.load(f))
+<a href="#l225" class="line" id="l225">    225</a>     for n, p in pkgs.items():
+<a href="#l226" class="line" id="l226">    226</a>         for l in p.get(&#39;shlib-provides&#39;, []):
+<a href="#l227" class="line" id="l227">    227</a>             shlibs.setdefault(l, n)
+<a href="#l228" class="line" id="l228">    228</a>         for v in p.get(&#39;provides&#39;, []):
+<a href="#l229" class="line" id="l229">    229</a>             virtual.setdefault(re.split(r&#39;[&lt;&gt;=]|-[0-9]&#39;, v)[0], n)
+<a href="#l230" class="line" id="l230">    230</a>     seen, todo = set(), list(names)
+<a href="#l231" class="line" id="l231">    231</a>     while todo:
+<a href="#l232" class="line" id="l232">    232</a>         n = todo.pop()
+<a href="#l233" class="line" id="l233">    233</a>         n = n if n in pkgs else virtual.get(n)
+<a href="#l234" class="line" id="l234">    234</a>         if not n or n in seen or SKIP.match(n):
+<a href="#l235" class="line" id="l235">    235</a>             continue
+<a href="#l236" class="line" id="l236">    236</a>         seen.add(n)
+<a href="#l237" class="line" id="l237">    237</a>         p = pkgs[n]
+<a href="#l238" class="line" id="l238">    238</a>         for d in p.get(&#39;run_depends&#39;, []):
+<a href="#l239" class="line" id="l239">    239</a>             d = re.split(r&#39;[&lt;&gt;=]&#39;, d)[0]
+<a href="#l240" class="line" id="l240">    240</a>             m = re.match(r&#39;^(.+)-[^-]+_[0-9]+$&#39;, d)
+<a href="#l241" class="line" id="l241">    241</a>             todo.append(m.group(1) if m else d)
+<a href="#l242" class="line" id="l242">    242</a>         todo += [shlibs[l] for l in p.get(&#39;shlib-requires&#39;, []) if l in shlibs]
+<a href="#l243" class="line" id="l243">    243</a>     return seen
+<a href="#l244" class="line" id="l244">    244</a> 
+<a href="#l245" class="line" id="l245">    245</a> 
+<a href="#l246" class="line" id="l246">    246</a> if __name__ == &#39;__main__&#39;:
+<a href="#l247" class="line" id="l247">    247</a>     if sys.argv[1] == &#39;--multi&#39;:
+<a href="#l248" class="line" id="l248">    248</a>         seen = {}
+<a href="#l249" class="line" id="l249">    249</a>         for i in sys.argv[2:]:
+<a href="#l250" class="line" id="l250">    250</a>             with open(i, &#39;rb&#39;) as f:
+<a href="#l251" class="line" id="l251">    251</a>                 for n, p in plistlib.load(f).items():
+<a href="#l252" class="line" id="l252">    252</a>                     for x in p.get(&#39;provides&#39;, []):
+<a href="#l253" class="line" id="l253">    253</a>                         seen.setdefault(re.split(r&#39;[&lt;&gt;=]&#39;, dep(x))[0], set()).add(n)
+<a href="#l254" class="line" id="l254">    254</a>         print(&#39;\n&#39;.join(sorted(k for k, v in seen.items() if len(v) &gt; 1)))
+<a href="#l255" class="line" id="l255">    255</a>     elif sys.argv[1] == &#39;--closure&#39;:
+<a href="#l256" class="line" id="l256">    256</a>         print(&#39;\n&#39;.join(sorted(closure(sys.argv[2:], sys.stdin.read().split()))))
+<a href="#l257" class="line" id="l257">    257</a>     elif sys.argv[1] == &#39;--todo&#39;:
+<a href="#l258" class="line" id="l258">    258</a>         # newest .xbps of each package that has no .apk yet, the ones in FIRST (a list of names) first
+<a href="#l259" class="line" id="l259">    259</a>         have = set(os.listdir(sys.argv[3]))
+<a href="#l260" class="line" id="l260">    260</a>         first = set(open(sys.argv[4]).read().split()) if len(sys.argv) &gt; 4 else set()
+<a href="#l261" class="line" id="l261">    261</a>         byname = {}
+<a href="#l262" class="line" id="l262">    262</a>         for f in os.listdir(sys.argv[2]):
+<a href="#l263" class="line" id="l263">    263</a>             if f.endswith(&#39;.xbps&#39;) and not SKIP.match(f):
+<a href="#l264" class="line" id="l264">    264</a>                 n, v = split(apkname(f))
+<a href="#l265" class="line" id="l265">    265</a>                 byname.setdefault(n, []).append((v, f))
+<a href="#l266" class="line" id="l266">    266</a>         for name, vs in sorted(newest(byname).items(), key=lambda kv: (kv[0] not in first, kv[0])):
+<a href="#l267" class="line" id="l267">    267</a>             f = vs[-1][1]
+<a href="#l268" class="line" id="l268">    268</a>             if apkname(f) not in have:
+<a href="#l269" class="line" id="l269">    269</a>                 print(os.path.join(sys.argv[2], f))
+<a href="#l270" class="line" id="l270">    270</a>     elif sys.argv[1] == &#39;--verify&#39;:
+<a href="#l271" class="line" id="l271">    271</a>         bad = [f for f in sys.argv[2:] if not signed(f)]
+<a href="#l272" class="line" id="l272">    272</a>         print(&#39;\n&#39;.join(bad)) if bad else None
+<a href="#l273" class="line" id="l273">    273</a>         sys.exit(1 if bad else 0)
+<a href="#l274" class="line" id="l274">    274</a>     elif sys.argv[1] in (&#39;--prune&#39;, &#39;--prune-list&#39;):
+<a href="#l275" class="line" id="l275">    275</a>         byname = {}
+<a href="#l276" class="line" id="l276">    276</a>         for f in os.listdir(sys.argv[2]):
+<a href="#l277" class="line" id="l277">    277</a>             n, v = split(f)
+<a href="#l278" class="line" id="l278">    278</a>             if n:
+<a href="#l279" class="line" id="l279">    279</a>                 byname.setdefault(n, []).append((v, f))
+<a href="#l280" class="line" id="l280">    280</a>         for name, vs in newest(byname).items():
+<a href="#l281" class="line" id="l281">    281</a>             for _, old in vs[:-1]:
+<a href="#l282" class="line" id="l282">    282</a>                 if sys.argv[1] == &#39;--prune-list&#39;:
+<a href="#l283" class="line" id="l283">    283</a>                     print(old)
+<a href="#l284" class="line" id="l284">    284</a>                 else:
+<a href="#l285" class="line" id="l285">    285</a>                     os.remove(os.path.join(sys.argv[2], old))
+<a href="#l286" class="line" id="l286">    286</a>     else:
+<a href="#l287" class="line" id="l287">    287</a>         convert(sys.argv[1], sys.argv[2])
+</pre>
+</div>
+</body>
+</html>

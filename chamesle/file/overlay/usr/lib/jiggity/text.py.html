@@ -1,0 +1,610 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>text.py - chamesle - Chamesle Linux: a Void-based desktop for people switching from Windows. Latest: 0.7 &quot;Be Kool&quot;
+</title>
+<link rel="icon" type="image/png" href="../../../../../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="chamesle.git Atom Feed" href="../../../../../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="chamesle.git Atom Feed (tags)" href="../../../../../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../../../../../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../../../../../"><img src="../../../../../logo.png" alt="" width="32" height="32" /></a></td><td><h1>chamesle</h1><span class="desc">Chamesle Linux: a Void-based desktop for people switching from Windows. Latest: 0.7 &quot;Be Kool&quot;
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/chamesle">https://github.com/tortr-rs/chamesle</a></td></tr><tr><td></td><td>
+<a href="../../../../../log.html">Log</a> | <a href="../../../../../files.html">Files</a> | <a href="../../../../../refs.html">Refs</a> | <a href="../../../../../file/README.md.html">README</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> text.py (23907B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> #!/usr/bin/python3
+<a href="#l2" class="line" id="l2">      2</a> # jiggity in text, for editions without a desktop: blue like windows setup used to be
+<a href="#l3" class="line" id="l3">      3</a> #   text.py install      from the usb&#39;s Install entry. on the netinst it asks everything, then installs
+<a href="#l4" class="line" id="l4">      4</a> #   text.py firstboot    the first start: time zone, network, account
+<a href="#l5" class="line" id="l5">      5</a> import curses
+<a href="#l6" class="line" id="l6">      6</a> import locale
+<a href="#l7" class="line" id="l7">      7</a> import os
+<a href="#l8" class="line" id="l8">      8</a> import re
+<a href="#l9" class="line" id="l9">      9</a> import subprocess
+<a href="#l10" class="line" id="l10">     10</a> import sys
+<a href="#l11" class="line" id="l11">     11</a> import threading
+<a href="#l12" class="line" id="l12">     12</a> import time
+<a href="#l13" class="line" id="l13">     13</a> 
+<a href="#l14" class="line" id="l14">     14</a> sys.path.insert(0, &quot;/usr/lib/jiggity&quot;)
+<a href="#l15" class="line" id="l15">     15</a> import account
+<a href="#l16" class="line" id="l16">     16</a> import disks
+<a href="#l17" class="line" id="l17">     17</a> import install
+<a href="#l18" class="line" id="l18">     18</a> from choices import LANGUAGES, STEPS, console_keymap, keyboards
+<a href="#l19" class="line" id="l19">     19</a> 
+<a href="#l20" class="line" id="l20">     20</a> scr = None
+<a href="#l21" class="line" id="l21">     21</a> # the console font has latin letters only: these languages by their english names
+<a href="#l22" class="line" id="l22">     22</a> ENGLISH = {&quot;ru_RU&quot;: &quot;Russian&quot;, &quot;uk_UA&quot;: &quot;Ukrainian&quot;, &quot;el_GR&quot;: &quot;Greek&quot;, &quot;ar_MA&quot;: &quot;Arabic&quot;, &quot;ar_EG&quot;: &quot;Arabic (Egypt)&quot;,
+<a href="#l23" class="line" id="l23">     23</a>            &quot;hi_IN&quot;: &quot;Hindi&quot;, &quot;ja_JP&quot;: &quot;Japanese&quot;, &quot;ko_KR&quot;: &quot;Korean&quot;, &quot;zh_CN&quot;: &quot;Chinese (Simplified)&quot;,
+<a href="#l24" class="line" id="l24">     24</a>            &quot;zh_TW&quot;: &quot;Chinese (Traditional)&quot;}
+<a href="#l25" class="line" id="l25">     25</a> 
+<a href="#l26" class="line" id="l26">     26</a> 
+<a href="#l27" class="line" id="l27">     27</a> def frame(title, keys):
+<a href="#l28" class="line" id="l28">     28</a>     scr.bkgd(&quot; &quot;, curses.color_pair(1))
+<a href="#l29" class="line" id="l29">     29</a>     scr.erase()
+<a href="#l30" class="line" id="l30">     30</a>     h, w = scr.getmaxyx()
+<a href="#l31" class="line" id="l31">     31</a>     scr.addstr(0, 1, &quot; Chamesle Setup&quot;, curses.A_BOLD)
+<a href="#l32" class="line" id="l32">     32</a>     scr.hline(1, 1, curses.ACS_HLINE, w - 2)
+<a href="#l33" class="line" id="l33">     33</a>     scr.addstr(3, 4, title[:w - 6], curses.A_BOLD)
+<a href="#l34" class="line" id="l34">     34</a>     scr.attron(curses.color_pair(2))
+<a href="#l35" class="line" id="l35">     35</a>     scr.hline(h - 1, 0, &quot; &quot;, w)
+<a href="#l36" class="line" id="l36">     36</a>     scr.addstr(h - 1, 2, keys[:w - 4])
+<a href="#l37" class="line" id="l37">     37</a>     scr.attroff(curses.color_pair(2))
+<a href="#l38" class="line" id="l38">     38</a> 
+<a href="#l39" class="line" id="l39">     39</a> 
+<a href="#l40" class="line" id="l40">     40</a> def text(y, s):
+<a href="#l41" class="line" id="l41">     41</a>     # a long error message stops at the bottom of the screen instead of crashing it
+<a href="#l42" class="line" id="l42">     42</a>     h, w = scr.getmaxyx()
+<a href="#l43" class="line" id="l43">     43</a>     words, line = s.split(), &quot;&quot;
+<a href="#l44" class="line" id="l44">     44</a>     for word in words:
+<a href="#l45" class="line" id="l45">     45</a>         if len(line) + len(word) + 1 &gt; w - 10:
+<a href="#l46" class="line" id="l46">     46</a>             if y &lt; h - 2:
+<a href="#l47" class="line" id="l47">     47</a>                 scr.addstr(y, 4, line[:w - 8])
+<a href="#l48" class="line" id="l48">     48</a>             y, line = y + 1, &quot;&quot;
+<a href="#l49" class="line" id="l49">     49</a>         line = (line + &quot; &quot; + word).strip()
+<a href="#l50" class="line" id="l50">     50</a>     if line and y &lt; h - 2:
+<a href="#l51" class="line" id="l51">     51</a>         scr.addstr(y, 4, line[:w - 8])
+<a href="#l52" class="line" id="l52">     52</a>     return y + 2
+<a href="#l53" class="line" id="l53">     53</a> 
+<a href="#l54" class="line" id="l54">     54</a> 
+<a href="#l55" class="line" id="l55">     55</a> # a list to pick from. type to jump. returns the index, or None for esc
+<a href="#l56" class="line" id="l56">     56</a> def choose(title, note, items, sel=0, disabled=()):
+<a href="#l57" class="line" id="l57">     57</a>     top, typed = 0, &quot;&quot;
+<a href="#l58" class="line" id="l58">     58</a>     while True:
+<a href="#l59" class="line" id="l59">     59</a>         frame(title, &quot;ENTER=Continue  ESC=Back  Type to search&quot;)
+<a href="#l60" class="line" id="l60">     60</a>         y = text(5, note) if note else 5
+<a href="#l61" class="line" id="l61">     61</a>         h, w = scr.getmaxyx()
+<a href="#l62" class="line" id="l62">     62</a>         rows = h - y - 3
+<a href="#l63" class="line" id="l63">     63</a>         if sel &lt; top:
+<a href="#l64" class="line" id="l64">     64</a>             top = sel
+<a href="#l65" class="line" id="l65">     65</a>         if sel &gt;= top + rows:
+<a href="#l66" class="line" id="l66">     66</a>             top = sel - rows + 1
+<a href="#l67" class="line" id="l67">     67</a>         for i in range(top, min(len(items), top + rows)):
+<a href="#l68" class="line" id="l68">     68</a>             attr = curses.color_pair(3) if i == sel else curses.color_pair(1)
+<a href="#l69" class="line" id="l69">     69</a>             if i in disabled:
+<a href="#l70" class="line" id="l70">     70</a>                 attr |= curses.A_DIM
+<a href="#l71" class="line" id="l71">     71</a>             scr.addstr(y + i - top, 6, items[i][:w - 12].ljust(w - 12), attr)
+<a href="#l72" class="line" id="l72">     72</a>         # the cursor on the chosen line, hidden: the screen reader reads the line it&#39;s on
+<a href="#l73" class="line" id="l73">     73</a>         scr.move(y + sel - top, 6)
+<a href="#l74" class="line" id="l74">     74</a>         k = scr.get_wch()
+<a href="#l75" class="line" id="l75">     75</a>         if k in (&quot;\n&quot;, curses.KEY_ENTER) and sel not in disabled:
+<a href="#l76" class="line" id="l76">     76</a>             return sel
+<a href="#l77" class="line" id="l77">     77</a>         if k == &quot;\x1b&quot;:
+<a href="#l78" class="line" id="l78">     78</a>             return None
+<a href="#l79" class="line" id="l79">     79</a>         if k == curses.KEY_UP:
+<a href="#l80" class="line" id="l80">     80</a>             sel = max(0, sel - 1)
+<a href="#l81" class="line" id="l81">     81</a>         elif k == curses.KEY_DOWN:
+<a href="#l82" class="line" id="l82">     82</a>             sel = min(len(items) - 1, sel + 1)
+<a href="#l83" class="line" id="l83">     83</a>         elif k == curses.KEY_PPAGE:
+<a href="#l84" class="line" id="l84">     84</a>             sel = max(0, sel - rows)
+<a href="#l85" class="line" id="l85">     85</a>         elif k == curses.KEY_NPAGE:
+<a href="#l86" class="line" id="l86">     86</a>             sel = min(len(items) - 1, sel + rows)
+<a href="#l87" class="line" id="l87">     87</a>         elif isinstance(k, str) and k.isprintable():
+<a href="#l88" class="line" id="l88">     88</a>             typed += k.lower()
+<a href="#l89" class="line" id="l89">     89</a>             for i, it in enumerate(items):
+<a href="#l90" class="line" id="l90">     90</a>                 if typed in it.lower():
+<a href="#l91" class="line" id="l91">     91</a>                     sel = i
+<a href="#l92" class="line" id="l92">     92</a>                     break
+<a href="#l93" class="line" id="l93">     93</a>             else:
+<a href="#l94" class="line" id="l94">     94</a>                 typed = k.lower()
+<a href="#l95" class="line" id="l95">     95</a>         elif k in (curses.KEY_BACKSPACE, &quot;\x7f&quot;):
+<a href="#l96" class="line" id="l96">     96</a>             typed = typed[:-1]
+<a href="#l97" class="line" id="l97">     97</a> 
+<a href="#l98" class="line" id="l98">     98</a> 
+<a href="#l99" class="line" id="l99">     99</a> # a line of input. returns the text, or None for esc
+<a href="#l100" class="line" id="l100">    100</a> def ask(title, note, label, secret=False, value=&quot;&quot;):
+<a href="#l101" class="line" id="l101">    101</a>     curses.curs_set(1)
+<a href="#l102" class="line" id="l102">    102</a>     while True:
+<a href="#l103" class="line" id="l103">    103</a>         frame(title, &quot;ENTER=Continue  ESC=Back&quot;)
+<a href="#l104" class="line" id="l104">    104</a>         y = text(5, note) if note else 5
+<a href="#l105" class="line" id="l105">    105</a>         scr.addstr(y, 4, label)
+<a href="#l106" class="line" id="l106">    106</a>         x = 6 + len(label)
+<a href="#l107" class="line" id="l107">    107</a>         shown = &quot;*&quot; * len(value) if secret else value
+<a href="#l108" class="line" id="l108">    108</a>         scr.addstr(y, x, shown.ljust(32), curses.color_pair(4))
+<a href="#l109" class="line" id="l109">    109</a>         scr.move(y, x + len(shown))
+<a href="#l110" class="line" id="l110">    110</a>         k = scr.get_wch()
+<a href="#l111" class="line" id="l111">    111</a>         if k in (&quot;\n&quot;, curses.KEY_ENTER):
+<a href="#l112" class="line" id="l112">    112</a>             curses.curs_set(0)
+<a href="#l113" class="line" id="l113">    113</a>             return value
+<a href="#l114" class="line" id="l114">    114</a>         if k == &quot;\x1b&quot;:
+<a href="#l115" class="line" id="l115">    115</a>             curses.curs_set(0)
+<a href="#l116" class="line" id="l116">    116</a>             return None
+<a href="#l117" class="line" id="l117">    117</a>         if k in (curses.KEY_BACKSPACE, &quot;\x7f&quot;, &quot;\b&quot;):
+<a href="#l118" class="line" id="l118">    118</a>             value = value[:-1]
+<a href="#l119" class="line" id="l119">    119</a>         elif isinstance(k, str) and k.isprintable() and len(value) &lt; 64:
+<a href="#l120" class="line" id="l120">    120</a>             value += k
+<a href="#l121" class="line" id="l121">    121</a> 
+<a href="#l122" class="line" id="l122">    122</a> 
+<a href="#l123" class="line" id="l123">    123</a> def say(title, note, keys=&quot;ENTER=Continue&quot;):
+<a href="#l124" class="line" id="l124">    124</a>     frame(title, keys)
+<a href="#l125" class="line" id="l125">    125</a>     text(5, note)
+<a href="#l126" class="line" id="l126">    126</a>     scr.refresh()
+<a href="#l127" class="line" id="l127">    127</a>     return scr.get_wch()
+<a href="#l128" class="line" id="l128">    128</a> 
+<a href="#l129" class="line" id="l129">    129</a> 
+<a href="#l130" class="line" id="l130">    130</a> def yes(title, note):
+<a href="#l131" class="line" id="l131">    131</a>     while True:
+<a href="#l132" class="line" id="l132">    132</a>         k = say(title, note, &quot;Y=Yes  N=No&quot;)
+<a href="#l133" class="line" id="l133">    133</a>         if k in (&quot;y&quot;, &quot;Y&quot;):
+<a href="#l134" class="line" id="l134">    134</a>             return True
+<a href="#l135" class="line" id="l135">    135</a>         if k in (&quot;n&quot;, &quot;N&quot;, &quot;\x1b&quot;):
+<a href="#l136" class="line" id="l136">    136</a>             return False
+<a href="#l137" class="line" id="l137">    137</a> 
+<a href="#l138" class="line" id="l138">    138</a> 
+<a href="#l139" class="line" id="l139">    139</a> # the passphrase and password are typed with the keyboard picked, the same one the boot and the desktop use
+<a href="#l140" class="line" id="l140">    140</a> def use_keyboard(layout, variant):
+<a href="#l141" class="line" id="l141">    141</a>     subprocess.run([&quot;loadkeys&quot;, console_keymap(layout, variant)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+<a href="#l142" class="line" id="l142">    142</a> 
+<a href="#l143" class="line" id="l143">    143</a> 
+<a href="#l144" class="line" id="l144">    144</a> def netinst():
+<a href="#l145" class="line" id="l145">    145</a>     try:
+<a href="#l146" class="line" id="l146">    146</a>         return open(&quot;/usr/share/chamesle/edition&quot;).read().strip() == &quot;netinst&quot;
+<a href="#l147" class="line" id="l147">    147</a>     except OSError:
+<a href="#l148" class="line" id="l148">    148</a>         return False
+<a href="#l149" class="line" id="l149">    149</a> 
+<a href="#l150" class="line" id="l150">    150</a> 
+<a href="#l151" class="line" id="l151">    151</a> # what the netinst offers: the editions, the way the website lists them
+<a href="#l152" class="line" id="l152">    152</a> DESKTOPS = [
+<a href="#l153" class="line" id="l153">    153</a>     (&quot;xfce&quot;, &quot;Light and quick, set up like Windows. The one to start with.&quot;),
+<a href="#l154" class="line" id="l154">    154</a>     (&quot;mate&quot;, &quot;Very light and rock solid, for older machines.&quot;),
+<a href="#l155" class="line" id="l155">    155</a>     (&quot;cinnamon&quot;, &quot;Linux Mint&#39;s desktop, the most polished Windows-style one.&quot;),
+<a href="#l156" class="line" id="l156">    156</a>     (&quot;gnome&quot;, &quot;Modern and clean, with an overview of your windows and a dock.&quot;),
+<a href="#l157" class="line" id="l157">    157</a>     (&quot;kde&quot;, &quot;Familiar at first, and you can change almost anything about it.&quot;),
+<a href="#l158" class="line" id="l158">    158</a>     (&quot;astro&quot;, &quot;GNOME with the sky apps: Stellarium, KStars, Siril and Gpredict.&quot;),
+<a href="#l159" class="line" id="l159">    159</a>     (&quot;windowmaker&quot;, &quot;The NeXTSTEP look: a dock, and the menu wherever you right-click.&quot;),
+<a href="#l160" class="line" id="l160">    160</a>     (&quot;tty&quot;, &quot;The console, with floating windows on top, on ttywm.&quot;),
+<a href="#l161" class="line" id="l161">    161</a>     (&quot;server&quot;, &quot;No desktop. SSH is on from the first start.&quot;),
+<a href="#l162" class="line" id="l162">    162</a> ]
+<a href="#l163" class="line" id="l163">    163</a> 
+<a href="#l164" class="line" id="l164">    164</a> 
+<a href="#l165" class="line" id="l165">    165</a> def edition_name(e):
+<a href="#l166" class="line" id="l166">    166</a>     try:
+<a href="#l167" class="line" id="l167">    167</a>         for line in open(&quot;/usr/share/chamesle/editions/%s/edition&quot; % e):
+<a href="#l168" class="line" id="l168">    168</a>             if line.startswith(&quot;name=&quot;):
+<a href="#l169" class="line" id="l169">    169</a>                 return line[5:].strip()
+<a href="#l170" class="line" id="l170">    170</a>     except OSError:
+<a href="#l171" class="line" id="l171">    171</a>         pass
+<a href="#l172" class="line" id="l172">    172</a>     return e
+<a href="#l173" class="line" id="l173">    173</a> 
+<a href="#l174" class="line" id="l174">    174</a> 
+<a href="#l175" class="line" id="l175">    175</a> def nm(*args):
+<a href="#l176" class="line" id="l176">    176</a>     return subprocess.run([&quot;nmcli&quot;] + list(args), text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+<a href="#l177" class="line" id="l177">    177</a> 
+<a href="#l178" class="line" id="l178">    178</a> 
+<a href="#l179" class="line" id="l179">    179</a> def wifi_list():
+<a href="#l180" class="line" id="l180">    180</a>     r = subprocess.run([&quot;nmcli&quot;, &quot;-t&quot;, &quot;-f&quot;, &quot;SSID,SIGNAL,SECURITY&quot;, &quot;device&quot;, &quot;wifi&quot;, &quot;list&quot;, &quot;--rescan&quot;, &quot;yes&quot;],
+<a href="#l181" class="line" id="l181">    181</a>                        text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+<a href="#l182" class="line" id="l182">    182</a>     seen, out = set(), []
+<a href="#l183" class="line" id="l183">    183</a>     for line in r.stdout.splitlines():
+<a href="#l184" class="line" id="l184">    184</a>         f = re.split(r&quot;(?&lt;!\\):&quot;, line)
+<a href="#l185" class="line" id="l185">    185</a>         if len(f) &lt; 3 or not f[0] or f[0] in seen:
+<a href="#l186" class="line" id="l186">    186</a>             continue
+<a href="#l187" class="line" id="l187">    187</a>         seen.add(f[0])
+<a href="#l188" class="line" id="l188">    188</a>         out.append((f[0].replace(&quot;\\:&quot;, &quot;:&quot;), int(f[1] or 0), f[2]))
+<a href="#l189" class="line" id="l189">    189</a>     return sorted(out, key=lambda n: -n[1])
+<a href="#l190" class="line" id="l190">    190</a> 
+<a href="#l191" class="line" id="l191">    191</a> 
+<a href="#l192" class="line" id="l192">    192</a> # online by cable, or by the wi-fi picked here. False for esc
+<a href="#l193" class="line" id="l193">    193</a> def network():
+<a href="#l194" class="line" id="l194">    194</a>     while True:
+<a href="#l195" class="line" id="l195">    195</a>         frame(&quot;Connecting to the internet&quot;, &quot;&quot;)
+<a href="#l196" class="line" id="l196">    196</a>         text(5, &quot;Looking for a connection...&quot;)
+<a href="#l197" class="line" id="l197">    197</a>         scr.refresh()
+<a href="#l198" class="line" id="l198">    198</a>         for _ in range(10):
+<a href="#l199" class="line" id="l199">    199</a>             if account.online():
+<a href="#l200" class="line" id="l200">    200</a>                 say(&quot;Connected&quot;, &quot;Chamesle is online, so it can download the desktop you pick.&quot;)
+<a href="#l201" class="line" id="l201">    201</a>                 return True
+<a href="#l202" class="line" id="l202">    202</a>             time.sleep(0.5)
+<a href="#l203" class="line" id="l203">    203</a>         nets = wifi_list()
+<a href="#l204" class="line" id="l204">    204</a>         items = [&quot;%-40s %3d%%%s&quot; % (n[:40], sig, &quot;  locked&quot; if sec else &quot;&quot;) for n, sig, sec in nets]
+<a href="#l205" class="line" id="l205">    205</a>         items += [&quot;Look again&quot;, &quot;I plugged in a cable&quot;]
+<a href="#l206" class="line" id="l206">    206</a>         i = choose(&quot;Connecting to the internet&quot;, &quot;Chamesle downloads your desktop while it installs, so it needs the &quot;
+<a href="#l207" class="line" id="l207">    207</a>                    &quot;internet. Plug in a cable, or pick your Wi-Fi.&quot;, items)
+<a href="#l208" class="line" id="l208">    208</a>         if i is None:
+<a href="#l209" class="line" id="l209">    209</a>             return False
+<a href="#l210" class="line" id="l210">    210</a>         if i &gt;= len(nets):
+<a href="#l211" class="line" id="l211">    211</a>             continue
+<a href="#l212" class="line" id="l212">    212</a>         ssid, sig, sec = nets[i]
+<a href="#l213" class="line" id="l213">    213</a>         cmd = [&quot;device&quot;, &quot;wifi&quot;, &quot;connect&quot;, ssid]
+<a href="#l214" class="line" id="l214">    214</a>         if sec:
+<a href="#l215" class="line" id="l215">    215</a>             pw = ask(&quot;Connecting to %s&quot; % ssid, &quot;&quot;, &quot;Wi-Fi password:&quot;, True)
+<a href="#l216" class="line" id="l216">    216</a>             if pw is None:
+<a href="#l217" class="line" id="l217">    217</a>                 continue
+<a href="#l218" class="line" id="l218">    218</a>             cmd += [&quot;password&quot;, pw]
+<a href="#l219" class="line" id="l219">    219</a>         frame(&quot;Connecting to %s&quot; % ssid, &quot;&quot;)
+<a href="#l220" class="line" id="l220">    220</a>         text(5, &quot;Connecting...&quot;)
+<a href="#l221" class="line" id="l221">    221</a>         scr.refresh()
+<a href="#l222" class="line" id="l222">    222</a>         if nm(*cmd).returncode:
+<a href="#l223" class="line" id="l223">    223</a>             say(&quot;Couldn&#39;t connect to %s&quot; % ssid, &quot;Check the password and try again.&quot;)
+<a href="#l224" class="line" id="l224">    224</a> 
+<a href="#l225" class="line" id="l225">    225</a> 
+<a href="#l226" class="line" id="l226">    226</a> # booted from the usb&#39;s &quot;with a screen reader&quot; entry
+<a href="#l227" class="line" id="l227">    227</a> def speech():
+<a href="#l228" class="line" id="l228">    228</a>     try:
+<a href="#l229" class="line" id="l229">    229</a>         return &quot;chamesle.speech=1&quot; in open(&quot;/proc/cmdline&quot;).read().split()
+<a href="#l230" class="line" id="l230">    230</a>     except OSError:
+<a href="#l231" class="line" id="l231">    231</a>         return False
+<a href="#l232" class="line" id="l232">    232</a> 
+<a href="#l233" class="line" id="l233">    233</a> 
+<a href="#l234" class="line" id="l234">    234</a> ACCESS = [(&quot;reader&quot;, &quot;Screen reader&quot;, &quot;reads the screen aloud, Super+Alt+S turns it on or off&quot;),
+<a href="#l235" class="line" id="l235">    235</a>           (&quot;contrast&quot;, &quot;High contrast&quot;, &quot;strong colors that are easier to tell apart&quot;),
+<a href="#l236" class="line" id="l236">    236</a>           (&quot;text&quot;, &quot;Large text&quot;, &quot;bigger text everywhere&quot;)]
+<a href="#l237" class="line" id="l237">    237</a> 
+<a href="#l238" class="line" id="l238">    238</a> 
+<a href="#l239" class="line" id="l239">    239</a> def access_text(access):
+<a href="#l240" class="line" id="l240">    240</a>     on = [name.lower() for k, name, _ in ACCESS if access.get(k)]
+<a href="#l241" class="line" id="l241">    241</a>     return &quot;, &quot;.join(on) if on else &quot;none&quot;
+<a href="#l242" class="line" id="l242">    242</a> 
+<a href="#l243" class="line" id="l243">    243</a> 
+<a href="#l244" class="line" id="l244">    244</a> # a list of things to turn on or off, and Continue at the bottom
+<a href="#l245" class="line" id="l245">    245</a> def access_page(access):
+<a href="#l246" class="line" id="l246">    246</a>     sel = len(ACCESS)
+<a href="#l247" class="line" id="l247">    247</a>     while True:
+<a href="#l248" class="line" id="l248">    248</a>         frame(&quot;Seeing the screen&quot;, &quot;ENTER=Turn on or off  ESC=Back&quot;)
+<a href="#l249" class="line" id="l249">    249</a>         y = text(5, &quot;Anything here to make it easier? You can change these later in Accessibility, in the menu.&quot;)
+<a href="#l250" class="line" id="l250">    250</a>         h, w = scr.getmaxyx()
+<a href="#l251" class="line" id="l251">    251</a>         for i, (k, name, what) in enumerate(ACCESS):
+<a href="#l252" class="line" id="l252">    252</a>             line = &quot;[%s] %-15s %s&quot; % (&quot;x&quot; if access.get(k) else &quot; &quot;, name, what)
+<a href="#l253" class="line" id="l253">    253</a>             scr.addstr(y + i, 6, line[:w - 12].ljust(w - 12), curses.color_pair(3) if i == sel else curses.color_pair(1))
+<a href="#l254" class="line" id="l254">    254</a>         scr.addstr(y + len(ACCESS) + 1, 6, &quot;Continue&quot;.ljust(w - 12), curses.color_pair(3) if sel == len(ACCESS) else curses.color_pair(1))
+<a href="#l255" class="line" id="l255">    255</a>         scr.move(y + sel + (sel == len(ACCESS)), 6)
+<a href="#l256" class="line" id="l256">    256</a>         k = scr.get_wch()
+<a href="#l257" class="line" id="l257">    257</a>         if k == &quot;\x1b&quot;:
+<a href="#l258" class="line" id="l258">    258</a>             return False
+<a href="#l259" class="line" id="l259">    259</a>         if k == curses.KEY_UP:
+<a href="#l260" class="line" id="l260">    260</a>             sel = max(0, sel - 1)
+<a href="#l261" class="line" id="l261">    261</a>         elif k in (curses.KEY_DOWN, &quot;\t&quot;):
+<a href="#l262" class="line" id="l262">    262</a>             sel = min(len(ACCESS), sel + 1)
+<a href="#l263" class="line" id="l263">    263</a>         elif k in (&quot;\n&quot;, curses.KEY_ENTER, &quot; &quot;):
+<a href="#l264" class="line" id="l264">    264</a>             if sel == len(ACCESS):
+<a href="#l265" class="line" id="l265">    265</a>                 return True
+<a href="#l266" class="line" id="l266">    266</a>             key = ACCESS[sel][0]
+<a href="#l267" class="line" id="l267">    267</a>             access[key] = not access.get(key)
+<a href="#l268" class="line" id="l268">    268</a> 
+<a href="#l269" class="line" id="l269">    269</a> 
+<a href="#l270" class="line" id="l270">    270</a> def run_netinst():
+<a href="#l271" class="line" id="l271">    271</a>     kbds = keyboards()
+<a href="#l272" class="line" id="l272">    272</a>     us = next((i for i, k in enumerate(kbds) if k[1] == &quot;us&quot; and not k[2]), 0)
+<a href="#l273" class="line" id="l273">    273</a>     zs = account.zones()
+<a href="#l274" class="line" id="l274">    274</a>     zone_names = [z.replace(&quot;_&quot;, &quot; &quot;).replace(&quot;/&quot;, &quot; / &quot;) for z in zs]
+<a href="#l275" class="line" id="l275">    275</a>     c = {&quot;lang&quot;: 0, &quot;kb&quot;: us, &quot;zone&quot;: zs.index(&quot;Europe/London&quot;) if &quot;Europe/London&quot; in zs else 0, &quot;name&quot;: &quot;&quot;,
+<a href="#l276" class="line" id="l276">    276</a>          &quot;user&quot;: &quot;&quot;, &quot;pw&quot;: &quot;&quot;, &quot;host&quot;: &quot;&quot;, &quot;row&quot;: None, &quot;passphrase&quot;: None, &quot;desktop&quot;: 0,
+<a href="#l277" class="line" id="l277">    277</a>          &quot;access&quot;: {&quot;reader&quot;: speech()}}
+<a href="#l278" class="line" id="l278">    278</a> 
+<a href="#l279" class="line" id="l279">    279</a>     def p_lang():
+<a href="#l280" class="line" id="l280">    280</a>         i = choose(&quot;Language to install&quot;, &quot;&quot;, [ENGLISH.get(code, n) for n, code in LANGUAGES], c[&quot;lang&quot;])
+<a href="#l281" class="line" id="l281">    281</a>         if i is None:
+<a href="#l282" class="line" id="l282">    282</a>             return False
+<a href="#l283" class="line" id="l283">    283</a>         c[&quot;lang&quot;] = i
+<a href="#l284" class="line" id="l284">    284</a>         return True
+<a href="#l285" class="line" id="l285">    285</a> 
+<a href="#l286" class="line" id="l286">    286</a>     def p_keyboard():
+<a href="#l287" class="line" id="l287">    287</a>         i = choose(&quot;Keyboard&quot;, &quot;&quot;, [k[0] for k in kbds], c[&quot;kb&quot;])
+<a href="#l288" class="line" id="l288">    288</a>         if i is None:
+<a href="#l289" class="line" id="l289">    289</a>             return False
+<a href="#l290" class="line" id="l290">    290</a>         c[&quot;kb&quot;] = i
+<a href="#l291" class="line" id="l291">    291</a>         use_keyboard(*kbds[i][1:])
+<a href="#l292" class="line" id="l292">    292</a>         return True
+<a href="#l293" class="line" id="l293">    293</a> 
+<a href="#l294" class="line" id="l294">    294</a>     def p_zone():
+<a href="#l295" class="line" id="l295">    295</a>         i = choose(&quot;Your time zone&quot;, &quot;It sets your clock. Type a city to find yours.&quot;, zone_names, c[&quot;zone&quot;])
+<a href="#l296" class="line" id="l296">    296</a>         if i is None:
+<a href="#l297" class="line" id="l297">    297</a>             return False
+<a href="#l298" class="line" id="l298">    298</a>         c[&quot;zone&quot;] = i
+<a href="#l299" class="line" id="l299">    299</a>         return True
+<a href="#l300" class="line" id="l300">    300</a> 
+<a href="#l301" class="line" id="l301">    301</a>     def p_you():
+<a href="#l302" class="line" id="l302">    302</a>         name = ask(&quot;Who&#39;s going to use this PC?&quot;, &quot;&quot;, &quot;Your name:&quot;, value=c[&quot;name&quot;])
+<a href="#l303" class="line" id="l303">    303</a>         if name is None:
+<a href="#l304" class="line" id="l304">    304</a>             return False
+<a href="#l305" class="line" id="l305">    305</a>         while True:
+<a href="#l306" class="line" id="l306">    306</a>             user = ask(&quot;Who&#39;s going to use this PC?&quot;, &quot;Lowercase letters and numbers, starting with a letter.&quot;,
+<a href="#l307" class="line" id="l307">    307</a>                        &quot;Username:&quot;, value=c[&quot;user&quot;] or account.username_from(name))
+<a href="#l308" class="line" id="l308">    308</a>             if user is None:
+<a href="#l309" class="line" id="l309">    309</a>                 return False
+<a href="#l310" class="line" id="l310">    310</a>             bad = account.bad_username(user)
+<a href="#l311" class="line" id="l311">    311</a>             if user and not bad:
+<a href="#l312" class="line" id="l312">    312</a>                 break
+<a href="#l313" class="line" id="l313">    313</a>             say(&quot;Who&#39;s going to use this PC?&quot;, bad or &quot;Pick a username.&quot;)
+<a href="#l314" class="line" id="l314">    314</a>         while True:
+<a href="#l315" class="line" id="l315">    315</a>             pw = ask(&quot;Who&#39;s going to use this PC?&quot;, &quot;&quot;, &quot;Password:&quot;, True)
+<a href="#l316" class="line" id="l316">    316</a>             if pw is None:
+<a href="#l317" class="line" id="l317">    317</a>                 return False
+<a href="#l318" class="line" id="l318">    318</a>             if not pw:
+<a href="#l319" class="line" id="l319">    319</a>                 continue
+<a href="#l320" class="line" id="l320">    320</a>             if ask(&quot;Who&#39;s going to use this PC?&quot;, &quot;Type it again.&quot;, &quot;Confirm:  &quot;, True) == pw:
+<a href="#l321" class="line" id="l321">    321</a>                 break
+<a href="#l322" class="line" id="l322">    322</a>             say(&quot;Who&#39;s going to use this PC?&quot;, &quot;The passwords don&#39;t match.&quot;)
+<a href="#l323" class="line" id="l323">    323</a>         while True:
+<a href="#l324" class="line" id="l324">    324</a>             host = ask(&quot;Name this computer&quot;, &quot;How it shows up to other computers on the network.&quot;,
+<a href="#l325" class="line" id="l325">    325</a>                        &quot;Computer name:&quot;, value=c[&quot;host&quot;] or account.hostname_from(user))
+<a href="#l326" class="line" id="l326">    326</a>             if host is None:
+<a href="#l327" class="line" id="l327">    327</a>                 return False
+<a href="#l328" class="line" id="l328">    328</a>             bad = account.bad_hostname(host)
+<a href="#l329" class="line" id="l329">    329</a>             if not bad:
+<a href="#l330" class="line" id="l330">    330</a>                 break
+<a href="#l331" class="line" id="l331">    331</a>             say(&quot;Name this computer&quot;, bad)
+<a href="#l332" class="line" id="l332">    332</a>         c.update(name=name, user=user, pw=pw, host=host)
+<a href="#l333" class="line" id="l333">    333</a>         return True
+<a href="#l334" class="line" id="l334">    334</a> 
+<a href="#l335" class="line" id="l335">    335</a>     def p_disk():
+<a href="#l336" class="line" id="l336">    336</a>         while True:
+<a href="#l337" class="line" id="l337">    337</a>             rows = disks.scan()
+<a href="#l338" class="line" id="l338">    338</a>             if not rows:
+<a href="#l339" class="line" id="l339">    339</a>                 say(&quot;No drives found&quot;, &quot;Check that the drive is connected, then press ENTER to look again.&quot;)
+<a href="#l340" class="line" id="l340">    340</a>                 continue
+<a href="#l341" class="line" id="l341">    341</a>             items = []
+<a href="#l342" class="line" id="l342">    342</a>             for r in rows:
+<a href="#l343" class="line" id="l343">    343</a>                 free = &quot;  %s free&quot; % disks.size_text(r.free) if r.kind != &quot;drive&quot; else &quot;&quot;
+<a href="#l344" class="line" id="l344">    344</a>                 items.append(&quot;%s%-40s %9s%s  %s&quot; % (&quot;&quot; if r.kind == &quot;drive&quot; else &quot;  &quot;, r.label[:40],
+<a href="#l345" class="line" id="l345">    345</a>                                                   disks.size_text(r.total), free, r.type_text))
+<a href="#l346" class="line" id="l346">    346</a>             off = [i for i, r in enumerate(rows) if not r.usable]
+<a href="#l347" class="line" id="l347">    347</a>             first = next((i for i in range(len(rows)) if i not in off), 0)
+<a href="#l348" class="line" id="l348">    348</a>             i = choose(&quot;Where do you want to install Chamesle?&quot;,
+<a href="#l349" class="line" id="l349">    349</a>                        &quot;Pick a drive to use all of it, or its unallocated space to keep what&#39;s on it. Chamesle needs &quot;
+<a href="#l350" class="line" id="l350">    350</a>                        &quot;at least %s. Nothing changes until the last step.&quot; % disks.size_text(disks.MIN_SIZE),
+<a href="#l351" class="line" id="l351">    351</a>                        items, first, off)
+<a href="#l352" class="line" id="l352">    352</a>             if i is None:
+<a href="#l353" class="line" id="l353">    353</a>                 return False
+<a href="#l354" class="line" id="l354">    354</a>             c[&quot;row&quot;] = rows[i]
+<a href="#l355" class="line" id="l355">    355</a>             break
+<a href="#l356" class="line" id="l356">    356</a>         c[&quot;passphrase&quot;] = None
+<a href="#l357" class="line" id="l357">    357</a>         # esc at the passphrase goes back to the question, it doesn&#39;t quietly install without encryption
+<a href="#l358" class="line" id="l358">    358</a>         while c[&quot;passphrase&quot;] is None and yes(&quot;Encrypt Chamesle?&quot;, &quot;With a passphrase you type every time the computer starts. If you forget it, &quot;
+<a href="#l359" class="line" id="l359">    359</a>                                     &quot;your files can&#39;t be recovered.&quot;):
+<a href="#l360" class="line" id="l360">    360</a>             while True:
+<a href="#l361" class="line" id="l361">    361</a>                 p1 = ask(&quot;Encrypt Chamesle&quot;, &quot;At least 8 characters.&quot;, &quot;Passphrase:&quot;, True)
+<a href="#l362" class="line" id="l362">    362</a>                 if p1 is None:
+<a href="#l363" class="line" id="l363">    363</a>                     break
+<a href="#l364" class="line" id="l364">    364</a>                 if len(p1) &lt; 8:
+<a href="#l365" class="line" id="l365">    365</a>                     say(&quot;Encrypt Chamesle&quot;, &quot;The passphrase needs at least 8 characters.&quot;)
+<a href="#l366" class="line" id="l366">    366</a>                     continue
+<a href="#l367" class="line" id="l367">    367</a>                 if ask(&quot;Encrypt Chamesle&quot;, &quot;Type it again.&quot;, &quot;Confirm:   &quot;, True) != p1:
+<a href="#l368" class="line" id="l368">    368</a>                     say(&quot;Encrypt Chamesle&quot;, &quot;The passphrases don&#39;t match.&quot;)
+<a href="#l369" class="line" id="l369">    369</a>                     continue
+<a href="#l370" class="line" id="l370">    370</a>                 c[&quot;passphrase&quot;] = p1
+<a href="#l371" class="line" id="l371">    371</a>                 break
+<a href="#l372" class="line" id="l372">    372</a>         return True
+<a href="#l373" class="line" id="l373">    373</a> 
+<a href="#l374" class="line" id="l374">    374</a>     def p_desktop():
+<a href="#l375" class="line" id="l375">    375</a>         items = [&quot;%-12s %s&quot; % (edition_name(e), d) for e, d in DESKTOPS]
+<a href="#l376" class="line" id="l376">    376</a>         i = choose(&quot;Pick your desktop&quot;, &quot;You can add another one later with: sudo chamesle-desktop NAME&quot;, items,
+<a href="#l377" class="line" id="l377">    377</a>                    c[&quot;desktop&quot;])
+<a href="#l378" class="line" id="l378">    378</a>         if i is None:
+<a href="#l379" class="line" id="l379">    379</a>             return False
+<a href="#l380" class="line" id="l380">    380</a>         c[&quot;desktop&quot;] = i
+<a href="#l381" class="line" id="l381">    381</a>         return True
+<a href="#l382" class="line" id="l382">    382</a> 
+<a href="#l383" class="line" id="l383">    383</a>     def p_summary():
+<a href="#l384" class="line" id="l384">    384</a>         row = c[&quot;row&quot;]
+<a href="#l385" class="line" id="l385">    385</a>         where = (&quot;all of %s (everything on it is erased)&quot; % row.label.split(&quot;:&quot;)[0] if row.kind == &quot;drive&quot;
+<a href="#l386" class="line" id="l386">    386</a>                  else &quot;the unallocated space on %s&quot; % row.label.split(&quot;:&quot;)[0])
+<a href="#l387" class="line" id="l387">    387</a>         lines = [(&quot;Language&quot;, ENGLISH.get(LANGUAGES[c[&quot;lang&quot;]][1], LANGUAGES[c[&quot;lang&quot;]][0])),
+<a href="#l388" class="line" id="l388">    388</a>                  (&quot;Keyboard&quot;, kbds[c[&quot;kb&quot;]][0]), (&quot;Time zone&quot;, zone_names[c[&quot;zone&quot;]]),
+<a href="#l389" class="line" id="l389">    389</a>                  (&quot;You&quot;, &quot;%s (%s)&quot; % (c[&quot;name&quot;] or c[&quot;user&quot;], c[&quot;user&quot;])), (&quot;Computer name&quot;, c[&quot;host&quot;]),
+<a href="#l390" class="line" id="l390">    390</a>                  (&quot;Install on&quot;, where), (&quot;Encrypted&quot;, &quot;yes&quot; if c[&quot;passphrase&quot;] else &quot;no&quot;),
+<a href="#l391" class="line" id="l391">    391</a>                  (&quot;Desktop&quot;, edition_name(DESKTOPS[c[&quot;desktop&quot;]][0])), (&quot;Accessibility&quot;, access_text(c[&quot;access&quot;]))]
+<a href="#l392" class="line" id="l392">    392</a>         while True:
+<a href="#l393" class="line" id="l393">    393</a>             frame(&quot;Ready to install&quot;, &quot;ENTER=Install  ESC=Back&quot;)
+<a href="#l394" class="line" id="l394">    394</a>             y = text(5, &quot;Check this. When you press ENTER, Chamesle installs and the disk is changed. It needs nothing &quot;
+<a href="#l395" class="line" id="l395">    395</a>                         &quot;more from you until it&#39;s done.&quot;)
+<a href="#l396" class="line" id="l396">    396</a>             for k, v in lines:
+<a href="#l397" class="line" id="l397">    397</a>                 scr.addstr(y, 6, &quot;%-15s %s&quot; % (k + &quot;:&quot;, v))
+<a href="#l398" class="line" id="l398">    398</a>                 y += 1
+<a href="#l399" class="line" id="l399">    399</a>             scr.refresh()
+<a href="#l400" class="line" id="l400">    400</a>             k = scr.get_wch()
+<a href="#l401" class="line" id="l401">    401</a>             if k in (&quot;\n&quot;, curses.KEY_ENTER):
+<a href="#l402" class="line" id="l402">    402</a>                 return True
+<a href="#l403" class="line" id="l403">    403</a>             if k == &quot;\x1b&quot;:
+<a href="#l404" class="line" id="l404">    404</a>                 return False
+<a href="#l405" class="line" id="l405">    405</a> 
+<a href="#l406" class="line" id="l406">    406</a>     pages = [p_lang, p_keyboard, network, p_zone, p_you, p_disk, p_desktop, lambda: access_page(c[&quot;access&quot;]), p_summary]
+<a href="#l407" class="line" id="l407">    407</a>     n = 0
+<a href="#l408" class="line" id="l408">    408</a>     while n &lt; len(pages):
+<a href="#l409" class="line" id="l409">    409</a>         if pages[n]():
+<a href="#l410" class="line" id="l410">    410</a>             n += 1
+<a href="#l411" class="line" id="l411">    411</a>         else:
+<a href="#l412" class="line" id="l412">    412</a>             n = max(0, n - 1)
+<a href="#l413" class="line" id="l413">    413</a> 
+<a href="#l414" class="line" id="l414">    414</a>     desktop = DESKTOPS[c[&quot;desktop&quot;]][0]
+<a href="#l415" class="line" id="l415">    415</a>     user = {&quot;zone&quot;: zs[c[&quot;zone&quot;]], &quot;user&quot;: c[&quot;user&quot;], &quot;name&quot;: c[&quot;name&quot;], &quot;password&quot;: c[&quot;pw&quot;], &quot;host&quot;: c[&quot;host&quot;]}
+<a href="#l416" class="line" id="l416">    416</a>     steps = STEPS[:2] + [&quot;Downloading and installing %s&quot; % edition_name(desktop)] + STEPS[2:]
+<a href="#l417" class="line" id="l417">    417</a>     work(steps, c[&quot;row&quot;], c[&quot;passphrase&quot;], LANGUAGES[c[&quot;lang&quot;]][1], kbds[c[&quot;kb&quot;]][1:], desktop, user, c[&quot;access&quot;])
+<a href="#l418" class="line" id="l418">    418</a>     say(&quot;Chamesle is installed&quot;, &quot;Take out the USB stick, then press ENTER to restart into your new %s desktop.&quot;
+<a href="#l419" class="line" id="l419">    419</a>         % edition_name(desktop) if desktop != &quot;server&quot; else
+<a href="#l420" class="line" id="l420">    420</a>         &quot;Take out the USB stick, then press ENTER to restart. Sign in with your username, or over SSH.&quot;)
+<a href="#l421" class="line" id="l421">    421</a>     subprocess.run([&quot;reboot&quot;])
+<a href="#l422" class="line" id="l422">    422</a> 
+<a href="#l423" class="line" id="l423">    423</a> 
+<a href="#l424" class="line" id="l424">    424</a> # installs with a screen of steps. returns when it&#39;s done, or says what went wrong and restarts
+<a href="#l425" class="line" id="l425">    425</a> def work(steps, row, passphrase, language, keyboard, desktop=None, user=None, access=None):
+<a href="#l426" class="line" id="l426">    426</a>     state = {&quot;step&quot;: 0, &quot;percent&quot;: 0, &quot;error&quot;: None, &quot;done&quot;: False}
+<a href="#l427" class="line" id="l427">    427</a> 
+<a href="#l428" class="line" id="l428">    428</a>     def go():
+<a href="#l429" class="line" id="l429">    429</a>         try:
+<a href="#l430" class="line" id="l430">    430</a>             install.install(row, passphrase, language, keyboard, progress=progress, desktop=desktop, user=user,
+<a href="#l431" class="line" id="l431">    431</a>                             access=access)
+<a href="#l432" class="line" id="l432">    432</a>         except Exception as e:
+<a href="#l433" class="line" id="l433">    433</a>             print(&quot;jiggity: the installation failed:&quot;, e, file=sys.stderr)
+<a href="#l434" class="line" id="l434">    434</a>             state[&quot;error&quot;] = str(e)
+<a href="#l435" class="line" id="l435">    435</a>         state[&quot;done&quot;] = True
+<a href="#l436" class="line" id="l436">    436</a> 
+<a href="#l437" class="line" id="l437">    437</a>     def progress(step, percent):
+<a href="#l438" class="line" id="l438">    438</a>         state[&quot;step&quot;], state[&quot;percent&quot;] = step, percent
+<a href="#l439" class="line" id="l439">    439</a> 
+<a href="#l440" class="line" id="l440">    440</a>     threading.Thread(target=go, daemon=True).start()
+<a href="#l441" class="line" id="l441">    441</a>     scr.timeout(500)
+<a href="#l442" class="line" id="l442">    442</a>     while not state[&quot;done&quot;]:
+<a href="#l443" class="line" id="l443">    443</a>         frame(&quot;Installing Chamesle&quot;, &quot;Please wait&quot;)
+<a href="#l444" class="line" id="l444">    444</a>         for i, s in enumerate(steps):
+<a href="#l445" class="line" id="l445">    445</a>             if i &lt; state[&quot;step&quot;] or (i == state[&quot;step&quot;] and state[&quot;percent&quot;] &gt;= 100):
+<a href="#l446" class="line" id="l446">    446</a>                 line = &quot;[x] &quot; + s
+<a href="#l447" class="line" id="l447">    447</a>             elif i == state[&quot;step&quot;]:
+<a href="#l448" class="line" id="l448">    448</a>                 line = &quot;[ ] &quot; + s + (&quot; (%d%%)&quot; % state[&quot;percent&quot;] if s.startswith((&quot;Copying&quot;, &quot;Downloading&quot;)) else &quot;...&quot;)
+<a href="#l449" class="line" id="l449">    449</a>             else:
+<a href="#l450" class="line" id="l450">    450</a>                 line = &quot;[ ] &quot; + s
+<a href="#l451" class="line" id="l451">    451</a>             scr.addstr(6 + i, 6, line, curses.A_BOLD if i == state[&quot;step&quot;] else 0)
+<a href="#l452" class="line" id="l452">    452</a>         scr.refresh()
+<a href="#l453" class="line" id="l453">    453</a>         try:
+<a href="#l454" class="line" id="l454">    454</a>             scr.get_wch()
+<a href="#l455" class="line" id="l455">    455</a>         except curses.error:
+<a href="#l456" class="line" id="l456">    456</a>             pass
+<a href="#l457" class="line" id="l457">    457</a>     scr.timeout(-1)
+<a href="#l458" class="line" id="l458">    458</a>     if state[&quot;error&quot;]:
+<a href="#l459" class="line" id="l459">    459</a>         say(&quot;Chamesle couldn&#39;t be installed&quot;, &quot;%s. The details are in /var/log/jiggity.log. Press ENTER to restart.&quot;
+<a href="#l460" class="line" id="l460">    460</a>             % state[&quot;error&quot;].rstrip(&quot;.&quot;))
+<a href="#l461" class="line" id="l461">    461</a>         subprocess.run([&quot;reboot&quot;])
+<a href="#l462" class="line" id="l462">    462</a>         sys.exit(1)
+<a href="#l463" class="line" id="l463">    463</a> 
+<a href="#l464" class="line" id="l464">    464</a> 
+<a href="#l465" class="line" id="l465">    465</a> def run_install():
+<a href="#l466" class="line" id="l466">    466</a>     if netinst():
+<a href="#l467" class="line" id="l467">    467</a>         return run_netinst()
+<a href="#l468" class="line" id="l468">    468</a>     lang = choose(&quot;Language to install&quot;, &quot;&quot;, [ENGLISH.get(c, n) for n, c in LANGUAGES])
+<a href="#l469" class="line" id="l469">    469</a>     if lang is None:
+<a href="#l470" class="line" id="l470">    470</a>         lang = 0
+<a href="#l471" class="line" id="l471">    471</a>     kbds = keyboards()
+<a href="#l472" class="line" id="l472">    472</a>     us = next((i for i, k in enumerate(kbds) if k[1] == &quot;us&quot; and not k[2]), 0)
+<a href="#l473" class="line" id="l473">    473</a>     kb = choose(&quot;Keyboard&quot;, &quot;&quot;, [k[0] for k in kbds], us)
+<a href="#l474" class="line" id="l474">    474</a>     if kb is None:
+<a href="#l475" class="line" id="l475">    475</a>         kb = us
+<a href="#l476" class="line" id="l476">    476</a>     use_keyboard(*kbds[kb][1:])
+<a href="#l477" class="line" id="l477">    477</a>     while True:
+<a href="#l478" class="line" id="l478">    478</a>         rows = disks.scan()
+<a href="#l479" class="line" id="l479">    479</a>         if not rows:
+<a href="#l480" class="line" id="l480">    480</a>             say(&quot;No drives found&quot;, &quot;Check that the drive is connected, then press ENTER to look again.&quot;)
+<a href="#l481" class="line" id="l481">    481</a>             continue
+<a href="#l482" class="line" id="l482">    482</a>         items = []
+<a href="#l483" class="line" id="l483">    483</a>         for r in rows:
+<a href="#l484" class="line" id="l484">    484</a>             free = &quot;  %s free&quot; % disks.size_text(r.free) if r.kind != &quot;drive&quot; else &quot;&quot;
+<a href="#l485" class="line" id="l485">    485</a>             items.append(&quot;%s%-40s %9s%s  %s&quot; % (&quot;&quot; if r.kind == &quot;drive&quot; else &quot;  &quot;, r.label[:40],
+<a href="#l486" class="line" id="l486">    486</a>                                               disks.size_text(r.total), free, r.type_text))
+<a href="#l487" class="line" id="l487">    487</a>         off = [i for i, r in enumerate(rows) if not r.usable]
+<a href="#l488" class="line" id="l488">    488</a>         first = next((i for i in range(len(rows)) if i not in off), 0)
+<a href="#l489" class="line" id="l489">    489</a>         i = choose(&quot;Where do you want to install Chamesle?&quot;,
+<a href="#l490" class="line" id="l490">    490</a>                    &quot;Pick a drive to use all of it, or its unallocated space to keep what&#39;s on it. Chamesle needs at &quot;
+<a href="#l491" class="line" id="l491">    491</a>                    &quot;least %s.&quot; % disks.size_text(disks.MIN_SIZE), items, first, off)
+<a href="#l492" class="line" id="l492">    492</a>         if i is None:
+<a href="#l493" class="line" id="l493">    493</a>             continue
+<a href="#l494" class="line" id="l494">    494</a>         row = rows[i]
+<a href="#l495" class="line" id="l495">    495</a>         if row.kind == &quot;drive&quot; and not yes(&quot;Erase %s?&quot; % row.label.split(&quot;:&quot;)[0],
+<a href="#l496" class="line" id="l496">    496</a>                                            &quot;Everything on this drive will be deleted, and Chamesle will be installed &quot;
+<a href="#l497" class="line" id="l497">    497</a>                                            &quot;on it. This can&#39;t be undone.&quot;):
+<a href="#l498" class="line" id="l498">    498</a>             continue
+<a href="#l499" class="line" id="l499">    499</a>         break
+<a href="#l500" class="line" id="l500">    500</a>     passphrase = None
+<a href="#l501" class="line" id="l501">    501</a>     # esc at the passphrase goes back to the question, it doesn&#39;t quietly install without encryption
+<a href="#l502" class="line" id="l502">    502</a>     while passphrase is None and yes(&quot;Encrypt Chamesle?&quot;, &quot;With a passphrase you type every time the computer starts. If you forget it, your &quot;
+<a href="#l503" class="line" id="l503">    503</a>                                 &quot;files can&#39;t be recovered.&quot;):
+<a href="#l504" class="line" id="l504">    504</a>         while True:
+<a href="#l505" class="line" id="l505">    505</a>             p1 = ask(&quot;Encrypt Chamesle&quot;, &quot;At least 8 characters.&quot;, &quot;Passphrase:&quot;, True)
+<a href="#l506" class="line" id="l506">    506</a>             if p1 is None:
+<a href="#l507" class="line" id="l507">    507</a>                 break
+<a href="#l508" class="line" id="l508">    508</a>             if len(p1) &lt; 8:
+<a href="#l509" class="line" id="l509">    509</a>                 say(&quot;Encrypt Chamesle&quot;, &quot;The passphrase needs at least 8 characters.&quot;)
+<a href="#l510" class="line" id="l510">    510</a>                 continue
+<a href="#l511" class="line" id="l511">    511</a>             if ask(&quot;Encrypt Chamesle&quot;, &quot;Type it again.&quot;, &quot;Confirm:   &quot;, True) != p1:
+<a href="#l512" class="line" id="l512">    512</a>                 say(&quot;Encrypt Chamesle&quot;, &quot;The passphrases don&#39;t match.&quot;)
+<a href="#l513" class="line" id="l513">    513</a>                 continue
+<a href="#l514" class="line" id="l514">    514</a>             passphrase = p1
+<a href="#l515" class="line" id="l515">    515</a>             break
+<a href="#l516" class="line" id="l516">    516</a> 
+<a href="#l517" class="line" id="l517">    517</a>     work(STEPS, row, passphrase, LANGUAGES[lang][1], kbds[kb][1:])
+<a href="#l518" class="line" id="l518">    518</a>     say(&quot;Chamesle needs to restart to continue&quot;, &quot;Take out the USB stick when the screen goes dark. After the &quot;
+<a href="#l519" class="line" id="l519">    519</a>                                                  &quot;restart you&#39;ll set up your account. Press ENTER to restart.&quot;)
+<a href="#l520" class="line" id="l520">    520</a>     subprocess.run([&quot;reboot&quot;])
+<a href="#l521" class="line" id="l521">    521</a> 
+<a href="#l522" class="line" id="l522">    522</a> 
+<a href="#l523" class="line" id="l523">    523</a> def run_firstboot():
+<a href="#l524" class="line" id="l524">    524</a>     while True:
+<a href="#l525" class="line" id="l525">    525</a>         try:
+<a href="#l526" class="line" id="l526">    526</a>             return firstboot_once()
+<a href="#l527" class="line" id="l527">    527</a>         except RuntimeError as e:
+<a href="#l528" class="line" id="l528">    528</a>             say(&quot;That didn&#39;t work&quot;, &quot;%s. Press ENTER to try again.&quot; % str(e).rstrip(&quot;.&quot;))
+<a href="#l529" class="line" id="l529">    529</a> 
+<a href="#l530" class="line" id="l530">    530</a> 
+<a href="#l531" class="line" id="l531">    531</a> def firstboot_once():
+<a href="#l532" class="line" id="l532">    532</a>     zs = account.zones()
+<a href="#l533" class="line" id="l533">    533</a>     names = [z.replace(&quot;_&quot;, &quot; &quot;).replace(&quot;/&quot;, &quot; / &quot;) for z in zs]
+<a href="#l534" class="line" id="l534">    534</a>     while True:
+<a href="#l535" class="line" id="l535">    535</a>         z = choose(&quot;Let&#39;s start with your time zone&quot;, &quot;It sets your clock. Type a city to find yours.&quot;, names)
+<a href="#l536" class="line" id="l536">    536</a>         if z is not None:
+<a href="#l537" class="line" id="l537">    537</a>             break
+<a href="#l538" class="line" id="l538">    538</a>     if not account.online() and yes(&quot;Not connected&quot;, &quot;You need the internet for updates. Set up a network now?&quot;):
+<a href="#l539" class="line" id="l539">    539</a>         curses.endwin()
+<a href="#l540" class="line" id="l540">    540</a>         subprocess.run([&quot;nmtui-connect&quot;])
+<a href="#l541" class="line" id="l541">    541</a>         scr.refresh()
+<a href="#l542" class="line" id="l542">    542</a>     while True:
+<a href="#l543" class="line" id="l543">    543</a>         name = ask(&quot;Who&#39;s going to use this PC?&quot;, &quot;&quot;, &quot;Your name:&quot;) or &quot;&quot;
+<a href="#l544" class="line" id="l544">    544</a>         user = ask(&quot;Who&#39;s going to use this PC?&quot;, &quot;Lowercase letters and numbers, starting with a letter.&quot;,
+<a href="#l545" class="line" id="l545">    545</a>                    &quot;Username:&quot;, value=account.username_from(name))
+<a href="#l546" class="line" id="l546">    546</a>         if not user:
+<a href="#l547" class="line" id="l547">    547</a>             continue
+<a href="#l548" class="line" id="l548">    548</a>         bad = account.bad_username(user)
+<a href="#l549" class="line" id="l549">    549</a>         if bad:
+<a href="#l550" class="line" id="l550">    550</a>             say(&quot;Who&#39;s going to use this PC?&quot;, bad)
+<a href="#l551" class="line" id="l551">    551</a>             continue
+<a href="#l552" class="line" id="l552">    552</a>         pw = ask(&quot;Who&#39;s going to use this PC?&quot;, &quot;&quot;, &quot;Password:&quot;, True)
+<a href="#l553" class="line" id="l553">    553</a>         if not pw:
+<a href="#l554" class="line" id="l554">    554</a>             continue
+<a href="#l555" class="line" id="l555">    555</a>         if ask(&quot;Who&#39;s going to use this PC?&quot;, &quot;Type it again.&quot;, &quot;Confirm:  &quot;, True) != pw:
+<a href="#l556" class="line" id="l556">    556</a>             say(&quot;Who&#39;s going to use this PC?&quot;, &quot;The passwords don&#39;t match.&quot;)
+<a href="#l557" class="line" id="l557">    557</a>             continue
+<a href="#l558" class="line" id="l558">    558</a>         break
+<a href="#l559" class="line" id="l559">    559</a>     frame(&quot;Just a moment...&quot;, &quot;&quot;)
+<a href="#l560" class="line" id="l560">    560</a>     scr.refresh()
+<a href="#l561" class="line" id="l561">    561</a>     account.make(zs[z], user, name, pw)
+<a href="#l562" class="line" id="l562">    562</a> 
+<a href="#l563" class="line" id="l563">    563</a> 
+<a href="#l564" class="line" id="l564">    564</a> def main(s):
+<a href="#l565" class="line" id="l565">    565</a>     global scr
+<a href="#l566" class="line" id="l566">    566</a>     scr = s
+<a href="#l567" class="line" id="l567">    567</a>     curses.use_default_colors()
+<a href="#l568" class="line" id="l568">    568</a>     curses.init_pair(1, curses.COLOR_WHITE, curses.COLOR_BLUE)
+<a href="#l569" class="line" id="l569">    569</a>     curses.init_pair(2, curses.COLOR_BLACK, curses.COLOR_WHITE)
+<a href="#l570" class="line" id="l570">    570</a>     curses.init_pair(3, curses.COLOR_BLUE, curses.COLOR_WHITE)
+<a href="#l571" class="line" id="l571">    571</a>     curses.init_pair(4, curses.COLOR_BLACK, curses.COLOR_CYAN)
+<a href="#l572" class="line" id="l572">    572</a>     curses.curs_set(0)
+<a href="#l573" class="line" id="l573">    573</a>     scr.keypad(True)
+<a href="#l574" class="line" id="l574">    574</a>     if sys.argv[1:2] == [&quot;install&quot;]:
+<a href="#l575" class="line" id="l575">    575</a>         run_install()
+<a href="#l576" class="line" id="l576">    576</a>     else:
+<a href="#l577" class="line" id="l577">    577</a>         run_firstboot()
+<a href="#l578" class="line" id="l578">    578</a> 
+<a href="#l579" class="line" id="l579">    579</a> 
+<a href="#l580" class="line" id="l580">    580</a> if __name__ == &quot;__main__&quot;:
+<a href="#l581" class="line" id="l581">    581</a>     # what the install prints goes to the log, not over the screen
+<a href="#l582" class="line" id="l582">    582</a>     log = open(&quot;/var/log/jiggity.log&quot;, &quot;a&quot;, buffering=1)
+<a href="#l583" class="line" id="l583">    583</a>     os.dup2(log.fileno(), 2)
+<a href="#l584" class="line" id="l584">    584</a>     sys.stdout = sys.stderr = log
+<a href="#l585" class="line" id="l585">    585</a>     locale.setlocale(locale.LC_ALL, &quot;&quot;)
+<a href="#l586" class="line" id="l586">    586</a>     curses.set_escdelay(25)
+<a href="#l587" class="line" id="l587">    587</a>     curses.wrapper(main)
+</pre>
+</div>
+</body>
+</html>

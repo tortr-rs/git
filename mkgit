@@ -1,0 +1,30 @@
+#!/bin/sh
+# mkgit: remake git.chamesle.org from the repos on github, then push it
+set -e
+cd "$(dirname "$0")"
+bin=${STAGIT:-$HOME/chamesle-build/git/stagit}
+bare=${BARE:-$HOME/chamesle-build/git/repos}
+repos="chamesle system mag rifle reach"
+
+mkdir -p "$bare"
+for r in $repos; do
+	if [ -d "$bare/$r.git" ]; then
+		git -C "$bare/$r.git" fetch -q --prune origin '+refs/heads/*:refs/heads/*' '+refs/tags/*:refs/tags/*'
+	else
+		git clone -q --mirror "https://github.com/tortr-rs/$r" "$bare/$r.git"
+	fi
+	gh api "repos/tortr-rs/$r" -q .description > "$bare/$r.git/description" 2>/dev/null || :
+	echo "https://github.com/tortr-rs/$r" > "$bare/$r.git/url"
+	echo torter > "$bare/$r.git/owner"
+	rm -rf "$r"
+	mkdir "$r"
+	(cd "$r" && "$bin/stagit" -l 100 "$bare/$r.git")
+	cp style.css logo.png favicon.png "$r/"
+done
+set --
+for r in $repos; do set -- "$@" "$bare/$r.git"; done
+"$bin/stagit-index" "$@" > index.html
+
+git add -A
+git commit -qm "update $(date +%Y-%m-%d)" || :
+[ -n "$NOPUSH" ] || git push -q origin main

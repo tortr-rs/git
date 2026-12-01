@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>update.sh - chamesle - Chamesle Linux: a Void-based desktop for people switching from Windows. Latest: 0.7 &quot;Be Kool&quot;
+</title>
+<link rel="icon" type="image/png" href="../../../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="chamesle.git Atom Feed" href="../../../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="chamesle.git Atom Feed (tags)" href="../../../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../../../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../../../"><img src="../../../logo.png" alt="" width="32" height="32" /></a></td><td><h1>chamesle</h1><span class="desc">Chamesle Linux: a Void-based desktop for people switching from Windows. Latest: 0.7 &quot;Be Kool&quot;
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/chamesle">https://github.com/tortr-rs/chamesle</a></td></tr><tr><td></td><td>
+<a href="../../../log.html">Log</a> | <a href="../../../files.html">Files</a> | <a href="../../../refs.html">Refs</a> | <a href="../../../file/README.md.html">README</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> update.sh (5870B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> #!/bin/bash
+<a href="#l2" class="line" id="l2">      2</a> # the sync with void: every six months, or for a security fix (NOW=) in between
+<a href="#l3" class="line" id="l3">      3</a> #   tools/repo/update.sh                  take upstream versions we&#39;ve seen for at least HOLD days
+<a href="#l4" class="line" id="l4">      4</a> #   NOW=&quot;php8.4 openssl&quot; tools/repo/update.sh   those go out right away too (security fixes)
+<a href="#l5" class="line" id="l5">      5</a> #   NOUPLOAD=1 tools/repo/update.sh       everything but the upload
+<a href="#l6" class="line" id="l6">      6</a> # what it does: fetch the upstream index, note when each new version first showed up, convert the ones that
+<a href="#l7" class="line" id="l7">      7</a> # waited long enough, check every edition still installs from the new index, then upload and update the website
+<a href="#l8" class="line" id="l8">      8</a> set -euo pipefail
+<a href="#l9" class="line" id="l9">      9</a> HERE=$(cd &quot;$(dirname &quot;$0&quot;)&quot; &amp;&amp; pwd)
+<a href="#l10" class="line" id="l10">     10</a> TOP=$HERE/../..
+<a href="#l11" class="line" id="l11">     11</a> APK=${APK:-apk}
+<a href="#l12" class="line" id="l12">     12</a> UPSTREAM=${UPSTREAM:-https://repo-default.voidlinux.org/current}
+<a href="#l13" class="line" id="l13">     13</a> CACHE=${XBPS_CACHE:-$HOME/.cache/chamesle-xbps}
+<a href="#l14" class="line" id="l14">     14</a> OUT=$TOP/work/repo
+<a href="#l15" class="line" id="l15">     15</a> R=$OUT/x86_64
+<a href="#l16" class="line" id="l16">     16</a> HOLD=${HOLD:-7}
+<a href="#l17" class="line" id="l17">     17</a> KEY=$(ls &quot;$HOME&quot;/.config/chamesle/chamesle-*.rsa | head -n1)
+<a href="#l18" class="line" id="l18">     18</a> export APK SIGN_KEY=$KEY
+<a href="#l19" class="line" id="l19">     19</a> 
+<a href="#l20" class="line" id="l20">     20</a> echo &quot;== upstream index&quot;
+<a href="#l21" class="line" id="l21">     21</a> for r in &quot;$UPSTREAM&quot; &quot;$UPSTREAM/nonfree&quot;; do
+<a href="#l22" class="line" id="l22">     22</a>     curl -sfL &quot;$r/x86_64-repodata&quot; | tar -xO --zstd index.plist &gt; &quot;$OUT/index-${r##*/}.plist&quot;
+<a href="#l23" class="line" id="l23">     23</a> done
+<a href="#l24" class="line" id="l24">     24</a> python3 &quot;$HERE/xbps2apk.py&quot; --multi &quot;$OUT&quot;/index-*.plist &gt; &quot;$OUT/multi.list&quot;
+<a href="#l25" class="line" id="l25">     25</a> export MULTI_PROVIDES=$OUT/multi.list
+<a href="#l26" class="line" id="l26">     26</a> 
+<a href="#l27" class="line" id="l27">     27</a> echo &quot;== what&#39;s new, what has waited long enough&quot;
+<a href="#l28" class="line" id="l28">     28</a> python3 - &quot;$OUT&quot; &quot;$HOLD&quot; &quot;${NOW:-}&quot; &quot;$UPSTREAM&quot; &quot;$HERE&quot; &gt; &quot;$OUT/take.list&quot; &lt;&lt;&#39;EOF&#39;
+<a href="#l29" class="line" id="l29">     29</a> import json, os, plistlib, sys, time
+<a href="#l30" class="line" id="l30">     30</a> out, hold, now, upstream = sys.argv[1], float(sys.argv[2]), set(sys.argv[3].split()), sys.argv[4]
+<a href="#l31" class="line" id="l31">     31</a> sys.path.insert(0, sys.argv[5])
+<a href="#l32" class="line" id="l32">     32</a> from xbps2apk import SKIP, apkname
+<a href="#l33" class="line" id="l33">     33</a> seen_file = os.path.join(out, &quot;seen.json&quot;)
+<a href="#l34" class="line" id="l34">     34</a> seen = json.load(open(seen_file)) if os.path.exists(seen_file) else {}
+<a href="#l35" class="line" id="l35">     35</a> have = set(os.listdir(os.path.join(out, &quot;x86_64&quot;)))
+<a href="#l36" class="line" id="l36">     36</a> today = time.time()
+<a href="#l37" class="line" id="l37">     37</a> take, waiting = [], []
+<a href="#l38" class="line" id="l38">     38</a> for name in (&quot;current&quot;, &quot;nonfree&quot;):
+<a href="#l39" class="line" id="l39">     39</a>     base = upstream + (&quot;/nonfree&quot; if name == &quot;nonfree&quot; else &quot;&quot;)
+<a href="#l40" class="line" id="l40">     40</a>     for n, p in plistlib.load(open(os.path.join(out, &quot;index-%s.plist&quot; % name), &quot;rb&quot;)).items():
+<a href="#l41" class="line" id="l41">     41</a>         f = p[&quot;pkgver&quot;] + &quot;.&quot; + p[&quot;architecture&quot;] + &quot;.xbps&quot;
+<a href="#l42" class="line" id="l42">     42</a>         if SKIP.match(n) or apkname(f) in have:
+<a href="#l43" class="line" id="l43">     43</a>             continue
+<a href="#l44" class="line" id="l44">     44</a>         first = seen.setdefault(p[&quot;pkgver&quot;], today)
+<a href="#l45" class="line" id="l45">     45</a>         # NOW names a package or its whole source package (php8.4 takes php8.4-fpm too)
+<a href="#l46" class="line" id="l46">     46</a>         if n in now or p.get(&quot;sourcepkg&quot;) in now or today - first &gt;= hold * 86400:
+<a href="#l47" class="line" id="l47">     47</a>             take += [base + &quot;/&quot; + f, base + &quot;/&quot; + f + &quot;.sig2&quot;]
+<a href="#l48" class="line" id="l48">     48</a>         else:
+<a href="#l49" class="line" id="l49">     49</a>             waiting.append(&quot;%s (%d days to go)&quot; % (p[&quot;pkgver&quot;], hold - (today - first) // 86400))
+<a href="#l50" class="line" id="l50">     50</a> # forget versions that are long gone
+<a href="#l51" class="line" id="l51">     51</a> seen = {k: v for k, v in seen.items() if today - v &lt; 90 * 86400}
+<a href="#l52" class="line" id="l52">     52</a> json.dump(seen, open(seen_file, &quot;w&quot;))
+<a href="#l53" class="line" id="l53">     53</a> if take:
+<a href="#l54" class="line" id="l54">     54</a>     print(&quot;\n&quot;.join(take))
+<a href="#l55" class="line" id="l55">     55</a> with open(os.path.join(out, &quot;waiting.list&quot;), &quot;w&quot;) as f:
+<a href="#l56" class="line" id="l56">     56</a>     f.write(&quot;&quot;.join(w + &quot;\n&quot; for w in sorted(waiting)))
+<a href="#l57" class="line" id="l57">     57</a> print(&quot;%d to take, %d still waiting (waiting.list)&quot; % (len(take) // 2, len(waiting)), file=sys.stderr)
+<a href="#l58" class="line" id="l58">     58</a> EOF
+<a href="#l59" class="line" id="l59">     59</a> # a week whose check failed is still waiting in Packages.adb.new: try it again
+<a href="#l60" class="line" id="l60">     60</a> [ -s &quot;$OUT/take.list&quot; ] || [ -e &quot;$R/Packages.adb.new&quot; ] || { echo &quot;nothing to update&quot;; exit 0; }
+<a href="#l61" class="line" id="l61">     61</a> 
+<a href="#l62" class="line" id="l62">     62</a> echo &quot;== download and convert&quot;
+<a href="#l63" class="line" id="l63">     63</a> mkdir -p &quot;$CACHE&quot;
+<a href="#l64" class="line" id="l64">     64</a> (cd &quot;$CACHE&quot; &amp;&amp; xargs -r -a &quot;$OUT/take.list&quot; -P 8 -n 20 curl -sfL --remote-name-all --retry 3) || true
+<a href="#l65" class="line" id="l65">     65</a> sed &#39;s|.*/|&#39;&quot;$CACHE&quot;&#39;/|&#39; &quot;$OUT/take.list&quot; &gt; &quot;$OUT/todo.list&quot;
+<a href="#l66" class="line" id="l66">     66</a> export TMPDIR=$OUT/tmp
+<a href="#l67" class="line" id="l67">     67</a> mkdir -p &quot;$TMPDIR&quot;
+<a href="#l68" class="line" id="l68">     68</a> : &gt; &quot;$OUT/errors.log&quot;
+<a href="#l69" class="line" id="l69">     69</a> unshare --map-root-user --map-auto xargs -a &quot;$OUT/todo.list&quot; -P &quot;$(nproc)&quot; -I{} python3 &quot;$HERE/xbps2apk.py&quot; {} &quot;$R&quot; \
+<a href="#l70" class="line" id="l70">     70</a>     2&gt;&gt; &quot;$OUT/errors.log&quot; || true
+<a href="#l71" class="line" id="l71">     71</a> unshare --map-root-user --map-auto rm -rf &quot;$TMPDIR&quot;
+<a href="#l72" class="line" id="l72">     72</a> unset TMPDIR
+<a href="#l73" class="line" id="l73">     73</a> # keep the replaced versions until the check passed, so a bad week can be rolled back
+<a href="#l74" class="line" id="l74">     74</a> old=$(python3 &quot;$HERE/xbps2apk.py&quot; --prune-list &quot;$R&quot;)
+<a href="#l75" class="line" id="l75">     75</a> 
+<a href="#l76" class="line" id="l76">     76</a> echo &quot;== index&quot;
+<a href="#l77" class="line" id="l77">     77</a> &quot;$APK&quot; mkndx --keys-dir &quot;$TOP/keys/apk&quot; --sign-key &quot;$KEY&quot; --description &quot;chamesle $(date +%Y-%m-%d)&quot; \
+<a href="#l78" class="line" id="l78">     78</a>     --index &quot;$R/Packages.adb&quot; --output &quot;$R/Packages.adb.new&quot; &quot;$R&quot;/*.apk
+<a href="#l79" class="line" id="l79">     79</a> cp &quot;$R/Packages.adb&quot; &quot;$OUT/Packages.adb.last-week&quot;
+<a href="#l80" class="line" id="l80">     80</a> 
+<a href="#l81" class="line" id="l81">     81</a> echo &quot;== does every edition still install?&quot;
+<a href="#l82" class="line" id="l82">     82</a> T=$(mktemp -d)
+<a href="#l83" class="line" id="l83">     83</a> mkdir -p &quot;$T/etc/apk/keys&quot;
+<a href="#l84" class="line" id="l84">     84</a> cp &quot;$TOP&quot;/keys/apk/*.pub &quot;$T/etc/apk/keys/&quot;
+<a href="#l85" class="line" id="l85">     85</a> unshare --map-root-user --map-auto &quot;$APK&quot; --root &quot;$T&quot; --arch x86_64 --no-cache --repositories-file /dev/null \
+<a href="#l86" class="line" id="l86">     86</a>     add --initdb --quiet
+<a href="#l87" class="line" id="l87">     87</a> # apk only takes an index file that ends in .adb
+<a href="#l88" class="line" id="l88">     88</a> cp &quot;$R/Packages.adb.new&quot; &quot;$T/Packages.adb&quot;
+<a href="#l89" class="line" id="l89">     89</a> for e in &quot;$TOP&quot;/editions/*/packages; do
+<a href="#l90" class="line" id="l90">     90</a>     pkgs=$(sed &#39;s/#.*//&#39; &quot;$TOP/editions/base.packages&quot; &quot;$e&quot; | tr &#39; \t&#39; &#39;\n\n&#39; | grep -v &#39;^$&#39; | sort -u)
+<a href="#l91" class="line" id="l91">     91</a>     if ! unshare --map-root-user --map-auto &quot;$APK&quot; --root &quot;$T&quot; --arch x86_64 --no-cache --repositories-file /dev/null \
+<a href="#l92" class="line" id="l92">     92</a>             -X &quot;$T/Packages.adb&quot; add --simulate --quiet &#39;!runit&#39; &#39;!runit-void&#39; $pkgs; then
+<a href="#l93" class="line" id="l93">     93</a>         echo &quot;update.sh: $(basename &quot;$(dirname &quot;$e&quot;)&quot;) doesn&#39;t install with this week&#39;s packages, nothing published&quot; &gt;&amp;2
+<a href="#l94" class="line" id="l94">     94</a>         echo &quot;(the new index is $R/Packages.adb.new, last week&#39;s is still in place)&quot; &gt;&amp;2
+<a href="#l95" class="line" id="l95">     95</a>         unshare --map-root-user --map-auto rm -rf &quot;$T&quot;
+<a href="#l96" class="line" id="l96">     96</a>         exit 1
+<a href="#l97" class="line" id="l97">     97</a>     fi
+<a href="#l98" class="line" id="l98">     98</a> done
+<a href="#l99" class="line" id="l99">     99</a> unshare --map-root-user --map-auto rm -rf &quot;$T&quot;
+<a href="#l100" class="line" id="l100">    100</a> 
+<a href="#l101" class="line" id="l101">    101</a> mv &quot;$R/Packages.adb.new&quot; &quot;$R/Packages.adb&quot;
+<a href="#l102" class="line" id="l102">    102</a> for f in $old; do rm -f &quot;$R/$f&quot;; done
+<a href="#l103" class="line" id="l103">    103</a> echo &quot;$(ls &quot;$R&quot;/*.apk | wc -l) packages&quot;
+<a href="#l104" class="line" id="l104">    104</a> [ -s &quot;$OUT/errors.log&quot; ] &amp;&amp; echo &quot;some failed to convert, see $OUT/errors.log&quot;
+<a href="#l105" class="line" id="l105">    105</a> 
+<a href="#l106" class="line" id="l106">    106</a> echo &quot;== the store&#39;s app list&quot;
+<a href="#l107" class="line" id="l107">    107</a> python3 &quot;$HERE/apps.py&quot; &quot;$R&quot;
+<a href="#l108" class="line" id="l108">    108</a> 
+<a href="#l109" class="line" id="l109">    109</a> echo &quot;== website package list&quot;
+<a href="#l110" class="line" id="l110">    110</a> &quot;$APK&quot; adbdump &quot;$R/Packages.adb&quot; | python3 &quot;$TOP/tools/site/package-list.py&quot; &gt; &quot;$TOP/docs/packages.json&quot;
+<a href="#l111" class="line" id="l111">    111</a> if ! git -C &quot;$TOP&quot; diff --quiet -- docs/packages.json; then
+<a href="#l112" class="line" id="l112">    112</a>     git -C &quot;$TOP&quot; add docs/packages.json
+<a href="#l113" class="line" id="l113">    113</a>     git -C &quot;$TOP&quot; -c user.name=torter -c user.email=koubbamohamedrayan@gmail.com commit -q -m &quot;packages: sync $(date +%Y-%m-%d)&quot;
+<a href="#l114" class="line" id="l114">    114</a>     git -C &quot;$TOP&quot; push -q origin main || echo &quot;update.sh: couldn&#39;t push the package list, push it yourself&quot; &gt;&amp;2
+<a href="#l115" class="line" id="l115">    115</a> fi
+<a href="#l116" class="line" id="l116">    116</a> 
+<a href="#l117" class="line" id="l117">    117</a> [ -n &quot;${NOUPLOAD:-}&quot; ] &amp;&amp; exit 0
+<a href="#l118" class="line" id="l118">    118</a> echo &quot;== upload&quot;
+<a href="#l119" class="line" id="l119">    119</a> rsync -av --partial --delete-after -e ssh &quot;$R/&quot; torter@frs.sourceforge.net:/home/frs/project/chameslerepos/x86_64/
+</pre>
+</div>
+</body>
+</html>

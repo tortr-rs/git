@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>chamesle-vm - system - the Chamesle handbook, init, live ISO and install helpers
+</title>
+<link rel="icon" type="image/png" href="../../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="system.git Atom Feed" href="../../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="system.git Atom Feed (tags)" href="../../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../../"><img src="../../logo.png" alt="" width="32" height="32" /></a></td><td><h1>system</h1><span class="desc">the Chamesle handbook, init, live ISO and install helpers
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/system">https://github.com/tortr-rs/system</a></td></tr><tr><td></td><td>
+<a href="../../log.html">Log</a> | <a href="../../files.html">Files</a> | <a href="../../refs.html">Refs</a> | <a href="../../file/README.md.html">README</a> | <a href="../../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> chamesle-vm (6250B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> #!/bin/sh
+<a href="#l2" class="line" id="l2">      2</a> # chamesle-vm: runs the Chamesle ISO or an installed disk in qemu, in this terminal, no window.
+<a href="#l3" class="line" id="l3">      3</a> #   chamesle-vm iso              boot the live ISO with an empty disk attached, to install onto
+<a href="#l4" class="line" id="l4">      4</a> #   chamesle-vm disk             boot the disk that was installed
+<a href="#l5" class="line" id="l5">      5</a> #   chamesle-vm install          wipe the disk and put the live system on it, typing the steps into the vm for you
+<a href="#l6" class="line" id="l6">      6</a> #   chamesle-vm reset            throw the disk away and make an empty one
+<a href="#l7" class="line" id="l7">      7</a> #   chamesle-vm -g iso           same, but with a window
+<a href="#l8" class="line" id="l8">      8</a> # the console is this terminal: ctrl-a x leaves qemu, ctrl-a c switches to the qemu monitor.
+<a href="#l9" class="line" id="l9">      9</a> # the disk is UEFI, so /boot is the EFI partition and limine goes to EFI/BOOT/BOOTX64.EFI.
+<a href="#l10" class="line" id="l10">     10</a> #   STAGE=url chamesle-vm install   unpack a stage tarball from url instead of copying the live system
+<a href="#l11" class="line" id="l11">     11</a> #   ISO=path DISK=path SIZE=16G MEM=2048 CPUS=2 chamesle-vm iso
+<a href="#l12" class="line" id="l12">     12</a> die() { echo &quot;chamesle-vm: $*&quot; &gt;&amp;2; exit 1; }
+<a href="#l13" class="line" id="l13">     13</a> dir=${VMDIR:-$HOME/chamesle-build/vm}
+<a href="#l14" class="line" id="l14">     14</a> : &quot;${ISO:=$HOME/chamesle-build/iso-out/chamesle.iso}&quot;
+<a href="#l15" class="line" id="l15">     15</a> : &quot;${DISK:=$dir/disk.img}&quot;
+<a href="#l16" class="line" id="l16">     16</a> : &quot;${SIZE:=16G}&quot;
+<a href="#l17" class="line" id="l17">     17</a> : &quot;${MEM:=2048}&quot;
+<a href="#l18" class="line" id="l18">     18</a> : &quot;${CPUS:=2}&quot;
+<a href="#l19" class="line" id="l19">     19</a> : &quot;${FW:=/usr/share/edk2-ovmf}&quot;
+<a href="#l20" class="line" id="l20">     20</a> gui=
+<a href="#l21" class="line" id="l21">     21</a> if [ &quot;$1&quot; = -g ]; then gui=1; shift; fi
+<a href="#l22" class="line" id="l22">     22</a> mode=${1:-iso}
+<a href="#l23" class="line" id="l23">     23</a> 
+<a href="#l24" class="line" id="l24">     24</a> mkdir -p &quot;$dir&quot;
+<a href="#l25" class="line" id="l25">     25</a> # a disk that a running qemu has open must not be touched
+<a href="#l26" class="line" id="l26">     26</a> inuse() {
+<a href="#l27" class="line" id="l27">     27</a> 	for p in $(pgrep qemu-system); do
+<a href="#l28" class="line" id="l28">     28</a> 		for f in /proc/$p/fd/*; do [ &quot;$(readlink &quot;$f&quot; 2&gt;/dev/null)&quot; = &quot;$DISK&quot; ] &amp;&amp; return 0; done
+<a href="#l29" class="line" id="l29">     29</a> 	done
+<a href="#l30" class="line" id="l30">     30</a> 	return 1
+<a href="#l31" class="line" id="l31">     31</a> }
+<a href="#l32" class="line" id="l32">     32</a> if inuse; then die &quot;a vm is already running on $DISK, leave it with ctrl-a x first&quot;; fi
+<a href="#l33" class="line" id="l33">     33</a> [ -f &quot;$FW/OVMF_CODE.fd&quot; ] &amp;&amp; [ -f &quot;$FW/OVMF_VARS.fd&quot; ] || die &quot;no OVMF in $FW (set FW)&quot;
+<a href="#l34" class="line" id="l34">     34</a> case $mode in
+<a href="#l35" class="line" id="l35">     35</a> reset) rm -f &quot;$DISK&quot; &quot;$dir/vars.fd&quot;; echo &quot;disk removed&quot;; exit 0;;
+<a href="#l36" class="line" id="l36">     36</a> iso|disk|install) ;;
+<a href="#l37" class="line" id="l37">     37</a> *) echo &quot;usage: chamesle-vm [-g] iso|disk|install|reset&quot; &gt;&amp;2; exit 2;;
+<a href="#l38" class="line" id="l38">     38</a> esac
+<a href="#l39" class="line" id="l39">     39</a> [ &quot;$mode&quot; = install ] &amp;&amp; rm -f &quot;$DISK&quot; &quot;$dir/vars.fd&quot;
+<a href="#l40" class="line" id="l40">     40</a> [ -f &quot;$DISK&quot; ] || { qemu-img create -f raw &quot;$DISK&quot; &quot;$SIZE&quot; &gt;/dev/null || die &quot;cannot make $DISK&quot;; echo &quot;new empty disk: $DISK ($SIZE)&quot;; }
+<a href="#l41" class="line" id="l41">     41</a> [ -f &quot;$dir/vars.fd&quot; ] || cp &quot;$FW/OVMF_VARS.fd&quot; &quot;$dir/vars.fd&quot;
+<a href="#l42" class="line" id="l42">     42</a> 
+<a href="#l43" class="line" id="l43">     43</a> set -- -m &quot;$MEM&quot; -smp &quot;$CPUS&quot; -machine q35 \
+<a href="#l44" class="line" id="l44">     44</a> 	-drive if=pflash,format=raw,readonly=on,file=&quot;$FW/OVMF_CODE.fd&quot; \
+<a href="#l45" class="line" id="l45">     45</a> 	-drive if=pflash,format=raw,file=&quot;$dir/vars.fd&quot; \
+<a href="#l46" class="line" id="l46">     46</a> 	-drive file=&quot;$DISK&quot;,format=raw,if=none,id=d0 -device virtio-blk-pci,drive=d0,bootindex=0 \
+<a href="#l47" class="line" id="l47">     47</a> 	-nic user,model=virtio-net-pci -device virtio-rng-pci
+<a href="#l48" class="line" id="l48">     48</a> [ -w /dev/kvm ] &amp;&amp; set -- &quot;$@&quot; -accel kvm -cpu host
+<a href="#l49" class="line" id="l49">     49</a> if [ &quot;$mode&quot; = iso ] || [ &quot;$mode&quot; = install ]; then
+<a href="#l50" class="line" id="l50">     50</a> 	[ -f &quot;$ISO&quot; ] || die &quot;no ISO at $ISO (set ISO)&quot;
+<a href="#l51" class="line" id="l51">     51</a> 	set -- &quot;$@&quot; -drive file=&quot;$ISO&quot;,media=cdrom,readonly=on -boot order=d
+<a href="#l52" class="line" id="l52">     52</a> else
+<a href="#l53" class="line" id="l53">     53</a> 	[ -n &quot;$(head -c 512 &quot;$DISK&quot; | tr -d &#39;\000&#39;)&quot; ] || die &quot;the disk is empty, install onto it first (chamesle-vm iso)&quot;
+<a href="#l54" class="line" id="l54">     54</a> fi
+<a href="#l55" class="line" id="l55">     55</a> if [ &quot;$mode&quot; = install ]; then
+<a href="#l56" class="line" id="l56">     56</a> 	rm -f &quot;$dir&quot;/ser.*; mkfifo &quot;$dir/ser.in&quot; &quot;$dir/ser.out&quot;
+<a href="#l57" class="line" id="l57">     57</a> 	qemu-system-x86_64 &quot;$@&quot; -display none -serial pipe:&quot;$dir/ser&quot; -monitor none &amp;
+<a href="#l58" class="line" id="l58">     58</a> 	qpid=$!
+<a href="#l59" class="line" id="l59">     59</a> 	cat &quot;$dir/ser.out&quot; &gt; &quot;$dir/ser.log&quot; &amp;
+<a href="#l60" class="line" id="l60">     60</a> 	exec 3&gt; &quot;$dir/ser.in&quot;
+<a href="#l61" class="line" id="l61">     61</a> 	# run CMD in the vm and wait until it has finished, stop if it failed. the sentinel is computed, so the echoed command line never matches it
+<a href="#l62" class="line" id="l62">     62</a> 	run() {
+<a href="#l63" class="line" id="l63">     63</a> 		echo &quot;==&gt; $1&quot;
+<a href="#l64" class="line" id="l64">     64</a> 		printf &#39;%s; echo __R$((0+$?))_X\n&#39; &quot;$2&quot; &gt;&amp;3
+<a href="#l65" class="line" id="l65">     65</a> 		t=0
+<a href="#l66" class="line" id="l66">     66</a> 		while ! grep -q &#39;__R[0-9]*_X&#39; &quot;$dir/ser.log&quot;; do
+<a href="#l67" class="line" id="l67">     67</a> 			sleep 2; t=$((t + 2))
+<a href="#l68" class="line" id="l68">     68</a> 			[ $t -lt &quot;${3:-300}&quot; ] || { kill $qpid; die &quot;&#39;$1&#39; took too long, see $dir/ser.log&quot;; }
+<a href="#l69" class="line" id="l69">     69</a> 		done
+<a href="#l70" class="line" id="l70">     70</a> 		grep -q &#39;__R0_X&#39; &quot;$dir/ser.log&quot; || { tail -n 8 &quot;$dir/ser.log&quot; &gt;&amp;2; kill $qpid; die &quot;&#39;$1&#39; failed&quot;; }
+<a href="#l71" class="line" id="l71">     71</a> 		: &gt; &quot;$dir/ser.log&quot;
+<a href="#l72" class="line" id="l72">     72</a> 	}
+<a href="#l73" class="line" id="l73">     73</a> 	echo &quot;==&gt; booting the ISO (a minute or two without kvm)&quot;
+<a href="#l74" class="line" id="l74">     74</a> 	# any key stops the boot menu&#39;s countdown, so say nothing until the kernel is up
+<a href="#l75" class="line" id="l75">     75</a> 	n=0
+<a href="#l76" class="line" id="l76">     76</a> 	until grep -q &#39;Linux version&#39; &quot;$dir/ser.log&quot;; do
+<a href="#l77" class="line" id="l77">     77</a> 		sleep 2; n=$((n + 2))
+<a href="#l78" class="line" id="l78">     78</a> 		[ $n -lt 240 ] || { kill $qpid; die &quot;the kernel did not start, see $dir/ser.log&quot;; }
+<a href="#l79" class="line" id="l79">     79</a> 	done
+<a href="#l80" class="line" id="l80">     80</a> 	sleep 20
+<a href="#l81" class="line" id="l81">     81</a> 	n=0
+<a href="#l82" class="line" id="l82">     82</a> 	while ! grep -q &#39;__U42_X&#39; &quot;$dir/ser.log&quot;; do
+<a href="#l83" class="line" id="l83">     83</a> 		printf &#39;echo __U$((6*7))_X\n&#39; &gt;&amp;3; sleep 5; n=$((n + 5))
+<a href="#l84" class="line" id="l84">     84</a> 		[ $n -lt 300 ] || { kill $qpid; die &quot;the live system did not come up, see $dir/ser.log&quot;; }
+<a href="#l85" class="line" id="l85">     85</a> 	done
+<a href="#l86" class="line" id="l86">     86</a> 	: &gt; &quot;$dir/ser.log&quot;
+<a href="#l87" class="line" id="l87">     87</a> 	run &quot;partitioning&quot; &quot;printf &#39;label: gpt\nsize=512M, type=U\ntype=L\n&#39; | sfdisk /dev/vda &gt;/dev/null &amp;&amp; sleep 2&quot;
+<a href="#l88" class="line" id="l88">     88</a> 	run &quot;boot partition&quot; &quot;modprobe vfat; mkfs.fat -F32 /dev/vda1 &gt;/dev/null&quot;
+<a href="#l89" class="line" id="l89">     89</a> 	run &quot;zfs pool&quot; &quot;modprobe zfs &amp;&amp; zpool create -f -o ashift=12 -O compression=zstd -O acltype=posixacl -O xattr=sa -O mountpoint=none -R /mnt rpool /dev/vda2 &amp;&amp; zfs create -o mountpoint=/ -o canmount=noauto rpool/root &amp;&amp; zfs mount rpool/root &amp;&amp; zfs create -o mountpoint=/home rpool/home &amp;&amp; zfs create -o mountpoint=/var rpool/var &amp;&amp; zpool set bootfs=rpool/root rpool &amp;&amp; mkdir -p /mnt/boot &amp;&amp; mount -t vfat /dev/vda1 /mnt/boot&quot;
+<a href="#l90" class="line" id="l90">     90</a> 	if [ -n &quot;$STAGE&quot; ]; then
+<a href="#l91" class="line" id="l91">     91</a> 		run &quot;unpacking the stage&quot; &quot;curl -sf -o /mnt/stage.tar.xz $STAGE &amp;&amp; xz -t /mnt/stage.tar.xz &amp;&amp; xz -dc /mnt/stage.tar.xz | tar -C /mnt --exclude ./etc/fstab -xpf - &amp;&amp; rm /mnt/stage.tar.xz &amp;&amp; mkdir -p /mnt/proc /mnt/sys /mnt/dev /mnt/run /mnt/tmp /mnt/var/tmp /mnt/var/log /mnt/var/cache /mnt/home &amp;&amp; chmod 1777 /mnt/tmp /mnt/var/tmp &amp;&amp; cp /run/live/rootfs/etc/fstab /mnt/etc/fstab &amp;&amp; cp /run/live/medium/boot/initrd /mnt/boot/initrd &amp;&amp; cp /run/live/rootfs/boot/vmlinuz-* /mnt/boot/ &amp;&amp; cp /mnt/boot/vmlinuz-* /mnt/boot/vmlinuz&quot; 1800
+<a href="#l92" class="line" id="l92">     92</a> 	else
+<a href="#l93" class="line" id="l93">     93</a> 		run &quot;copying the system&quot; &quot;tar -C /run/live/rootfs -cf - . | tar -C /mnt -xpf - &amp;&amp; cp /run/live/medium/boot/initrd /mnt/boot/initrd &amp;&amp; cp /mnt/boot/vmlinuz-* /mnt/boot/vmlinuz&quot; 900
+<a href="#l94" class="line" id="l94">     94</a> 	fi
+<a href="#l95" class="line" id="l95">     95</a> 	run &quot;fstab, password, boot entry&quot; &quot;printf &#39;UUID=%s /boot vfat rw,noatime 0 2\n&#39; \$(blkid -s UUID -o value /dev/vda1) &gt;&gt; /mnt/etc/fstab &amp;&amp; sed -i &#39;s/^root:x:/root:/&#39; /mnt/etc/passwd &amp;&amp; mkdir -p /mnt/boot/EFI/BOOT &amp;&amp; cp /mnt/usr/share/limine/BOOTX64.EFI /mnt/boot/EFI/BOOT/ &amp;&amp; printf &#39;timeout: 3\nserial: yes\n\n/Chamesle\n    protocol: linux\n    path: boot():/vmlinuz\n    module_path: boot():/initrd\n    cmdline: root=ZFS=rpool/root rw console=tty0 console=ttyS0,115200\n&#39; &gt; /mnt/boot/limine.conf&quot;
+<a href="#l96" class="line" id="l96">     96</a> 	run &quot;unmounting&quot; &quot;umount -R /mnt &amp;&amp; zpool export rpool&quot;
+<a href="#l97" class="line" id="l97">     97</a> 	echo &quot;==&gt; shutting down&quot;
+<a href="#l98" class="line" id="l98">     98</a> 	printf &#39;poweroff\n&#39; &gt;&amp;3
+<a href="#l99" class="line" id="l99">     99</a> 	wait $qpid
+<a href="#l100" class="line" id="l100">    100</a> 	rm -f &quot;$dir&quot;/ser.in &quot;$dir&quot;/ser.out
+<a href="#l101" class="line" id="l101">    101</a> 	echo &quot;installed. start it with: chamesle-vm disk   (root has no password)&quot;
+<a href="#l102" class="line" id="l102">    102</a> 	exit 0
+<a href="#l103" class="line" id="l103">    103</a> fi
+<a href="#l104" class="line" id="l104">    104</a> if [ -n &quot;$gui&quot; ]; then
+<a href="#l105" class="line" id="l105">    105</a> 	exec qemu-system-x86_64 &quot;$@&quot; -device qemu-xhci -device usb-tablet -monitor unix:&quot;$dir/mon&quot;,server,nowait
+<a href="#l106" class="line" id="l106">    106</a> fi
+<a href="#l107" class="line" id="l107">    107</a> exec qemu-system-x86_64 &quot;$@&quot; -nographic
+</pre>
+</div>
+</body>
+</html>

@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>cmp and diff: unified, context and normal output, -r -N -q -s -i -w -b, matched against GNU - rifle - coreutils in one C file, 86 tools, no GNU
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="rifle.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="rifle.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>rifle</h1><span class="desc">coreutils in one C file, 86 tools, no GNU
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/rifle">https://github.com/tortr-rs/rifle</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<pre><b>commit</b> <a href="../commit/c586c75de892d57c7f6e44cecc00540e21acebeb.html">c586c75de892d57c7f6e44cecc00540e21acebeb</a>
+<b>parent</b> <a href="../commit/c250de6219bd67e8336f1e6bd7ba2a870d9cecf6.html">c250de6219bd67e8336f1e6bd7ba2a870d9cecf6</a>
+<b>Author:</b> torter &lt;<a href="mailto:koubbamohamedrayan@gmail.com">koubbamohamedrayan@gmail.com</a>&gt;
+<b>Date:</b>   Mon, 16 Nov 2026 21:43:26 +0000
+
+cmp and diff: unified, context and normal output, -r -N -q -s -i -w -b, matched against GNU
+
+<b>Diffstat:</b>
+<table><tr><td class="M">M</td><td><a href="#h0">rifle.c</a></td><td> | </td><td class="num">455</td><td><span class="i">+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++</span><span class="d"></span></td></tr>
+<tr><td class="M">M</td><td><a href="#h1">tests/cases</a></td><td> | </td><td class="num">7</td><td><span class="i">+++++++</span><span class="d"></span></td></tr>
+</table></pre><pre>2 files changed, 462 insertions(+), 0 deletions(-)
+<hr/><b>diff --git a/<a id="h0" href="../file/rifle.c.html">rifle.c</a> b/<a href="../file/rifle.c.html">rifle.c</a></b>
+<a href="#h0-0" id="h0-0" class="h">@@ -11734,6 +11734,459 @@ static int t_fmt(int argc, char **argv)
+</a>     return finish_stdout() ? 1 : bad;
+ }
+ 
+<a href="#h0-0-3" id="h0-0-3" class="i">+/* ---- cmp and diff ---- */
+</a><a href="#h0-0-4" id="h0-0-4" class="i">+
+</a><a href="#h0-0-5" id="h0-0-5" class="i">+static void cmp_ch(unsigned char c, char *o)
+</a><a href="#h0-0-6" id="h0-0-6" class="i">+{
+</a><a href="#h0-0-7" id="h0-0-7" class="i">+    int i = 0;
+</a><a href="#h0-0-8" id="h0-0-8" class="i">+    if (c &gt;= 128) { o[i++] = &#39;M&#39;; o[i++] = &#39;-&#39;; c -= 128; }
+</a><a href="#h0-0-9" id="h0-0-9" class="i">+    if (c &lt; 32) { o[i++] = &#39;^&#39;; o[i++] = c + 64; } else if (c == 127) { o[i++] = &#39;^&#39;; o[i++] = &#39;?&#39;; } else o[i++] = c;
+</a><a href="#h0-0-10" id="h0-0-10" class="i">+    o[i] = 0;
+</a><a href="#h0-0-11" id="h0-0-11" class="i">+}
+</a><a href="#h0-0-12" id="h0-0-12" class="i">+
+</a><a href="#h0-0-13" id="h0-0-13" class="i">+static int t_cmp(int argc, char **argv)
+</a><a href="#h0-0-14" id="h0-0-14" class="i">+{
+</a><a href="#h0-0-15" id="h0-0-15" class="i">+    static const struct opt lo[] = { { &quot;print-bytes&quot;, 0, &#39;b&#39; }, { &quot;ignore-initial&quot;, 1, &#39;i&#39; }, { &quot;verbose&quot;, 0, &#39;l&#39; }, { &quot;bytes&quot;, 1, &#39;n&#39; }, { &quot;quiet&quot;, 0, &#39;s&#39; }, { &quot;silent&quot;, 0, &#39;s&#39; }, { NULL, 0, 0 } };
+</a><a href="#h0-0-16" id="h0-0-16" class="i">+    int c, pb = 0, verbose = 0, quiet = 0, fa, fb, differ = 0, width = 1;
+</a><a href="#h0-0-17" id="h0-0-17" class="i">+    unsigned long skip1 = 0, skip2 = 0, limit = ~0UL, v, line = 1, t;
+</a><a href="#h0-0-18" id="h0-0-18" class="i">+    char *ba, *bb, c1[8], c2[8];
+</a><a href="#h0-0-19" id="h0-0-19" class="i">+    size_t la, lb, i, n;
+</a><a href="#h0-0-20" id="h0-0-20" class="i">+    usage_status = 2;
+</a><a href="#h0-0-21" id="h0-0-21" class="i">+    opts_reset();
+</a><a href="#h0-0-22" id="h0-0-22" class="i">+    while ((c = getopts(argc, argv, &quot;bi:ln:s&quot;, lo))) {
+</a><a href="#h0-0-23" id="h0-0-23" class="i">+        switch (c) {
+</a><a href="#h0-0-24" id="h0-0-24" class="i">+        case &#39;b&#39;: pb = 1; break; case &#39;l&#39;: verbose = 1; break; case &#39;s&#39;: quiet = 1; break;
+</a><a href="#h0-0-25" id="h0-0-25" class="i">+        case &#39;i&#39;: { char *e; skip1 = strtoul(optarg, &amp;e, 10); skip2 = skip1; if (*e == &#39;:&#39;) skip2 = strtoul(e + 1, &amp;e, 10); if (*e) die(2, &quot;invalid --ignore-initial value &#39;%s&#39;&quot;, optarg); break; }
+</a><a href="#h0-0-26" id="h0-0-26" class="i">+        case &#39;n&#39;: if (!parse_ulong(optarg, &amp;v)) die(2, &quot;invalid --bytes value &#39;%s&#39;&quot;, optarg); limit = v; break;
+</a><a href="#h0-0-27" id="h0-0-27" class="i">+        default: break;
+</a><a href="#h0-0-28" id="h0-0-28" class="i">+        }
+</a><a href="#h0-0-29" id="h0-0-29" class="i">+    }
+</a><a href="#h0-0-30" id="h0-0-30" class="i">+    if (nops &lt; 2) { if (!nops) missing_operand(); say(&quot;missing operand after &#39;%s&#39;&quot;, ops[0]); usage_error(); }
+</a><a href="#h0-0-31" id="h0-0-31" class="i">+    if (nops &gt; 2) extra_operand(ops[2]);
+</a><a href="#h0-0-32" id="h0-0-32" class="i">+    if (!strcmp(ops[0], &quot;-&quot;) &amp;&amp; !strcmp(ops[1], &quot;-&quot;)) return 0;
+</a><a href="#h0-0-33" id="h0-0-33" class="i">+    fa = open_input(ops[0]);
+</a><a href="#h0-0-34" id="h0-0-34" class="i">+    if (fa &lt; 0) { if (!quiet) perr(&quot;%s&quot;, ops[0]); return 2; }
+</a><a href="#h0-0-35" id="h0-0-35" class="i">+    fb = open_input(ops[1]);
+</a><a href="#h0-0-36" id="h0-0-36" class="i">+    if (fb &lt; 0) { if (!quiet) perr(&quot;%s&quot;, ops[1]); return 2; }
+</a><a href="#h0-0-37" id="h0-0-37" class="i">+    if (read_all(fa, &amp;ba, &amp;la) &lt; 0 || read_all(fb, &amp;bb, &amp;lb) &lt; 0) { if (!quiet) perr(&quot;read error&quot;); return 2; }
+</a><a href="#h0-0-38" id="h0-0-38" class="i">+    if (skip1 &gt; la) skip1 = la;
+</a><a href="#h0-0-39" id="h0-0-39" class="i">+    if (skip2 &gt; lb) skip2 = lb;
+</a><a href="#h0-0-40" id="h0-0-40" class="i">+    ba += skip1; la -= skip1; bb += skip2; lb -= skip2;
+</a><a href="#h0-0-41" id="h0-0-41" class="i">+    n = la &lt; lb ? la : lb;
+</a><a href="#h0-0-42" id="h0-0-42" class="i">+    if (n &gt; limit) n = limit;
+</a><a href="#h0-0-43" id="h0-0-43" class="i">+    for (t = n; t &gt;= 10; t /= 10) width++;
+</a><a href="#h0-0-44" id="h0-0-44" class="i">+    for (i = 0; i &lt; n; i++) {
+</a><a href="#h0-0-45" id="h0-0-45" class="i">+        if (ba[i] != bb[i]) {
+</a><a href="#h0-0-46" id="h0-0-46" class="i">+            if (!verbose) {
+</a><a href="#h0-0-47" id="h0-0-47" class="i">+                if (!quiet) {
+</a><a href="#h0-0-48" id="h0-0-48" class="i">+                    printf(&quot;%s %s differ: %s %lu, line %lu&quot;, ops[0], ops[1], pb ? &quot;byte&quot; : &quot;char&quot;, (unsigned long)i + 1, line);
+</a><a href="#h0-0-49" id="h0-0-49" class="i">+                    if (pb) { cmp_ch(ba[i], c1); cmp_ch(bb[i], c2); printf(&quot; is %3o %s %3o %s&quot;, (unsigned char)ba[i], c1, (unsigned char)bb[i], c2); }
+</a><a href="#h0-0-50" id="h0-0-50" class="i">+                    putchar(&#39;\n&#39;);
+</a><a href="#h0-0-51" id="h0-0-51" class="i">+                }
+</a><a href="#h0-0-52" id="h0-0-52" class="i">+                return finish_stdout() ? 2 : 1;
+</a><a href="#h0-0-53" id="h0-0-53" class="i">+            }
+</a><a href="#h0-0-54" id="h0-0-54" class="i">+            differ = 1;
+</a><a href="#h0-0-55" id="h0-0-55" class="i">+            if (pb) { cmp_ch(ba[i], c1); cmp_ch(bb[i], c2); printf(&quot;%*lu %3o %-4s %3o %s&quot;, width, (unsigned long)i + 1, (unsigned char)ba[i], c1, (unsigned char)bb[i], c2); }
+</a><a href="#h0-0-56" id="h0-0-56" class="i">+            else printf(&quot;%*lu %3o %3o&quot;, width, (unsigned long)i + 1, (unsigned char)ba[i], (unsigned char)bb[i]);
+</a><a href="#h0-0-57" id="h0-0-57" class="i">+            putchar(&#39;\n&#39;);
+</a><a href="#h0-0-58" id="h0-0-58" class="i">+        }
+</a><a href="#h0-0-59" id="h0-0-59" class="i">+        if (ba[i] == &#39;\n&#39;) line++;
+</a><a href="#h0-0-60" id="h0-0-60" class="i">+    }
+</a><a href="#h0-0-61" id="h0-0-61" class="i">+    if (n == limit &amp;&amp; limit != ~0UL) return finish_stdout() ? 2 : differ;
+</a><a href="#h0-0-62" id="h0-0-62" class="i">+    if (la != lb) {
+</a><a href="#h0-0-63" id="h0-0-63" class="i">+        const char *sh = la &lt; lb ? ops[0] : ops[1];
+</a><a href="#h0-0-64" id="h0-0-64" class="i">+        if (!quiet) {
+</a><a href="#h0-0-65" id="h0-0-65" class="i">+            if (!n) fprintf(stderr, &quot;cmp: EOF on &#39;%s&#39; which is empty\n&quot;, sh);
+</a><a href="#h0-0-66" id="h0-0-66" class="i">+            else if (verbose) fprintf(stderr, &quot;cmp: EOF on &#39;%s&#39; after byte %lu\n&quot;, sh, (unsigned long)n);
+</a><a href="#h0-0-67" id="h0-0-67" class="i">+            else fprintf(stderr, &quot;cmp: EOF on &#39;%s&#39; after byte %lu, line %lu\n&quot;, sh, (unsigned long)n, line - 1);
+</a><a href="#h0-0-68" id="h0-0-68" class="i">+        }
+</a><a href="#h0-0-69" id="h0-0-69" class="i">+        finish_stdout();
+</a><a href="#h0-0-70" id="h0-0-70" class="i">+        return 1;
+</a><a href="#h0-0-71" id="h0-0-71" class="i">+    }
+</a><a href="#h0-0-72" id="h0-0-72" class="i">+    return finish_stdout() ? 2 : differ;
+</a><a href="#h0-0-73" id="h0-0-73" class="i">+}
+</a><a href="#h0-0-74" id="h0-0-74" class="i">+
+</a><a href="#h0-0-75" id="h0-0-75" class="i">+struct dline { const char *s; size_t len; int nonl; };
+</a><a href="#h0-0-76" id="h0-0-76" class="i">+struct dfile { struct dline *l; long n; char *buf; int binary; };
+</a><a href="#h0-0-77" id="h0-0-77" class="i">+struct dchg { long as, an, bs, bn; };
+</a><a href="#h0-0-78" id="h0-0-78" class="i">+
+</a><a href="#h0-0-79" id="h0-0-79" class="i">+static int df_fold, df_ws, df_blank, df_ctx = 3, df_mode, df_brief, df_same, df_rec, df_newf, df_text;
+</a><a href="#h0-0-80" id="h0-0-80" class="i">+static const char *df_lab[2];
+</a><a href="#h0-0-81" id="h0-0-81" class="i">+static const char *df_cmdline, *df_hdr_a, *df_hdr_b;
+</a><a href="#h0-0-82" id="h0-0-82" class="i">+static char **df_excl;
+</a><a href="#h0-0-83" id="h0-0-83" class="i">+static int df_nexcl;
+</a><a href="#h0-0-84" id="h0-0-84" class="i">+
+</a><a href="#h0-0-85" id="h0-0-85" class="i">+static int df_read(const char *path, struct dfile *f)
+</a><a href="#h0-0-86" id="h0-0-86" class="i">+{
+</a><a href="#h0-0-87" id="h0-0-87" class="i">+    int fd;
+</a><a href="#h0-0-88" id="h0-0-88" class="i">+    size_t len, i, st = 0;
+</a><a href="#h0-0-89" id="h0-0-89" class="i">+    long cap = 0;
+</a><a href="#h0-0-90" id="h0-0-90" class="i">+    f-&gt;l = NULL; f-&gt;n = 0; f-&gt;binary = 0;
+</a><a href="#h0-0-91" id="h0-0-91" class="i">+    fd = open_input(path);
+</a><a href="#h0-0-92" id="h0-0-92" class="i">+    if (fd &lt; 0) return -1;
+</a><a href="#h0-0-93" id="h0-0-93" class="i">+    if (read_all(fd, &amp;f-&gt;buf, &amp;len) &lt; 0) { if (fd) close(fd); return -1; }
+</a><a href="#h0-0-94" id="h0-0-94" class="i">+    if (fd) close(fd);
+</a><a href="#h0-0-95" id="h0-0-95" class="i">+    for (i = 0; i &lt; len &amp;&amp; i &lt; 8192; i++) if (!f-&gt;buf[i]) { f-&gt;binary = 1; break; }
+</a><a href="#h0-0-96" id="h0-0-96" class="i">+    for (i = 0; i &lt; len; i++) {
+</a><a href="#h0-0-97" id="h0-0-97" class="i">+        if (f-&gt;buf[i] == &#39;\n&#39;) {
+</a><a href="#h0-0-98" id="h0-0-98" class="i">+            if (f-&gt;n == cap) { cap = cap ? cap * 2 : 128; f-&gt;l = xrealloc(f-&gt;l, cap * sizeof *f-&gt;l); }
+</a><a href="#h0-0-99" id="h0-0-99" class="i">+            f-&gt;l[f-&gt;n].s = f-&gt;buf + st; f-&gt;l[f-&gt;n].len = i - st; f-&gt;l[f-&gt;n].nonl = 0; f-&gt;n++;
+</a><a href="#h0-0-100" id="h0-0-100" class="i">+            st = i + 1;
+</a><a href="#h0-0-101" id="h0-0-101" class="i">+        }
+</a><a href="#h0-0-102" id="h0-0-102" class="i">+    }
+</a><a href="#h0-0-103" id="h0-0-103" class="i">+    if (st &lt; len) {
+</a><a href="#h0-0-104" id="h0-0-104" class="i">+        if (f-&gt;n == cap) { cap = cap ? cap * 2 : 128; f-&gt;l = xrealloc(f-&gt;l, cap * sizeof *f-&gt;l); }
+</a><a href="#h0-0-105" id="h0-0-105" class="i">+        f-&gt;l[f-&gt;n].s = f-&gt;buf + st; f-&gt;l[f-&gt;n].len = len - st; f-&gt;l[f-&gt;n].nonl = 1; f-&gt;n++;
+</a><a href="#h0-0-106" id="h0-0-106" class="i">+    }
+</a><a href="#h0-0-107" id="h0-0-107" class="i">+    return 0;
+</a><a href="#h0-0-108" id="h0-0-108" class="i">+}
+</a><a href="#h0-0-109" id="h0-0-109" class="i">+
+</a><a href="#h0-0-110" id="h0-0-110" class="i">+static char *df_key(const struct dline *l)
+</a><a href="#h0-0-111" id="h0-0-111" class="i">+{
+</a><a href="#h0-0-112" id="h0-0-112" class="i">+    char *k = xmalloc(l-&gt;len + 2);
+</a><a href="#h0-0-113" id="h0-0-113" class="i">+    size_t i, o = 0;
+</a><a href="#h0-0-114" id="h0-0-114" class="i">+    int sp = 0;
+</a><a href="#h0-0-115" id="h0-0-115" class="i">+    for (i = 0; i &lt; l-&gt;len; i++) {
+</a><a href="#h0-0-116" id="h0-0-116" class="i">+        unsigned char c = l-&gt;s[i];
+</a><a href="#h0-0-117" id="h0-0-117" class="i">+        if (df_ws &amp;&amp; (c == &#39; &#39; || c == &#39;\t&#39; || c == &#39;\r&#39; || c == &#39;\v&#39; || c == &#39;\f&#39;)) continue;
+</a><a href="#h0-0-118" id="h0-0-118" class="i">+        if (df_blank &amp;&amp; (c == &#39; &#39; || c == &#39;\t&#39;)) { if (!sp) k[o++] = &#39; &#39;; sp = 1; continue; }
+</a><a href="#h0-0-119" id="h0-0-119" class="i">+        sp = 0;
+</a><a href="#h0-0-120" id="h0-0-120" class="i">+        k[o++] = df_fold ? tolower(c) : c;
+</a><a href="#h0-0-121" id="h0-0-121" class="i">+    }
+</a><a href="#h0-0-122" id="h0-0-122" class="i">+    if (df_blank &amp;&amp; o &amp;&amp; k[o - 1] == &#39; &#39;) o--;
+</a><a href="#h0-0-123" id="h0-0-123" class="i">+    k[o++] = l-&gt;nonl &amp;&amp; !df_ws &amp;&amp; !df_blank ? 1 : 2;
+</a><a href="#h0-0-124" id="h0-0-124" class="i">+    k[o] = 0;
+</a><a href="#h0-0-125" id="h0-0-125" class="i">+    return k;
+</a><a href="#h0-0-126" id="h0-0-126" class="i">+}
+</a><a href="#h0-0-127" id="h0-0-127" class="i">+
+</a><a href="#h0-0-128" id="h0-0-128" class="i">+struct dkey { char *k; long idx; };
+</a><a href="#h0-0-129" id="h0-0-129" class="i">+static int df_kcmp(const void *a, const void *b) { return strcmp(((const struct dkey *)a)-&gt;k, ((const struct dkey *)b)-&gt;k); }
+</a><a href="#h0-0-130" id="h0-0-130" class="i">+
+</a><a href="#h0-0-131" id="h0-0-131" class="i">+/* ids[i] equal for equal lines; returns edit flags */
+</a><a href="#h0-0-132" id="h0-0-132" class="i">+static void df_edit(struct dfile *a, struct dfile *b, char **da, char **ib)
+</a><a href="#h0-0-133" id="h0-0-133" class="i">+{
+</a><a href="#h0-0-134" id="h0-0-134" class="i">+    long n = a-&gt;n, m = b-&gt;n, i, id = 0, s, e, N, M, D = 0, d, k, x, y, off;
+</a><a href="#h0-0-135" id="h0-0-135" class="i">+    int *ia = xmalloc((n + 1) * sizeof(int)), *ibb = xmalloc((m + 1) * sizeof(int)), **trace, *V;
+</a><a href="#h0-0-136" id="h0-0-136" class="i">+    struct dkey *ks = xmalloc((n + m + 1) * sizeof *ks);
+</a><a href="#h0-0-137" id="h0-0-137" class="i">+    char *dd = xmalloc(n + 1), *ii = xmalloc(m + 1);
+</a><a href="#h0-0-138" id="h0-0-138" class="i">+    memset(dd, 0, n + 1); memset(ii, 0, m + 1);
+</a><a href="#h0-0-139" id="h0-0-139" class="i">+    for (i = 0; i &lt; n; i++) { ks[i].k = df_key(&amp;a-&gt;l[i]); ks[i].idx = i; }
+</a><a href="#h0-0-140" id="h0-0-140" class="i">+    for (i = 0; i &lt; m; i++) { ks[n + i].k = df_key(&amp;b-&gt;l[i]); ks[n + i].idx = n + i; }
+</a><a href="#h0-0-141" id="h0-0-141" class="i">+    qsort(ks, n + m, sizeof *ks, df_kcmp);
+</a><a href="#h0-0-142" id="h0-0-142" class="i">+    for (i = 0; i &lt; n + m; i++) {
+</a><a href="#h0-0-143" id="h0-0-143" class="i">+        if (i &amp;&amp; strcmp(ks[i].k, ks[i - 1].k)) id++;
+</a><a href="#h0-0-144" id="h0-0-144" class="i">+        if (ks[i].idx &lt; n) ia[ks[i].idx] = id; else ibb[ks[i].idx - n] = id;
+</a><a href="#h0-0-145" id="h0-0-145" class="i">+    }
+</a><a href="#h0-0-146" id="h0-0-146" class="i">+    for (s = 0; s &lt; n &amp;&amp; s &lt; m &amp;&amp; ia[s] == ibb[s]; s++) ;
+</a><a href="#h0-0-147" id="h0-0-147" class="i">+    for (e = 0; e &lt; n - s &amp;&amp; e &lt; m - s &amp;&amp; ia[n - 1 - e] == ibb[m - 1 - e]; e++) ;
+</a><a href="#h0-0-148" id="h0-0-148" class="i">+    N = n - s - e; M = m - s - e;
+</a><a href="#h0-0-149" id="h0-0-149" class="i">+    if (N || M) {
+</a><a href="#h0-0-150" id="h0-0-150" class="i">+        int *A = ia + s, *B = ibb + s;
+</a><a href="#h0-0-151" id="h0-0-151" class="i">+        long max = N + M, found = 0;
+</a><a href="#h0-0-152" id="h0-0-152" class="i">+        off = max;
+</a><a href="#h0-0-153" id="h0-0-153" class="i">+        V = xmalloc((2 * max + 2) * sizeof(int));
+</a><a href="#h0-0-154" id="h0-0-154" class="i">+        trace = xmalloc((max + 2) * sizeof *trace);
+</a><a href="#h0-0-155" id="h0-0-155" class="i">+        V[off + 1] = 0;
+</a><a href="#h0-0-156" id="h0-0-156" class="i">+        for (d = 0; d &lt;= max &amp;&amp; !found; d++) {
+</a><a href="#h0-0-157" id="h0-0-157" class="i">+            trace[d] = xmalloc((2 * d + 3) * sizeof(int));
+</a><a href="#h0-0-158" id="h0-0-158" class="i">+            for (k = -d; k &lt;= d; k += 2) {
+</a><a href="#h0-0-159" id="h0-0-159" class="i">+                if (k == -d || (k != d &amp;&amp; V[off + k - 1] &lt; V[off + k + 1])) x = V[off + k + 1]; else x = V[off + k - 1] + 1;
+</a><a href="#h0-0-160" id="h0-0-160" class="i">+                y = x - k;
+</a><a href="#h0-0-161" id="h0-0-161" class="i">+                while (x &lt; N &amp;&amp; y &lt; M &amp;&amp; A[x] == B[y]) { x++; y++; }
+</a><a href="#h0-0-162" id="h0-0-162" class="i">+                V[off + k] = x;
+</a><a href="#h0-0-163" id="h0-0-163" class="i">+                if (x &gt;= N &amp;&amp; y &gt;= M) { found = 1; D = d; break; }
+</a><a href="#h0-0-164" id="h0-0-164" class="i">+            }
+</a><a href="#h0-0-165" id="h0-0-165" class="i">+            for (k = -d; k &lt;= d; k++) trace[d][k + d] = V[off + k];
+</a><a href="#h0-0-166" id="h0-0-166" class="i">+        }
+</a><a href="#h0-0-167" id="h0-0-167" class="i">+        x = N; y = M;
+</a><a href="#h0-0-168" id="h0-0-168" class="i">+        for (d = D; d &gt; 0; d--) {
+</a><a href="#h0-0-169" id="h0-0-169" class="i">+            int *pv = trace[d - 1];
+</a><a href="#h0-0-170" id="h0-0-170" class="i">+            long pk, px, py;
+</a><a href="#h0-0-171" id="h0-0-171" class="i">+            k = x - y;
+</a><a href="#h0-0-172" id="h0-0-172" class="i">+            if (k == -d || (k != d &amp;&amp; pv[k - 1 + d - 1] &lt; pv[k + 1 + d - 1])) pk = k + 1; else pk = k - 1;
+</a><a href="#h0-0-173" id="h0-0-173" class="i">+            px = pv[pk + d - 1]; py = px - pk;
+</a><a href="#h0-0-174" id="h0-0-174" class="i">+            if (pk == k + 1) ii[s + py] = 1; else dd[s + px] = 1;
+</a><a href="#h0-0-175" id="h0-0-175" class="i">+            x = px; y = py;
+</a><a href="#h0-0-176" id="h0-0-176" class="i">+        }
+</a><a href="#h0-0-177" id="h0-0-177" class="i">+    }
+</a><a href="#h0-0-178" id="h0-0-178" class="i">+    *da = dd; *ib = ii;
+</a><a href="#h0-0-179" id="h0-0-179" class="i">+}
+</a><a href="#h0-0-180" id="h0-0-180" class="i">+
+</a><a href="#h0-0-181" id="h0-0-181" class="i">+static void df_print(struct dfile *f, long i, const char *pre)
+</a><a href="#h0-0-182" id="h0-0-182" class="i">+{
+</a><a href="#h0-0-183" id="h0-0-183" class="i">+    fputs(pre, stdout);
+</a><a href="#h0-0-184" id="h0-0-184" class="i">+    fwrite(f-&gt;l[i].s, 1, f-&gt;l[i].len, stdout);
+</a><a href="#h0-0-185" id="h0-0-185" class="i">+    putchar(&#39;\n&#39;);
+</a><a href="#h0-0-186" id="h0-0-186" class="i">+    if (f-&gt;l[i].nonl) puts(&quot;\\ No newline at end of file&quot;);
+</a><a href="#h0-0-187" id="h0-0-187" class="i">+}
+</a><a href="#h0-0-188" id="h0-0-188" class="i">+
+</a><a href="#h0-0-189" id="h0-0-189" class="i">+static void df_stamp(const char *path, const char *lab, const char *pre)
+</a><a href="#h0-0-190" id="h0-0-190" class="i">+{
+</a><a href="#h0-0-191" id="h0-0-191" class="i">+    struct stat st;
+</a><a href="#h0-0-192" id="h0-0-192" class="i">+    char tb[64], tz[16];
+</a><a href="#h0-0-193" id="h0-0-193" class="i">+    time_t t;
+</a><a href="#h0-0-194" id="h0-0-194" class="i">+    struct tm *tm;
+</a><a href="#h0-0-195" id="h0-0-195" class="i">+    if (lab) { printf(&quot;%s %s\n&quot;, pre, lab); return; }
+</a><a href="#h0-0-196" id="h0-0-196" class="i">+    if (pre[0] == &#39;*&#39; || pre[0] == &#39;-&#39; &amp;&amp; pre[1] == &#39;C&#39;) {
+</a><a href="#h0-0-197" id="h0-0-197" class="i">+        if (stat(path, &amp;st) &lt; 0) { printf(&quot;%s %s\n&quot;, pre, path); return; }
+</a><a href="#h0-0-198" id="h0-0-198" class="i">+        t = st.st_mtime; tm = localtime(&amp;t);
+</a><a href="#h0-0-199" id="h0-0-199" class="i">+        strftime(tb, sizeof tb, &quot;%a %b %e %H:%M:%S %Y&quot;, tm);
+</a><a href="#h0-0-200" id="h0-0-200" class="i">+        printf(&quot;%s %s\t%s\n&quot;, pre[0] == &#39;*&#39; ? &quot;***&quot; : &quot;---&quot;, path, tb);
+</a><a href="#h0-0-201" id="h0-0-201" class="i">+        return;
+</a><a href="#h0-0-202" id="h0-0-202" class="i">+    }
+</a><a href="#h0-0-203" id="h0-0-203" class="i">+    if (stat(path, &amp;st) &lt; 0) { printf(&quot;%s %s\n&quot;, pre, path); return; }
+</a><a href="#h0-0-204" id="h0-0-204" class="i">+    t = st.st_mtime; tm = localtime(&amp;t);
+</a><a href="#h0-0-205" id="h0-0-205" class="i">+    strftime(tb, sizeof tb, &quot;%Y-%m-%d %H:%M:%S&quot;, tm);
+</a><a href="#h0-0-206" id="h0-0-206" class="i">+    strftime(tz, sizeof tz, &quot;%z&quot;, tm);
+</a><a href="#h0-0-207" id="h0-0-207" class="i">+    if (!strcmp(tz, &quot;+0000&quot;)) tz[0] = &#39;-&#39;;
+</a><a href="#h0-0-208" id="h0-0-208" class="i">+    printf(&quot;%s %s\t%s.%09lu %s\n&quot;, pre, path, tb, (unsigned long)st.st_mtime_nsec, tz);
+</a><a href="#h0-0-209" id="h0-0-209" class="i">+}
+</a><a href="#h0-0-210" id="h0-0-210" class="i">+
+</a><a href="#h0-0-211" id="h0-0-211" class="i">+static void df_range(long first, long len, char *out)
+</a><a href="#h0-0-212" id="h0-0-212" class="i">+{
+</a><a href="#h0-0-213" id="h0-0-213" class="i">+    if (len == 1) sprintf(out, &quot;%ld&quot;, first + 1);
+</a><a href="#h0-0-214" id="h0-0-214" class="i">+    else if (len == 0) sprintf(out, &quot;%ld,0&quot;, first);
+</a><a href="#h0-0-215" id="h0-0-215" class="i">+    else sprintf(out, &quot;%ld,%ld&quot;, first + 1, first + len);
+</a><a href="#h0-0-216" id="h0-0-216" class="i">+}
+</a><a href="#h0-0-217" id="h0-0-217" class="i">+
+</a><a href="#h0-0-218" id="h0-0-218" class="i">+static int df_files(const char *pa, const char *pb, const char *la, const char *lb)
+</a><a href="#h0-0-219" id="h0-0-219" class="i">+{
+</a><a href="#h0-0-220" id="h0-0-220" class="i">+    struct dfile a, b;
+</a><a href="#h0-0-221" id="h0-0-221" class="i">+    char *da, *ib;
+</a><a href="#h0-0-222" id="h0-0-222" class="i">+    struct dchg *ch = NULL;
+</a><a href="#h0-0-223" id="h0-0-223" class="i">+    long nch = 0, cap = 0, i, j, g;
+</a><a href="#h0-0-224" id="h0-0-224" class="i">+    int ra = 0, rb = 0;
+</a><a href="#h0-0-225" id="h0-0-225" class="i">+    if (pa) ra = df_read(pa, &amp;a); else { a.l = NULL; a.n = 0; a.binary = 0; }
+</a><a href="#h0-0-226" id="h0-0-226" class="i">+    if (pb) rb = df_read(pb, &amp;b); else { b.l = NULL; b.n = 0; b.binary = 0; }
+</a><a href="#h0-0-227" id="h0-0-227" class="i">+    if (ra &lt; 0) { perr(&quot;%s&quot;, pa); return 2; }
+</a><a href="#h0-0-228" id="h0-0-228" class="i">+    if (rb &lt; 0) { perr(&quot;%s&quot;, pb); return 2; }
+</a><a href="#h0-0-229" id="h0-0-229" class="i">+    if ((a.binary || b.binary) &amp;&amp; !df_text) {
+</a><a href="#h0-0-230" id="h0-0-230" class="i">+        if (a.n == b.n &amp;&amp; a.n &gt;= 0) {
+</a><a href="#h0-0-231" id="h0-0-231" class="i">+            long k; int same = 1;
+</a><a href="#h0-0-232" id="h0-0-232" class="i">+            if (a.n == b.n) { for (k = 0; k &lt; a.n &amp;&amp; same; k++) same = a.l[k].len == b.l[k].len &amp;&amp; !memcmp(a.l[k].s, b.l[k].s, a.l[k].len) &amp;&amp; a.l[k].nonl == b.l[k].nonl; }
+</a><a href="#h0-0-233" id="h0-0-233" class="i">+            else same = 0;
+</a><a href="#h0-0-234" id="h0-0-234" class="i">+            if (same) { if (df_same) printf(&quot;Files %s and %s are identical\n&quot;, la, lb); return 0; }
+</a><a href="#h0-0-235" id="h0-0-235" class="i">+        }
+</a><a href="#h0-0-236" id="h0-0-236" class="i">+        if (df_hdr_a &amp;&amp; !df_brief) { printf(&quot;diff%s %s %s\n&quot;, df_cmdline, df_hdr_a, df_hdr_b); df_hdr_a = NULL; }
+</a><a href="#h0-0-237" id="h0-0-237" class="i">+        printf(df_brief ? &quot;Files %s and %s differ\n&quot; : &quot;Binary files %s and %s differ\n&quot;, la, lb);
+</a><a href="#h0-0-238" id="h0-0-238" class="i">+        return 1;
+</a><a href="#h0-0-239" id="h0-0-239" class="i">+    }
+</a><a href="#h0-0-240" id="h0-0-240" class="i">+    df_edit(&amp;a, &amp;b, &amp;da, &amp;ib);
+</a><a href="#h0-0-241" id="h0-0-241" class="i">+    if (df_hdr_a) { int any = 0; for (i = 0; i &lt; a.n; i++) if (da[i]) any = 1; for (i = 0; i &lt; b.n; i++) if (ib[i]) any = 1; if (any &amp;&amp; !df_brief) { printf(&quot;diff%s %s %s\n&quot;, df_cmdline, df_hdr_a, df_hdr_b); df_hdr_a = NULL; } }
+</a><a href="#h0-0-242" id="h0-0-242" class="i">+    for (i = 0, j = 0; i &lt; a.n || j &lt; b.n; ) {
+</a><a href="#h0-0-243" id="h0-0-243" class="i">+        if (i &lt; a.n &amp;&amp; da[i]) {
+</a><a href="#h0-0-244" id="h0-0-244" class="i">+            long as = i, bs = j;
+</a><a href="#h0-0-245" id="h0-0-245" class="i">+            while (i &lt; a.n &amp;&amp; da[i]) i++;
+</a><a href="#h0-0-246" id="h0-0-246" class="i">+            while (j &lt; b.n &amp;&amp; ib[j]) j++;
+</a><a href="#h0-0-247" id="h0-0-247" class="i">+            if (nch == cap) { cap = cap ? cap * 2 : 16; ch = xrealloc(ch, cap * sizeof *ch); }
+</a><a href="#h0-0-248" id="h0-0-248" class="i">+            ch[nch].as = as; ch[nch].an = i - as; ch[nch].bs = bs; ch[nch].bn = j - bs; nch++;
+</a><a href="#h0-0-249" id="h0-0-249" class="i">+        } else if (j &lt; b.n &amp;&amp; ib[j]) {
+</a><a href="#h0-0-250" id="h0-0-250" class="i">+            long bs = j, as = i;
+</a><a href="#h0-0-251" id="h0-0-251" class="i">+            while (j &lt; b.n &amp;&amp; ib[j]) j++;
+</a><a href="#h0-0-252" id="h0-0-252" class="i">+            if (nch == cap) { cap = cap ? cap * 2 : 16; ch = xrealloc(ch, cap * sizeof *ch); }
+</a><a href="#h0-0-253" id="h0-0-253" class="i">+            ch[nch].as = as; ch[nch].an = 0; ch[nch].bs = bs; ch[nch].bn = j - bs; nch++;
+</a><a href="#h0-0-254" id="h0-0-254" class="i">+        } else { i++; j++; }
+</a><a href="#h0-0-255" id="h0-0-255" class="i">+    }
+</a><a href="#h0-0-256" id="h0-0-256" class="i">+    if (!nch) { if (df_same) printf(&quot;Files %s and %s are identical\n&quot;, la, lb); return 0; }
+</a><a href="#h0-0-257" id="h0-0-257" class="i">+    if (df_brief) { printf(&quot;Files %s and %s differ\n&quot;, la, lb); return 1; }
+</a><a href="#h0-0-258" id="h0-0-258" class="i">+    if (df_mode == &#39;u&#39; || df_mode == &#39;c&#39;) {
+</a><a href="#h0-0-259" id="h0-0-259" class="i">+        int u = df_mode == &#39;u&#39;;
+</a><a href="#h0-0-260" id="h0-0-260" class="i">+        df_stamp(pa ? pa : &quot;/dev/null&quot;, df_lab[0], u ? &quot;---&quot; : &quot;***&quot;);
+</a><a href="#h0-0-261" id="h0-0-261" class="i">+        df_stamp(pb ? pb : &quot;/dev/null&quot;, df_lab[1], u ? &quot;+++&quot; : &quot;-C-&quot;);
+</a><a href="#h0-0-262" id="h0-0-262" class="i">+        for (g = 0; g &lt; nch; ) {
+</a><a href="#h0-0-263" id="h0-0-263" class="i">+            long h = g, af, al, bf, bl, pos, k;
+</a><a href="#h0-0-264" id="h0-0-264" class="i">+            while (h + 1 &lt; nch &amp;&amp; ch[h + 1].as - (ch[h].as + ch[h].an) &lt;= 2 * df_ctx) h++;
+</a><a href="#h0-0-265" id="h0-0-265" class="i">+            af = ch[g].as - df_ctx; if (af &lt; 0) af = 0;
+</a><a href="#h0-0-266" id="h0-0-266" class="i">+            al = ch[h].as + ch[h].an + df_ctx; if (al &gt; a.n) al = a.n;
+</a><a href="#h0-0-267" id="h0-0-267" class="i">+            bf = ch[g].bs - (ch[g].as - af);
+</a><a href="#h0-0-268" id="h0-0-268" class="i">+            bl = ch[h].bs + ch[h].bn + (al - (ch[h].as + ch[h].an));
+</a><a href="#h0-0-269" id="h0-0-269" class="i">+            if (u) {
+</a><a href="#h0-0-270" id="h0-0-270" class="i">+                char ra_[48], rb_[48];
+</a><a href="#h0-0-271" id="h0-0-271" class="i">+                long an_ = al - af, bn_ = bl - bf;
+</a><a href="#h0-0-272" id="h0-0-272" class="i">+                if (an_ == 1) sprintf(ra_, &quot;%ld&quot;, af + 1); else sprintf(ra_, &quot;%ld,%ld&quot;, an_ ? af + 1 : af, an_);
+</a><a href="#h0-0-273" id="h0-0-273" class="i">+                if (bn_ == 1) sprintf(rb_, &quot;%ld&quot;, bf + 1); else sprintf(rb_, &quot;%ld,%ld&quot;, bn_ ? bf + 1 : bf, bn_);
+</a><a href="#h0-0-274" id="h0-0-274" class="i">+                printf(&quot;@@ -%s +%s @@\n&quot;, ra_, rb_);
+</a><a href="#h0-0-275" id="h0-0-275" class="i">+                pos = af;
+</a><a href="#h0-0-276" id="h0-0-276" class="i">+                for (k = g; k &lt;= h; k++) {
+</a><a href="#h0-0-277" id="h0-0-277" class="i">+                    long x;
+</a><a href="#h0-0-278" id="h0-0-278" class="i">+                    for (x = pos; x &lt; ch[k].as; x++) df_print(&amp;a, x, &quot; &quot;);
+</a><a href="#h0-0-279" id="h0-0-279" class="i">+                    for (x = 0; x &lt; ch[k].an; x++) df_print(&amp;a, ch[k].as + x, &quot;-&quot;);
+</a><a href="#h0-0-280" id="h0-0-280" class="i">+                    for (x = 0; x &lt; ch[k].bn; x++) df_print(&amp;b, ch[k].bs + x, &quot;+&quot;);
+</a><a href="#h0-0-281" id="h0-0-281" class="i">+                    pos = ch[k].as + ch[k].an;
+</a><a href="#h0-0-282" id="h0-0-282" class="i">+                }
+</a><a href="#h0-0-283" id="h0-0-283" class="i">+                for (; pos &lt; al; pos++) df_print(&amp;a, pos, &quot; &quot;);
+</a><a href="#h0-0-284" id="h0-0-284" class="i">+            } else {
+</a><a href="#h0-0-285" id="h0-0-285" class="i">+                int hasa = 0, hasb = 0;
+</a><a href="#h0-0-286" id="h0-0-286" class="i">+                char r1[48], r2[48];
+</a><a href="#h0-0-287" id="h0-0-287" class="i">+                long x;
+</a><a href="#h0-0-288" id="h0-0-288" class="i">+                for (k = g; k &lt;= h; k++) { if (ch[k].an) hasa = 1; if (ch[k].bn) hasb = 1; }
+</a><a href="#h0-0-289" id="h0-0-289" class="i">+                puts(&quot;***************&quot;);
+</a><a href="#h0-0-290" id="h0-0-290" class="i">+                if (al - af == 0) sprintf(r1, &quot;%ld&quot;, af); else if (al - af == 1) sprintf(r1, &quot;%ld&quot;, af + 1); else sprintf(r1, &quot;%ld,%ld&quot;, af + 1, al);
+</a><a href="#h0-0-291" id="h0-0-291" class="i">+                printf(&quot;*** %s ****\n&quot;, r1);
+</a><a href="#h0-0-292" id="h0-0-292" class="i">+                if (hasa) {
+</a><a href="#h0-0-293" id="h0-0-293" class="i">+                    pos = af;
+</a><a href="#h0-0-294" id="h0-0-294" class="i">+                    for (k = g; k &lt;= h; k++) {
+</a><a href="#h0-0-295" id="h0-0-295" class="i">+                        for (x = pos; x &lt; ch[k].as; x++) df_print(&amp;a, x, &quot;  &quot;);
+</a><a href="#h0-0-296" id="h0-0-296" class="i">+                        for (x = 0; x &lt; ch[k].an; x++) df_print(&amp;a, ch[k].as + x, ch[k].bn ? &quot;! &quot; : &quot;- &quot;);
+</a><a href="#h0-0-297" id="h0-0-297" class="i">+                        pos = ch[k].as + ch[k].an;
+</a><a href="#h0-0-298" id="h0-0-298" class="i">+                    }
+</a><a href="#h0-0-299" id="h0-0-299" class="i">+                    for (; pos &lt; al; pos++) df_print(&amp;a, pos, &quot;  &quot;);
+</a><a href="#h0-0-300" id="h0-0-300" class="i">+                }
+</a><a href="#h0-0-301" id="h0-0-301" class="i">+                if (bl - bf == 0) sprintf(r2, &quot;%ld&quot;, bf); else if (bl - bf == 1) sprintf(r2, &quot;%ld&quot;, bf + 1); else sprintf(r2, &quot;%ld,%ld&quot;, bf + 1, bl);
+</a><a href="#h0-0-302" id="h0-0-302" class="i">+                printf(&quot;--- %s ----\n&quot;, r2);
+</a><a href="#h0-0-303" id="h0-0-303" class="i">+                if (hasb) {
+</a><a href="#h0-0-304" id="h0-0-304" class="i">+                    pos = af;
+</a><a href="#h0-0-305" id="h0-0-305" class="i">+                    for (k = g; k &lt;= h; k++) {
+</a><a href="#h0-0-306" id="h0-0-306" class="i">+                        for (x = pos; x &lt; ch[k].as; x++) df_print(&amp;a, x, &quot;  &quot;);
+</a><a href="#h0-0-307" id="h0-0-307" class="i">+                        for (x = 0; x &lt; ch[k].bn; x++) df_print(&amp;b, ch[k].bs + x, ch[k].an ? &quot;! &quot; : &quot;+ &quot;);
+</a><a href="#h0-0-308" id="h0-0-308" class="i">+                        pos = ch[k].as + ch[k].an;
+</a><a href="#h0-0-309" id="h0-0-309" class="i">+                    }
+</a><a href="#h0-0-310" id="h0-0-310" class="i">+                    for (; pos &lt; al; pos++) df_print(&amp;a, pos, &quot;  &quot;);
+</a><a href="#h0-0-311" id="h0-0-311" class="i">+                }
+</a><a href="#h0-0-312" id="h0-0-312" class="i">+            }
+</a><a href="#h0-0-313" id="h0-0-313" class="i">+            g = h + 1;
+</a><a href="#h0-0-314" id="h0-0-314" class="i">+        }
+</a><a href="#h0-0-315" id="h0-0-315" class="i">+        return 1;
+</a><a href="#h0-0-316" id="h0-0-316" class="i">+    }
+</a><a href="#h0-0-317" id="h0-0-317" class="i">+    for (g = 0; g &lt; nch; g++) {
+</a><a href="#h0-0-318" id="h0-0-318" class="i">+        char r1[48], r2[48];
+</a><a href="#h0-0-319" id="h0-0-319" class="i">+        long x;
+</a><a href="#h0-0-320" id="h0-0-320" class="i">+        if (ch[g].an) df_range(ch[g].as, ch[g].an, r1); else sprintf(r1, &quot;%ld&quot;, ch[g].as);
+</a><a href="#h0-0-321" id="h0-0-321" class="i">+        if (ch[g].bn) df_range(ch[g].bs, ch[g].bn, r2); else sprintf(r2, &quot;%ld&quot;, ch[g].bs);
+</a><a href="#h0-0-322" id="h0-0-322" class="i">+        printf(&quot;%s%c%s\n&quot;, r1, !ch[g].an ? &#39;a&#39; : !ch[g].bn ? &#39;d&#39; : &#39;c&#39;, r2);
+</a><a href="#h0-0-323" id="h0-0-323" class="i">+        for (x = 0; x &lt; ch[g].an; x++) df_print(&amp;a, ch[g].as + x, &quot;&lt; &quot;);
+</a><a href="#h0-0-324" id="h0-0-324" class="i">+        if (ch[g].an &amp;&amp; ch[g].bn) puts(&quot;---&quot;);
+</a><a href="#h0-0-325" id="h0-0-325" class="i">+        for (x = 0; x &lt; ch[g].bn; x++) df_print(&amp;b, ch[g].bs + x, &quot;&gt; &quot;);
+</a><a href="#h0-0-326" id="h0-0-326" class="i">+    }
+</a><a href="#h0-0-327" id="h0-0-327" class="i">+    return 1;
+</a><a href="#h0-0-328" id="h0-0-328" class="i">+}
+</a><a href="#h0-0-329" id="h0-0-329" class="i">+
+</a><a href="#h0-0-330" id="h0-0-330" class="i">+static int df_name_cmp(const void *a, const void *b) { return strcmp(*(char *const *)a, *(char *const *)b); }
+</a><a href="#h0-0-331" id="h0-0-331" class="i">+
+</a><a href="#h0-0-332" id="h0-0-332" class="i">+static int df_excluded(const char *name)
+</a><a href="#h0-0-333" id="h0-0-333" class="i">+{
+</a><a href="#h0-0-334" id="h0-0-334" class="i">+    int i;
+</a><a href="#h0-0-335" id="h0-0-335" class="i">+    for (i = 0; i &lt; df_nexcl; i++) if (glob_match(df_excl[i], name)) return 1;
+</a><a href="#h0-0-336" id="h0-0-336" class="i">+    return 0;
+</a><a href="#h0-0-337" id="h0-0-337" class="i">+}
+</a><a href="#h0-0-338" id="h0-0-338" class="i">+
+</a><a href="#h0-0-339" id="h0-0-339" class="i">+static char **df_list(const char *dir, int *n)
+</a><a href="#h0-0-340" id="h0-0-340" class="i">+{
+</a><a href="#h0-0-341" id="h0-0-341" class="i">+    DIR *d = opendir(dir);
+</a><a href="#h0-0-342" id="h0-0-342" class="i">+    struct dirent *e;
+</a><a href="#h0-0-343" id="h0-0-343" class="i">+    char **v = NULL;
+</a><a href="#h0-0-344" id="h0-0-344" class="i">+    int cap = 0;
+</a><a href="#h0-0-345" id="h0-0-345" class="i">+    *n = 0;
+</a><a href="#h0-0-346" id="h0-0-346" class="i">+    if (!d) return NULL;
+</a><a href="#h0-0-347" id="h0-0-347" class="i">+    while ((e = readdir(d))) {
+</a><a href="#h0-0-348" id="h0-0-348" class="i">+        if (!strcmp(e-&gt;d_name, &quot;.&quot;) || !strcmp(e-&gt;d_name, &quot;..&quot;) || df_excluded(e-&gt;d_name)) continue;
+</a><a href="#h0-0-349" id="h0-0-349" class="i">+        if (*n == cap) { cap = cap ? cap * 2 : 32; v = xrealloc(v, cap * sizeof *v); }
+</a><a href="#h0-0-350" id="h0-0-350" class="i">+        v[(*n)++] = xstrdup(e-&gt;d_name);
+</a><a href="#h0-0-351" id="h0-0-351" class="i">+    }
+</a><a href="#h0-0-352" id="h0-0-352" class="i">+    closedir(d);
+</a><a href="#h0-0-353" id="h0-0-353" class="i">+    qsort(v, *n, sizeof *v, df_name_cmp);
+</a><a href="#h0-0-354" id="h0-0-354" class="i">+    return v;
+</a><a href="#h0-0-355" id="h0-0-355" class="i">+}
+</a><a href="#h0-0-356" id="h0-0-356" class="i">+
+</a><a href="#h0-0-357" id="h0-0-357" class="i">+static char *df_join(const char *d, const char *n)
+</a><a href="#h0-0-358" id="h0-0-358" class="i">+{
+</a><a href="#h0-0-359" id="h0-0-359" class="i">+    size_t dl = strlen(d);
+</a><a href="#h0-0-360" id="h0-0-360" class="i">+    char *r = xmalloc(dl + strlen(n) + 2);
+</a><a href="#h0-0-361" id="h0-0-361" class="i">+    sprintf(r, &quot;%s%s%s&quot;, d, dl &amp;&amp; d[dl - 1] == &#39;/&#39; ? &quot;&quot; : &quot;/&quot;, n);
+</a><a href="#h0-0-362" id="h0-0-362" class="i">+    return r;
+</a><a href="#h0-0-363" id="h0-0-363" class="i">+}
+</a><a href="#h0-0-364" id="h0-0-364" class="i">+
+</a><a href="#h0-0-365" id="h0-0-365" class="i">+
+</a><a href="#h0-0-366" id="h0-0-366" class="i">+
+</a><a href="#h0-0-367" id="h0-0-367" class="i">+static int df_pair(const char *pa, const char *pb, int top)
+</a><a href="#h0-0-368" id="h0-0-368" class="i">+{
+</a><a href="#h0-0-369" id="h0-0-369" class="i">+    struct stat sa, sb;
+</a><a href="#h0-0-370" id="h0-0-370" class="i">+    int ea = pa ? stat(pa, &amp;sa) : -1, eb = pb ? stat(pb, &amp;sb) : -1, r = 0;
+</a><a href="#h0-0-371" id="h0-0-371" class="i">+    if (pa &amp;&amp; ea &lt; 0 &amp;&amp; !df_newf) { perr(&quot;%s&quot;, pa); return 2; }
+</a><a href="#h0-0-372" id="h0-0-372" class="i">+    if (pb &amp;&amp; eb &lt; 0 &amp;&amp; !df_newf) { perr(&quot;%s&quot;, pb); return 2; }
+</a><a href="#h0-0-373" id="h0-0-373" class="i">+    if (ea == 0 &amp;&amp; eb == 0 &amp;&amp; S_ISDIR(sa.st_mode) &amp;&amp; S_ISDIR(sb.st_mode)) {
+</a><a href="#h0-0-374" id="h0-0-374" class="i">+        int na, nb, i = 0, j = 0;
+</a><a href="#h0-0-375" id="h0-0-375" class="i">+        char **va = df_list(pa, &amp;na), **vb = df_list(pb, &amp;nb);
+</a><a href="#h0-0-376" id="h0-0-376" class="i">+        while (i &lt; na || j &lt; nb) {
+</a><a href="#h0-0-377" id="h0-0-377" class="i">+            int c = i &gt;= na ? 1 : j &gt;= nb ? -1 : strcmp(va[i], vb[j]);
+</a><a href="#h0-0-378" id="h0-0-378" class="i">+            char *x = NULL, *y = NULL;
+</a><a href="#h0-0-379" id="h0-0-379" class="i">+            int rr;
+</a><a href="#h0-0-380" id="h0-0-380" class="i">+            if (c &lt; 0 &amp;&amp; !df_newf) { printf(&quot;Only in %s: %s\n&quot;, pa, va[i]); r = r &lt; 1 ? 1 : r; i++; continue; }
+</a><a href="#h0-0-381" id="h0-0-381" class="i">+            if (c &gt; 0 &amp;&amp; !df_newf) { printf(&quot;Only in %s: %s\n&quot;, pb, vb[j]); r = r &lt; 1 ? 1 : r; j++; continue; }
+</a><a href="#h0-0-382" id="h0-0-382" class="i">+            if (c &lt;= 0) x = df_join(pa, va[i]);
+</a><a href="#h0-0-383" id="h0-0-383" class="i">+            if (c &gt;= 0) y = df_join(pb, vb[j]);
+</a><a href="#h0-0-384" id="h0-0-384" class="i">+            {
+</a><a href="#h0-0-385" id="h0-0-385" class="i">+                struct stat t;
+</a><a href="#h0-0-386" id="h0-0-386" class="i">+                int isdir = (x &amp;&amp; stat(x, &amp;t) == 0 &amp;&amp; S_ISDIR(t.st_mode)) || (y &amp;&amp; stat(y, &amp;t) == 0 &amp;&amp; S_ISDIR(t.st_mode));
+</a><a href="#h0-0-387" id="h0-0-387" class="i">+                if (isdir &amp;&amp; !df_rec) { printf(&quot;Common subdirectories: %s and %s\n&quot;, x, y); rr = 0; }
+</a><a href="#h0-0-388" id="h0-0-388" class="i">+                else {
+</a><a href="#h0-0-389" id="h0-0-389" class="i">+                    if (!isdir) { df_hdr_a = x ? x : df_join(pa, vb[j]); df_hdr_b = y ? y : df_join(pb, va[i]); }
+</a><a href="#h0-0-390" id="h0-0-390" class="i">+                    rr = df_pair(x ? x : NULL, y ? y : NULL, 0);
+</a><a href="#h0-0-391" id="h0-0-391" class="i">+                    df_hdr_a = NULL;
+</a><a href="#h0-0-392" id="h0-0-392" class="i">+                }
+</a><a href="#h0-0-393" id="h0-0-393" class="i">+                if (!x || !y) { }
+</a><a href="#h0-0-394" id="h0-0-394" class="i">+            }
+</a><a href="#h0-0-395" id="h0-0-395" class="i">+            if (rr &gt; r) r = rr;
+</a><a href="#h0-0-396" id="h0-0-396" class="i">+            if (c &lt;= 0) i++;
+</a><a href="#h0-0-397" id="h0-0-397" class="i">+            if (c &gt;= 0) j++;
+</a><a href="#h0-0-398" id="h0-0-398" class="i">+        }
+</a><a href="#h0-0-399" id="h0-0-399" class="i">+        return r;
+</a><a href="#h0-0-400" id="h0-0-400" class="i">+    }
+</a><a href="#h0-0-401" id="h0-0-401" class="i">+    if (ea == 0 &amp;&amp; S_ISDIR(sa.st_mode) &amp;&amp; !(eb == 0 &amp;&amp; S_ISDIR(sb.st_mode))) {
+</a><a href="#h0-0-402" id="h0-0-402" class="i">+        if (eb == 0 &amp;&amp; pb) { char *base = strrchr(pb, &#39;/&#39;); (void)base; }
+</a><a href="#h0-0-403" id="h0-0-403" class="i">+        if (eb &lt; 0 &amp;&amp; df_newf) { if (!df_rec) return 2; }
+</a><a href="#h0-0-404" id="h0-0-404" class="i">+        { const char *bn = strrchr(pb ? pb : &quot;&quot;, &#39;/&#39;); char *np = df_join(pa, bn ? bn + 1 : pb); return df_pair(np, pb, 0); }
+</a><a href="#h0-0-405" id="h0-0-405" class="i">+    }
+</a><a href="#h0-0-406" id="h0-0-406" class="i">+    if (eb == 0 &amp;&amp; S_ISDIR(sb.st_mode) &amp;&amp; !(ea == 0 &amp;&amp; S_ISDIR(sa.st_mode))) {
+</a><a href="#h0-0-407" id="h0-0-407" class="i">+        const char *bn = strrchr(pa ? pa : &quot;&quot;, &#39;/&#39;); char *np = df_join(pb, bn ? bn + 1 : pa);
+</a><a href="#h0-0-408" id="h0-0-408" class="i">+        return df_pair(pa, np, 0);
+</a><a href="#h0-0-409" id="h0-0-409" class="i">+    }
+</a><a href="#h0-0-410" id="h0-0-410" class="i">+    if (ea == 0 &amp;&amp; eb == 0 &amp;&amp; S_ISREG(sa.st_mode) &amp;&amp; S_ISREG(sb.st_mode) &amp;&amp; sa.st_dev == sb.st_dev &amp;&amp; sa.st_ino == sb.st_ino) {
+</a><a href="#h0-0-411" id="h0-0-411" class="i">+        if (df_same) printf(&quot;Files %s and %s are identical\n&quot;, pa, pb);
+</a><a href="#h0-0-412" id="h0-0-412" class="i">+        return 0;
+</a><a href="#h0-0-413" id="h0-0-413" class="i">+    }
+</a><a href="#h0-0-414" id="h0-0-414" class="i">+    (void)top;
+</a><a href="#h0-0-415" id="h0-0-415" class="i">+    return df_files(ea == 0 ? pa : NULL, eb == 0 ? pb : NULL, pa ? pa : &quot;/dev/null&quot;, pb ? pb : &quot;/dev/null&quot;);
+</a><a href="#h0-0-416" id="h0-0-416" class="i">+}
+</a><a href="#h0-0-417" id="h0-0-417" class="i">+
+</a><a href="#h0-0-418" id="h0-0-418" class="i">+static int t_diff(int argc, char **argv)
+</a><a href="#h0-0-419" id="h0-0-419" class="i">+{
+</a><a href="#h0-0-420" id="h0-0-420" class="i">+    static const struct opt lo[] = { { &quot;brief&quot;, 0, &#39;q&#39; }, { &quot;report-identical-files&quot;, 0, &#39;s&#39; }, { &quot;recursive&quot;, 0, &#39;r&#39; }, { &quot;new-file&quot;, 0, &#39;N&#39; }, { &quot;text&quot;, 0, &#39;a&#39; },
+</a><a href="#h0-0-421" id="h0-0-421" class="i">+        { &quot;ignore-case&quot;, 0, &#39;i&#39; }, { &quot;ignore-all-space&quot;, 0, &#39;w&#39; }, { &quot;ignore-space-change&quot;, 0, &#39;b&#39; }, { &quot;ignore-blank-lines&quot;, 0, &#39;B&#39; }, { &quot;unified&quot;, 2, &#39;U&#39; },
+</a><a href="#h0-0-422" id="h0-0-422" class="i">+        { &quot;context&quot;, 2, &#39;C&#39; }, { &quot;label&quot;, 1, 1000 }, { &quot;exclude&quot;, 1, &#39;x&#39; }, { &quot;show-c-function&quot;, 0, &#39;p&#39; }, { &quot;expand-tabs&quot;, 0, &#39;t&#39; }, { &quot;initial-tab&quot;, 0, &#39;T&#39; },
+</a><a href="#h0-0-423" id="h0-0-423" class="i">+        { &quot;normal&quot;, 0, 1001 }, { NULL, 0, 0 } };
+</a><a href="#h0-0-424" id="h0-0-424" class="i">+    int c, i, r, nl = 0;
+</a><a href="#h0-0-425" id="h0-0-425" class="i">+    unsigned long v;
+</a><a href="#h0-0-426" id="h0-0-426" class="i">+    static char cl[512];
+</a><a href="#h0-0-427" id="h0-0-427" class="i">+    usage_status = 2;
+</a><a href="#h0-0-428" id="h0-0-428" class="i">+    opts_reset();
+</a><a href="#h0-0-429" id="h0-0-429" class="i">+    while ((c = getopts(argc, argv, &quot;qsrNaiwbBu::c::U:C:x:ptTy&quot;, lo))) {
+</a><a href="#h0-0-430" id="h0-0-430" class="i">+        switch (c) {
+</a><a href="#h0-0-431" id="h0-0-431" class="i">+        case &#39;q&#39;: df_brief = 1; break; case &#39;s&#39;: df_same = 1; break; case &#39;r&#39;: df_rec = 1; break; case &#39;N&#39;: df_newf = 1; break; case &#39;a&#39;: df_text = 1; break;
+</a><a href="#h0-0-432" id="h0-0-432" class="i">+        case &#39;i&#39;: df_fold = 1; break; case &#39;w&#39;: df_ws = 1; break; case &#39;b&#39;: df_blank = 1; break; case &#39;B&#39;: break;
+</a><a href="#h0-0-433" id="h0-0-433" class="i">+        case &#39;u&#39;: df_mode = &#39;u&#39;; if (optarg &amp;&amp; parse_ulong(optarg, &amp;v)) df_ctx = v; break;
+</a><a href="#h0-0-434" id="h0-0-434" class="i">+        case &#39;c&#39;: df_mode = &#39;c&#39;; if (optarg &amp;&amp; parse_ulong(optarg, &amp;v)) df_ctx = v; break;
+</a><a href="#h0-0-435" id="h0-0-435" class="i">+        case &#39;U&#39;: if (!parse_ulong(optarg, &amp;v)) die(2, &quot;invalid context length &#39;%s&#39;&quot;, optarg); df_mode = &#39;u&#39;; df_ctx = v; break;
+</a><a href="#h0-0-436" id="h0-0-436" class="i">+        case &#39;C&#39;: if (!parse_ulong(optarg, &amp;v)) die(2, &quot;invalid context length &#39;%s&#39;&quot;, optarg); df_mode = &#39;c&#39;; df_ctx = v; break;
+</a><a href="#h0-0-437" id="h0-0-437" class="i">+        case &#39;x&#39;: df_excl = xrealloc(df_excl, (df_nexcl + 1) * sizeof *df_excl); df_excl[df_nexcl++] = optarg; break;
+</a><a href="#h0-0-438" id="h0-0-438" class="i">+        case 1000: if (nl &lt; 2) df_lab[nl++] = optarg; break;
+</a><a href="#h0-0-439" id="h0-0-439" class="i">+        case 1001: df_mode = 0; break;
+</a><a href="#h0-0-440" id="h0-0-440" class="i">+        default: break;
+</a><a href="#h0-0-441" id="h0-0-441" class="i">+        }
+</a><a href="#h0-0-442" id="h0-0-442" class="i">+    }
+</a><a href="#h0-0-443" id="h0-0-443" class="i">+    if (nops &lt; 2) { if (!nops) { say(&quot;missing operand after &#39;%s&#39;&quot;, argv[argc - 1]); } else say(&quot;missing operand after &#39;%s&#39;&quot;, ops[0]); usage_error(); }
+</a><a href="#h0-0-444" id="h0-0-444" class="i">+    if (nops &gt; 2) extra_operand(ops[2]);
+</a><a href="#h0-0-445" id="h0-0-445" class="i">+    for (i = 1; i &lt; argc; i++) {
+</a><a href="#h0-0-446" id="h0-0-446" class="i">+        int isop = 0, k;
+</a><a href="#h0-0-447" id="h0-0-447" class="i">+        for (k = 0; k &lt; nops; k++) if (argv[i] == ops[k]) isop = 1;
+</a><a href="#h0-0-448" id="h0-0-448" class="i">+        if (!isop) { strcat(cl, &quot; &quot;); strncat(cl, argv[i], 60); }
+</a><a href="#h0-0-449" id="h0-0-449" class="i">+    }
+</a><a href="#h0-0-450" id="h0-0-450" class="i">+    df_cmdline = cl;
+</a><a href="#h0-0-451" id="h0-0-451" class="i">+    r = df_pair(ops[0], ops[1], 1);
+</a><a href="#h0-0-452" id="h0-0-452" class="i">+    if (finish_stdout()) return 2;
+</a><a href="#h0-0-453" id="h0-0-453" class="i">+    return r;
+</a><a href="#h0-0-454" id="h0-0-454" class="i">+}
+</a><a href="#h0-0-455" id="h0-0-455" class="i">+
+</a> /* ---- the table and main ---- */
+ 
+ struct applet { const char *name; int (*fn)(int, char **); const char *usage; const char *about; };
+<a href="#h0-1" id="h0-1" class="h">@@ -11765,6 +12218,8 @@ static const struct applet applets[] = {
+</a>     { &quot;stty&quot;, t_stty, &quot;[-F DEVICE] [--file=DEVICE] [SETTING]...&quot;, &quot;Print or change terminal characteristics.&quot; },
+     { &quot;pr&quot;, t_pr, &quot;[OPTION]... [FILE]...&quot;, &quot;Paginate or columnate FILE(s) for printing.&quot; },
+     { &quot;fmt&quot;, t_fmt, &quot;[-WIDTH] [OPTION]... [FILE]...&quot;, &quot;Reformat each paragraph in the FILE(s), writing to standard output.&quot; },
+<a href="#h0-1-3" id="h0-1-3" class="i">+    { &quot;cmp&quot;, t_cmp, &quot;[OPTION]... FILE1 [FILE2 [SKIP1 [SKIP2]]]&quot;, &quot;Compare two files byte by byte.&quot; },
+</a><a href="#h0-1-4" id="h0-1-4" class="i">+    { &quot;diff&quot;, t_diff, &quot;[OPTION]... FILES&quot;, &quot;Compare FILES line by line.&quot; },
+</a>     { &quot;dir&quot;, t_dir, &quot;[OPTION]... [FILE]...&quot;, &quot;List directory contents in columns, with C-style escapes.&quot; },
+     { &quot;dirname&quot;, t_dirname, &quot;[OPTION] NAME...&quot;, &quot;Print NAME with its last component removed.&quot; },
+     { &quot;du&quot;, t_du, &quot;[OPTION]... [FILE]...&quot;, &quot;Summarize device usage of the set of FILEs, recursively for directories.&quot; },
+<b>diff --git a/<a id="h1" href="../file/tests/cases.html">tests/cases</a> b/<a href="../file/tests/cases.html">tests/cases</a></b>
+<a href="#h1-0" id="h1-0" class="h">@@ -1810,3 +1810,10 @@ echo 2048 | $X numfmt --to=iec
+</a> # pr
+ printf &#39;1\n2\n3\n4\n5\n6\n&#39; | $X pr -t -3
+ printf &#39;1\n2\n3\n&#39; | $X pr -t -n
+<a href="#h1-0-3" id="h1-0-3" class="i">+# diff cmp
+</a><a href="#h1-0-4" id="h1-0-4" class="i">+printf &#39;a\nb\nc\n&#39; &gt; d1; printf &#39;a\nx\nc\n&#39; &gt; d2; $X diff d1 d2
+</a><a href="#h1-0-5" id="h1-0-5" class="i">+printf &#39;a\nb\nc\n&#39; &gt; d1; printf &#39;a\nx\nc\n&#39; &gt; d2; $X diff -q d1 d2
+</a><a href="#h1-0-6" id="h1-0-6" class="i">+printf &#39;a\nb\nc\n&#39; &gt; d1; printf &#39;a\nx\nc\n&#39; &gt; d2; $X diff -u --label one --label two d1 d2
+</a><a href="#h1-0-7" id="h1-0-7" class="i">+printf &#39;a\nb\nc\n&#39; &gt; d1; printf &#39;a\nx\nc\n&#39; &gt; d2; $X diff -c --label one --label two d1 d2 | tail -n +3
+</a><a href="#h1-0-8" id="h1-0-8" class="i">+printf &#39;abc&#39; &gt; c1; printf &#39;abd&#39; &gt; c2; $X cmp -l c1 c2
+</a><a href="#h1-0-9" id="h1-0-9" class="i">+printf &#39;abc&#39; &gt; c1; printf &#39;abd&#39; &gt; c2; $X cmp c1 c2
+</a></pre>
+</div>
+</body>
+</html>

@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>pkgsrc: .for loops are unrolled - mag - a package manager in one C file that reads NetBSD pkgsrc
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="mag.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="mag.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>mag</h1><span class="desc">a package manager in one C file that reads NetBSD pkgsrc
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/mag">https://github.com/tortr-rs/mag</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<pre><b>commit</b> <a href="../commit/96599e271737c4c5f7630b7f8d07f69bb9c64d8d.html">96599e271737c4c5f7630b7f8d07f69bb9c64d8d</a>
+<b>parent</b> <a href="../commit/9653b8abadcee8110a783eefc181e2d3ad5ebc4f.html">9653b8abadcee8110a783eefc181e2d3ad5ebc4f</a>
+<b>Author:</b> torter &lt;<a href="mailto:koubbamohamedrayan@gmail.com">koubbamohamedrayan@gmail.com</a>&gt;
+<b>Date:</b>   Sat, 14 Nov 2026 18:43:55 +0000
+
+pkgsrc: .for loops are unrolled
+
+<b>Diffstat:</b>
+<table><tr><td class="M">M</td><td><a href="#h0">mag.c</a></td><td> | </td><td class="num">60</td><td><span class="i">+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++</span><span class="d">-</span></td></tr>
+</table></pre><pre>1 file changed, 59 insertions(+), 1 deletion(-)
+<hr/><b>diff --git a/<a id="h0" href="../file/mag.c.html">mag.c</a> b/<a href="../file/mag.c.html">mag.c</a></b>
+<a href="#h0-0" id="h0-0" class="h">@@ -628,13 +628,71 @@ static void load_conf(void)
+</a> }
+ static const char *conf_get(const char *k) { return var_get(&amp;conf, k); }
+ 
+<a href="#h0-0-3" id="h0-0-3" class="i">+/* .for var in words ... .endfor: the body is written out once for each word, before the file is read */
+</a><a href="#h0-0-4" id="h0-0-4" class="i">+static char *unroll_for(char *text)
+</a><a href="#h0-0-5" id="h0-0-5" class="i">+{
+</a><a href="#h0-0-6" id="h0-0-6" class="i">+    size_t cap = strlen(text) * 4 + 64, n = 0;
+</a><a href="#h0-0-7" id="h0-0-7" class="i">+    char *out = xmalloc(cap), *p = text;
+</a><a href="#h0-0-8" id="h0-0-8" class="i">+    out[0] = 0;
+</a><a href="#h0-0-9" id="h0-0-9" class="i">+    while (*p) {
+</a><a href="#h0-0-10" id="h0-0-10" class="i">+        char *eol = strchr(p, &#39;\n&#39;), *l = p;
+</a><a href="#h0-0-11" id="h0-0-11" class="i">+        size_t len = eol ? (size_t)(eol - p) : strlen(p);
+</a><a href="#h0-0-12" id="h0-0-12" class="i">+        char *ln = xmalloc(len + 1);
+</a><a href="#h0-0-13" id="h0-0-13" class="i">+        memcpy(ln, p, len); ln[len] = 0;
+</a><a href="#h0-0-14" id="h0-0-14" class="i">+        l = ln; while (*l == &#39; &#39; || *l == &#39;\t&#39;) l++;
+</a><a href="#h0-0-15" id="h0-0-15" class="i">+        if (!strncmp(l, &quot;.for &quot;, 5)) {
+</a><a href="#h0-0-16" id="h0-0-16" class="i">+            char *var = l + 5, *in = strstr(var, &quot; in &quot;), *body, *q, *words, *w, *sv;
+</a><a href="#h0-0-17" id="h0-0-17" class="i">+            int depth = 1;
+</a><a href="#h0-0-18" id="h0-0-18" class="i">+            size_t blen;
+</a><a href="#h0-0-19" id="h0-0-19" class="i">+            if (!in) { free(ln); break; }
+</a><a href="#h0-0-20" id="h0-0-20" class="i">+            *in = 0;
+</a><a href="#h0-0-21" id="h0-0-21" class="i">+            words = xstrdup(in + 4);
+</a><a href="#h0-0-22" id="h0-0-22" class="i">+            q = eol ? eol + 1 : p + len;
+</a><a href="#h0-0-23" id="h0-0-23" class="i">+            body = q;
+</a><a href="#h0-0-24" id="h0-0-24" class="i">+            while (*q) {
+</a><a href="#h0-0-25" id="h0-0-25" class="i">+                char *e2 = strchr(q, &#39;\n&#39;), *t = q;
+</a><a href="#h0-0-26" id="h0-0-26" class="i">+                while (*t == &#39; &#39; || *t == &#39;\t&#39;) t++;
+</a><a href="#h0-0-27" id="h0-0-27" class="i">+                if (!strncmp(t, &quot;.for &quot;, 5)) depth++;
+</a><a href="#h0-0-28" id="h0-0-28" class="i">+                else if (!strncmp(t, &quot;.endfor&quot;, 7) &amp;&amp; !--depth) break;
+</a><a href="#h0-0-29" id="h0-0-29" class="i">+                q = e2 ? e2 + 1 : q + strlen(q);
+</a><a href="#h0-0-30" id="h0-0-30" class="i">+            }
+</a><a href="#h0-0-31" id="h0-0-31" class="i">+            blen = (size_t)(q - body);
+</a><a href="#h0-0-32" id="h0-0-32" class="i">+            for (w = strtok_r(words, &quot; \t&quot;, &amp;sv); w; w = strtok_r(NULL, &quot; \t&quot;, &amp;sv)) {
+</a><a href="#h0-0-33" id="h0-0-33" class="i">+                char *b = xmalloc(blen + 1), *r, *pat = fmt(&quot;${%s}&quot;, trim(var));
+</a><a href="#h0-0-34" id="h0-0-34" class="i">+                memcpy(b, body, blen); b[blen] = 0;
+</a><a href="#h0-0-35" id="h0-0-35" class="i">+                for (r = b; (r = strstr(r, pat)); ) {
+</a><a href="#h0-0-36" id="h0-0-36" class="i">+                    size_t pl = strlen(pat), wl = strlen(w), tail = strlen(r + pl) + 1;
+</a><a href="#h0-0-37" id="h0-0-37" class="i">+                    char *nb = xmalloc(strlen(b) + wl + 1);
+</a><a href="#h0-0-38" id="h0-0-38" class="i">+                    memcpy(nb, b, (size_t)(r - b)); memcpy(nb + (r - b), w, wl); memcpy(nb + (r - b) + wl, r + pl, tail);
+</a><a href="#h0-0-39" id="h0-0-39" class="i">+                    r = nb + (r - b) + wl; free(b); b = nb;
+</a><a href="#h0-0-40" id="h0-0-40" class="i">+                }
+</a><a href="#h0-0-41" id="h0-0-41" class="i">+                free(pat);
+</a><a href="#h0-0-42" id="h0-0-42" class="i">+                if (n + strlen(b) + 2 &gt;= cap) { cap = (cap + strlen(b)) * 2; out = realloc(out, cap); }
+</a><a href="#h0-0-43" id="h0-0-43" class="i">+                strcpy(out + n, b); n += strlen(b); free(b);
+</a><a href="#h0-0-44" id="h0-0-44" class="i">+            }
+</a><a href="#h0-0-45" id="h0-0-45" class="i">+            free(words);
+</a><a href="#h0-0-46" id="h0-0-46" class="i">+            p = *q ? (strchr(q, &#39;\n&#39;) ? strchr(q, &#39;\n&#39;) + 1 : q + strlen(q)) : q;
+</a><a href="#h0-0-47" id="h0-0-47" class="i">+            free(ln);
+</a><a href="#h0-0-48" id="h0-0-48" class="i">+            continue;
+</a><a href="#h0-0-49" id="h0-0-49" class="i">+        }
+</a><a href="#h0-0-50" id="h0-0-50" class="i">+        if (n + len + 2 &gt;= cap) { cap = (cap + len) * 2; out = realloc(out, cap); }
+</a><a href="#h0-0-51" id="h0-0-51" class="i">+        memcpy(out + n, p, len); n += len;
+</a><a href="#h0-0-52" id="h0-0-52" class="i">+        if (eol) out[n++] = &#39;\n&#39;;
+</a><a href="#h0-0-53" id="h0-0-53" class="i">+        out[n] = 0;
+</a><a href="#h0-0-54" id="h0-0-54" class="i">+        p = eol ? eol + 1 : p + len;
+</a><a href="#h0-0-55" id="h0-0-55" class="i">+        free(ln);
+</a><a href="#h0-0-56" id="h0-0-56" class="i">+    }
+</a><a href="#h0-0-57" id="h0-0-57" class="i">+    return out;
+</a><a href="#h0-0-58" id="h0-0-58" class="i">+}
+</a><a href="#h0-0-59" id="h0-0-59" class="i">+
+</a> static void read_makefile(struct vars *vs, const char *file, const char *pkgdir, const char *repo, struct list *bl, int depth)
+ {
+<a href="#h0-0-62" id="h0-0-62" class="d">-    char *text = slurp(file, NULL), *line, *next;
+</a><a href="#h0-0-63" id="h0-0-63" class="i">+    char *text = slurp(file, NULL), *line, *next, *raw;
+</a>     int skip[32], taken[32], sp = 0;
+     int i;
+     char tgt[64] = &quot;&quot;;
+     if (!text || depth &gt; 6) { free(text); return; }
+<a href="#h0-0-68" id="h0-0-68" class="i">+    raw = text; text = unroll_for(raw); free(raw);
+</a>     memset(skip, 0, sizeof skip); memset(taken, 0, sizeof taken);
+     for (line = text; line; line = next) {
+         char *l, *op, *k, *v;
+</pre>
+</div>
+</body>
+</html>

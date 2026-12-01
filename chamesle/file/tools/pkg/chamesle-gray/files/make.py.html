@@ -1,0 +1,774 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>make.py - chamesle - Chamesle Linux: a Void-based desktop for people switching from Windows. Latest: 0.7 &quot;Be Kool&quot;
+</title>
+<link rel="icon" type="image/png" href="../../../../../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="chamesle.git Atom Feed" href="../../../../../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="chamesle.git Atom Feed (tags)" href="../../../../../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../../../../../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../../../../../"><img src="../../../../../logo.png" alt="" width="32" height="32" /></a></td><td><h1>chamesle</h1><span class="desc">Chamesle Linux: a Void-based desktop for people switching from Windows. Latest: 0.7 &quot;Be Kool&quot;
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/chamesle">https://github.com/tortr-rs/chamesle</a></td></tr><tr><td></td><td>
+<a href="../../../../../log.html">Log</a> | <a href="../../../../../files.html">Files</a> | <a href="../../../../../refs.html">Refs</a> | <a href="../../../../../file/README.md.html">README</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> make.py (29862B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> #!/usr/bin/env python3
+<a href="#l2" class="line" id="l2">      2</a> # chamesle gray: window frames and panels for every desktop, the way workstations looked around 2001.
+<a href="#l3" class="line" id="l3">      3</a> # black title bar on the window you&#39;re in, dark gray on the others, gray buttons raised one pixel,
+<a href="#l4" class="line" id="l4">      4</a> # a thin black line round the window and a gray bar along the bottom to resize it by.
+<a href="#l5" class="line" id="l5">      5</a> # nothing here is copied from anyone&#39;s theme, it&#39;s all drawn below.
+<a href="#l6" class="line" id="l6">      6</a> #   make.py SHARE   writes SHARE/themes, SHARE/aurorae, SHARE/plasma, SHARE/color-schemes
+<a href="#l7" class="line" id="l7">      7</a> import os, sys
+<a href="#l8" class="line" id="l8">      8</a> from PIL import Image, ImageDraw
+<a href="#l9" class="line" id="l9">      9</a> 
+<a href="#l10" class="line" id="l10">     10</a> NAME = &#39;Chamesle-Gray&#39;
+<a href="#l11" class="line" id="l11">     11</a> TH = 22           # title bar height, the black line on top included
+<a href="#l12" class="line" id="l12">     12</a> B = 1             # sides: just the black line
+<a href="#l13" class="line" id="l13">     13</a> BB = 7            # the bar along the bottom
+<a href="#l14" class="line" id="l14">     14</a> GRIP = 28         # its corner pieces, which resize both ways
+<a href="#l15" class="line" id="l15">     15</a> BS = 16           # buttons are this square
+<a href="#l16" class="line" id="l16">     16</a> BP = 3            # and sit this far in from their slot&#39;s edges
+<a href="#l17" class="line" id="l17">     17</a> 
+<a href="#l18" class="line" id="l18">     18</a> BLACK = (0, 0, 0)
+<a href="#l19" class="line" id="l19">     19</a> WHITE = (255, 255, 255)
+<a href="#l20" class="line" id="l20">     20</a> FACE = (174, 174, 174)       # the gray everything&#39;s made of
+<a href="#l21" class="line" id="l21">     21</a> LIGHT = (222, 222, 222)
+<a href="#l22" class="line" id="l22">     22</a> DARK = (85, 85, 85)
+<a href="#l23" class="line" id="l23">     23</a> TITLE = {True: (0, 0, 0), False: (76, 76, 76)}
+<a href="#l24" class="line" id="l24">     24</a> TITLE_HI = {True: (52, 52, 52), False: (110, 110, 110)}
+<a href="#l25" class="line" id="l25">     25</a> TEXT = {True: &#39;#ffffff&#39;, False: &#39;#c8c8c8&#39;}
+<a href="#l26" class="line" id="l26">     26</a> 
+<a href="#l27" class="line" id="l27">     27</a> def hexc(c):
+<a href="#l28" class="line" id="l28">     28</a> 	return &#39;#%02x%02x%02x&#39; % c
+<a href="#l29" class="line" id="l29">     29</a> 
+<a href="#l30" class="line" id="l30">     30</a> def save(im, *p):
+<a href="#l31" class="line" id="l31">     31</a> 	f = os.path.join(*p)
+<a href="#l32" class="line" id="l32">     32</a> 	os.makedirs(os.path.dirname(f), exist_ok=True)
+<a href="#l33" class="line" id="l33">     33</a> 	im.save(f)
+<a href="#l34" class="line" id="l34">     34</a> 
+<a href="#l35" class="line" id="l35">     35</a> def save_text(text, *p):
+<a href="#l36" class="line" id="l36">     36</a> 	f = os.path.join(*p)
+<a href="#l37" class="line" id="l37">     37</a> 	os.makedirs(os.path.dirname(f), exist_ok=True)
+<a href="#l38" class="line" id="l38">     38</a> 	open(f, &#39;w&#39;).write(text)
+<a href="#l39" class="line" id="l39">     39</a> 
+<a href="#l40" class="line" id="l40">     40</a> # a raised box: white on the top and left, dark then black on the bottom and right. pressed is the other way round
+<a href="#l41" class="line" id="l41">     41</a> def bevel(d, x0, y0, x1, y1, face, pressed=False):
+<a href="#l42" class="line" id="l42">     42</a> 	d.rectangle((x0, y0, x1, y1), fill=face)
+<a href="#l43" class="line" id="l43">     43</a> 	hi, lo, edge = (DARK, LIGHT, WHITE) if pressed else (WHITE, DARK, BLACK)
+<a href="#l44" class="line" id="l44">     44</a> 	if pressed:
+<a href="#l45" class="line" id="l45">     45</a> 		d.line((x0, y0, x1, y0), fill=BLACK); d.line((x0, y0, x0, y1), fill=BLACK)
+<a href="#l46" class="line" id="l46">     46</a> 		d.line((x0 + 1, y0 + 1, x1 - 1, y0 + 1), fill=DARK); d.line((x0 + 1, y0 + 1, x0 + 1, y1 - 1), fill=DARK)
+<a href="#l47" class="line" id="l47">     47</a> 		d.line((x0, y1, x1, y1), fill=WHITE); d.line((x1, y0, x1, y1), fill=WHITE)
+<a href="#l48" class="line" id="l48">     48</a> 	else:
+<a href="#l49" class="line" id="l49">     49</a> 		d.line((x0, y0, x1, y0), fill=WHITE); d.line((x0, y0, x0, y1), fill=WHITE)
+<a href="#l50" class="line" id="l50">     50</a> 		d.line((x0, y1, x1, y1), fill=BLACK); d.line((x1, y0, x1, y1), fill=BLACK)
+<a href="#l51" class="line" id="l51">     51</a> 		d.line((x0 + 1, y1 - 1, x1 - 1, y1 - 1), fill=DARK); d.line((x1 - 1, y0 + 1, x1 - 1, y1 - 1), fill=DARK)
+<a href="#l52" class="line" id="l52">     52</a> 
+<a href="#l53" class="line" id="l53">     53</a> # the little pictures on the buttons, in black, inside a box at x, y of size s
+<a href="#l54" class="line" id="l54">     54</a> def glyph(d, kind, x, y, s, col=BLACK):
+<a href="#l55" class="line" id="l55">     55</a> 	m = s // 4
+<a href="#l56" class="line" id="l56">     56</a> 	if kind == &#39;close&#39;:
+<a href="#l57" class="line" id="l57">     57</a> 		for k in (0, 1):
+<a href="#l58" class="line" id="l58">     58</a> 			d.line((x + m + k, y + m, x + s - m - 1 + k - 1, y + s - m - 1), fill=col)
+<a href="#l59" class="line" id="l59">     59</a> 			d.line((x + m + k, y + s - m - 1, x + s - m - 1 + k - 1, y + m), fill=col)
+<a href="#l60" class="line" id="l60">     60</a> 	elif kind == &#39;hide&#39;:
+<a href="#l61" class="line" id="l61">     61</a> 		d.rectangle((x + m, y + s - m - 3, x + s - m - 1, y + s - m - 1), outline=col)
+<a href="#l62" class="line" id="l62">     62</a> 	elif kind == &#39;maximize&#39;:
+<a href="#l63" class="line" id="l63">     63</a> 		d.rectangle((x + m, y + m, x + s - m - 1, y + s - m - 1), outline=col)
+<a href="#l64" class="line" id="l64">     64</a> 		d.line((x + m, y + m + 1, x + s - m - 1, y + m + 1), fill=col)
+<a href="#l65" class="line" id="l65">     65</a> 	elif kind == &#39;restore&#39;:
+<a href="#l66" class="line" id="l66">     66</a> 		d.rectangle((x + m + 2, y + m, x + s - m - 1, y + s - m - 3), outline=col)
+<a href="#l67" class="line" id="l67">     67</a> 		d.rectangle((x + m, y + m + 3, x + s - m - 3, y + s - m - 1), outline=col, fill=FACE)
+<a href="#l68" class="line" id="l68">     68</a> 		d.line((x + m, y + m + 4, x + s - m - 3, y + m + 4), fill=col)
+<a href="#l69" class="line" id="l69">     69</a> 	elif kind == &#39;menu&#39;:
+<a href="#l70" class="line" id="l70">     70</a> 		d.rectangle((x + m, y + s // 2 - 1, x + s - m - 1, y + s // 2 + 1), outline=col)
+<a href="#l71" class="line" id="l71">     71</a> 	elif kind == &#39;shade&#39;:
+<a href="#l72" class="line" id="l72">     72</a> 		d.line((x + m, y + m + 2, x + s - m - 1, y + m + 2), fill=col)
+<a href="#l73" class="line" id="l73">     73</a> 		d.line((x + m, y + m + 3, x + s - m - 1, y + m + 3), fill=col)
+<a href="#l74" class="line" id="l74">     74</a> 	elif kind == &#39;stick&#39;:
+<a href="#l75" class="line" id="l75">     75</a> 		d.rectangle((x + s // 2 - 2, y + s // 2 - 2, x + s // 2 + 1, y + s // 2 + 1), fill=col)
+<a href="#l76" class="line" id="l76">     76</a> 
+<a href="#l77" class="line" id="l77">     77</a> # a piece of title bar, w wide
+<a href="#l78" class="line" id="l78">     78</a> def title(w, active, h=TH):
+<a href="#l79" class="line" id="l79">     79</a> 	im = Image.new(&#39;RGB&#39;, (w, h), TITLE[active])
+<a href="#l80" class="line" id="l80">     80</a> 	d = ImageDraw.Draw(im)
+<a href="#l81" class="line" id="l81">     81</a> 	d.line((0, 0, w, 0), fill=BLACK)
+<a href="#l82" class="line" id="l82">     82</a> 	d.line((0, 1, w, 1), fill=TITLE_HI[active])
+<a href="#l83" class="line" id="l83">     83</a> 	d.line((0, h - 1, w, h - 1), fill=BLACK)
+<a href="#l84" class="line" id="l84">     84</a> 	return im
+<a href="#l85" class="line" id="l85">     85</a> 
+<a href="#l86" class="line" id="l86">     86</a> # a button sitting on its slot of title bar
+<a href="#l87" class="line" id="l87">     87</a> def button(kind, state, active, w=TH, h=TH):
+<a href="#l88" class="line" id="l88">     88</a> 	im = title(w, active, h)
+<a href="#l89" class="line" id="l89">     89</a> 	d = ImageDraw.Draw(im)
+<a href="#l90" class="line" id="l90">     90</a> 	x0 = (w - BS) // 2; y0 = (h - BS) // 2
+<a href="#l91" class="line" id="l91">     91</a> 	face = {&#39;prelight&#39;: (196, 196, 196), &#39;pressed&#39;: (150, 150, 150)}.get(state, FACE)
+<a href="#l92" class="line" id="l92">     92</a> 	if not active and state == &#39;normal&#39;:
+<a href="#l93" class="line" id="l93">     93</a> 		face = (150, 150, 150)
+<a href="#l94" class="line" id="l94">     94</a> 	bevel(d, x0, y0, x0 + BS - 1, y0 + BS - 1, face, state == &#39;pressed&#39;)
+<a href="#l95" class="line" id="l95">     95</a> 	o = 1 if state == &#39;pressed&#39; else 0
+<a href="#l96" class="line" id="l96">     96</a> 	glyph(d, kind, x0 + 1 + o, y0 + 1 + o, BS - 3, BLACK if active else (60, 60, 60))
+<a href="#l97" class="line" id="l97">     97</a> 	return im
+<a href="#l98" class="line" id="l98">     98</a> 
+<a href="#l99" class="line" id="l99">     99</a> # the bar along the bottom: gray, raised, cut by a line GRIP in from each end
+<a href="#l100" class="line" id="l100">    100</a> def bottombar(w, active):
+<a href="#l101" class="line" id="l101">    101</a> 	im = Image.new(&#39;RGB&#39;, (w, BB), FACE)
+<a href="#l102" class="line" id="l102">    102</a> 	d = ImageDraw.Draw(im)
+<a href="#l103" class="line" id="l103">    103</a> 	d.line((0, 0, w, 0), fill=BLACK)                 # the window&#39;s own edge
+<a href="#l104" class="line" id="l104">    104</a> 	d.line((0, 1, w, 1), fill=WHITE)
+<a href="#l105" class="line" id="l105">    105</a> 	d.line((0, BB - 1, w, BB - 1), fill=BLACK)
+<a href="#l106" class="line" id="l106">    106</a> 	d.line((0, BB - 2, w, BB - 2), fill=DARK)
+<a href="#l107" class="line" id="l107">    107</a> 	d.line((0, 0, 0, BB), fill=BLACK); d.line((w - 1, 0, w - 1, BB), fill=BLACK)
+<a href="#l108" class="line" id="l108">    108</a> 	return im
+<a href="#l109" class="line" id="l109">    109</a> 
+<a href="#l110" class="line" id="l110">    110</a> def grip(active, right):
+<a href="#l111" class="line" id="l111">    111</a> 	im = bottombar(GRIP, active)
+<a href="#l112" class="line" id="l112">    112</a> 	d = ImageDraw.Draw(im)
+<a href="#l113" class="line" id="l113">    113</a> 	x = 0 if right else GRIP - 1
+<a href="#l114" class="line" id="l114">    114</a> 	d.line((x, 1, x, BB - 2), fill=BLACK)
+<a href="#l115" class="line" id="l115">    115</a> 	d.line((x + (1 if right else -1), 2, x + (1 if right else -1), BB - 3), fill=WHITE if right else DARK)
+<a href="#l116" class="line" id="l116">    116</a> 	return im
+<a href="#l117" class="line" id="l117">    117</a> 
+<a href="#l118" class="line" id="l118">    118</a> # ---------- xfce ----------
+<a href="#l119" class="line" id="l119">    119</a> 
+<a href="#l120" class="line" id="l120">    120</a> XFWM_STATES = {&#39;normal&#39;: &#39;active&#39;, &#39;prelight&#39;: &#39;prelight&#39;, &#39;pressed&#39;: &#39;pressed&#39;}
+<a href="#l121" class="line" id="l121">    121</a> 
+<a href="#l122" class="line" id="l122">    122</a> def xfwm4(out):
+<a href="#l123" class="line" id="l123">    123</a> 	d = os.path.join(out, &#39;themes&#39;, NAME, &#39;xfwm4&#39;)
+<a href="#l124" class="line" id="l124">    124</a> 	for act in (True, False):
+<a href="#l125" class="line" id="l125">    125</a> 		s = &#39;active&#39; if act else &#39;inactive&#39;
+<a href="#l126" class="line" id="l126">    126</a> 		t = title(8, act)
+<a href="#l127" class="line" id="l127">    127</a> 		ImageDraw.Draw(t).line((0, 0, 0, TH), fill=BLACK)
+<a href="#l128" class="line" id="l128">    128</a> 		save(t, d, &#39;top-left-%s.png&#39; % s)
+<a href="#l129" class="line" id="l129">    129</a> 		t = title(8, act)
+<a href="#l130" class="line" id="l130">    130</a> 		ImageDraw.Draw(t).line((7, 0, 7, TH), fill=BLACK)
+<a href="#l131" class="line" id="l131">    131</a> 		save(t, d, &#39;top-right-%s.png&#39; % s)
+<a href="#l132" class="line" id="l132">    132</a> 		for i in range(1, 6):
+<a href="#l133" class="line" id="l133">    133</a> 			save(title(32, act), d, &#39;title-%d-%s.png&#39; % (i, s))
+<a href="#l134" class="line" id="l134">    134</a> 		save(Image.new(&#39;RGB&#39;, (B, 16), BLACK), d, &#39;left-%s.png&#39; % s)
+<a href="#l135" class="line" id="l135">    135</a> 		save(Image.new(&#39;RGB&#39;, (B, 16), BLACK), d, &#39;right-%s.png&#39; % s)
+<a href="#l136" class="line" id="l136">    136</a> 		save(grip(act, False), d, &#39;bottom-left-%s.png&#39; % s)
+<a href="#l137" class="line" id="l137">    137</a> 		save(grip(act, True), d, &#39;bottom-right-%s.png&#39; % s)
+<a href="#l138" class="line" id="l138">    138</a> 		save(bottombar(16, act).crop((1, 0, 15, BB)), d, &#39;bottom-%s.png&#39; % s)
+<a href="#l139" class="line" id="l139">    139</a> 		for k in (&#39;hide&#39;, &#39;maximize&#39;, &#39;close&#39;, &#39;menu&#39;, &#39;shade&#39;, &#39;stick&#39;, &#39;maximize-toggled&#39;):
+<a href="#l140" class="line" id="l140">    140</a> 			kind = &#39;restore&#39; if k == &#39;maximize-toggled&#39; else k
+<a href="#l141" class="line" id="l141">    141</a> 			for st, name in XFWM_STATES.items():
+<a href="#l142" class="line" id="l142">    142</a> 				if not act and st != &#39;normal&#39;:
+<a href="#l143" class="line" id="l143">    143</a> 					continue
+<a href="#l144" class="line" id="l144">    144</a> 				save(button(kind, st, act), d, &#39;%s-%s.png&#39; % (k, name if act else &#39;inactive&#39;))
+<a href="#l145" class="line" id="l145">    145</a> 	save_text(&#39;&#39;&#39;button_offset=2
+<a href="#l146" class="line" id="l146">    146</a> button_spacing=0
+<a href="#l147" class="line" id="l147">    147</a> full_width_title=true
+<a href="#l148" class="line" id="l148">    148</a> title_alignment=center
+<a href="#l149" class="line" id="l149">    149</a> title_horizontal_offset=0
+<a href="#l150" class="line" id="l150">    150</a> title_vertical_offset_active=0
+<a href="#l151" class="line" id="l151">    151</a> title_vertical_offset_inactive=0
+<a href="#l152" class="line" id="l152">    152</a> title_shadow_active=false
+<a href="#l153" class="line" id="l153">    153</a> title_shadow_inactive=false
+<a href="#l154" class="line" id="l154">    154</a> active_text_color=%s
+<a href="#l155" class="line" id="l155">    155</a> inactive_text_color=%s
+<a href="#l156" class="line" id="l156">    156</a> maximized_offset=0
+<a href="#l157" class="line" id="l157">    157</a> shadow_delta_height=0
+<a href="#l158" class="line" id="l158">    158</a> shadow_delta_width=0
+<a href="#l159" class="line" id="l159">    159</a> shadow_delta_x=0
+<a href="#l160" class="line" id="l160">    160</a> shadow_delta_y=0
+<a href="#l161" class="line" id="l161">    161</a> shadow_opacity=0
+<a href="#l162" class="line" id="l162">    162</a> &#39;&#39;&#39; % (TEXT[True], TEXT[False]), d, &#39;themerc&#39;)
+<a href="#l163" class="line" id="l163">    163</a> 
+<a href="#l164" class="line" id="l164">    164</a> # ---------- mate and cinnamon: marco and muffin read the same metacity theme ----------
+<a href="#l165" class="line" id="l165">    165</a> 
+<a href="#l166" class="line" id="l166">    166</a> def metacity(out):
+<a href="#l167" class="line" id="l167">    167</a> 	d = os.path.join(out, &#39;themes&#39;, NAME, &#39;metacity-1&#39;)
+<a href="#l168" class="line" id="l168">    168</a> 	# buttons as images, so they match xfce&#39;s exactly
+<a href="#l169" class="line" id="l169">    169</a> 	for act in (True, False):
+<a href="#l170" class="line" id="l170">    170</a> 		s = &#39;active&#39; if act else &#39;inactive&#39;
+<a href="#l171" class="line" id="l171">    171</a> 		for kind in (&#39;hide&#39;, &#39;maximize&#39;, &#39;restore&#39;, &#39;close&#39;, &#39;menu&#39;):
+<a href="#l172" class="line" id="l172">    172</a> 			for st in (&#39;normal&#39;, &#39;prelight&#39;, &#39;pressed&#39;):
+<a href="#l173" class="line" id="l173">    173</a> 				save(button(kind, st, act), d, &#39;%s-%s-%s.png&#39; % (kind, st, s))
+<a href="#l174" class="line" id="l174">    174</a> 	def ops(kind):
+<a href="#l175" class="line" id="l175">    175</a> 		xml = &#39;&#39;
+<a href="#l176" class="line" id="l176">    176</a> 		for act in (True, False):
+<a href="#l177" class="line" id="l177">    177</a> 			s = &#39;active&#39; if act else &#39;inactive&#39;
+<a href="#l178" class="line" id="l178">    178</a> 			for st in (&#39;normal&#39;, &#39;prelight&#39;, &#39;pressed&#39;):
+<a href="#l179" class="line" id="l179">    179</a> 				xml += &#39;&#39;&#39;&lt;draw_ops name=&quot;%s_%s_%s&quot;&gt;&lt;image filename=&quot;%s-%s-%s.png&quot; x=&quot;0&quot; y=&quot;0&quot; width=&quot;width&quot; height=&quot;height&quot;/&gt;&lt;/draw_ops&gt;
+<a href="#l180" class="line" id="l180">    180</a> &#39;&#39;&#39; % (kind, st, s, kind, st, s)
+<a href="#l181" class="line" id="l181">    181</a> 		return xml
+<a href="#l182" class="line" id="l182">    182</a> 	frame_ops = &#39;&#39;
+<a href="#l183" class="line" id="l183">    183</a> 	for act in (True, False):
+<a href="#l184" class="line" id="l184">    184</a> 		s = &#39;active&#39; if act else &#39;inactive&#39;
+<a href="#l185" class="line" id="l185">    185</a> 		frame_ops += &#39;&#39;&#39;&lt;draw_ops name=&quot;frame_%(s)s&quot;&gt;
+<a href="#l186" class="line" id="l186">    186</a>   &lt;rectangle color=&quot;#000000&quot; x=&quot;0&quot; y=&quot;0&quot; width=&quot;width-1&quot; height=&quot;height-1&quot; filled=&quot;false&quot;/&gt;
+<a href="#l187" class="line" id="l187">    187</a> &lt;/draw_ops&gt;
+<a href="#l188" class="line" id="l188">    188</a> &lt;draw_ops name=&quot;title_%(s)s&quot;&gt;
+<a href="#l189" class="line" id="l189">    189</a>   &lt;rectangle color=&quot;%(bg)s&quot; x=&quot;0&quot; y=&quot;0&quot; width=&quot;width&quot; height=&quot;height&quot; filled=&quot;true&quot;/&gt;
+<a href="#l190" class="line" id="l190">    190</a>   &lt;line color=&quot;%(hi)s&quot; x1=&quot;0&quot; y1=&quot;1&quot; x2=&quot;width&quot; y2=&quot;1&quot;/&gt;
+<a href="#l191" class="line" id="l191">    191</a>   &lt;line color=&quot;#000000&quot; x1=&quot;0&quot; y1=&quot;height-1&quot; x2=&quot;width&quot; y2=&quot;height-1&quot;/&gt;
+<a href="#l192" class="line" id="l192">    192</a>   &lt;title color=&quot;%(fg)s&quot; x=&quot;(width - title_width) / 2 `max` 2&quot; y=&quot;(height - title_height) / 2&quot;/&gt;
+<a href="#l193" class="line" id="l193">    193</a> &lt;/draw_ops&gt;
+<a href="#l194" class="line" id="l194">    194</a> &lt;draw_ops name=&quot;bottom_%(s)s&quot;&gt;
+<a href="#l195" class="line" id="l195">    195</a>   &lt;rectangle color=&quot;%(face)s&quot; x=&quot;0&quot; y=&quot;height-%(bb)d&quot; width=&quot;width&quot; height=&quot;%(bb)d&quot; filled=&quot;true&quot;/&gt;
+<a href="#l196" class="line" id="l196">    196</a>   &lt;line color=&quot;#000000&quot; x1=&quot;0&quot; y1=&quot;height-%(bb)d&quot; x2=&quot;width&quot; y2=&quot;height-%(bb)d&quot;/&gt;
+<a href="#l197" class="line" id="l197">    197</a>   &lt;line color=&quot;#ffffff&quot; x1=&quot;1&quot; y1=&quot;height-%(bb1)d&quot; x2=&quot;width-2&quot; y2=&quot;height-%(bb1)d&quot;/&gt;
+<a href="#l198" class="line" id="l198">    198</a>   &lt;line color=&quot;%(dark)s&quot; x1=&quot;1&quot; y1=&quot;height-2&quot; x2=&quot;width-2&quot; y2=&quot;height-2&quot;/&gt;
+<a href="#l199" class="line" id="l199">    199</a>   &lt;line color=&quot;#000000&quot; x1=&quot;0&quot; y1=&quot;height-1&quot; x2=&quot;width&quot; y2=&quot;height-1&quot;/&gt;
+<a href="#l200" class="line" id="l200">    200</a>   &lt;line color=&quot;#000000&quot; x1=&quot;%(g)d&quot; y1=&quot;height-%(bb)d&quot; x2=&quot;%(g)d&quot; y2=&quot;height-1&quot;/&gt;
+<a href="#l201" class="line" id="l201">    201</a>   &lt;line color=&quot;#ffffff&quot; x1=&quot;%(g1)d&quot; y1=&quot;height-%(bb1)d&quot; x2=&quot;%(g1)d&quot; y2=&quot;height-2&quot;/&gt;
+<a href="#l202" class="line" id="l202">    202</a>   &lt;line color=&quot;#000000&quot; x1=&quot;width-%(g1)d&quot; y1=&quot;height-%(bb)d&quot; x2=&quot;width-%(g1)d&quot; y2=&quot;height-1&quot;/&gt;
+<a href="#l203" class="line" id="l203">    203</a>   &lt;line color=&quot;%(dark)s&quot; x1=&quot;width-%(g2)d&quot; y1=&quot;height-%(bb1)d&quot; x2=&quot;width-%(g2)d&quot; y2=&quot;height-2&quot;/&gt;
+<a href="#l204" class="line" id="l204">    204</a>   &lt;line color=&quot;#000000&quot; x1=&quot;0&quot; y1=&quot;0&quot; x2=&quot;0&quot; y2=&quot;height&quot;/&gt;
+<a href="#l205" class="line" id="l205">    205</a>   &lt;line color=&quot;#000000&quot; x1=&quot;width-1&quot; y1=&quot;0&quot; x2=&quot;width-1&quot; y2=&quot;height&quot;/&gt;
+<a href="#l206" class="line" id="l206">    206</a> &lt;/draw_ops&gt;
+<a href="#l207" class="line" id="l207">    207</a> &#39;&#39;&#39; % dict(s=s, bg=hexc(TITLE[act]), hi=hexc(TITLE_HI[act]), fg=TEXT[act], face=hexc(FACE),
+<a href="#l208" class="line" id="l208">    208</a> 	           dark=hexc(DARK), bb=BB, bb1=BB - 1, g=GRIP, g1=GRIP + 1, g2=GRIP + 2)
+<a href="#l209" class="line" id="l209">    209</a> 	buttons = &#39;&#39;
+<a href="#l210" class="line" id="l210">    210</a> 	for act in (True, False):
+<a href="#l211" class="line" id="l211">    211</a> 		s = &#39;active&#39; if act else &#39;inactive&#39;
+<a href="#l212" class="line" id="l212">    212</a> 		buttons += &#39;&lt;frame_style name=&quot;normal_%s&quot; geometry=&quot;normal&quot;&gt;\n&#39; % s
+<a href="#l213" class="line" id="l213">    213</a> 		buttons += &#39;  &lt;piece position=&quot;entire_background&quot; draw_ops=&quot;frame_%s&quot;/&gt;\n&#39; % s
+<a href="#l214" class="line" id="l214">    214</a> 		buttons += &#39;  &lt;piece position=&quot;titlebar&quot; draw_ops=&quot;title_%s&quot;/&gt;\n&#39; % s
+<a href="#l215" class="line" id="l215">    215</a> 		buttons += &#39;  &lt;piece position=&quot;overlay&quot; draw_ops=&quot;bottom_%s&quot;/&gt;\n&#39; % s
+<a href="#l216" class="line" id="l216">    216</a> 		for kind, mc in ((&#39;hide&#39;, &#39;minimize&#39;), (&#39;maximize&#39;, &#39;maximize&#39;), (&#39;close&#39;, &#39;close&#39;), (&#39;menu&#39;, &#39;menu&#39;)):
+<a href="#l217" class="line" id="l217">    217</a> 			for st in (&#39;normal&#39;, &#39;prelight&#39;, &#39;pressed&#39;):
+<a href="#l218" class="line" id="l218">    218</a> 				buttons += &#39;  &lt;button function=&quot;%s&quot; state=&quot;%s&quot; draw_ops=&quot;%s_%s_%s&quot;/&gt;\n&#39; % (mc, st, kind, st, s)
+<a href="#l219" class="line" id="l219">    219</a> 		for st in (&#39;normal&#39;, &#39;prelight&#39;, &#39;pressed&#39;):
+<a href="#l220" class="line" id="l220">    220</a> 			for f in (&#39;shade&#39;, &#39;unshade&#39;, &#39;above&#39;, &#39;unabove&#39;, &#39;stick&#39;, &#39;unstick&#39;):
+<a href="#l221" class="line" id="l221">    221</a> 				buttons += &#39;  &lt;button function=&quot;%s&quot; state=&quot;%s&quot;&gt;&lt;draw_ops&gt;&lt;/draw_ops&gt;&lt;/button&gt;\n&#39; % (f, st)
+<a href="#l222" class="line" id="l222">    222</a> 			for f in (&#39;left_left_background&#39;, &#39;left_middle_background&#39;, &#39;left_right_background&#39;,
+<a href="#l223" class="line" id="l223">    223</a> 			          &#39;right_left_background&#39;, &#39;right_middle_background&#39;, &#39;right_right_background&#39;):
+<a href="#l224" class="line" id="l224">    224</a> 				buttons += &#39;  &lt;button function=&quot;%s&quot; state=&quot;%s&quot;&gt;&lt;draw_ops&gt;&lt;/draw_ops&gt;&lt;/button&gt;\n&#39; % (f, st)
+<a href="#l225" class="line" id="l225">    225</a> 		buttons += &#39;&lt;/frame_style&gt;\n&#39;
+<a href="#l226" class="line" id="l226">    226</a> 		buttons += &#39;&lt;frame_style name=&quot;max_%s&quot; geometry=&quot;max&quot; parent=&quot;normal_%s&quot;&gt;\n&#39; % (s, s)
+<a href="#l227" class="line" id="l227">    227</a> 		for st in (&#39;normal&#39;, &#39;prelight&#39;, &#39;pressed&#39;):
+<a href="#l228" class="line" id="l228">    228</a> 			buttons += &#39;  &lt;button function=&quot;maximize&quot; state=&quot;%s&quot; draw_ops=&quot;restore_%s_%s&quot;/&gt;\n&#39; % (st, st, s)
+<a href="#l229" class="line" id="l229">    229</a> 		buttons += &#39;  &lt;piece position=&quot;overlay&quot;&gt;&lt;draw_ops&gt;&lt;/draw_ops&gt;&lt;/piece&gt;\n&#39;
+<a href="#l230" class="line" id="l230">    230</a> 		buttons += &#39;&lt;/frame_style&gt;\n&#39;
+<a href="#l231" class="line" id="l231">    231</a> 	xml = &#39;&#39;&#39;&lt;?xml version=&quot;1.0&quot;?&gt;
+<a href="#l232" class="line" id="l232">    232</a> &lt;metacity_theme&gt;
+<a href="#l233" class="line" id="l233">    233</a> &lt;info&gt;
+<a href="#l234" class="line" id="l234">    234</a>   &lt;name&gt;%(name)s&lt;/name&gt;
+<a href="#l235" class="line" id="l235">    235</a>   &lt;author&gt;Chamesle Linux&lt;/author&gt;
+<a href="#l236" class="line" id="l236">    236</a>   &lt;copyright&gt;GPL-3.0-or-later&lt;/copyright&gt;
+<a href="#l237" class="line" id="l237">    237</a>   &lt;date&gt;2026&lt;/date&gt;
+<a href="#l238" class="line" id="l238">    238</a>   &lt;description&gt;Black title bars, gray raised buttons, a resize bar along the bottom&lt;/description&gt;
+<a href="#l239" class="line" id="l239">    239</a> &lt;/info&gt;
+<a href="#l240" class="line" id="l240">    240</a> &lt;frame_geometry name=&quot;normal&quot; title_scale=&quot;medium&quot; rounded_top_left=&quot;false&quot; rounded_top_right=&quot;false&quot;&gt;
+<a href="#l241" class="line" id="l241">    241</a>   &lt;distance name=&quot;left_width&quot; value=&quot;%(b)d&quot;/&gt;
+<a href="#l242" class="line" id="l242">    242</a>   &lt;distance name=&quot;right_width&quot; value=&quot;%(b)d&quot;/&gt;
+<a href="#l243" class="line" id="l243">    243</a>   &lt;distance name=&quot;bottom_height&quot; value=&quot;%(bb)d&quot;/&gt;
+<a href="#l244" class="line" id="l244">    244</a>   &lt;distance name=&quot;left_titlebar_edge&quot; value=&quot;2&quot;/&gt;
+<a href="#l245" class="line" id="l245">    245</a>   &lt;distance name=&quot;right_titlebar_edge&quot; value=&quot;2&quot;/&gt;
+<a href="#l246" class="line" id="l246">    246</a>   &lt;distance name=&quot;title_vertical_pad&quot; value=&quot;4&quot;/&gt;
+<a href="#l247" class="line" id="l247">    247</a>   &lt;aspect_ratio name=&quot;button&quot; value=&quot;1.0&quot;/&gt;
+<a href="#l248" class="line" id="l248">    248</a>   &lt;border name=&quot;title_border&quot; left=&quot;2&quot; right=&quot;2&quot; top=&quot;2&quot; bottom=&quot;2&quot;/&gt;
+<a href="#l249" class="line" id="l249">    249</a>   &lt;border name=&quot;button_border&quot; left=&quot;0&quot; right=&quot;0&quot; top=&quot;0&quot; bottom=&quot;0&quot;/&gt;
+<a href="#l250" class="line" id="l250">    250</a> &lt;/frame_geometry&gt;
+<a href="#l251" class="line" id="l251">    251</a> &lt;frame_geometry name=&quot;max&quot; parent=&quot;normal&quot; has_title=&quot;true&quot;&gt;
+<a href="#l252" class="line" id="l252">    252</a>   &lt;distance name=&quot;left_width&quot; value=&quot;0&quot;/&gt;
+<a href="#l253" class="line" id="l253">    253</a>   &lt;distance name=&quot;right_width&quot; value=&quot;0&quot;/&gt;
+<a href="#l254" class="line" id="l254">    254</a>   &lt;distance name=&quot;bottom_height&quot; value=&quot;0&quot;/&gt;
+<a href="#l255" class="line" id="l255">    255</a> &lt;/frame_geometry&gt;
+<a href="#l256" class="line" id="l256">    256</a> &lt;frame_geometry name=&quot;small&quot; parent=&quot;normal&quot;&gt;
+<a href="#l257" class="line" id="l257">    257</a>   &lt;distance name=&quot;bottom_height&quot; value=&quot;%(b)d&quot;/&gt;
+<a href="#l258" class="line" id="l258">    258</a> &lt;/frame_geometry&gt;
+<a href="#l259" class="line" id="l259">    259</a> &lt;frame_geometry name=&quot;border&quot; parent=&quot;normal&quot; has_title=&quot;false&quot;&gt;
+<a href="#l260" class="line" id="l260">    260</a>   &lt;distance name=&quot;bottom_height&quot; value=&quot;%(b)d&quot;/&gt;
+<a href="#l261" class="line" id="l261">    261</a>   &lt;distance name=&quot;title_vertical_pad&quot; value=&quot;0&quot;/&gt;
+<a href="#l262" class="line" id="l262">    262</a>   &lt;border name=&quot;title_border&quot; left=&quot;0&quot; right=&quot;0&quot; top=&quot;0&quot; bottom=&quot;0&quot;/&gt;
+<a href="#l263" class="line" id="l263">    263</a> &lt;/frame_geometry&gt;
+<a href="#l264" class="line" id="l264">    264</a> %(ops)s
+<a href="#l265" class="line" id="l265">    265</a> %(frame_ops)s
+<a href="#l266" class="line" id="l266">    266</a> %(buttons)s
+<a href="#l267" class="line" id="l267">    267</a> &lt;frame_style name=&quot;border&quot; geometry=&quot;border&quot; parent=&quot;normal_active&quot;&gt;
+<a href="#l268" class="line" id="l268">    268</a>   &lt;piece position=&quot;titlebar&quot;&gt;&lt;draw_ops&gt;&lt;/draw_ops&gt;&lt;/piece&gt;
+<a href="#l269" class="line" id="l269">    269</a>   &lt;piece position=&quot;overlay&quot;&gt;&lt;draw_ops&gt;&lt;/draw_ops&gt;&lt;/piece&gt;
+<a href="#l270" class="line" id="l270">    270</a> &lt;/frame_style&gt;
+<a href="#l271" class="line" id="l271">    271</a> &lt;frame_style_set name=&quot;normal&quot;&gt;
+<a href="#l272" class="line" id="l272">    272</a>   &lt;frame focus=&quot;yes&quot; state=&quot;normal&quot; resize=&quot;both&quot; style=&quot;normal_active&quot;/&gt;
+<a href="#l273" class="line" id="l273">    273</a>   &lt;frame focus=&quot;no&quot; state=&quot;normal&quot; resize=&quot;both&quot; style=&quot;normal_inactive&quot;/&gt;
+<a href="#l274" class="line" id="l274">    274</a>   &lt;frame focus=&quot;yes&quot; state=&quot;maximized&quot; style=&quot;max_active&quot;/&gt;
+<a href="#l275" class="line" id="l275">    275</a>   &lt;frame focus=&quot;no&quot; state=&quot;maximized&quot; style=&quot;max_inactive&quot;/&gt;
+<a href="#l276" class="line" id="l276">    276</a>   &lt;frame focus=&quot;yes&quot; state=&quot;shaded&quot; style=&quot;normal_active&quot;/&gt;
+<a href="#l277" class="line" id="l277">    277</a>   &lt;frame focus=&quot;no&quot; state=&quot;shaded&quot; style=&quot;normal_inactive&quot;/&gt;
+<a href="#l278" class="line" id="l278">    278</a>   &lt;frame focus=&quot;yes&quot; state=&quot;maximized_and_shaded&quot; style=&quot;max_active&quot;/&gt;
+<a href="#l279" class="line" id="l279">    279</a>   &lt;frame focus=&quot;no&quot; state=&quot;maximized_and_shaded&quot; style=&quot;max_inactive&quot;/&gt;
+<a href="#l280" class="line" id="l280">    280</a> &lt;/frame_style_set&gt;
+<a href="#l281" class="line" id="l281">    281</a> &lt;frame_style_set name=&quot;border&quot;&gt;
+<a href="#l282" class="line" id="l282">    282</a>   &lt;frame focus=&quot;yes&quot; state=&quot;normal&quot; resize=&quot;both&quot; style=&quot;border&quot;/&gt;
+<a href="#l283" class="line" id="l283">    283</a>   &lt;frame focus=&quot;no&quot; state=&quot;normal&quot; resize=&quot;both&quot; style=&quot;border&quot;/&gt;
+<a href="#l284" class="line" id="l284">    284</a>   &lt;frame focus=&quot;yes&quot; state=&quot;maximized&quot; style=&quot;border&quot;/&gt;
+<a href="#l285" class="line" id="l285">    285</a>   &lt;frame focus=&quot;no&quot; state=&quot;maximized&quot; style=&quot;border&quot;/&gt;
+<a href="#l286" class="line" id="l286">    286</a>   &lt;frame focus=&quot;yes&quot; state=&quot;shaded&quot; style=&quot;border&quot;/&gt;
+<a href="#l287" class="line" id="l287">    287</a>   &lt;frame focus=&quot;no&quot; state=&quot;shaded&quot; style=&quot;border&quot;/&gt;
+<a href="#l288" class="line" id="l288">    288</a>   &lt;frame focus=&quot;yes&quot; state=&quot;maximized_and_shaded&quot; style=&quot;border&quot;/&gt;
+<a href="#l289" class="line" id="l289">    289</a>   &lt;frame focus=&quot;no&quot; state=&quot;maximized_and_shaded&quot; style=&quot;border&quot;/&gt;
+<a href="#l290" class="line" id="l290">    290</a> &lt;/frame_style_set&gt;
+<a href="#l291" class="line" id="l291">    291</a> &lt;window type=&quot;normal&quot; style_set=&quot;normal&quot;/&gt;
+<a href="#l292" class="line" id="l292">    292</a> &lt;window type=&quot;dialog&quot; style_set=&quot;normal&quot;/&gt;
+<a href="#l293" class="line" id="l293">    293</a> &lt;window type=&quot;modal_dialog&quot; style_set=&quot;normal&quot;/&gt;
+<a href="#l294" class="line" id="l294">    294</a> &lt;window type=&quot;menu&quot; style_set=&quot;normal&quot;/&gt;
+<a href="#l295" class="line" id="l295">    295</a> &lt;window type=&quot;utility&quot; style_set=&quot;normal&quot;/&gt;
+<a href="#l296" class="line" id="l296">    296</a> &lt;window type=&quot;border&quot; style_set=&quot;border&quot;/&gt;
+<a href="#l297" class="line" id="l297">    297</a> &lt;/metacity_theme&gt;
+<a href="#l298" class="line" id="l298">    298</a> &#39;&#39;&#39; % dict(name=NAME, b=B, bb=BB, ops=&#39;&#39;.join(ops(k) for k in (&#39;hide&#39;, &#39;maximize&#39;, &#39;restore&#39;, &#39;close&#39;, &#39;menu&#39;)),
+<a href="#l299" class="line" id="l299">    299</a> 	           frame_ops=frame_ops, buttons=buttons)
+<a href="#l300" class="line" id="l300">    300</a> 	for v in (2, 3):
+<a href="#l301" class="line" id="l301">    301</a> 		save_text(xml, d, &#39;metacity-theme-%d.xml&#39; % v)
+<a href="#l302" class="line" id="l302">    302</a> 
+<a href="#l303" class="line" id="l303">    303</a> # ---------- cinnamon&#39;s own panel and menus ----------
+<a href="#l304" class="line" id="l304">    304</a> 
+<a href="#l305" class="line" id="l305">    305</a> CINNAMON = &#39;&#39;&#39;@import url(&quot;file:///usr/share/cinnamon/theme/cinnamon.css&quot;);
+<a href="#l306" class="line" id="l306">    306</a> /* chamesle gray for the cinnamon panel and menus: gray, raised, square */
+<a href="#l307" class="line" id="l307">    307</a> #panel, .panel-bottom, .panel-top, .panel-left, .panel-right {
+<a href="#l308" class="line" id="l308">    308</a> 	background-color: #aeaeae;
+<a href="#l309" class="line" id="l309">    309</a> 	background-gradient-direction: none;
+<a href="#l310" class="line" id="l310">    310</a> 	border-top: 1px solid #ffffff;
+<a href="#l311" class="line" id="l311">    311</a> 	box-shadow: none;
+<a href="#l312" class="line" id="l312">    312</a> 	color: #000000;
+<a href="#l313" class="line" id="l313">    313</a> 	font-weight: normal;
+<a href="#l314" class="line" id="l314">    314</a> }
+<a href="#l315" class="line" id="l315">    315</a> .panel-bottom { border-top: 1px solid #ffffff; }
+<a href="#l316" class="line" id="l316">    316</a> #panel StLabel, .panel-bottom StLabel, .applet-label { color: #000000; text-shadow: none; }
+<a href="#l317" class="line" id="l317">    317</a> .applet-box { color: #000000; }
+<a href="#l318" class="line" id="l318">    318</a> .applet-box:hover, .applet-box:checked { background-color: #c4c4c4; }
+<a href="#l319" class="line" id="l319">    319</a> .window-list-item-box, .grouped-window-list-item-box {
+<a href="#l320" class="line" id="l320">    320</a> 	border-radius: 0;
+<a href="#l321" class="line" id="l321">    321</a> 	background-color: #aeaeae;
+<a href="#l322" class="line" id="l322">    322</a> 	border-top: 1px solid #ffffff; border-left: 1px solid #ffffff;
+<a href="#l323" class="line" id="l323">    323</a> 	border-bottom: 1px solid #000000; border-right: 1px solid #000000;
+<a href="#l324" class="line" id="l324">    324</a> 	color: #000000;
+<a href="#l325" class="line" id="l325">    325</a> 	margin: 2px 1px;
+<a href="#l326" class="line" id="l326">    326</a> }
+<a href="#l327" class="line" id="l327">    327</a> .window-list-item-box:hover, .grouped-window-list-item-box:hover { background-color: #c4c4c4; }
+<a href="#l328" class="line" id="l328">    328</a> .window-list-item-box:focus, .window-list-item-box:active, .window-list-item-box:checked,
+<a href="#l329" class="line" id="l329">    329</a> .grouped-window-list-item-box:focus, .grouped-window-list-item-box:active, .grouped-window-list-item-box:checked {
+<a href="#l330" class="line" id="l330">    330</a> 	background-color: #969696;
+<a href="#l331" class="line" id="l331">    331</a> 	background-gradient-direction: none;
+<a href="#l332" class="line" id="l332">    332</a> 	border-top: 1px solid #000000; border-left: 1px solid #000000;
+<a href="#l333" class="line" id="l333">    333</a> 	border-bottom: 1px solid #ffffff; border-right: 1px solid #ffffff;
+<a href="#l334" class="line" id="l334">    334</a> }
+<a href="#l335" class="line" id="l335">    335</a> .window-list-item-box StLabel, .grouped-window-list-item-box StLabel { color: #000000; }
+<a href="#l336" class="line" id="l336">    336</a> .menu, .popup-menu-boxpointer, .applet-box .popup-menu, .popup-menu {
+<a href="#l337" class="line" id="l337">    337</a> 	-arrow-background-color: #aeaeae;
+<a href="#l338" class="line" id="l338">    338</a> 	-arrow-border-color: #000000;
+<a href="#l339" class="line" id="l339">    339</a> 	-arrow-border-width: 1px;
+<a href="#l340" class="line" id="l340">    340</a> 	-arrow-border-radius: 0;
+<a href="#l341" class="line" id="l341">    341</a> 	-arrow-base: 0;
+<a href="#l342" class="line" id="l342">    342</a> 	-arrow-rise: 0;
+<a href="#l343" class="line" id="l343">    343</a> 	color: #000000;
+<a href="#l344" class="line" id="l344">    344</a> }
+<a href="#l345" class="line" id="l345">    345</a> .popup-menu-content, .menu-context-menu { background-color: #aeaeae; border: 1px solid #000000; border-radius: 0; box-shadow: none; }
+<a href="#l346" class="line" id="l346">    346</a> .popup-menu-item { color: #000000; }
+<a href="#l347" class="line" id="l347">    347</a> .popup-menu-item:active, .popup-menu-item:hover { background-color: #000000; color: #ffffff; border-radius: 0; }
+<a href="#l348" class="line" id="l348">    348</a> .popup-menu-item:active StLabel, .popup-menu-item:hover StLabel { color: #ffffff; }
+<a href="#l349" class="line" id="l349">    349</a> .popup-separator-menu-item { -gradient-start: #555555; -gradient-end: #555555; -margin-horizontal: 4px; height: 1px; }
+<a href="#l350" class="line" id="l350">    350</a> .menu-applications-outer-box, .menu-favorites-box, .menu-places-box, .menu-categories-box { color: #000000; }
+<a href="#l351" class="line" id="l351">    351</a> .menu-favorites-box { background-color: #9a9a9a; border: 1px solid #555555; border-radius: 0; }
+<a href="#l352" class="line" id="l352">    352</a> .menu-application-button, .menu-category-button { color: #000000; border-radius: 0; }
+<a href="#l353" class="line" id="l353">    353</a> .menu-application-button-selected, .menu-category-button-selected, .menu-application-button:hover {
+<a href="#l354" class="line" id="l354">    354</a> 	background-color: #000000; color: #ffffff; border-radius: 0;
+<a href="#l355" class="line" id="l355">    355</a> }
+<a href="#l356" class="line" id="l356">    356</a> .menu-application-button-selected StLabel, .menu-category-button-selected StLabel { color: #ffffff; }
+<a href="#l357" class="line" id="l357">    357</a> #menu-search-entry, .menu-search-entry {
+<a href="#l358" class="line" id="l358">    358</a> 	background-color: #ffffff; color: #000000; border-radius: 0;
+<a href="#l359" class="line" id="l359">    359</a> 	border-top: 1px solid #555555; border-left: 1px solid #555555;
+<a href="#l360" class="line" id="l360">    360</a> 	border-bottom: 1px solid #ffffff; border-right: 1px solid #ffffff;
+<a href="#l361" class="line" id="l361">    361</a> 	box-shadow: none;
+<a href="#l362" class="line" id="l362">    362</a> }
+<a href="#l363" class="line" id="l363">    363</a> .calendar, .calendar-main-box { color: #000000; }
+<a href="#l364" class="line" id="l364">    364</a> .notification, .notification-button { background-color: #aeaeae; color: #000000; border: 1px solid #000000; border-radius: 0; }
+<a href="#l365" class="line" id="l365">    365</a> .switcher-list, .info-osd, .osd-window {
+<a href="#l366" class="line" id="l366">    366</a> 	background-color: #aeaeae; color: #000000; border: 1px solid #000000; border-radius: 0; box-shadow: none;
+<a href="#l367" class="line" id="l367">    367</a> }
+<a href="#l368" class="line" id="l368">    368</a> .switcher-list .item-box:selected, .switcher-list .item-box:outlined { background-color: #000000; color: #ffffff; border-radius: 0; }
+<a href="#l369" class="line" id="l369">    369</a> .tooltip, StTooltip { background-color: #ffffe1; color: #000000; border: 1px solid #000000; border-radius: 0; }
+<a href="#l370" class="line" id="l370">    370</a> &#39;&#39;&#39;
+<a href="#l371" class="line" id="l371">    371</a> 
+<a href="#l372" class="line" id="l372">    372</a> def cinnamon(out):
+<a href="#l373" class="line" id="l373">    373</a> 	save_text(CINNAMON, out, &#39;themes&#39;, NAME, &#39;cinnamon&#39;, &#39;cinnamon.css&#39;)
+<a href="#l374" class="line" id="l374">    374</a> 
+<a href="#l375" class="line" id="l375">    375</a> # ---------- kde: frames as nine-piece svgs, all square and opaque ----------
+<a href="#l376" class="line" id="l376">    376</a> 
+<a href="#l377" class="line" id="l377">    377</a> def h6(c):
+<a href="#l378" class="line" id="l378">    378</a> 	return &#39;#%02x%02x%02x&#39; % c
+<a href="#l379" class="line" id="l379">    379</a> 
+<a href="#l380" class="line" id="l380">    380</a> def rect(x, y, w, h, col):
+<a href="#l381" class="line" id="l381">    381</a> 	return &#39;&lt;rect x=&quot;%g&quot; y=&quot;%g&quot; width=&quot;%g&quot; height=&quot;%g&quot; fill=&quot;%s&quot;/&gt;&#39; % (x, y, w, h, h6(col))
+<a href="#l382" class="line" id="l382">    382</a> 
+<a href="#l383" class="line" id="l383">    383</a> # nine pieces of a w x h frame. top/bottom are lists of row colours from the outside in,
+<a href="#l384" class="line" id="l384">    384</a> # left/right of column colours from the outside in. a corner pixel takes the colour of whichever
+<a href="#l385" class="line" id="l385">    385</a> # edge line it&#39;s on further out
+<a href="#l386" class="line" id="l386">    386</a> def nine(prefix, w, h, top, bottom, left, right, center):
+<a href="#l387" class="line" id="l387">    387</a> 	p = prefix + &#39;-&#39; if prefix else &#39;&#39;
+<a href="#l388" class="line" id="l388">    388</a> 	t, b, l, r = len(top), len(bottom), len(left), len(right)
+<a href="#l389" class="line" id="l389">    389</a> 	g = {}
+<a href="#l390" class="line" id="l390">    390</a> 	g[&#39;top&#39;] = &#39;&#39;.join(rect(l, i, w - l - r, 1, top[i]) for i in range(t))
+<a href="#l391" class="line" id="l391">    391</a> 	g[&#39;bottom&#39;] = &#39;&#39;.join(rect(l, h - 1 - i, w - l - r, 1, bottom[i]) for i in range(b))
+<a href="#l392" class="line" id="l392">    392</a> 	g[&#39;left&#39;] = &#39;&#39;.join(rect(i, t, 1, h - t - b, left[i]) for i in range(l))
+<a href="#l393" class="line" id="l393">    393</a> 	g[&#39;right&#39;] = &#39;&#39;.join(rect(w - 1 - i, t, 1, h - t - b, right[i]) for i in range(r))
+<a href="#l394" class="line" id="l394">    394</a> 	g[&#39;center&#39;] = rect(l, t, w - l - r, h - t - b, center)
+<a href="#l395" class="line" id="l395">    395</a> 	def corner(rows, cols, x0, y0, flipx, flipy):
+<a href="#l396" class="line" id="l396">    396</a> 		o = &#39;&#39;
+<a href="#l397" class="line" id="l397">    397</a> 		for yy in range(len(rows)):
+<a href="#l398" class="line" id="l398">    398</a> 			for xx in range(len(cols)):
+<a href="#l399" class="line" id="l399">    399</a> 				col = cols[xx] if xx &lt; yy or (xx == 0) else rows[yy]
+<a href="#l400" class="line" id="l400">    400</a> 				if yy == 0 and xx &gt; 0:
+<a href="#l401" class="line" id="l401">    401</a> 					col = rows[0]
+<a href="#l402" class="line" id="l402">    402</a> 				X = x0 + (len(cols) - 1 - xx if flipx else xx)
+<a href="#l403" class="line" id="l403">    403</a> 				Y = y0 + (len(rows) - 1 - yy if flipy else yy)
+<a href="#l404" class="line" id="l404">    404</a> 				o += rect(X, Y, 1, 1, col)
+<a href="#l405" class="line" id="l405">    405</a> 		return o
+<a href="#l406" class="line" id="l406">    406</a> 	g[&#39;topleft&#39;] = corner(top, left, 0, 0, False, False)
+<a href="#l407" class="line" id="l407">    407</a> 	g[&#39;topright&#39;] = corner(top, right, w - r, 0, True, False)
+<a href="#l408" class="line" id="l408">    408</a> 	g[&#39;bottomleft&#39;] = corner(bottom, left, 0, h - b, False, True)
+<a href="#l409" class="line" id="l409">    409</a> 	g[&#39;bottomright&#39;] = corner(bottom, right, w - r, h - b, True, True)
+<a href="#l410" class="line" id="l410">    410</a> 	return [&#39;&lt;g id=&quot;%s%s&quot;&gt;%s&lt;/g&gt;&#39; % (p, k, v) for k, v in g.items()]
+<a href="#l411" class="line" id="l411">    411</a> 
+<a href="#l412" class="line" id="l412">    412</a> def svgdoc(w, h, els):
+<a href="#l413" class="line" id="l413">    413</a> 	return &#39;&lt;?xml version=&quot;1.0&quot;?&gt;\n&lt;svg xmlns=&quot;http://www.w3.org/2000/svg&quot; width=&quot;%d&quot; height=&quot;%d&quot;&gt;%s&lt;/svg&gt;\n&#39; % (w, h, &#39;&#39;.join(els))
+<a href="#l414" class="line" id="l414">    414</a> 
+<a href="#l415" class="line" id="l415">    415</a> def title_rows(act):
+<a href="#l416" class="line" id="l416">    416</a> 	return [BLACK, TITLE_HI[act]] + [TITLE[act]] * (TH - 3) + [BLACK]
+<a href="#l417" class="line" id="l417">    417</a> 
+<a href="#l418" class="line" id="l418">    418</a> BAR = [BLACK, DARK] + [FACE] * (BB - 3) + [WHITE]   # bottom bar, from the outside in (the window&#39;s edge last)
+<a href="#l419" class="line" id="l419">    419</a> 
+<a href="#l420" class="line" id="l420">    420</a> def aurorae(out):
+<a href="#l421" class="line" id="l421">    421</a> 	d = os.path.join(out, &#39;aurorae&#39;, &#39;themes&#39;, &#39;ChamesleGray&#39;)
+<a href="#l422" class="line" id="l422">    422</a> 	W = H = 120
+<a href="#l423" class="line" id="l423">    423</a> 	els = []
+<a href="#l424" class="line" id="l424">    424</a> 	for pre, act in ((&#39;decoration&#39;, True), (&#39;decoration-inactive&#39;, False)):
+<a href="#l425" class="line" id="l425">    425</a> 		els += nine(pre, W, H, title_rows(act), BAR[:-1] + [BLACK], [BLACK], [BLACK], FACE)
+<a href="#l426" class="line" id="l426">    426</a> 	for pre, act in ((&#39;decoration-maximized&#39;, True), (&#39;decoration-maximized-inactive&#39;, False)):
+<a href="#l427" class="line" id="l427">    427</a> 		els += nine(pre, W, H, title_rows(act)[1:], [], [], [], FACE)
+<a href="#l428" class="line" id="l428">    428</a> 	save_text(svgdoc(W, H, els), d, &#39;decoration.svg&#39;)
+<a href="#l429" class="line" id="l429">    429</a> 	S = TH - 4
+<a href="#l430" class="line" id="l430">    430</a> 	def bsvg(kind):
+<a href="#l431" class="line" id="l431">    431</a> 		out_ = []
+<a href="#l432" class="line" id="l432">    432</a> 		for st, pst, act in ((&#39;active&#39;, &#39;normal&#39;, True), (&#39;hover&#39;, &#39;prelight&#39;, True), (&#39;pressed&#39;, &#39;pressed&#39;, True),
+<a href="#l433" class="line" id="l433">    433</a> 				(&#39;inactive&#39;, &#39;normal&#39;, False), (&#39;deactivated&#39;, &#39;normal&#39;, False)):
+<a href="#l434" class="line" id="l434">    434</a> 			im = button(kind, pst, act, S, S)
+<a href="#l435" class="line" id="l435">    435</a> 			# kwin skips bitmaps inside svgs, so each pixel of the button becomes a rect, rows merged
+<a href="#l436" class="line" id="l436">    436</a> 			px = im.load(); rs = &#39;&#39;
+<a href="#l437" class="line" id="l437">    437</a> 			for y in range(S):
+<a href="#l438" class="line" id="l438">    438</a> 				x = 0
+<a href="#l439" class="line" id="l439">    439</a> 				while x &lt; S:
+<a href="#l440" class="line" id="l440">    440</a> 					c0 = px[x, y]; x1 = x
+<a href="#l441" class="line" id="l441">    441</a> 					while x1 + 1 &lt; S and px[x1 + 1, y] == c0:
+<a href="#l442" class="line" id="l442">    442</a> 						x1 += 1
+<a href="#l443" class="line" id="l443">    443</a> 					rs += rect(x, y, x1 - x + 1, 1, c0)
+<a href="#l444" class="line" id="l444">    444</a> 					x = x1 + 1
+<a href="#l445" class="line" id="l445">    445</a> 			out_.append(&#39;&lt;g id=&quot;%s-center&quot;&gt;%s&lt;/g&gt;&#39; % (st, rs))
+<a href="#l446" class="line" id="l446">    446</a> 		return svgdoc(S, S, out_)
+<a href="#l447" class="line" id="l447">    447</a> 	for kind, fn in ((&#39;close&#39;, &#39;close&#39;), (&#39;maximize&#39;, &#39;maximize&#39;), (&#39;restore&#39;, &#39;restore&#39;), (&#39;hide&#39;, &#39;minimize&#39;)):
+<a href="#l448" class="line" id="l448">    448</a> 		save_text(bsvg(kind), d, fn + &#39;.svg&#39;)
+<a href="#l449" class="line" id="l449">    449</a> 	save_text(&#39;&#39;&#39;[General]
+<a href="#l450" class="line" id="l450">    450</a> ActiveTextColor=255,255,255
+<a href="#l451" class="line" id="l451">    451</a> InactiveTextColor=200,200,200
+<a href="#l452" class="line" id="l452">    452</a> UseTextShadow=false
+<a href="#l453" class="line" id="l453">    453</a> HaloActive=false
+<a href="#l454" class="line" id="l454">    454</a> HaloInactive=false
+<a href="#l455" class="line" id="l455">    455</a> TitleAlignment=Center
+<a href="#l456" class="line" id="l456">    456</a> TitleVerticalAlignment=Center
+<a href="#l457" class="line" id="l457">    457</a> Animation=0
+<a href="#l458" class="line" id="l458">    458</a> Shadow=false
+<a href="#l459" class="line" id="l459">    459</a> 
+<a href="#l460" class="line" id="l460">    460</a> [Layout]
+<a href="#l461" class="line" id="l461">    461</a> BorderLeft=%d
+<a href="#l462" class="line" id="l462">    462</a> BorderRight=%d
+<a href="#l463" class="line" id="l463">    463</a> BorderBottom=%d
+<a href="#l464" class="line" id="l464">    464</a> BorderTop=0
+<a href="#l465" class="line" id="l465">    465</a> TitleEdgeTop=2
+<a href="#l466" class="line" id="l466">    466</a> TitleEdgeBottom=2
+<a href="#l467" class="line" id="l467">    467</a> TitleEdgeLeft=3
+<a href="#l468" class="line" id="l468">    468</a> TitleEdgeRight=3
+<a href="#l469" class="line" id="l469">    469</a> TitleEdgeTopMaximized=1
+<a href="#l470" class="line" id="l470">    470</a> TitleEdgeBottomMaximized=1
+<a href="#l471" class="line" id="l471">    471</a> TitleEdgeLeftMaximized=2
+<a href="#l472" class="line" id="l472">    472</a> TitleEdgeRightMaximized=2
+<a href="#l473" class="line" id="l473">    473</a> TitleBorderLeft=6
+<a href="#l474" class="line" id="l474">    474</a> TitleBorderRight=6
+<a href="#l475" class="line" id="l475">    475</a> TitleHeight=%d
+<a href="#l476" class="line" id="l476">    476</a> ButtonWidth=%d
+<a href="#l477" class="line" id="l477">    477</a> ButtonWidthMinimize=%d
+<a href="#l478" class="line" id="l478">    478</a> ButtonWidthMaximizeRestore=%d
+<a href="#l479" class="line" id="l479">    479</a> ButtonWidthClose=%d
+<a href="#l480" class="line" id="l480">    480</a> ButtonHeight=%d
+<a href="#l481" class="line" id="l481">    481</a> ButtonSpacing=2
+<a href="#l482" class="line" id="l482">    482</a> ButtonMarginTop=0
+<a href="#l483" class="line" id="l483">    483</a> ButtonMarginTopMaximized=0
+<a href="#l484" class="line" id="l484">    484</a> ExplicitButtonSpacer=8
+<a href="#l485" class="line" id="l485">    485</a> PaddingTop=0
+<a href="#l486" class="line" id="l486">    486</a> PaddingBottom=0
+<a href="#l487" class="line" id="l487">    487</a> PaddingLeft=0
+<a href="#l488" class="line" id="l488">    488</a> PaddingRight=0
+<a href="#l489" class="line" id="l489">    489</a> &#39;&#39;&#39; % (B, B, BB, S, S, S, S, S, S), d, &#39;ChamesleGrayrc&#39;)
+<a href="#l490" class="line" id="l490">    490</a> 	save_text(&#39;&#39;&#39;[Desktop Entry]
+<a href="#l491" class="line" id="l491">    491</a> Name=Chamesle Gray
+<a href="#l492" class="line" id="l492">    492</a> Comment=Black title bars, gray raised buttons, a resize bar along the bottom
+<a href="#l493" class="line" id="l493">    493</a> X-KDE-PluginInfo-Author=Chamesle
+<a href="#l494" class="line" id="l494">    494</a> X-KDE-PluginInfo-Name=ChamesleGray
+<a href="#l495" class="line" id="l495">    495</a> X-KDE-PluginInfo-Version=0.8
+<a href="#l496" class="line" id="l496">    496</a> X-KDE-PluginInfo-License=GPL-3.0-or-later
+<a href="#l497" class="line" id="l497">    497</a> &#39;&#39;&#39;, d, &#39;metadata.desktop&#39;)
+<a href="#l498" class="line" id="l498">    498</a> 
+<a href="#l499" class="line" id="l499">    499</a> PLASMA_COLORS = &#39;&#39;&#39;[Colors:Window]
+<a href="#l500" class="line" id="l500">    500</a> BackgroundNormal=174,174,174
+<a href="#l501" class="line" id="l501">    501</a> ForegroundNormal=0,0,0
+<a href="#l502" class="line" id="l502">    502</a> ForegroundInactive=60,60,60
+<a href="#l503" class="line" id="l503">    503</a> DecorationFocus=0,0,0
+<a href="#l504" class="line" id="l504">    504</a> DecorationHover=255,255,255
+<a href="#l505" class="line" id="l505">    505</a> 
+<a href="#l506" class="line" id="l506">    506</a> [Colors:View]
+<a href="#l507" class="line" id="l507">    507</a> BackgroundNormal=174,174,174
+<a href="#l508" class="line" id="l508">    508</a> ForegroundNormal=0,0,0
+<a href="#l509" class="line" id="l509">    509</a> ForegroundInactive=60,60,60
+<a href="#l510" class="line" id="l510">    510</a> DecorationFocus=0,0,0
+<a href="#l511" class="line" id="l511">    511</a> DecorationHover=255,255,255
+<a href="#l512" class="line" id="l512">    512</a> 
+<a href="#l513" class="line" id="l513">    513</a> [Colors:Button]
+<a href="#l514" class="line" id="l514">    514</a> BackgroundNormal=174,174,174
+<a href="#l515" class="line" id="l515">    515</a> ForegroundNormal=0,0,0
+<a href="#l516" class="line" id="l516">    516</a> DecorationFocus=0,0,0
+<a href="#l517" class="line" id="l517">    517</a> DecorationHover=255,255,255
+<a href="#l518" class="line" id="l518">    518</a> 
+<a href="#l519" class="line" id="l519">    519</a> [Colors:Selection]
+<a href="#l520" class="line" id="l520">    520</a> BackgroundNormal=255,255,255
+<a href="#l521" class="line" id="l521">    521</a> ForegroundNormal=0,0,0
+<a href="#l522" class="line" id="l522">    522</a> 
+<a href="#l523" class="line" id="l523">    523</a> [Colors:Tooltip]
+<a href="#l524" class="line" id="l524">    524</a> BackgroundNormal=255,255,225
+<a href="#l525" class="line" id="l525">    525</a> ForegroundNormal=0,0,0
+<a href="#l526" class="line" id="l526">    526</a> 
+<a href="#l527" class="line" id="l527">    527</a> [Colors:Complementary]
+<a href="#l528" class="line" id="l528">    528</a> BackgroundNormal=174,174,174
+<a href="#l529" class="line" id="l529">    529</a> ForegroundNormal=0,0,0
+<a href="#l530" class="line" id="l530">    530</a> 
+<a href="#l531" class="line" id="l531">    531</a> [Colors:Header]
+<a href="#l532" class="line" id="l532">    532</a> BackgroundNormal=174,174,174
+<a href="#l533" class="line" id="l533">    533</a> ForegroundNormal=0,0,0
+<a href="#l534" class="line" id="l534">    534</a> &#39;&#39;&#39;
+<a href="#l535" class="line" id="l535">    535</a> 
+<a href="#l536" class="line" id="l536">    536</a> def plasma(out):
+<a href="#l537" class="line" id="l537">    537</a> 	d = os.path.join(out, &#39;plasma&#39;, &#39;desktoptheme&#39;, &#39;chamesle-gray&#39;)
+<a href="#l538" class="line" id="l538">    538</a> 	raised = ([WHITE], [BLACK, DARK], [WHITE], [BLACK, DARK])
+<a href="#l539" class="line" id="l539">    539</a> 	sunk = ([BLACK, DARK], [WHITE], [BLACK, DARK], [WHITE])
+<a href="#l540" class="line" id="l540">    540</a> 	# the panel: gray, a white line where it meets the desktop
+<a href="#l541" class="line" id="l541">    541</a> 	els = []
+<a href="#l542" class="line" id="l542">    542</a> 	for side, (t, b, l, r) in ((&#39;&#39;, ([WHITE], [DARK], [WHITE], [DARK])), (&#39;south&#39;, ([BLACK, WHITE], [FACE], [FACE], [FACE])),
+<a href="#l543" class="line" id="l543">    543</a> 			(&#39;north&#39;, ([FACE], [DARK, BLACK][::-1], [FACE], [FACE])), (&#39;west&#39;, ([FACE], [FACE], [FACE], [BLACK, DARK])),
+<a href="#l544" class="line" id="l544">    544</a> 			(&#39;east&#39;, ([FACE], [FACE], [BLACK, WHITE], [FACE]))):
+<a href="#l545" class="line" id="l545">    545</a> 		els += nine(side, 64, 32, t, b, l, r, FACE)
+<a href="#l546" class="line" id="l546">    546</a> 	save_text(svgdoc(64, 32, els), d, &#39;widgets/panel-background.svg&#39;)
+<a href="#l547" class="line" id="l547">    547</a> 	# menus and popups: gray with a black line round them
+<a href="#l548" class="line" id="l548">    548</a> 	els = nine(&#39;&#39;, 64, 64, [BLACK, WHITE], [BLACK, DARK], [BLACK, WHITE], [BLACK, DARK], FACE)
+<a href="#l549" class="line" id="l549">    549</a> 	save_text(svgdoc(64, 64, els), d, &#39;dialogs/background.svg&#39;)
+<a href="#l550" class="line" id="l550">    550</a> 	save_text(svgdoc(64, 64, nine(&#39;&#39;, 64, 64, [BLACK], [BLACK], [BLACK], [BLACK], (255, 255, 225))), d, &#39;widgets/tooltip.svg&#39;)
+<a href="#l551" class="line" id="l551">    551</a> 	save_text(svgdoc(64, 64, nine(&#39;&#39;, 64, 64, *raised, FACE)), d, &#39;widgets/background.svg&#39;)
+<a href="#l552" class="line" id="l552">    552</a> 	# the taskbar: each window a raised button, the one you&#39;re in pressed in
+<a href="#l553" class="line" id="l553">    553</a> 	els = []
+<a href="#l554" class="line" id="l554">    554</a> 	for pre, fr, col in ((&#39;normal&#39;, raised, FACE), (&#39;hover&#39;, raised, (196, 196, 196)), (&#39;focus&#39;, sunk, (150, 150, 150)),
+<a href="#l555" class="line" id="l555">    555</a> 			(&#39;attention&#39;, raised, (220, 200, 120)), (&#39;minimized&#39;, raised, (160, 160, 160))):
+<a href="#l556" class="line" id="l556">    556</a> 		els += nine(pre, 48, 48, *fr, col)
+<a href="#l557" class="line" id="l557">    557</a> 	save_text(svgdoc(48, 48, els), d, &#39;widgets/tasks.svg&#39;)
+<a href="#l558" class="line" id="l558">    558</a> 	save_text(&#39;&#39;&#39;{
+<a href="#l559" class="line" id="l559">    559</a>     &quot;KPlugin&quot;: {
+<a href="#l560" class="line" id="l560">    560</a>         &quot;Authors&quot;: [{&quot;Name&quot;: &quot;Chamesle&quot;}],
+<a href="#l561" class="line" id="l561">    561</a>         &quot;Description&quot;: &quot;Gray panels and menus, raised one pixel&quot;,
+<a href="#l562" class="line" id="l562">    562</a>         &quot;Id&quot;: &quot;chamesle-gray&quot;,
+<a href="#l563" class="line" id="l563">    563</a>         &quot;License&quot;: &quot;GPL-3.0-or-later&quot;,
+<a href="#l564" class="line" id="l564">    564</a>         &quot;Name&quot;: &quot;Chamesle Gray&quot;,
+<a href="#l565" class="line" id="l565">    565</a>         &quot;Version&quot;: &quot;0.8&quot;
+<a href="#l566" class="line" id="l566">    566</a>     },
+<a href="#l567" class="line" id="l567">    567</a>     &quot;X-Plasma-API&quot;: &quot;5.0&quot;
+<a href="#l568" class="line" id="l568">    568</a> }
+<a href="#l569" class="line" id="l569">    569</a> &#39;&#39;&#39;, d, &#39;metadata.json&#39;)
+<a href="#l570" class="line" id="l570">    570</a> 	save_text(PLASMA_COLORS, d, &#39;colors&#39;)
+<a href="#l571" class="line" id="l571">    571</a> 
+<a href="#l572" class="line" id="l572">    572</a> def colors(out):
+<a href="#l573" class="line" id="l573">    573</a> 	save_text(&#39;&#39;&#39;[General]
+<a href="#l574" class="line" id="l574">    574</a> ColorScheme=ChamesleGray
+<a href="#l575" class="line" id="l575">    575</a> Name=Chamesle Gray
+<a href="#l576" class="line" id="l576">    576</a> 
+<a href="#l577" class="line" id="l577">    577</a> [ColorEffects:Disabled]
+<a href="#l578" class="line" id="l578">    578</a> Color=110,110,110
+<a href="#l579" class="line" id="l579">    579</a> ColorAmount=0
+<a href="#l580" class="line" id="l580">    580</a> ColorEffect=0
+<a href="#l581" class="line" id="l581">    581</a> ContrastAmount=0.5
+<a href="#l582" class="line" id="l582">    582</a> ContrastEffect=1
+<a href="#l583" class="line" id="l583">    583</a> IntensityAmount=0
+<a href="#l584" class="line" id="l584">    584</a> IntensityEffect=0
+<a href="#l585" class="line" id="l585">    585</a> 
+<a href="#l586" class="line" id="l586">    586</a> [ColorEffects:Inactive]
+<a href="#l587" class="line" id="l587">    587</a> ChangeSelectionColor=false
+<a href="#l588" class="line" id="l588">    588</a> Enable=false
+<a href="#l589" class="line" id="l589">    589</a> 
+<a href="#l590" class="line" id="l590">    590</a> [Colors:Button]
+<a href="#l591" class="line" id="l591">    591</a> BackgroundAlternate=160,160,160
+<a href="#l592" class="line" id="l592">    592</a> BackgroundNormal=174,174,174
+<a href="#l593" class="line" id="l593">    593</a> DecorationFocus=0,0,0
+<a href="#l594" class="line" id="l594">    594</a> DecorationHover=255,255,255
+<a href="#l595" class="line" id="l595">    595</a> ForegroundActive=0,0,0
+<a href="#l596" class="line" id="l596">    596</a> ForegroundInactive=70,70,70
+<a href="#l597" class="line" id="l597">    597</a> ForegroundLink=0,0,170
+<a href="#l598" class="line" id="l598">    598</a> ForegroundNegative=170,0,0
+<a href="#l599" class="line" id="l599">    599</a> ForegroundNeutral=130,90,0
+<a href="#l600" class="line" id="l600">    600</a> ForegroundNormal=0,0,0
+<a href="#l601" class="line" id="l601">    601</a> ForegroundPositive=0,110,0
+<a href="#l602" class="line" id="l602">    602</a> ForegroundVisited=85,26,139
+<a href="#l603" class="line" id="l603">    603</a> 
+<a href="#l604" class="line" id="l604">    604</a> [Colors:Selection]
+<a href="#l605" class="line" id="l605">    605</a> BackgroundAlternate=240,240,240
+<a href="#l606" class="line" id="l606">    606</a> BackgroundNormal=255,255,255
+<a href="#l607" class="line" id="l607">    607</a> DecorationFocus=0,0,0
+<a href="#l608" class="line" id="l608">    608</a> DecorationHover=85,85,85
+<a href="#l609" class="line" id="l609">    609</a> ForegroundActive=0,0,0
+<a href="#l610" class="line" id="l610">    610</a> ForegroundInactive=70,70,70
+<a href="#l611" class="line" id="l611">    611</a> ForegroundLink=0,0,170
+<a href="#l612" class="line" id="l612">    612</a> ForegroundNegative=170,0,0
+<a href="#l613" class="line" id="l613">    613</a> ForegroundNeutral=130,90,0
+<a href="#l614" class="line" id="l614">    614</a> ForegroundNormal=0,0,0
+<a href="#l615" class="line" id="l615">    615</a> ForegroundPositive=0,110,0
+<a href="#l616" class="line" id="l616">    616</a> ForegroundVisited=85,26,139
+<a href="#l617" class="line" id="l617">    617</a> 
+<a href="#l618" class="line" id="l618">    618</a> [Colors:Tooltip]
+<a href="#l619" class="line" id="l619">    619</a> BackgroundAlternate=255,255,225
+<a href="#l620" class="line" id="l620">    620</a> BackgroundNormal=255,255,225
+<a href="#l621" class="line" id="l621">    621</a> DecorationFocus=0,0,0
+<a href="#l622" class="line" id="l622">    622</a> DecorationHover=0,0,0
+<a href="#l623" class="line" id="l623">    623</a> ForegroundNormal=0,0,0
+<a href="#l624" class="line" id="l624">    624</a> ForegroundInactive=70,70,70
+<a href="#l625" class="line" id="l625">    625</a> 
+<a href="#l626" class="line" id="l626">    626</a> [Colors:View]
+<a href="#l627" class="line" id="l627">    627</a> BackgroundAlternate=240,240,240
+<a href="#l628" class="line" id="l628">    628</a> BackgroundNormal=255,255,255
+<a href="#l629" class="line" id="l629">    629</a> DecorationFocus=0,0,0
+<a href="#l630" class="line" id="l630">    630</a> DecorationHover=85,85,85
+<a href="#l631" class="line" id="l631">    631</a> ForegroundActive=0,0,0
+<a href="#l632" class="line" id="l632">    632</a> ForegroundInactive=70,70,70
+<a href="#l633" class="line" id="l633">    633</a> ForegroundLink=0,0,170
+<a href="#l634" class="line" id="l634">    634</a> ForegroundNegative=170,0,0
+<a href="#l635" class="line" id="l635">    635</a> ForegroundNeutral=130,90,0
+<a href="#l636" class="line" id="l636">    636</a> ForegroundNormal=0,0,0
+<a href="#l637" class="line" id="l637">    637</a> ForegroundPositive=0,110,0
+<a href="#l638" class="line" id="l638">    638</a> ForegroundVisited=85,26,139
+<a href="#l639" class="line" id="l639">    639</a> 
+<a href="#l640" class="line" id="l640">    640</a> [Colors:Window]
+<a href="#l641" class="line" id="l641">    641</a> BackgroundAlternate=160,160,160
+<a href="#l642" class="line" id="l642">    642</a> BackgroundNormal=174,174,174
+<a href="#l643" class="line" id="l643">    643</a> DecorationFocus=0,0,0
+<a href="#l644" class="line" id="l644">    644</a> DecorationHover=255,255,255
+<a href="#l645" class="line" id="l645">    645</a> ForegroundActive=0,0,0
+<a href="#l646" class="line" id="l646">    646</a> ForegroundInactive=70,70,70
+<a href="#l647" class="line" id="l647">    647</a> ForegroundLink=0,0,170
+<a href="#l648" class="line" id="l648">    648</a> ForegroundNegative=170,0,0
+<a href="#l649" class="line" id="l649">    649</a> ForegroundNeutral=130,90,0
+<a href="#l650" class="line" id="l650">    650</a> ForegroundNormal=0,0,0
+<a href="#l651" class="line" id="l651">    651</a> ForegroundPositive=0,110,0
+<a href="#l652" class="line" id="l652">    652</a> ForegroundVisited=85,26,139
+<a href="#l653" class="line" id="l653">    653</a> 
+<a href="#l654" class="line" id="l654">    654</a> [Colors:Complementary]
+<a href="#l655" class="line" id="l655">    655</a> BackgroundNormal=174,174,174
+<a href="#l656" class="line" id="l656">    656</a> ForegroundNormal=0,0,0
+<a href="#l657" class="line" id="l657">    657</a> DecorationFocus=0,0,0
+<a href="#l658" class="line" id="l658">    658</a> DecorationHover=255,255,255
+<a href="#l659" class="line" id="l659">    659</a> 
+<a href="#l660" class="line" id="l660">    660</a> [Colors:Header]
+<a href="#l661" class="line" id="l661">    661</a> BackgroundNormal=174,174,174
+<a href="#l662" class="line" id="l662">    662</a> ForegroundNormal=0,0,0
+<a href="#l663" class="line" id="l663">    663</a> DecorationFocus=0,0,0
+<a href="#l664" class="line" id="l664">    664</a> DecorationHover=255,255,255
+<a href="#l665" class="line" id="l665">    665</a> 
+<a href="#l666" class="line" id="l666">    666</a> [WM]
+<a href="#l667" class="line" id="l667">    667</a> activeBackground=0,0,0
+<a href="#l668" class="line" id="l668">    668</a> activeForeground=255,255,255
+<a href="#l669" class="line" id="l669">    669</a> inactiveBackground=76,76,76
+<a href="#l670" class="line" id="l670">    670</a> inactiveForeground=200,200,200
+<a href="#l671" class="line" id="l671">    671</a> &#39;&#39;&#39;, out, &#39;color-schemes&#39;, &#39;ChamesleGray.colors&#39;)
+<a href="#l672" class="line" id="l672">    672</a> 
+<a href="#l673" class="line" id="l673">    673</a> # ---------- gtk: onestepback, with our title bar ----------
+<a href="#l674" class="line" id="l674">    674</a> # cinnamon&#39;s muffin draws window frames from the gtk theme, not from metacity-1,
+<a href="#l675" class="line" id="l675">    675</a> # and so do apps that draw their own title bar. everything else is onestepback&#39;s
+<a href="#l676" class="line" id="l676">    676</a> 
+<a href="#l677" class="line" id="l677">    677</a> GTK = &quot;&quot;&quot;@import url(&quot;file:///usr/share/themes/OneStepBack/gtk-3.0/gtk.css&quot;);
+<a href="#l678" class="line" id="l678">    678</a> /* chamesle gray: the title bar, the rest is onestepback */
+<a href="#l679" class="line" id="l679">    679</a> decoration, window.ssd decoration, .titlebar.default-decoration, window { border-radius: 0; }
+<a href="#l680" class="line" id="l680">    680</a> window.ssd decoration, window.csd decoration { box-shadow: 0 0 0 1px #000000; margin: 4px; }
+<a href="#l681" class="line" id="l681">    681</a> window.ssd decoration:backdrop, window.csd decoration:backdrop { box-shadow: 0 0 0 1px #000000; }
+<a href="#l682" class="line" id="l682">    682</a> .titlebar.default-decoration, window.ssd .titlebar, window.ssd headerbar {
+<a href="#l683" class="line" id="l683">    683</a> 	background-color: %(on)s;
+<a href="#l684" class="line" id="l684">    684</a> 	background-image: none;
+<a href="#l685" class="line" id="l685">    685</a> 	color: #ffffff;
+<a href="#l686" class="line" id="l686">    686</a> 	border: none;
+<a href="#l687" class="line" id="l687">    687</a> 	border-radius: 0;
+<a href="#l688" class="line" id="l688">    688</a> 	box-shadow: inset 0 1px %(on_hi)s;
+<a href="#l689" class="line" id="l689">    689</a> 	min-height: 20px;
+<a href="#l690" class="line" id="l690">    690</a> 	padding: 0 2px;
+<a href="#l691" class="line" id="l691">    691</a> }
+<a href="#l692" class="line" id="l692">    692</a> .titlebar.default-decoration:backdrop, window.ssd .titlebar:backdrop, window.ssd headerbar:backdrop {
+<a href="#l693" class="line" id="l693">    693</a> 	background-color: %(off)s;
+<a href="#l694" class="line" id="l694">    694</a> 	box-shadow: inset 0 1px %(off_hi)s;
+<a href="#l695" class="line" id="l695">    695</a> 	color: #c8c8c8;
+<a href="#l696" class="line" id="l696">    696</a> }
+<a href="#l697" class="line" id="l697">    697</a> .titlebar.default-decoration .title, window.ssd .titlebar .title { color: #ffffff; font-weight: bold; }
+<a href="#l698" class="line" id="l698">    698</a> .titlebar.default-decoration .title:backdrop, window.ssd .titlebar .title:backdrop { color: #c8c8c8; }
+<a href="#l699" class="line" id="l699">    699</a> .titlebar.default-decoration button.titlebutton, window.ssd .titlebar button.titlebutton {
+<a href="#l700" class="line" id="l700">    700</a> 	min-width: 14px;
+<a href="#l701" class="line" id="l701">    701</a> 	min-height: 14px;
+<a href="#l702" class="line" id="l702">    702</a> 	padding: 0;
+<a href="#l703" class="line" id="l703">    703</a> 	margin: 2px 1px;
+<a href="#l704" class="line" id="l704">    704</a> 	border-radius: 0;
+<a href="#l705" class="line" id="l705">    705</a> 	border-style: solid;
+<a href="#l706" class="line" id="l706">    706</a> 	border-width: 1px;
+<a href="#l707" class="line" id="l707">    707</a> 	border-color: #ffffff #000000 #000000 #ffffff;
+<a href="#l708" class="line" id="l708">    708</a> 	background-color: %(face)s;
+<a href="#l709" class="line" id="l709">    709</a> 	background-image: none;
+<a href="#l710" class="line" id="l710">    710</a> 	box-shadow: inset -1px -1px %(dark)s;
+<a href="#l711" class="line" id="l711">    711</a> 	color: #000000;
+<a href="#l712" class="line" id="l712">    712</a> 	-gtk-icon-shadow: none;
+<a href="#l713" class="line" id="l713">    713</a> }
+<a href="#l714" class="line" id="l714">    714</a> .titlebar.default-decoration button.titlebutton:hover, window.ssd .titlebar button.titlebutton:hover { background-color: #c4c4c4; }
+<a href="#l715" class="line" id="l715">    715</a> .titlebar.default-decoration button.titlebutton:active, window.ssd .titlebar button.titlebutton:active {
+<a href="#l716" class="line" id="l716">    716</a> 	background-color: #969696;
+<a href="#l717" class="line" id="l717">    717</a> 	border-color: #000000 #ffffff #ffffff #000000;
+<a href="#l718" class="line" id="l718">    718</a> 	box-shadow: inset 1px 1px %(dark)s;
+<a href="#l719" class="line" id="l719">    719</a> }
+<a href="#l720" class="line" id="l720">    720</a> .titlebar.default-decoration button.titlebutton:backdrop, window.ssd .titlebar button.titlebutton:backdrop {
+<a href="#l721" class="line" id="l721">    721</a> 	background-color: #969696;
+<a href="#l722" class="line" id="l722">    722</a> 	color: #3c3c3c;
+<a href="#l723" class="line" id="l723">    723</a> }
+<a href="#l724" class="line" id="l724">    724</a> &quot;&quot;&quot;
+<a href="#l725" class="line" id="l725">    725</a> 
+<a href="#l726" class="line" id="l726">    726</a> def gtk(out):
+<a href="#l727" class="line" id="l727">    727</a> 	d = os.path.join(out, &#39;themes&#39;, NAME)
+<a href="#l728" class="line" id="l728">    728</a> 	save_text(GTK % dict(on=hexc(TITLE[True]), on_hi=hexc(TITLE_HI[True]), off=hexc(TITLE[False]),
+<a href="#l729" class="line" id="l729">    729</a> 		off_hi=hexc(TITLE_HI[False]), face=hexc(FACE), dark=hexc(DARK)), d, &#39;gtk-3.0&#39;, &#39;gtk.css&#39;)
+<a href="#l730" class="line" id="l730">    730</a> 	# gtk 2 and 4 apps get onestepback as it is
+<a href="#l731" class="line" id="l731">    731</a> 	for v in (&#39;gtk-2.0&#39;, &#39;gtk-4.0&#39;):
+<a href="#l732" class="line" id="l732">    732</a> 		l = os.path.join(d, v)
+<a href="#l733" class="line" id="l733">    733</a> 		if not os.path.lexists(l):
+<a href="#l734" class="line" id="l734">    734</a> 			os.symlink(&#39;../OneStepBack/&#39; + v, l)
+<a href="#l735" class="line" id="l735">    735</a> 
+<a href="#l736" class="line" id="l736">    736</a> def index(out):
+<a href="#l737" class="line" id="l737">    737</a> 	save_text(&#39;&#39;&#39;[Desktop Entry]
+<a href="#l738" class="line" id="l738">    738</a> Type=X-GNOME-Metatheme
+<a href="#l739" class="line" id="l739">    739</a> Name=%s
+<a href="#l740" class="line" id="l740">    740</a> Comment=Black title bars and gray raised buttons, like the workstations of 2001
+<a href="#l741" class="line" id="l741">    741</a> Encoding=UTF-8
+<a href="#l742" class="line" id="l742">    742</a> 
+<a href="#l743" class="line" id="l743">    743</a> [X-GNOME-Metatheme]
+<a href="#l744" class="line" id="l744">    744</a> GtkTheme=%s
+<a href="#l745" class="line" id="l745">    745</a> MetacityTheme=%s
+<a href="#l746" class="line" id="l746">    746</a> IconTheme=Chamesle-Glass
+<a href="#l747" class="line" id="l747">    747</a> &#39;&#39;&#39; % (NAME, NAME, NAME), out, &#39;themes&#39;, NAME, &#39;index.theme&#39;)
+<a href="#l748" class="line" id="l748">    748</a> 
+<a href="#l749" class="line" id="l749">    749</a> if __name__ == &#39;__main__&#39;:
+<a href="#l750" class="line" id="l750">    750</a> 	out = sys.argv[1]
+<a href="#l751" class="line" id="l751">    751</a> 	index(out); gtk(out); xfwm4(out); metacity(out); cinnamon(out); aurorae(out); plasma(out); colors(out)
+</pre>
+</div>
+</body>
+</html>

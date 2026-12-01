@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>post-upgrade - system - the Chamesle handbook, init, live ISO and install helpers
+</title>
+<link rel="icon" type="image/png" href="../../../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="system.git Atom Feed" href="../../../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="system.git Atom Feed (tags)" href="../../../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../../../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../../../"><img src="../../../logo.png" alt="" width="32" height="32" /></a></td><td><h1>system</h1><span class="desc">the Chamesle handbook, init, live ISO and install helpers
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/system">https://github.com/tortr-rs/system</a></td></tr><tr><td></td><td>
+<a href="../../../log.html">Log</a> | <a href="../../../files.html">Files</a> | <a href="../../../refs.html">Refs</a> | <a href="../../../file/README.md.html">README</a> | <a href="../../../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> post-upgrade (1737B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> #!/bin/sh
+<a href="#l2" class="line" id="l2">      2</a> # NetworkManager starts its own wpa_supplicant; the service next to it takes the card away from it
+<a href="#l3" class="line" id="l3">      3</a> if [ -e /etc/runlevels/default/networkmanager ] &amp;&amp; [ -e /etc/runlevels/default/wpa_supplicant ]; then
+<a href="#l4" class="line" id="l4">      4</a> 	rm -f /etc/runlevels/default/wpa_supplicant
+<a href="#l5" class="line" id="l5">      5</a> 	echo &quot;chamesle-base: wpa_supplicant is off at boot, NetworkManager starts its own (reboot, or rc-service wpa_supplicant stop)&quot;
+<a href="#l6" class="line" id="l6">      6</a> fi
+<a href="#l7" class="line" id="l7">      7</a> # from dinit (or Winchester) to OpenRC, once: what was enabled there is enabled in the default runlevel
+<a href="#l8" class="line" id="l8">      8</a> [ -e /etc/runlevels/boot/hostname ] &amp;&amp; exit 0
+<a href="#l9" class="line" id="l9">      9</a> levels() {
+<a href="#l10" class="line" id="l10">     10</a> 	add() { l=$1; shift; mkdir -p /etc/runlevels/$l; for s; do [ -e /etc/runlevels/$l/$s ] || [ -L /etc/runlevels/$l/$s ] || ln -s /etc/init.d/$s /etc/runlevels/$l/$s; done; }
+<a href="#l11" class="line" id="l11">     11</a> 	add sysinit devfs dmesg udev udev-trigger udev-settle
+<a href="#l12" class="line" id="l12">     12</a> 	add boot modules hwclock sysctl hostname bootmisc syslog seedrng swap
+<a href="#l13" class="line" id="l13">     13</a> 	add shutdown killprocs mount-ro savecache
+<a href="#l14" class="line" id="l14">     14</a> 	add default udev-postmount
+<a href="#l15" class="line" id="l15">     15</a> }
+<a href="#l16" class="line" id="l16">     16</a> levels
+<a href="#l17" class="line" id="l17">     17</a> on=$(ls /etc/dinit.d/boot.d 2&gt;/dev/null)
+<a href="#l18" class="line" id="l18">     18</a> [ -f /etc/init.conf.old ] &amp;&amp; on=&quot;$on $(sed -n &#39;s/^\(boot-services\|ttys\) *= *//p&#39; /etc/init.conf.old | tr -d &#39;{}&#39; | tr &#39;,&#39; &#39; &#39;)&quot;
+<a href="#l19" class="line" id="l19">     19</a> for s in $on; do
+<a href="#l20" class="line" id="l20">     20</a> 	case $s in
+<a href="#l21" class="line" id="l21">     21</a> 	tty*|udev|modules|setup|rootfs) continue;;
+<a href="#l22" class="line" id="l22">     22</a> 	network) s=dhcpcd;;
+<a href="#l23" class="line" id="l23">     23</a> 	NetworkManager) s=networkmanager;;
+<a href="#l24" class="line" id="l24">     24</a> 	bluetoothd) s=bluetooth;;
+<a href="#l25" class="line" id="l25">     25</a> 	connmand) s=connman;;
+<a href="#l26" class="line" id="l26">     26</a> 	syslogd) s=syslog;;
+<a href="#l27" class="line" id="l27">     27</a> 	esac
+<a href="#l28" class="line" id="l28">     28</a> 	add default $s
+<a href="#l29" class="line" id="l29">     29</a> done
+<a href="#l30" class="line" id="l30">     30</a> [ -e /etc/runlevels/default/networkmanager ] &amp;&amp; rm -f /etc/runlevels/default/wpa_supplicant
+<a href="#l31" class="line" id="l31">     31</a> command -v zpool &gt;/dev/null &amp;&amp; add sysinit zfs-import zfs-mount
+<a href="#l32" class="line" id="l32">     32</a> rm -rf /etc/dinit.d
+<a href="#l33" class="line" id="l33">     33</a> echo &quot;chamesle-base: the init is OpenRC now. enabled: $(ls /etc/runlevels/default | tr &#39;\n&#39; &#39; &#39;)&quot;
+<a href="#l34" class="line" id="l34">     34</a> [ -d /run/dinit ] || [ -S /run/dinitctl ] &amp;&amp; echo &quot;chamesle-base: dinit is still running, so reboot this once with: dinit-reboot&quot;
+<a href="#l35" class="line" id="l35">     35</a> exit 0
+</pre>
+</div>
+</body>
+</html>

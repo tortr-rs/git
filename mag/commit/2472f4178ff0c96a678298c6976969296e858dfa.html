@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>mag 0.5: install_if, owners by name, triggers for subdirectories and after a failed run, untouched /etc files get updated, files can move between packages in one upgrade, providers the request names win - mag - a package manager in one C file that reads NetBSD pkgsrc
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="mag.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="mag.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>mag</h1><span class="desc">a package manager in one C file that reads NetBSD pkgsrc
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/mag">https://github.com/tortr-rs/mag</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<pre><b>commit</b> <a href="../commit/2472f4178ff0c96a678298c6976969296e858dfa.html">2472f4178ff0c96a678298c6976969296e858dfa</a>
+<b>parent</b> <a href="../commit/b78dd101e1d88bea9a21bf8151cd0252c9437b03.html">b78dd101e1d88bea9a21bf8151cd0252c9437b03</a>
+<b>Author:</b> torter &lt;<a href="mailto:koubbamohamedrayan@gmail.com">koubbamohamedrayan@gmail.com</a>&gt;
+<b>Date:</b>   Sun, 22 Nov 2026 20:02:02 +0000
+
+mag 0.5: install_if, owners by name, triggers for subdirectories and after a failed run, untouched /etc files get updated, files can move between packages in one upgrade, providers the request names win
+
+<b>Diffstat:</b>
+<table><tr><td class="M">M</td><td><a href="#h0">mag.c</a></td><td> | </td><td class="num">199</td><td><span class="i">+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++</span><span class="d">----</span></td></tr>
+</table></pre><pre>1 file changed, 189 insertions(+), 10 deletions(-)
+<hr/><b>diff --git a/<a id="h0" href="../file/mag.c.html">mag.c</a> b/<a href="../file/mag.c.html">mag.c</a></b>
+<a href="#h0-0" id="h0-0" class="h">@@ -22,7 +22,7 @@
+</a> #include &lt;sys/wait.h&gt;
+ #endif
+ 
+<a href="#h0-0-3" id="h0-0-3" class="d">-#define VERSION &quot;0.4&quot;
+</a><a href="#h0-0-4" id="h0-0-4" class="i">+#define VERSION &quot;0.5&quot;
+</a> 
+ static const char *prog = &quot;mag&quot;;
+ static const char *root = &quot;&quot;;                   /* MAG_ROOT without the trailing slash, &quot;&quot; is / */
+<a href="#h0-1" id="h0-1" class="h">@@ -500,6 +500,7 @@ struct tar {
+</a>     struct buf meta;
+     char *path, *link;
+     unsigned mode, uid, gid;
+<a href="#h0-1-3" id="h0-1-3" class="i">+    char uname[33], gname[33];
+</a>     const char *dir;            /* unpack here; NULL keeps the files in ents instead */
+     struct ent *ents;
+     int nents;
+<a href="#h0-2" id="h0-2" class="h">@@ -572,6 +573,9 @@ static void tar_done(struct tar *t)
+</a>     free(t-&gt;link); t-&gt;link = NULL;
+ }
+ 
+<a href="#h0-2-3" id="h0-2-3" class="i">+/* owners by name, &quot;path\tuser\tgroup&quot;: the ids are the build machine&#39;s, the names are what the package means */
+</a><a href="#h0-2-4" id="h0-2-4" class="i">+static struct list named;
+</a><a href="#h0-2-5" id="h0-2-5" class="i">+
+</a> static void tar_entry(struct tar *t, const char *name, const char *ln)
+ {
+     char *rel = clean(name), *full;
+<a href="#h0-3" id="h0-3" class="h">@@ -589,6 +593,8 @@ static void tar_entry(struct tar *t, const char *name, const char *ln)
+</a>         } else free(rel);
+         return;
+     }
+<a href="#h0-3-3" id="h0-3-3" class="i">+    if ((*t-&gt;uname &amp;&amp; strcmp(t-&gt;uname, &quot;root&quot;)) || (*t-&gt;gname &amp;&amp; strcmp(t-&gt;gname, &quot;root&quot;)))
+</a><a href="#h0-3-4" id="h0-3-4" class="i">+        push(&amp;named, fmt(&quot;%s\t%s\t%s&quot;, rel, *t-&gt;uname ? t-&gt;uname : &quot;root&quot;, *t-&gt;gname ? t-&gt;gname : &quot;root&quot;));
+</a>     full = fmt(&quot;%s/%s&quot;, t-&gt;dir, rel);
+     mkparent(full);
+     if (type == &#39;5&#39;) {
+<a href="#h0-4" id="h0-4" class="h">@@ -624,6 +630,8 @@ static void tar_header(struct tar *t)
+</a>     t-&gt;mode = octal(h + 100, 8);
+     t-&gt;uid = octal(h + 108, 8);
+     t-&gt;gid = octal(h + 116, 8);
+<a href="#h0-4-3" id="h0-4-3" class="i">+    memcpy(t-&gt;uname, h + 265, 32); t-&gt;uname[32] = 0;
+</a><a href="#h0-4-4" id="h0-4-4" class="i">+    memcpy(t-&gt;gname, h + 297, 32); t-&gt;gname[32] = 0;
+</a>     name[0] = 0;
+     if (!memcmp(h + 257, &quot;ustar&quot;, 5) &amp;&amp; h[345]) { memcpy(name, h + 345, 155); name[155] = 0; strcat(name, &quot;/&quot;); }
+     { size_t l = strlen(name), k = 0; while (k &lt; 100 &amp;&amp; h[k]) { name[l + k] = h[k]; k++; } name[l + k] = 0; }
+<a href="#h0-5" id="h0-5" class="h">@@ -1040,7 +1048,7 @@ static int ed25519_ok(const unsigned char *sig, const unsigned char *pk, const c
+</a> 
+ /* ---- the repos ---- */
+ 
+<a href="#h0-5-3" id="h0-5-3" class="d">-struct pkg { char *name, *ver, *desc, *csum, *deps, *prov, *size; int prio, repo; };
+</a><a href="#h0-5-4" id="h0-5-4" class="i">+struct pkg { char *name, *ver, *desc, *csum, *deps, *prov, *size, *iif; int prio, repo; };
+</a> struct prov { char *key, *ver; struct pkg *p; };
+ 
+ static struct pkg *pkgs;
+<a href="#h0-6" id="h0-6" class="h">@@ -1236,6 +1244,7 @@ static void parse_index(char *t, int repo)
+</a>         case &#39;D&#39;: p.deps = line + 2; break;
+         case &#39;p&#39;: p.prov = line + 2; break;
+         case &#39;S&#39;: p.size = line + 2; break;
+<a href="#h0-6-3" id="h0-6-3" class="i">+        case &#39;i&#39;: p.iif = line + 2; break;
+</a>         case &#39;k&#39;: p.prio = atoi(line + 2); break;
+         }
+     }
+<a href="#h0-7" id="h0-7" class="h">@@ -1381,6 +1390,29 @@ static int meets(const struct dep *d, const char *name, const char *ver, const c
+</a>     return ok;
+ }
+ 
+<a href="#h0-7-3" id="h0-7-3" class="i">+static struct pkg *newest(const char *name);
+</a><a href="#h0-7-4" id="h0-7-4" class="i">+static int installed(const char *name);
+</a><a href="#h0-7-5" id="h0-7-5" class="i">+
+</a><a href="#h0-7-6" id="h0-7-6" class="i">+/* providers the packages asked for name themselves, like polkit-elogind-libs for polkit-elogind: these win over priority */
+</a><a href="#h0-7-7" id="h0-7-7" class="i">+static struct list prefer;
+</a><a href="#h0-7-8" id="h0-7-8" class="i">+
+</a><a href="#h0-7-9" id="h0-7-9" class="i">+static void prefer_deps(const char *name)
+</a><a href="#h0-7-10" id="h0-7-10" class="i">+{
+</a><a href="#h0-7-11" id="h0-7-11" class="i">+    struct pkg *p = newest(name);
+</a><a href="#h0-7-12" id="h0-7-12" class="i">+    struct list w;
+</a><a href="#h0-7-13" id="h0-7-13" class="i">+    int i;
+</a><a href="#h0-7-14" id="h0-7-14" class="i">+    if (!p || has(&amp;prefer, name)) return;
+</a><a href="#h0-7-15" id="h0-7-15" class="i">+    push(&amp;prefer, xstrdup(name));
+</a><a href="#h0-7-16" id="h0-7-16" class="i">+    if (!p-&gt;deps) return;
+</a><a href="#h0-7-17" id="h0-7-17" class="i">+    w = words(p-&gt;deps);
+</a><a href="#h0-7-18" id="h0-7-18" class="i">+    for (i = 0; i &lt; w.n; i++) {
+</a><a href="#h0-7-19" id="h0-7-19" class="i">+        struct dep d;
+</a><a href="#h0-7-20" id="h0-7-20" class="i">+        dep_parse(w.v[i], &amp;d);
+</a><a href="#h0-7-21" id="h0-7-21" class="i">+        if (!d.neg &amp;&amp; newest(d.key)) prefer_deps(d.key);
+</a><a href="#h0-7-22" id="h0-7-22" class="i">+    }
+</a><a href="#h0-7-23" id="h0-7-23" class="i">+    list_free(&amp;w);
+</a><a href="#h0-7-24" id="h0-7-24" class="i">+}
+</a><a href="#h0-7-25" id="h0-7-25" class="i">+
+</a> static struct pkg *pick(const struct dep *d)
+ {
+     struct pkg *best = NULL;
+<a href="#h0-8" id="h0-8" class="h">@@ -1394,6 +1426,8 @@ static struct pkg *pick(const struct dep *d)
+</a>         if (!best) { best = p; continue; }
+         named = !strcmp(p-&gt;name, d-&gt;key); bnamed = !strcmp(best-&gt;name, d-&gt;key);
+         if (named != bnamed) { if (named) best = p; continue; }
+<a href="#h0-8-3" id="h0-8-3" class="i">+        named = has(&amp;prefer, p-&gt;name) || installed(p-&gt;name); bnamed = has(&amp;prefer, best-&gt;name) || installed(best-&gt;name);
+</a><a href="#h0-8-4" id="h0-8-4" class="i">+        if (named != bnamed) { if (named) best = p; continue; }
+</a>         if (p-&gt;prio != best-&gt;prio) { if (p-&gt;prio &gt; best-&gt;prio) best = p; continue; }
+         if (!strcmp(p-&gt;name, best-&gt;name) ? vercmp(p-&gt;ver, best-&gt;ver) &gt; 0 : p-&gt;repo &lt; best-&gt;repo) best = p;
+     }
+<a href="#h0-9" id="h0-9" class="h">@@ -1613,6 +1647,13 @@ static const char *owner_of(const char *path)
+</a>     return NULL;
+ }
+ 
+<a href="#h0-9-3" id="h0-9-3" class="i">+static int owned_by_other(const char *path, const char *name)
+</a><a href="#h0-9-4" id="h0-9-4" class="i">+{
+</a><a href="#h0-9-5" id="h0-9-5" class="i">+    int i;
+</a><a href="#h0-9-6" id="h0-9-6" class="i">+    for (i = 0; i &lt; nowners; i++) if (!strcmp(owners[i].path, path) &amp;&amp; strcmp(owners[i].pkg, name)) return 1;
+</a><a href="#h0-9-7" id="h0-9-7" class="i">+    return 0;
+</a><a href="#h0-9-8" id="h0-9-8" class="i">+}
+</a><a href="#h0-9-9" id="h0-9-9" class="i">+
+</a> static void remove_empty_parents(const char *rel)
+ {
+     char *p = xstrdup(rel), *s;
+<a href="#h0-10" id="h0-10" class="h">@@ -2890,13 +2931,67 @@ static void fetch_pkg(const struct pkg *p, const char *file)
+</a>     free(base); free(url);
+ }
+ 
+<a href="#h0-10-3" id="h0-10-3" class="i">+/* is the file at full still what the package put there, by the sums mag kept of its /etc files */
+</a><a href="#h0-10-4" id="h0-10-4" class="i">+static int etc_untouched(const struct list *sums, const char *rel, const char *full)
+</a><a href="#h0-10-5" id="h0-10-5" class="i">+{
+</a><a href="#h0-10-6" id="h0-10-6" class="i">+    int i, same = 0;
+</a><a href="#h0-10-7" id="h0-10-7" class="i">+    char *sum;
+</a><a href="#h0-10-8" id="h0-10-8" class="i">+    for (i = 0; i &lt; sums-&gt;n; i++) {
+</a><a href="#h0-10-9" id="h0-10-9" class="i">+        const char *sp = strchr(sums-&gt;v[i], &#39; &#39;);
+</a><a href="#h0-10-10" id="h0-10-10" class="i">+        if (!sp || strcmp(sp + 1, rel)) continue;
+</a><a href="#h0-10-11" id="h0-10-11" class="i">+        if ((sum = sha256_file(full))) { same = !strncmp(sums-&gt;v[i], sum, sp - sums-&gt;v[i]); free(sum); }
+</a><a href="#h0-10-12" id="h0-10-12" class="i">+        break;
+</a><a href="#h0-10-13" id="h0-10-13" class="i">+    }
+</a><a href="#h0-10-14" id="h0-10-14" class="i">+    return same;
+</a><a href="#h0-10-15" id="h0-10-15" class="i">+}
+</a><a href="#h0-10-16" id="h0-10-16" class="i">+
+</a><a href="#h0-10-17" id="h0-10-17" class="i">+/* the id of NAME in the root&#39;s passwd or group file, or -1 */
+</a><a href="#h0-10-18" id="h0-10-18" class="i">+static long id_of(const char *file, const char *name)
+</a><a href="#h0-10-19" id="h0-10-19" class="i">+{
+</a><a href="#h0-10-20" id="h0-10-20" class="i">+    char *f = fmt(&quot;%s/etc/%s&quot;, root, file), *t = slurp(f, NULL), *line, *next;
+</a><a href="#h0-10-21" id="h0-10-21" class="i">+    long id = -1;
+</a><a href="#h0-10-22" id="h0-10-22" class="i">+    size_t n = strlen(name);
+</a><a href="#h0-10-23" id="h0-10-23" class="i">+    for (line = t; line &amp;&amp; *line &amp;&amp; id &lt; 0; line = next) {
+</a><a href="#h0-10-24" id="h0-10-24" class="i">+        next = strchr(line, &#39;\n&#39;);
+</a><a href="#h0-10-25" id="h0-10-25" class="i">+        if (next) *next++ = 0;
+</a><a href="#h0-10-26" id="h0-10-26" class="i">+        if (!strncmp(line, name, n) &amp;&amp; line[n] == &#39;:&#39;) {
+</a><a href="#h0-10-27" id="h0-10-27" class="i">+            char *c = strchr(line + n + 1, &#39;:&#39;);
+</a><a href="#h0-10-28" id="h0-10-28" class="i">+            if (c) id = strtol(c + 1, NULL, 10);
+</a><a href="#h0-10-29" id="h0-10-29" class="i">+        }
+</a><a href="#h0-10-30" id="h0-10-30" class="i">+    }
+</a><a href="#h0-10-31" id="h0-10-31" class="i">+    free(t); free(f);
+</a><a href="#h0-10-32" id="h0-10-32" class="i">+    return id;
+</a><a href="#h0-10-33" id="h0-10-33" class="i">+}
+</a><a href="#h0-10-34" id="h0-10-34" class="i">+
+</a><a href="#h0-10-35" id="h0-10-35" class="i">+/* the owner a file of the package gets here: by the names in the package, once its pre-install made the users */
+</a><a href="#h0-10-36" id="h0-10-36" class="i">+static int owner_here(const char *rel, struct stat *st)
+</a><a href="#h0-10-37" id="h0-10-37" class="i">+{
+</a><a href="#h0-10-38" id="h0-10-38" class="i">+    int i;
+</a><a href="#h0-10-39" id="h0-10-39" class="i">+    size_t n = strlen(rel);
+</a><a href="#h0-10-40" id="h0-10-40" class="i">+    for (i = 0; i &lt; named.n; i++) {
+</a><a href="#h0-10-41" id="h0-10-41" class="i">+        char *u, *g;
+</a><a href="#h0-10-42" id="h0-10-42" class="i">+        long id;
+</a><a href="#h0-10-43" id="h0-10-43" class="i">+        if (strncmp(named.v[i], rel, n) || named.v[i][n] != &#39;\t&#39;) continue;
+</a><a href="#h0-10-44" id="h0-10-44" class="i">+        u = named.v[i] + n + 1;
+</a><a href="#h0-10-45" id="h0-10-45" class="i">+        g = strchr(u, &#39;\t&#39;);
+</a><a href="#h0-10-46" id="h0-10-46" class="i">+        if (!g) return 0;
+</a><a href="#h0-10-47" id="h0-10-47" class="i">+        *g = 0;
+</a><a href="#h0-10-48" id="h0-10-48" class="i">+        if ((id = !strcmp(u, &quot;root&quot;) ? 0 : id_of(&quot;passwd&quot;, u)) &gt;= 0) st-&gt;st_uid = id;
+</a><a href="#h0-10-49" id="h0-10-49" class="i">+        *g = &#39;\t&#39;;
+</a><a href="#h0-10-50" id="h0-10-50" class="i">+        if ((id = !strcmp(g + 1, &quot;root&quot;) ? 0 : id_of(&quot;group&quot;, g + 1)) &gt;= 0) st-&gt;st_gid = id;
+</a><a href="#h0-10-51" id="h0-10-51" class="i">+        return 1;
+</a><a href="#h0-10-52" id="h0-10-52" class="i">+    }
+</a><a href="#h0-10-53" id="h0-10-53" class="i">+    return 0;
+</a><a href="#h0-10-54" id="h0-10-54" class="i">+}
+</a><a href="#h0-10-55" id="h0-10-55" class="i">+
+</a> static void install_one(struct pkg *p, int explicit, const struct list *planned)
+ {
+     static const char *const scripts[] = { &quot;pre-install&quot;, &quot;post-install&quot;, &quot;pre-upgrade&quot;, &quot;post-upgrade&quot;, &quot;pre-deinstall&quot;, &quot;post-deinstall&quot;, &quot;trigger&quot; };
+     char *file = pkg_file(p), *stage = fmt(&quot;%s/var/tmp/mag/%s&quot;, root, p-&gt;name), *oldver = db_get(p-&gt;name, &quot;version&quot;), *trig;
+<a href="#h0-10-60" id="h0-10-60" class="d">-    struct list files = { 0 }, dirs = { 0 }, old, gone = { 0 }, deps = { 0 }, w, v = { 0 }, pr = { 0 };
+</a><a href="#h0-10-61" id="h0-10-61" class="i">+    struct list files = { 0 }, dirs = { 0 }, old, gone = { 0 }, deps = { 0 }, w, v = { 0 }, pr = { 0 }, sums, newsums = { 0 };
+</a>     struct tar ctl;
+     int i, bad = 0, port = kinds[p-&gt;repo] != APK;
+<a href="#h0-10-64" id="h0-10-64" class="i">+    list_free(&amp;named);
+</a>     if (port) {
+         memset(&amp;ctl, 0, sizeof ctl);
+         if (kinds[p-&gt;repo] == CRUX) build_port(p, stage); else build_tree(p, stage);
+<a href="#h0-11" id="h0-11" class="h">@@ -2917,7 +3012,8 @@ static void install_one(struct pkg *p, int explicit, const struct list *planned)
+</a>         struct stat st;
+         const char *o = owner_of(files.v[i]);
+         char *full = fmt(&quot;%s/%s&quot;, root, files.v[i]);
+<a href="#h0-11-3" id="h0-11-3" class="d">-        if (o &amp;&amp; strcmp(o, p-&gt;name)) { if (bad &lt; 5) say(&quot;%s wants /%s, which %s has&quot;, p-&gt;name, files.v[i], o); bad++; }
+</a><a href="#h0-11-4" id="h0-11-4" class="i">+        /* a package upgraded in the same run may be letting go of the file, as chamesle-base did of /sbin/service */
+</a><a href="#h0-11-5" id="h0-11-5" class="i">+        if (o &amp;&amp; strcmp(o, p-&gt;name) &amp;&amp; !has(planned, o)) { if (bad &lt; 5) say(&quot;%s wants /%s, which %s has&quot;, p-&gt;name, files.v[i], o); bad++; }
+</a>         else if (!o &amp;&amp; exists(full) &amp;&amp; strncmp(files.v[i], &quot;etc/&quot;, 4) &amp;&amp; !(lstat(full, &amp;st) == 0 &amp;&amp; S_ISLNK(st.st_mode))) {
+             char *from = fmt(&quot;%s/%s&quot;, stage, files.v[i]);
+             if (!same_file(from, full)) { if (bad &lt; 5) say(&quot;%s wants /%s, which is there already and is different&quot;, p-&gt;name, files.v[i]); bad++; }
+<a href="#h0-12" id="h0-12" class="h">@@ -2945,14 +3041,17 @@ static void install_one(struct pkg *p, int explicit, const struct list *planned)
+</a>     if (oldver) script_or_later(p-&gt;name, &quot;pre-upgrade&quot;, p-&gt;ver, oldver);
+     else script_or_later(p-&gt;name, &quot;pre-install&quot;, p-&gt;ver, NULL);
+ 
+<a href="#h0-12-3" id="h0-12-3" class="i">+    sums = db_read(p-&gt;name, &quot;etcsums&quot;);
+</a>     for (i = 0; i &lt; dirs.n; i++) {
+         char *from = fmt(&quot;%s/%s&quot;, stage, dirs.v[i]), *to = fmt(&quot;%s/%s&quot;, root, dirs.v[i]);
+         struct stat st;
+<a href="#h0-12-7" id="h0-12-7" class="d">-        if (!exists(to) &amp;&amp; !lstat(from, &amp;st)) {
+</a><a href="#h0-12-8" id="h0-12-8" class="i">+        if (lstat(from, &amp;st)) { free(from); free(to); continue; }
+</a><a href="#h0-12-9" id="h0-12-9" class="i">+        if (!exists(to)) {
+</a><a href="#h0-12-10" id="h0-12-10" class="i">+            owner_here(dirs.v[i], &amp;st);
+</a>             mkpath(to, 0755);
+             chmod(to, st.st_mode &amp; 07777);
+             if (!geteuid()) lchown(to, st.st_uid, st.st_gid);
+<a href="#h0-12-14" id="h0-12-14" class="d">-        }
+</a><a href="#h0-12-15" id="h0-12-15" class="i">+        } else if (owner_here(dirs.v[i], &amp;st) &amp;&amp; !geteuid()) lchown(to, st.st_uid, st.st_gid);
+</a>         free(from); free(to);
+     }
+     for (i = 0; i &lt; files.n; i++) {
+<a href="#h0-13" id="h0-13" class="h">@@ -2960,6 +3059,7 @@ static void install_one(struct pkg *p, int explicit, const struct list *planned)
+</a>         struct stat st;
+         mkparent(to);
+         if (lstat(from, &amp;st) &lt; 0) die(&quot;cannot stat %s&quot;, from);
+<a href="#h0-13-3" id="h0-13-3" class="i">+        owner_here(files.v[i], &amp;st);
+</a>         if (S_ISLNK(st.st_mode)) {
+             char tgt[PATH_MAX];
+             ssize_t n = readlink(from, tgt, sizeof tgt - 1);
+<a href="#h0-14" id="h0-14" class="h">@@ -2968,20 +3068,25 @@ static void install_one(struct pkg *p, int explicit, const struct list *planned)
+</a>             unlink(to);
+             if (symlink(tgt, to) &lt; 0) { say(&quot;cannot link %s: %s&quot;, to, strerror(errno)); bad = 1; }
+             else if (!geteuid()) lchown(to, st.st_uid, st.st_gid);
+<a href="#h0-14-3" id="h0-14-3" class="d">-        } else if (!strncmp(files.v[i], &quot;etc/&quot;, 4) &amp;&amp; exists(to) &amp;&amp; !same_file(from, to)) {
+</a><a href="#h0-14-4" id="h0-14-4" class="i">+        } else if (!strncmp(files.v[i], &quot;etc/&quot;, 4) &amp;&amp; exists(to) &amp;&amp; !same_file(from, to) &amp;&amp; !etc_untouched(&amp;sums, files.v[i], to)) {
+</a>             char *alt = fmt(&quot;%s.new&quot;, to);
+             printf(&quot;==&gt; /%s is changed here, the new one is /%s.new\n&quot;, files.v[i], files.v[i]);
+             if (copy_into(from, alt, &amp;st) &lt; 0) { say(&quot;cannot write %s: %s&quot;, alt, strerror(errno)); bad = 1; }
+             free(alt);
+         } else if (copy_into(from, to, &amp;st) &lt; 0) { say(&quot;cannot write %s: %s&quot;, to, strerror(errno)); bad = 1; }
+<a href="#h0-14-10" id="h0-14-10" class="d">-        if ((slash = strrchr(files.v[i], &#39;/&#39;))) {
+</a><a href="#h0-14-11" id="h0-14-11" class="i">+        if (!strncmp(files.v[i], &quot;etc/&quot;, 4) &amp;&amp; S_ISREG(st.st_mode)) {
+</a><a href="#h0-14-12" id="h0-14-12" class="i">+            char *sum = sha256_file(from);
+</a><a href="#h0-14-13" id="h0-14-13" class="i">+            if (sum) { push(&amp;newsums, fmt(&quot;%s %s&quot;, sum, files.v[i])); free(sum); }
+</a><a href="#h0-14-14" id="h0-14-14" class="i">+        }
+</a><a href="#h0-14-15" id="h0-14-15" class="i">+        /* the directory and the ones above it: shared-mime-info watches /usr/share/mime for files in packages/ */
+</a><a href="#h0-14-16" id="h0-14-16" class="i">+        for (slash = strchr(files.v[i], &#39;/&#39;); slash; slash = strchr(slash + 1, &#39;/&#39;)) {
+</a>             char *dir = fmt(&quot;/%.*s&quot;, (int)(slash - files.v[i]), files.v[i]);
+             if (!has(&amp;changed_dirs, dir)) push(&amp;changed_dirs, dir); else free(dir);
+         }
+         free(from); free(to);
+     }
+     if (bad) die(&quot;%s did not install cleanly&quot;, p-&gt;name);
+<a href="#h0-14-23" id="h0-14-23" class="d">-    for (i = 0; i &lt; old.n; i++) if (!has(&amp;files, old.v[i])) push(&amp;gone, old.v[i]);
+</a><a href="#h0-14-24" id="h0-14-24" class="i">+    for (i = 0; i &lt; old.n; i++) if (!has(&amp;files, old.v[i]) &amp;&amp; !owned_by_other(old.v[i], p-&gt;name)) push(&amp;gone, old.v[i]);
+</a>     delete_files(&amp;gone);
+     rmtree(stage);
+ 
+<a href="#h0-15" id="h0-15" class="h">@@ -3006,6 +3111,7 @@ static void install_one(struct pkg *p, int explicit, const struct list *planned)
+</a>     db_write(p-&gt;name, &quot;deps&quot;, &amp;deps);
+     db_write(p-&gt;name, &quot;provides&quot;, &amp;pr);
+     db_write(p-&gt;name, &quot;files&quot;, &amp;files);
+<a href="#h0-15-3" id="h0-15-3" class="i">+    db_write(p-&gt;name, &quot;etcsums&quot;, &amp;newsums);
+</a>     if ((trig = pkginfo(&amp;ctl, &quot;triggers&quot;))) db_put(p-&gt;name, &quot;triggers&quot;, trig, strlen(trig), 0644);
+     if (explicit) db_put(p-&gt;name, &quot;explicit&quot;, &quot;&quot;, 0, 0644);
+     if (port) db_put(p-&gt;name, &quot;port&quot;, repo_urls.v[p-&gt;repo], strlen(repo_urls.v[p-&gt;repo]), 0644);
+<a href="#h0-16" id="h0-16" class="h">@@ -3015,7 +3121,7 @@ static void install_one(struct pkg *p, int explicit, const struct list *planned)
+</a>     if (oldver) script_or_later(p-&gt;name, &quot;post-upgrade&quot;, p-&gt;ver, oldver);
+     else script_or_later(p-&gt;name, &quot;post-install&quot;, p-&gt;ver, NULL);
+     printf(&quot;==&gt; installed %s %s%s%s\n&quot;, p-&gt;name, p-&gt;ver, oldver ? &quot;, was &quot; : &quot;&quot;, oldver ? oldver : &quot;&quot;);
+<a href="#h0-16-3" id="h0-16-3" class="d">-    list_free(&amp;files); list_free(&amp;dirs); list_free(&amp;old); free(gone.v); list_free(&amp;deps); free(v.v); free(pr.v);
+</a><a href="#h0-16-4" id="h0-16-4" class="i">+    list_free(&amp;files); list_free(&amp;dirs); list_free(&amp;old); list_free(&amp;sums); list_free(&amp;newsums); free(gone.v); list_free(&amp;deps); free(v.v); free(pr.v);
+</a>     free(oldver); free(file); free(stage);
+ }
+ 
+<a href="#h0-17" id="h0-17" class="h">@@ -3096,9 +3202,74 @@ static void plan(struct pkg *p, struct list *order, struct list *stack)
+</a>     push(order, p-&gt;name);
+ }
+ 
+<a href="#h0-17-3" id="h0-17-3" class="i">+/* install_if: a package that comes by itself once all it names is installed or coming, like foo-openrc with openrc and foo */
+</a><a href="#h0-17-4" id="h0-17-4" class="i">+static int coming(const char *tok, const struct list *order)
+</a><a href="#h0-17-5" id="h0-17-5" class="i">+{
+</a><a href="#h0-17-6" id="h0-17-6" class="i">+    struct dep d;
+</a><a href="#h0-17-7" id="h0-17-7" class="i">+    int j;
+</a><a href="#h0-17-8" id="h0-17-8" class="i">+    dep_parse(tok, &amp;d);
+</a><a href="#h0-17-9" id="h0-17-9" class="i">+    for (j = 0; j &lt; order-&gt;n; j++) {
+</a><a href="#h0-17-10" id="h0-17-10" class="i">+        struct pkg *q = newest(order-&gt;v[j]);
+</a><a href="#h0-17-11" id="h0-17-11" class="i">+        if (q &amp;&amp; meets(&amp;d, q-&gt;name, q-&gt;ver, q-&gt;prov)) return !d.neg;
+</a><a href="#h0-17-12" id="h0-17-12" class="i">+    }
+</a><a href="#h0-17-13" id="h0-17-13" class="i">+    return d.neg ? !installed_for(&amp;d) : installed_for(&amp;d) != NULL;
+</a><a href="#h0-17-14" id="h0-17-14" class="i">+}
+</a><a href="#h0-17-15" id="h0-17-15" class="i">+
+</a><a href="#h0-17-16" id="h0-17-16" class="i">+static void plan_install_ifs(struct list *order, struct list *stack)
+</a><a href="#h0-17-17" id="h0-17-17" class="i">+{
+</a><a href="#h0-17-18" id="h0-17-18" class="i">+    int i, j, ok, more = 1;
+</a><a href="#h0-17-19" id="h0-17-19" class="i">+    while (more) {
+</a><a href="#h0-17-20" id="h0-17-20" class="i">+        more = 0;
+</a><a href="#h0-17-21" id="h0-17-21" class="i">+        for (i = 0; i &lt; npkgs; i++) {
+</a><a href="#h0-17-22" id="h0-17-22" class="i">+            struct pkg *p = &amp;pkgs[i];
+</a><a href="#h0-17-23" id="h0-17-23" class="i">+            struct list w;
+</a><a href="#h0-17-24" id="h0-17-24" class="i">+            if (!p-&gt;iif || has(order, p-&gt;name) || newest(p-&gt;name) != p || installed(p-&gt;name)) continue;
+</a><a href="#h0-17-25" id="h0-17-25" class="i">+            w = words(p-&gt;iif);
+</a><a href="#h0-17-26" id="h0-17-26" class="i">+            for (j = 0, ok = 1; j &lt; w.n &amp;&amp; ok; j++) ok = coming(w.v[j], order);
+</a><a href="#h0-17-27" id="h0-17-27" class="i">+            list_free(&amp;w);
+</a><a href="#h0-17-28" id="h0-17-28" class="i">+            if (ok) { plan(p, order, stack); more = 1; }
+</a><a href="#h0-17-29" id="h0-17-29" class="i">+        }
+</a><a href="#h0-17-30" id="h0-17-30" class="i">+    }
+</a><a href="#h0-17-31" id="h0-17-31" class="i">+}
+</a><a href="#h0-17-32" id="h0-17-32" class="i">+
+</a><a href="#h0-17-33" id="h0-17-33" class="i">+/* the directories changed by a run that did not get to its triggers, so the next run runs them */
+</a><a href="#h0-17-34" id="h0-17-34" class="i">+static char *pending_file(void) { return fmt(&quot;%s/var/lib/mag/.triggers&quot;, root); }
+</a><a href="#h0-17-35" id="h0-17-35" class="i">+
+</a><a href="#h0-17-36" id="h0-17-36" class="i">+static void pending_save(void)
+</a><a href="#h0-17-37" id="h0-17-37" class="i">+{
+</a><a href="#h0-17-38" id="h0-17-38" class="i">+    char *f = pending_file();
+</a><a href="#h0-17-39" id="h0-17-39" class="i">+    struct buf b = { 0 };
+</a><a href="#h0-17-40" id="h0-17-40" class="i">+    int i;
+</a><a href="#h0-17-41" id="h0-17-41" class="i">+    buf_add(&amp;b, &quot;&quot;, 0);
+</a><a href="#h0-17-42" id="h0-17-42" class="i">+    for (i = 0; i &lt; changed_dirs.n; i++) { buf_add(&amp;b, changed_dirs.v[i], strlen(changed_dirs.v[i])); buf_add(&amp;b, &quot;\n&quot;, 1); }
+</a><a href="#h0-17-43" id="h0-17-43" class="i">+    mkparent(f);
+</a><a href="#h0-17-44" id="h0-17-44" class="i">+    db_put_file(f, (char *)b.p);
+</a><a href="#h0-17-45" id="h0-17-45" class="i">+    free(b.p); free(f);
+</a><a href="#h0-17-46" id="h0-17-46" class="i">+}
+</a><a href="#h0-17-47" id="h0-17-47" class="i">+
+</a><a href="#h0-17-48" id="h0-17-48" class="i">+static void pending_load(void)
+</a><a href="#h0-17-49" id="h0-17-49" class="i">+{
+</a><a href="#h0-17-50" id="h0-17-50" class="i">+    char *f = pending_file(), *t = slurp(f, NULL), *line, *next;
+</a><a href="#h0-17-51" id="h0-17-51" class="i">+    for (line = t; line &amp;&amp; *line; line = next) {
+</a><a href="#h0-17-52" id="h0-17-52" class="i">+        next = strchr(line, &#39;\n&#39;);
+</a><a href="#h0-17-53" id="h0-17-53" class="i">+        if (next) *next++ = 0;
+</a><a href="#h0-17-54" id="h0-17-54" class="i">+        if (*line &amp;&amp; !has(&amp;changed_dirs, line)) push(&amp;changed_dirs, xstrdup(line));
+</a><a href="#h0-17-55" id="h0-17-55" class="i">+    }
+</a><a href="#h0-17-56" id="h0-17-56" class="i">+    free(t); free(f);
+</a><a href="#h0-17-57" id="h0-17-57" class="i">+}
+</a><a href="#h0-17-58" id="h0-17-58" class="i">+
+</a> static int apply(const struct list *order, const struct list *want)
+ {
+     int i;
+<a href="#h0-17-62" id="h0-17-62" class="i">+    if (!dry &amp;&amp; !geteuid()) {
+</a><a href="#h0-17-63" id="h0-17-63" class="i">+        pending_load();
+</a><a href="#h0-17-64" id="h0-17-64" class="i">+        if (!order-&gt;n &amp;&amp; changed_dirs.n) {
+</a><a href="#h0-17-65" id="h0-17-65" class="i">+            char *f = pending_file();
+</a><a href="#h0-17-66" id="h0-17-66" class="i">+            puts(&quot;running the triggers a run before this one did not get to&quot;);
+</a><a href="#h0-17-67" id="h0-17-67" class="i">+            triggers(&amp;changed_dirs);
+</a><a href="#h0-17-68" id="h0-17-68" class="i">+            unlink(f); free(f);
+</a><a href="#h0-17-69" id="h0-17-69" class="i">+        }
+</a><a href="#h0-17-70" id="h0-17-70" class="i">+    }
+</a>     if (!order-&gt;n) return 0;
+     printf(&quot;will install:&quot;);
+     for (i = 0; i &lt; order-&gt;n; i++) printf(&quot; %s%s&quot;, order-&gt;v[i], kinds[newest(order-&gt;v[i])-&gt;repo] != APK ? &quot; (built here)&quot; : &quot;&quot;);
+<a href="#h0-18" id="h0-18" class="h">@@ -3113,9 +3284,14 @@ static int apply(const struct list *order, const struct list *want)
+</a>     for (i = 0; i &lt; order-&gt;n; i++) {
+         struct pkg *p = newest(order-&gt;v[i]);
+         install_one(p, has(want, p-&gt;name), order);
+<a href="#h0-18-3" id="h0-18-3" class="i">+        pending_save();
+</a>     }
+     run_waiting();
+     triggers(&amp;changed_dirs);
+<a href="#h0-18-7" id="h0-18-7" class="i">+    {
+</a><a href="#h0-18-8" id="h0-18-8" class="i">+        char *f = pending_file();
+</a><a href="#h0-18-9" id="h0-18-9" class="i">+        unlink(f); free(f);
+</a><a href="#h0-18-10" id="h0-18-10" class="i">+    }
+</a>     return 0;
+ }
+ 
+<a href="#h0-19" id="h0-19" class="h">@@ -3125,6 +3301,7 @@ static int cmd_install(int n, char **names)
+</a>     int i;
+     load_index();
+     for (i = 0; i &lt; n; i++) push(&amp;wanted, names[i]);
+<a href="#h0-19-3" id="h0-19-3" class="i">+    for (i = 0; i &lt; n; i++) prefer_deps(names[i]);
+</a>     for (i = 0; i &lt; n; i++) {
+         struct pkg *p = newest(names[i]);
+         if (!p) {
+<a href="#h0-20" id="h0-20" class="h">@@ -3145,6 +3322,7 @@ static int cmd_install(int n, char **names)
+</a>         }
+         plan(p, &amp;order, &amp;stack);
+     }
+<a href="#h0-20-3" id="h0-20-3" class="i">+    plan_install_ifs(&amp;order, &amp;stack);
+</a>     return apply(&amp;order, &amp;want);
+ }
+ 
+<a href="#h0-21" id="h0-21" class="h">@@ -3161,6 +3339,7 @@ static int cmd_upgrade(void)
+</a>         if (p &amp;&amp; v &amp;&amp; vercmp(p-&gt;ver, v) &gt; 0) plan(p, &amp;order, &amp;stack);
+         free(v); free(d); free(e);
+     }
+<a href="#h0-21-3" id="h0-21-3" class="i">+    plan_install_ifs(&amp;order, &amp;stack);
+</a>     if (!order.n) { puts(&quot;everything is up to date&quot;); return 0; }
+     return apply(&amp;order, &amp;want);
+ }
+</pre>
+</div>
+</body>
+</html>

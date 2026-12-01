@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>mag: a root with musl builds with a clang aimed at it, mag relocate; musl builds shared - mag - a package manager in one C file that reads NetBSD pkgsrc
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="mag.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="mag.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>mag</h1><span class="desc">a package manager in one C file that reads NetBSD pkgsrc
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/mag">https://github.com/tortr-rs/mag</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<pre><b>commit</b> <a href="../commit/6ee4179cc4e9dcf5ece0d8edd9b4ecfb6d00a5c0.html">6ee4179cc4e9dcf5ece0d8edd9b4ecfb6d00a5c0</a>
+<b>parent</b> <a href="../commit/93a61a37c8dea9b8ceff9faf655699ee865b313b.html">93a61a37c8dea9b8ceff9faf655699ee865b313b</a>
+<b>Author:</b> torter &lt;<a href="mailto:koubbamohamedrayan@gmail.com">koubbamohamedrayan@gmail.com</a>&gt;
+<b>Date:</b>   Sat, 14 Nov 2026 15:57:09 +0000
+
+mag: a root with musl builds with a clang aimed at it, mag relocate; musl builds shared
+
+<b>Diffstat:</b>
+<table><tr><td class="M">M</td><td><a href="#h0">mag.c</a></td><td> | </td><td class="num">75</td><td><span class="i">+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++</span><span class="d"></span></td></tr>
+<tr><td class="M">M</td><td><a href="#h1">repo/sys-libs/musl</a></td><td> | </td><td class="num">6</td><td><span class="i">+++</span><span class="d">---</span></td></tr>
+</table></pre><pre>2 files changed, 78 insertions(+), 3 deletions(-)
+<hr/><b>diff --git a/<a id="h0" href="../file/mag.c.html">mag.c</a> b/<a href="../file/mag.c.html">mag.c</a></b>
+<a href="#h0-0" id="h0-0" class="h">@@ -1225,6 +1225,29 @@ static char *build(const struct recipe *r)
+</a>         v = fmt(&quot;-I%s/usr/include %s&quot;, root, getenv(&quot;CFLAGS&quot;) ? getenv(&quot;CFLAGS&quot;) : conf_get(&quot;CFLAGS&quot;) ? conf_get(&quot;CFLAGS&quot;) : &quot;-O2&quot;); setenv(&quot;CFLAGS&quot;, v, 1); free(v);
+         v = fmt(&quot;%s/usr/lib/pkgconfig:%s/usr/share/pkgconfig&quot;, root, root); setenv(&quot;PKG_CONFIG_PATH&quot;, v, 1); free(v);
+     }
+<a href="#h0-0-3" id="h0-0-3" class="i">+    if (*root) {
+</a><a href="#h0-0-4" id="h0-0-4" class="i">+        /* once the root has a musl in it, what is built there is built for it: clang aimed at the root, the loader and the libraries by their path in the root so the programs run on this machine too. mag relocate puts the real paths back */
+</a><a href="#h0-0-5" id="h0-0-5" class="i">+        char *crt = fmt(&quot;%s/usr/lib/crt1.o&quot;, root), *so = fmt(&quot;%s/usr/lib/libc.so&quot;, root);
+</a><a href="#h0-0-6" id="h0-0-6" class="i">+        if (exists(crt) &amp;&amp; exists(so)) {
+</a><a href="#h0-0-7" id="h0-0-7" class="i">+            char *bin = fmt(&quot;%s/tools&quot;, work), *cc = fmt(&quot;%s/cc&quot;, bin), *real = NULL, *pa = getenv(&quot;PATH&quot;), *pcopy = xstrdup(pa ? pa : &quot;/usr/bin&quot;), *tok, *sv, *script, *np;
+</a><a href="#h0-0-8" id="h0-0-8" class="i">+            static const char *const names[] = { &quot;gcc&quot;, &quot;clang&quot;, &quot;c99&quot;, &quot;cpp-unused&quot;, NULL };
+</a><a href="#h0-0-9" id="h0-0-9" class="i">+            int ni;
+</a><a href="#h0-0-10" id="h0-0-10" class="i">+            for (tok = strtok_r(pcopy, &quot;:&quot;, &amp;sv); tok &amp;&amp; !real; tok = strtok_r(NULL, &quot;:&quot;, &amp;sv)) {
+</a><a href="#h0-0-11" id="h0-0-11" class="i">+                char *c = fmt(&quot;%s/clang&quot;, tok);
+</a><a href="#h0-0-12" id="h0-0-12" class="i">+                if (exists(c) &amp;&amp; strncmp(tok, root, strlen(root))) real = c; else free(c);
+</a><a href="#h0-0-13" id="h0-0-13" class="i">+            }
+</a><a href="#h0-0-14" id="h0-0-14" class="i">+            free(pcopy);
+</a><a href="#h0-0-15" id="h0-0-15" class="i">+            if (!real) die(&quot;no clang in PATH: it is the compiler for a musl root&quot;);
+</a><a href="#h0-0-16" id="h0-0-16" class="i">+            mkpath(bin, 0755);
+</a><a href="#h0-0-17" id="h0-0-17" class="i">+            script = fmt(&quot;#!/bin/sh\nexec %s --target=x86_64-linux-musl --sysroot=%s -fuse-ld=lld -rtlib=compiler-rt -nostdlibinc -isystem %s/usr/include -Wno-unused-command-line-argument -Wl,--dynamic-linker=%s -Wl,-rpath,%s/usr/lib \&quot;$@\&quot;\n&quot;, real, root, root, so, root);
+</a><a href="#h0-0-18" id="h0-0-18" class="i">+            { FILE *f = fopen(cc, &quot;w&quot;); if (!f) die(&quot;cannot write %s&quot;, cc); fputs(script, f); fclose(f); chmod(cc, 0755); }
+</a><a href="#h0-0-19" id="h0-0-19" class="i">+            for (ni = 0; names[ni]; ni++) { char *l = fmt(&quot;%s/%s&quot;, bin, names[ni]); unlink(l); symlink(&quot;cc&quot;, l); free(l); }
+</a><a href="#h0-0-20" id="h0-0-20" class="i">+            np = fmt(&quot;%s:%s&quot;, bin, getenv(&quot;PATH&quot;)); setenv(&quot;PATH&quot;, np, 1); free(np);
+</a><a href="#h0-0-21" id="h0-0-21" class="i">+            setenv(&quot;CC&quot;, &quot;cc&quot;, 1);
+</a><a href="#h0-0-22" id="h0-0-22" class="i">+            free(real); free(script); free(bin); free(cc);
+</a><a href="#h0-0-23" id="h0-0-23" class="i">+        }
+</a><a href="#h0-0-24" id="h0-0-24" class="i">+        free(crt); free(so);
+</a><a href="#h0-0-25" id="h0-0-25" class="i">+    }
+</a>     if (!jobs) jobs = conf_get(&quot;JOBS&quot;) ? conf_get(&quot;JOBS&quot;) : conf_get(&quot;MAKE_JOBS&quot;);
+     setenv(&quot;JOBS&quot;, jobs ? jobs : &quot;4&quot;, 1);
+     {
+<a href="#h0-1" id="h0-1" class="h">@@ -1654,6 +1677,57 @@ static int cmd_fetch(int n, char **names)
+</a>     return 0;
+ }
+ 
+<a href="#h0-1-3" id="h0-1-3" class="i">+/* programs built in a root carry its path as their loader and library path; this puts the ones a real system has back, in place and padded with NULs */
+</a><a href="#h0-1-4" id="h0-1-4" class="i">+static void reloc_file(const char *path, const char *from, const char *to)
+</a><a href="#h0-1-5" id="h0-1-5" class="i">+{
+</a><a href="#h0-1-6" id="h0-1-6" class="i">+    size_t len, fl = strlen(from), tl = strlen(to), i;
+</a><a href="#h0-1-7" id="h0-1-7" class="i">+    char *buf = slurp(path, &amp;len);
+</a><a href="#h0-1-8" id="h0-1-8" class="i">+    int changed = 0;
+</a><a href="#h0-1-9" id="h0-1-9" class="i">+    if (!buf) return;
+</a><a href="#h0-1-10" id="h0-1-10" class="i">+    if (len &lt; 64 || memcmp(buf, &quot;\177ELF&quot;, 4)) { free(buf); return; }
+</a><a href="#h0-1-11" id="h0-1-11" class="i">+    for (i = 0; i + fl &lt;= len; i++) {
+</a><a href="#h0-1-12" id="h0-1-12" class="i">+        if (buf[i] == from[0] &amp;&amp; !memcmp(buf + i, from, fl)) {
+</a><a href="#h0-1-13" id="h0-1-13" class="i">+            size_t end = i + fl;
+</a><a href="#h0-1-14" id="h0-1-14" class="i">+            while (end &lt; len &amp;&amp; buf[end] &amp;&amp; buf[end] != &#39;:&#39;) end++;
+</a><a href="#h0-1-15" id="h0-1-15" class="i">+            memmove(buf + i + tl, buf + i + fl, end - (i + fl));
+</a><a href="#h0-1-16" id="h0-1-16" class="i">+            memcpy(buf + i, to, tl);
+</a><a href="#h0-1-17" id="h0-1-17" class="i">+            memset(buf + end - (fl - tl), 0, fl - tl);
+</a><a href="#h0-1-18" id="h0-1-18" class="i">+            changed = 1;
+</a><a href="#h0-1-19" id="h0-1-19" class="i">+            i += tl;
+</a><a href="#h0-1-20" id="h0-1-20" class="i">+        }
+</a><a href="#h0-1-21" id="h0-1-21" class="i">+    }
+</a><a href="#h0-1-22" id="h0-1-22" class="i">+    if (changed) { FILE *f = fopen(path, &quot;r+b&quot;); if (f) { fwrite(buf, 1, len, f); fclose(f); } }
+</a><a href="#h0-1-23" id="h0-1-23" class="i">+    free(buf);
+</a><a href="#h0-1-24" id="h0-1-24" class="i">+}
+</a><a href="#h0-1-25" id="h0-1-25" class="i">+static void reloc_walk(const char *dir, const char *from1, const char *to1, const char *from2, const char *to2)
+</a><a href="#h0-1-26" id="h0-1-26" class="i">+{
+</a><a href="#h0-1-27" id="h0-1-27" class="i">+    DIR *d = opendir(dir);
+</a><a href="#h0-1-28" id="h0-1-28" class="i">+    struct dirent *e;
+</a><a href="#h0-1-29" id="h0-1-29" class="i">+    if (!d) return;
+</a><a href="#h0-1-30" id="h0-1-30" class="i">+    while ((e = readdir(d))) {
+</a><a href="#h0-1-31" id="h0-1-31" class="i">+        char *p;
+</a><a href="#h0-1-32" id="h0-1-32" class="i">+        struct stat st;
+</a><a href="#h0-1-33" id="h0-1-33" class="i">+        if (!strcmp(e-&gt;d_name, &quot;.&quot;) || !strcmp(e-&gt;d_name, &quot;..&quot;)) continue;
+</a><a href="#h0-1-34" id="h0-1-34" class="i">+        p = fmt(&quot;%s/%s&quot;, dir, e-&gt;d_name);
+</a><a href="#h0-1-35" id="h0-1-35" class="i">+        if (lstat(p, &amp;st) == 0) {
+</a><a href="#h0-1-36" id="h0-1-36" class="i">+            if (S_ISDIR(st.st_mode)) { if (strcmp(e-&gt;d_name, &quot;tmp&quot;) &amp;&amp; strcmp(e-&gt;d_name, &quot;cache&quot;)) reloc_walk(p, from1, to1, from2, to2); }
+</a><a href="#h0-1-37" id="h0-1-37" class="i">+            else if (S_ISREG(st.st_mode) &amp;&amp; st.st_size &gt; 64) { reloc_file(p, from1, to1); reloc_file(p, from2, to2); }
+</a><a href="#h0-1-38" id="h0-1-38" class="i">+        }
+</a><a href="#h0-1-39" id="h0-1-39" class="i">+        free(p);
+</a><a href="#h0-1-40" id="h0-1-40" class="i">+    }
+</a><a href="#h0-1-41" id="h0-1-41" class="i">+    closedir(d);
+</a><a href="#h0-1-42" id="h0-1-42" class="i">+}
+</a><a href="#h0-1-43" id="h0-1-43" class="i">+static int cmd_relocate(void)
+</a><a href="#h0-1-44" id="h0-1-44" class="i">+{
+</a><a href="#h0-1-45" id="h0-1-45" class="i">+    char *so = fmt(&quot;%s/usr/lib/libc.so&quot;, root), *lib = fmt(&quot;%s/usr/lib&quot;, root), *skip = fmt(&quot;%s/var&quot;, root);
+</a><a href="#h0-1-46" id="h0-1-46" class="i">+    char *dirs[] = { &quot;usr&quot;, &quot;bin&quot;, &quot;sbin&quot;, &quot;lib&quot;, NULL };
+</a><a href="#h0-1-47" id="h0-1-47" class="i">+    int i;
+</a><a href="#h0-1-48" id="h0-1-48" class="i">+    (void)skip;
+</a><a href="#h0-1-49" id="h0-1-49" class="i">+    for (i = 0; dirs[i]; i++) { char *d = fmt(&quot;%s/%s&quot;, root, dirs[i]); reloc_walk(d, so, &quot;/lib/ld-musl-x86_64.so.1&quot;, lib, &quot;/usr/lib&quot;); free(d); }
+</a><a href="#h0-1-50" id="h0-1-50" class="i">+    free(so); free(lib); free(skip);
+</a><a href="#h0-1-51" id="h0-1-51" class="i">+    return 0;
+</a><a href="#h0-1-52" id="h0-1-52" class="i">+}
+</a><a href="#h0-1-53" id="h0-1-53" class="i">+
+</a> static int cmd_build(const char *name)
+ {
+     struct recipe *r = find_recipe(name);
+<a href="#h0-2" id="h0-2" class="h">@@ -1735,6 +1809,7 @@ int main(int argc, char **argv)
+</a>         else if (!strcmp(cmd, &quot;rdeps&quot;) &amp;&amp; n == 1) rc = cmd_deps(a[0], 1);
+         else if (!strcmp(cmd, &quot;fetch&quot;) &amp;&amp; n) rc = cmd_fetch(n, a);
+         else if (!strcmp(cmd, &quot;build&quot;) &amp;&amp; n == 1) rc = cmd_build(a[0]);
+<a href="#h0-2-3" id="h0-2-3" class="i">+        else if (!strcmp(cmd, &quot;relocate&quot;) &amp;&amp; n == 0) rc = cmd_relocate();
+</a>         else if (!strcmp(cmd, &quot;hash&quot;) &amp;&amp; n) rc = cmd_hash(n, a);
+         else { say(&quot;&#39;%s&#39; with %d argument%s makes no sense, mag help says what there is&quot;, cmd, n, n == 1 ? &quot;&quot; : &quot;s&quot;); return 1; }
+     }
+<b>diff --git a/<a id="h1" href="../file/repo/sys-libs/musl.html">repo/sys-libs/musl</a> b/<a href="../file/repo/sys-libs/musl.html">repo/sys-libs/musl</a></b>
+<a href="#h1-0" id="h1-0" class="h">@@ -1,9 +1,9 @@
+</a><a href="#h1-0-0" id="h1-0-0" class="d">-desc: the libc most of the ports build against. its Makefile needs gmake, so gmake is a build dep here as well as for the kernel
+</a><a href="#h1-0-1" id="h1-0-1" class="i">+desc: the libc everything in Chamesle is built against. its Makefile needs GNU make, which has to be on the machine that builds
+</a> version: 1.2.5
+ url: https://musl.libc.org/releases/musl-${version}.tar.gz
+ sha256: a9a118bbe84d8764da0ea0d28b3ab3fae8477fc7e4085d90102b8596fc7c75e4
+<a href="#h1-0-5" id="h1-0-5" class="d">-deps: devel/gmake
+</a><a href="#h1-0-6" id="h1-0-6" class="i">+deps:
+</a> steps:
+<a href="#h1-0-8" id="h1-0-8" class="d">-	CC=clang ./configure --prefix=$PREFIX --disable-shared
+</a><a href="#h1-0-9" id="h1-0-9" class="i">+	CC=clang ./configure --prefix=$PREFIX --syslibdir=/lib LIBCC=&quot;$(clang -rtlib=compiler-rt -print-libgcc-file-name)&quot;
+</a> 	gmake -j$JOBS
+ 	gmake DESTDIR=$DESTDIR install
+</pre>
+</div>
+</body>
+</html>

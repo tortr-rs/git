@@ -1,0 +1,1469 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>main.py - chamesle - Chamesle Linux: a Void-based desktop for people switching from Windows. Latest: 0.7 &quot;Be Kool&quot;
+</title>
+<link rel="icon" type="image/png" href="../../../../../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="chamesle.git Atom Feed" href="../../../../../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="chamesle.git Atom Feed (tags)" href="../../../../../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../../../../../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../../../../../"><img src="../../../../../logo.png" alt="" width="32" height="32" /></a></td><td><h1>chamesle</h1><span class="desc">Chamesle Linux: a Void-based desktop for people switching from Windows. Latest: 0.7 &quot;Be Kool&quot;
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/chamesle">https://github.com/tortr-rs/chamesle</a></td></tr><tr><td></td><td>
+<a href="../../../../../log.html">Log</a> | <a href="../../../../../files.html">Files</a> | <a href="../../../../../refs.html">Refs</a> | <a href="../../../../../file/README.md.html">README</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> main.py (74253B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> #!/usr/bin/python3
+<a href="#l2" class="line" id="l2">      2</a> 
+<a href="#l3" class="line" id="l3">      3</a> from installer import InstallerEngine, Setup
+<a href="#l4" class="line" id="l4">      4</a> from dialogs import MessageDialog, QuestionDialog, ErrorDialog, WarningDialog, ConfirmDialog
+<a href="#l5" class="line" id="l5">      5</a> import distro
+<a href="#l6" class="line" id="l6">      6</a> import timezones
+<a href="#l7" class="line" id="l7">      7</a> import partitioning
+<a href="#l8" class="line" id="l8">      8</a> import alongside
+<a href="#l9" class="line" id="l9">      9</a> import gettext
+<a href="#l10" class="line" id="l10">     10</a> import os
+<a href="#l11" class="line" id="l11">     11</a> import re
+<a href="#l12" class="line" id="l12">     12</a> import subprocess
+<a href="#l13" class="line" id="l13">     13</a> import sys
+<a href="#l14" class="line" id="l14">     14</a> import threading
+<a href="#l15" class="line" id="l15">     15</a> import time
+<a href="#l16" class="line" id="l16">     16</a> import json
+<a href="#l17" class="line" id="l17">     17</a> import requests
+<a href="#l18" class="line" id="l18">     18</a> 
+<a href="#l19" class="line" id="l19">     19</a> import gi
+<a href="#l20" class="line" id="l20">     20</a> gi.require_version(&#39;Gtk&#39;, &#39;3.0&#39;)
+<a href="#l21" class="line" id="l21">     21</a> gi.require_version(&#39;WebKit2&#39;, &#39;4.1&#39;)
+<a href="#l22" class="line" id="l22">     22</a> from gi.repository import Gtk, Gdk, GdkPixbuf, WebKit2, Pango, GLib
+<a href="#l23" class="line" id="l23">     23</a> 
+<a href="#l24" class="line" id="l24">     24</a> gettext.install(&quot;live-installer&quot;, &quot;/usr/share/locale&quot;)
+<a href="#l25" class="line" id="l25">     25</a> 
+<a href="#l26" class="line" id="l26">     26</a> USERNAME_REGEX = r&quot;[a-z_]{1}[a-z0-9_-]*[$]?&quot;
+<a href="#l27" class="line" id="l27">     27</a> USERNAME_LENGTH = (1, 32)
+<a href="#l28" class="line" id="l28">     28</a> 
+<a href="#l29" class="line" id="l29">     29</a> # &quot;[[:ascii:]]+&quot; gives nested set warning. https://www.regular-expressions.info/posixbrackets.html
+<a href="#l30" class="line" id="l30">     30</a> PASSWORD_REGEX = r&quot;[\x00-\x7F]+&quot;
+<a href="#l31" class="line" id="l31">     31</a> PASSWORD_LENGTHS = (1, 2147483647)
+<a href="#l32" class="line" id="l32">     32</a> 
+<a href="#l33" class="line" id="l33">     33</a> HOSTNAME_REGEX = r&quot;^(([a-zA-Z0-9]|[a-zA-Z0-9][a-zA-Z0-9\-]*[a-zA-Z0-9])\.)*([A-Za-z0-9]|[A-Za-z0-9][A-Za-z0-9\-]*[A-Za-z0-9])$&quot;
+<a href="#l34" class="line" id="l34">     34</a> HOSTNAME_MIN_LENGTH = 1
+<a href="#l35" class="line" id="l35">     35</a> HOSTNAME_SEG_LENGTH = 63
+<a href="#l36" class="line" id="l36">     36</a> HOSTNAME_TOTAL_LENGTH = 253
+<a href="#l37" class="line" id="l37">     37</a> 
+<a href="#l38" class="line" id="l38">     38</a> WHITESPACE_REGEX = r&quot;[\s]+&quot;
+<a href="#l39" class="line" id="l39">     39</a> HAS_LOWER_REGEX = r&quot;[A-Z]+&quot;
+<a href="#l40" class="line" id="l40">     40</a> 
+<a href="#l41" class="line" id="l41">     41</a> DISTRIBUTION = distro.name()
+<a href="#l42" class="line" id="l42">     42</a> VERSION = distro.version()
+<a href="#l43" class="line" id="l43">     43</a> IS_MINT = False
+<a href="#l44" class="line" id="l44">     44</a> 
+<a href="#l45" class="line" id="l45">     45</a> NON_LATIN_KB_LAYOUTS = [&#39;am&#39;, &#39;af&#39;, &#39;ara&#39;, &#39;ben&#39;, &#39;bd&#39;, &#39;bg&#39;, &#39;bn&#39;, &#39;bt&#39;, &#39;by&#39;, &#39;deva&#39;, &#39;et&#39;, &#39;ge&#39;, &#39;gh&#39;, &#39;gn&#39;, &#39;gr&#39;, &#39;guj&#39;, &#39;guru&#39;, &#39;id&#39;, &#39;il&#39;, &#39;iku&#39;, &#39;in&#39;, &#39;iq&#39;, &#39;ir&#39;, &#39;kan&#39;, &#39;kg&#39;, &#39;kh&#39;, &#39;kz&#39;, &#39;la&#39;, &#39;lao&#39;, &#39;lk&#39;, &#39;ma&#39;, &#39;mk&#39;, &#39;mm&#39;, &#39;mn&#39;, &#39;mv&#39;, &#39;mal&#39;, &#39;my&#39;, &#39;np&#39;, &#39;ori&#39;, &#39;pk&#39;, &#39;ru&#39;, &#39;rs&#39;, &#39;scc&#39;, &#39;sy&#39;, &#39;syr&#39;, &#39;tel&#39;, &#39;th&#39;, &#39;tj&#39;, &#39;tam&#39;, &#39;tz&#39;, &#39;ua&#39;, &#39;uz&#39;]
+<a href="#l46" class="line" id="l46">     46</a> 
+<a href="#l47" class="line" id="l47">     47</a> # Used as a decorator to run things in the background
+<a href="#l48" class="line" id="l48">     48</a> def asynchronous(func):
+<a href="#l49" class="line" id="l49">     49</a>     def wrapper(*args, **kwargs):
+<a href="#l50" class="line" id="l50">     50</a>         thread = threading.Thread(target=func, args=args, kwargs=kwargs)
+<a href="#l51" class="line" id="l51">     51</a>         thread.daemon = True
+<a href="#l52" class="line" id="l52">     52</a>         thread.start()
+<a href="#l53" class="line" id="l53">     53</a>         return thread
+<a href="#l54" class="line" id="l54">     54</a>     return wrapper
+<a href="#l55" class="line" id="l55">     55</a> 
+<a href="#l56" class="line" id="l56">     56</a> # Used as a decorator to run things in the main loop, from another thread
+<a href="#l57" class="line" id="l57">     57</a> def idle(func):
+<a href="#l58" class="line" id="l58">     58</a>     def wrapper(*args, **kwargs):
+<a href="#l59" class="line" id="l59">     59</a>         GLib.idle_add(func, *args, **kwargs)
+<a href="#l60" class="line" id="l60">     60</a>     return wrapper
+<a href="#l61" class="line" id="l61">     61</a> 
+<a href="#l62" class="line" id="l62">     62</a> class WizardPage:
+<a href="#l63" class="line" id="l63">     63</a> 
+<a href="#l64" class="line" id="l64">     64</a>     def __init__(self, help_text, icon, question):
+<a href="#l65" class="line" id="l65">     65</a>         self.help_text = help_text
+<a href="#l66" class="line" id="l66">     66</a>         self.icon = icon
+<a href="#l67" class="line" id="l67">     67</a>         self.question = question
+<a href="#l68" class="line" id="l68">     68</a> 
+<a href="#l69" class="line" id="l69">     69</a> class InstallerWindow:
+<a href="#l70" class="line" id="l70">     70</a>     # Cancelable timeout for keyboard preview generation, which is
+<a href="#l71" class="line" id="l71">     71</a>     # quite expensive, so avoid drawing it if only scrolling through
+<a href="#l72" class="line" id="l72">     72</a>     # the keyboard layout list
+<a href="#l73" class="line" id="l73">     73</a>     kbd_preview_generation = -1
+<a href="#l74" class="line" id="l74">     74</a> 
+<a href="#l75" class="line" id="l75">     75</a>     def __init__(self, expert_mode=False, oem_mode=False, oem_config=False):
+<a href="#l76" class="line" id="l76">     76</a> 
+<a href="#l77" class="line" id="l77">     77</a>         self.expert_mode = expert_mode
+<a href="#l78" class="line" id="l78">     78</a>         self.oem_mode = oem_mode
+<a href="#l79" class="line" id="l79">     79</a>         self.oem_config = oem_config
+<a href="#l80" class="line" id="l80">     80</a> 
+<a href="#l81" class="line" id="l81">     81</a>         # build the setup object (where we put all our choices)
+<a href="#l82" class="line" id="l82">     82</a>         self.setup = Setup()
+<a href="#l83" class="line" id="l83">     83</a>         self.setup.oem_mode = oem_mode
+<a href="#l84" class="line" id="l84">     84</a>         self.setup.oem_config = oem_config
+<a href="#l85" class="line" id="l85">     85</a>         self.setup.is_mint = IS_MINT
+<a href="#l86" class="line" id="l86">     86</a>         self.installer = InstallerEngine(self.setup)
+<a href="#l87" class="line" id="l87">     87</a> 
+<a href="#l88" class="line" id="l88">     88</a>         self.resource_dir = &#39;/usr/share/live-installer/&#39;
+<a href="#l89" class="line" id="l89">     89</a>         glade_file = os.path.join(self.resource_dir, &#39;interface.ui&#39;)
+<a href="#l90" class="line" id="l90">     90</a>         self.builder = Gtk.Builder()
+<a href="#l91" class="line" id="l91">     91</a>         self.builder.add_from_file(glade_file)
+<a href="#l92" class="line" id="l92">     92</a> 
+<a href="#l93" class="line" id="l93">     93</a>         # should be set early
+<a href="#l94" class="line" id="l94">     94</a>         self.done = False
+<a href="#l95" class="line" id="l95">     95</a>         self.fail = False
+<a href="#l96" class="line" id="l96">     96</a>         self.paused = False
+<a href="#l97" class="line" id="l97">     97</a>         self.showing_last_dialog = False
+<a href="#l98" class="line" id="l98">     98</a> 
+<a href="#l99" class="line" id="l99">     99</a>         # load the window object
+<a href="#l100" class="line" id="l100">    100</a>         self.window = self.builder.get_object(&quot;main_window&quot;)
+<a href="#l101" class="line" id="l101">    101</a>         self.window.connect(&quot;delete-event&quot;, self.quit_cb)
+<a href="#l102" class="line" id="l102">    102</a>         self.scale = self.window.get_scale_factor()
+<a href="#l103" class="line" id="l103">    103</a> 
+<a href="#l104" class="line" id="l104">    104</a>         if self.oem_config:
+<a href="#l105" class="line" id="l105">    105</a>             self.window.connect(&#39;key-press-event&#39;, self.on_key_press)
+<a href="#l106" class="line" id="l106">    106</a>             self.builder.get_object(&quot;event_box&quot;).get_style_context().add_class(&quot;live-installer-welcome-oem-config&quot;)
+<a href="#l107" class="line" id="l107">    107</a>             self.builder.get_object(&quot;welcome_release_label&quot;).hide()
+<a href="#l108" class="line" id="l108">    108</a>             self.builder.get_object(&quot;headerbar&quot;).set_show_close_button(False) # Hide all window controls
+<a href="#l109" class="line" id="l109">    109</a>         else:
+<a href="#l110" class="line" id="l110">    110</a>             Gtk.Settings.get_default().set_property(&quot;gtk-application-prefer-dark-theme&quot;, True)
+<a href="#l111" class="line" id="l111">    111</a>             self.builder.get_object(&quot;event_box&quot;).get_style_context().add_class(&quot;live-installer-welcome&quot;)
+<a href="#l112" class="line" id="l112">    112</a> 
+<a href="#l113" class="line" id="l113">    113</a>         # wizard pages
+<a href="#l114" class="line" id="l114">    114</a>         (self.PAGE_LANGUAGE,
+<a href="#l115" class="line" id="l115">    115</a>          self.PAGE_TIMEZONE,
+<a href="#l116" class="line" id="l116">    116</a>          self.PAGE_KEYBOARD,
+<a href="#l117" class="line" id="l117">    117</a>          self.PAGE_USER,
+<a href="#l118" class="line" id="l118">    118</a>          self.PAGE_TYPE,
+<a href="#l119" class="line" id="l119">    119</a>          self.PAGE_PARTITIONS,
+<a href="#l120" class="line" id="l120">    120</a>          self.PAGE_ADVANCED,
+<a href="#l121" class="line" id="l121">    121</a>          self.PAGE_OVERVIEW,
+<a href="#l122" class="line" id="l122">    122</a>          self.PAGE_CUSTOMWARNING,
+<a href="#l123" class="line" id="l123">    123</a>          self.PAGE_CUSTOMPAUSED,
+<a href="#l124" class="line" id="l124">    124</a>          self.PAGE_INSTALL) = range(11)
+<a href="#l125" class="line" id="l125">    125</a> 
+<a href="#l126" class="line" id="l126">    126</a>         # set the button events (wizard_cb)
+<a href="#l127" class="line" id="l127">    127</a>         self.builder.get_object(&quot;button_next&quot;).connect(&quot;clicked&quot;, self.wizard_cb, False)
+<a href="#l128" class="line" id="l128">    128</a>         self.builder.get_object(&quot;button_back&quot;).connect(&quot;clicked&quot;, self.wizard_cb, True)
+<a href="#l129" class="line" id="l129">    129</a>         self.builder.get_object(&quot;button_quit&quot;).connect(&quot;clicked&quot;, self.quit_cb)
+<a href="#l130" class="line" id="l130">    130</a> 
+<a href="#l131" class="line" id="l131">    131</a>         ren = Gtk.CellRendererPixbuf()
+<a href="#l132" class="line" id="l132">    132</a>         col = Gtk.TreeViewColumn(&quot;Flags&quot;, ren)
+<a href="#l133" class="line" id="l133">    133</a>         col.add_attribute(ren, &quot;pixbuf&quot;, 2)
+<a href="#l134" class="line" id="l134">    134</a>         col.set_cell_data_func(ren, self.data_func_surface)
+<a href="#l135" class="line" id="l135">    135</a>         self.builder.get_object(&quot;treeview_language_list&quot;).append_column(col)
+<a href="#l136" class="line" id="l136">    136</a>         ren = Gtk.CellRendererText()
+<a href="#l137" class="line" id="l137">    137</a>         self.language_column = Gtk.TreeViewColumn(_(&quot;Language&quot;), ren, text=0)
+<a href="#l138" class="line" id="l138">    138</a>         self.language_column.set_sort_column_id(0)
+<a href="#l139" class="line" id="l139">    139</a>         self.language_column.set_expand(True)
+<a href="#l140" class="line" id="l140">    140</a>         self.language_column.set_resizable(True)
+<a href="#l141" class="line" id="l141">    141</a>         ren.set_property(&quot;ellipsize&quot;, Pango.EllipsizeMode.MIDDLE)
+<a href="#l142" class="line" id="l142">    142</a>         self.builder.get_object(&quot;treeview_language_list&quot;).append_column(self.language_column)
+<a href="#l143" class="line" id="l143">    143</a> 
+<a href="#l144" class="line" id="l144">    144</a>         ren = Gtk.CellRendererText()
+<a href="#l145" class="line" id="l145">    145</a>         self.country_column = Gtk.TreeViewColumn(_(&quot;Location&quot;), ren, text=1)
+<a href="#l146" class="line" id="l146">    146</a>         self.country_column.set_sort_column_id(1)
+<a href="#l147" class="line" id="l147">    147</a>         self.country_column.set_expand(True)
+<a href="#l148" class="line" id="l148">    148</a>         self.country_column.set_resizable(True)
+<a href="#l149" class="line" id="l149">    149</a>         ren.set_property(&quot;ellipsize&quot;, Pango.EllipsizeMode.MIDDLE)
+<a href="#l150" class="line" id="l150">    150</a>         self.builder.get_object(&quot;treeview_language_list&quot;).append_column(self.country_column)
+<a href="#l151" class="line" id="l151">    151</a> 
+<a href="#l152" class="line" id="l152">    152</a>         self.builder.get_object(&quot;treeview_language_list&quot;).connect(&quot;cursor-changed&quot;, self.assign_language)
+<a href="#l153" class="line" id="l153">    153</a> 
+<a href="#l154" class="line" id="l154">    154</a>         self.detect_geoip()
+<a href="#l155" class="line" id="l155">    155</a> 
+<a href="#l156" class="line" id="l156">    156</a>         # build timezones
+<a href="#l157" class="line" id="l157">    157</a>         timezones.build_timezones(self)
+<a href="#l158" class="line" id="l158">    158</a> 
+<a href="#l159" class="line" id="l159">    159</a>         # type page
+<a href="#l160" class="line" id="l160">    160</a>         model = Gtk.ListStore(str, str)
+<a href="#l161" class="line" id="l161">    161</a>         model.set_sort_column_id(0, Gtk.SortType.ASCENDING)
+<a href="#l162" class="line" id="l162">    162</a>         for disk_path, disk_description in partitioning.get_disks():
+<a href="#l163" class="line" id="l163">    163</a>             iterator = model.append((&quot;%s (%s)&quot; % (disk_description, disk_path), disk_path))
+<a href="#l164" class="line" id="l164">    164</a>         self.builder.get_object(&quot;combo_disk&quot;).set_model(model)
+<a href="#l165" class="line" id="l165">    165</a>         renderer_text = Gtk.CellRendererText()
+<a href="#l166" class="line" id="l166">    166</a>         self.builder.get_object(&quot;combo_disk&quot;).pack_start(renderer_text, True)
+<a href="#l167" class="line" id="l167">    167</a>         self.builder.get_object(&quot;combo_disk&quot;).add_attribute(renderer_text, &quot;text&quot;, 0)
+<a href="#l168" class="line" id="l168">    168</a> 
+<a href="#l169" class="line" id="l169">    169</a>         self.builder.get_object(&quot;entry_passphrase&quot;).connect(&quot;changed&quot;, self.assign_passphrase)
+<a href="#l170" class="line" id="l170">    170</a>         self.builder.get_object(&quot;entry_passphrase2&quot;).connect(&quot;changed&quot;, self.assign_passphrase)
+<a href="#l171" class="line" id="l171">    171</a>         self.builder.get_object(&quot;radio_automated&quot;).connect(&quot;toggled&quot;, self.assign_type_options)
+<a href="#l172" class="line" id="l172">    172</a>         self.builder.get_object(&quot;radio_manual&quot;).connect(&quot;toggled&quot;, self.assign_type_options)
+<a href="#l173" class="line" id="l173">    173</a>         self.builder.get_object(&quot;check_badblocks&quot;).connect(&quot;toggled&quot;, self.assign_type_options)
+<a href="#l174" class="line" id="l174">    174</a>         self.builder.get_object(&quot;check_encrypt&quot;).connect(&quot;toggled&quot;, self.assign_type_options)
+<a href="#l175" class="line" id="l175">    175</a>         self.builder.get_object(&quot;check_lvm&quot;).connect(&quot;toggled&quot;, self.assign_type_options)
+<a href="#l176" class="line" id="l176">    176</a>         self.builder.get_object(&quot;combo_disk&quot;).connect(&quot;changed&quot;, self.assign_type_options)
+<a href="#l177" class="line" id="l177">    177</a>         self.build_alongside()
+<a href="#l178" class="line" id="l178">    178</a> 
+<a href="#l179" class="line" id="l179">    179</a>         # partitions
+<a href="#l180" class="line" id="l180">    180</a>         self.builder.get_object(&quot;button_expert&quot;).connect(&quot;clicked&quot;, self.show_customwarning)
+<a href="#l181" class="line" id="l181">    181</a>         self.builder.get_object(&quot;button_gparted&quot;).connect(&quot;clicked&quot;, partitioning.manually_edit_partitions)
+<a href="#l182" class="line" id="l182">    182</a>         self.builder.get_object(&quot;button_edit&quot;).connect(&quot;clicked&quot;, partitioning.edit_partition_dialog)
+<a href="#l183" class="line" id="l183">    183</a>         self.builder.get_object(&quot;button_refresh&quot;).connect(&quot;clicked&quot;, lambda _: partitioning.build_partitions(self))
+<a href="#l184" class="line" id="l184">    184</a>         self.builder.get_object(&quot;treeview_disks&quot;).get_selection().connect(&quot;changed&quot;, partitioning.selection_changed)
+<a href="#l185" class="line" id="l185">    185</a>         self.builder.get_object(&quot;treeview_disks&quot;).connect(&quot;row_activated&quot;, partitioning.edit_partition_dialog)
+<a href="#l186" class="line" id="l186">    186</a>         self.builder.get_object(&quot;treeview_disks&quot;).connect(&quot;button-release-event&quot;, partitioning.partitions_popup_menu)
+<a href="#l187" class="line" id="l187">    187</a>         text = Gtk.CellRendererText()
+<a href="#l188" class="line" id="l188">    188</a>         for i in (partitioning.IDX_PART_PATH,
+<a href="#l189" class="line" id="l189">    189</a>                   partitioning.IDX_PART_TYPE,
+<a href="#l190" class="line" id="l190">    190</a>                   partitioning.IDX_PART_MOUNT_AS,
+<a href="#l191" class="line" id="l191">    191</a>                   partitioning.IDX_PART_FORMAT_AS,
+<a href="#l192" class="line" id="l192">    192</a>                   partitioning.IDX_PART_DESCRIPTION,
+<a href="#l193" class="line" id="l193">    193</a>                   partitioning.IDX_PART_SIZE,
+<a href="#l194" class="line" id="l194">    194</a>                   partitioning.IDX_PART_FREE_SPACE):
+<a href="#l195" class="line" id="l195">    195</a>             col = Gtk.TreeViewColumn(&quot;&quot;, text, markup=i)  # real title is set in i18n()
+<a href="#l196" class="line" id="l196">    196</a>             self.builder.get_object(&quot;treeview_disks&quot;).append_column(col)
+<a href="#l197" class="line" id="l197">    197</a> 
+<a href="#l198" class="line" id="l198">    198</a>         self.builder.get_object(&quot;entry_name&quot;).connect(&quot;notify::text&quot;, self.assign_realname)
+<a href="#l199" class="line" id="l199">    199</a>         self.builder.get_object(&quot;entry_username&quot;).connect(&quot;notify::text&quot;, self.assign_username)
+<a href="#l200" class="line" id="l200">    200</a>         self.hostname_handler_id = self.builder.get_object(&quot;entry_hostname&quot;).connect(&quot;notify::text&quot;, self.assign_hostname)
+<a href="#l201" class="line" id="l201">    201</a> 
+<a href="#l202" class="line" id="l202">    202</a>         # events for detecting password mismatch..
+<a href="#l203" class="line" id="l203">    203</a>         self.builder.get_object(&quot;entry_password&quot;).connect(&quot;changed&quot;, self.assign_password)
+<a href="#l204" class="line" id="l204">    204</a>         self.builder.get_object(&quot;entry_confirm&quot;).connect(&quot;changed&quot;, self.assign_password)
+<a href="#l205" class="line" id="l205">    205</a> 
+<a href="#l206" class="line" id="l206">    206</a>         self.builder.get_object(&quot;radiobutton_passwordlogin&quot;).connect(&quot;toggled&quot;, self.assign_login_options)
+<a href="#l207" class="line" id="l207">    207</a>         self.builder.get_object(&quot;checkbutton_encrypt_home&quot;).connect(&quot;toggled&quot;, self.assign_login_options)
+<a href="#l208" class="line" id="l208">    208</a> 
+<a href="#l209" class="line" id="l209">    209</a>         # link the checkbutton to the combobox
+<a href="#l210" class="line" id="l210">    210</a>         grub_check = self.builder.get_object(&quot;checkbutton_grub&quot;)
+<a href="#l211" class="line" id="l211">    211</a>         grub_box = self.builder.get_object(&quot;combobox_grub&quot;)
+<a href="#l212" class="line" id="l212">    212</a>         grub_check.connect(&quot;toggled&quot;, self.assign_grub_install, grub_box)
+<a href="#l213" class="line" id="l213">    213</a>         grub_box.connect(&quot;changed&quot;, self.assign_grub_device)
+<a href="#l214" class="line" id="l214">    214</a> 
+<a href="#l215" class="line" id="l215">    215</a>         # install Grub by default
+<a href="#l216" class="line" id="l216">    216</a>         grub_check.set_active(True)
+<a href="#l217" class="line" id="l217">    217</a>         grub_box.set_sensitive(True)
+<a href="#l218" class="line" id="l218">    218</a> 
+<a href="#l219" class="line" id="l219">    219</a>         # kb models
+<a href="#l220" class="line" id="l220">    220</a>         cell = Gtk.CellRendererText()
+<a href="#l221" class="line" id="l221">    221</a>         cell.set_property(&quot;ellipsize&quot;, Pango.EllipsizeMode.MIDDLE)
+<a href="#l222" class="line" id="l222">    222</a>         self.builder.get_object(&quot;combobox_kb_model&quot;).pack_start(cell, True)
+<a href="#l223" class="line" id="l223">    223</a>         self.builder.get_object(&quot;combobox_kb_model&quot;).add_attribute(cell, &#39;text&#39;, 0)
+<a href="#l224" class="line" id="l224">    224</a>         self.builder.get_object(&quot;combobox_kb_model&quot;).connect(&quot;changed&quot;, self.assign_keyboard_model)
+<a href="#l225" class="line" id="l225">    225</a> 
+<a href="#l226" class="line" id="l226">    226</a>         # kb layouts
+<a href="#l227" class="line" id="l227">    227</a>         ren = Gtk.CellRendererText()
+<a href="#l228" class="line" id="l228">    228</a>         self.column10 = Gtk.TreeViewColumn(_(&quot;Layout&quot;), ren)
+<a href="#l229" class="line" id="l229">    229</a>         self.column10.add_attribute(ren, &quot;text&quot;, 0)
+<a href="#l230" class="line" id="l230">    230</a>         self.builder.get_object(&quot;treeview_layouts&quot;).append_column(self.column10)
+<a href="#l231" class="line" id="l231">    231</a>         self.builder.get_object(&quot;treeview_layouts&quot;).connect(&quot;cursor-changed&quot;, self.assign_keyboard_layout)
+<a href="#l232" class="line" id="l232">    232</a> 
+<a href="#l233" class="line" id="l233">    233</a>         ren = Gtk.CellRendererText()
+<a href="#l234" class="line" id="l234">    234</a>         self.column11 = Gtk.TreeViewColumn(_(&quot;Variant&quot;), ren)
+<a href="#l235" class="line" id="l235">    235</a>         self.column11.add_attribute(ren, &quot;text&quot;, 0)
+<a href="#l236" class="line" id="l236">    236</a>         self.builder.get_object(&quot;treeview_variants&quot;).append_column(self.column11)
+<a href="#l237" class="line" id="l237">    237</a>         self.builder.get_object(&quot;treeview_variants&quot;).connect(&quot;cursor-changed&quot;, self.assign_keyboard_variant)
+<a href="#l238" class="line" id="l238">    238</a> 
+<a href="#l239" class="line" id="l239">    239</a>         self.build_kb_lists()
+<a href="#l240" class="line" id="l240">    240</a> 
+<a href="#l241" class="line" id="l241">    241</a>         # &#39;about to install&#39; aka overview
+<a href="#l242" class="line" id="l242">    242</a>         ren = Gtk.CellRendererText()
+<a href="#l243" class="line" id="l243">    243</a>         self.column12 = Gtk.TreeViewColumn(&quot;&quot;, ren)
+<a href="#l244" class="line" id="l244">    244</a>         self.column12.add_attribute(ren, &quot;markup&quot;, 0)
+<a href="#l245" class="line" id="l245">    245</a>         self.builder.get_object(&quot;treeview_overview&quot;).append_column(self.column12)
+<a href="#l246" class="line" id="l246">    246</a> 
+<a href="#l247" class="line" id="l247">    247</a>         # i18n
+<a href="#l248" class="line" id="l248">    248</a>         self.i18n()
+<a href="#l249" class="line" id="l249">    249</a> 
+<a href="#l250" class="line" id="l250">    250</a>         # pre-fill user details in debug mode
+<a href="#l251" class="line" id="l251">    251</a>         if __debug__:
+<a href="#l252" class="line" id="l252">    252</a>             self.builder.get_object(&quot;entry_name&quot;).set_text(&quot;John Boone&quot;)
+<a href="#l253" class="line" id="l253">    253</a>             self.builder.get_object(&quot;entry_username&quot;).set_text(&quot;john&quot;)
+<a href="#l254" class="line" id="l254">    254</a>             self.builder.get_object(&quot;entry_hostname&quot;).set_text(&quot;mars&quot;)
+<a href="#l255" class="line" id="l255">    255</a>             self.builder.get_object(&quot;entry_password&quot;).set_text(&quot;dummy_password&quot;)
+<a href="#l256" class="line" id="l256">    256</a>             self.builder.get_object(&quot;entry_confirm&quot;).set_text(&quot;dummy_password&quot;)
+<a href="#l257" class="line" id="l257">    257</a> 
+<a href="#l258" class="line" id="l258">    258</a>         if self.oem_mode:
+<a href="#l259" class="line" id="l259">    259</a>             self.builder.get_object(&quot;entry_name&quot;).set_text(&quot;Temporary OEM User&quot;)
+<a href="#l260" class="line" id="l260">    260</a>             self.builder.get_object(&quot;entry_name&quot;).set_sensitive(False)
+<a href="#l261" class="line" id="l261">    261</a>             self.builder.get_object(&quot;entry_username&quot;).set_text(&quot;oem&quot;)
+<a href="#l262" class="line" id="l262">    262</a>             self.builder.get_object(&quot;entry_username&quot;).set_sensitive(False)
+<a href="#l263" class="line" id="l263">    263</a>             self.builder.get_object(&quot;entry_hostname&quot;).set_text(&quot;oem&quot;)
+<a href="#l264" class="line" id="l264">    264</a>             self.builder.get_object(&quot;entry_hostname&quot;).set_sensitive(False)
+<a href="#l265" class="line" id="l265">    265</a>             self.builder.get_object(&quot;entry_password&quot;).set_text(&quot;oem&quot;)
+<a href="#l266" class="line" id="l266">    266</a>             self.builder.get_object(&quot;entry_password&quot;).set_visibility(True)
+<a href="#l267" class="line" id="l267">    267</a>             self.builder.get_object(&quot;entry_password&quot;).set_sensitive(False)
+<a href="#l268" class="line" id="l268">    268</a>             self.builder.get_object(&quot;entry_confirm&quot;).set_text(&quot;oem&quot;)
+<a href="#l269" class="line" id="l269">    269</a>             self.builder.get_object(&quot;entry_confirm&quot;).set_visibility(True)
+<a href="#l270" class="line" id="l270">    270</a>             self.builder.get_object(&quot;entry_confirm&quot;).set_sensitive(False)
+<a href="#l271" class="line" id="l271">    271</a>             self.builder.get_object(&quot;radiobutton_autologin&quot;).set_active(True)
+<a href="#l272" class="line" id="l272">    272</a>             self.builder.get_object(&quot;radiobutton_autologin&quot;).set_sensitive(False)
+<a href="#l273" class="line" id="l273">    273</a>             self.builder.get_object(&quot;radiobutton_passwordlogin&quot;).set_sensitive(False)
+<a href="#l274" class="line" id="l274">    274</a>             self.builder.get_object(&quot;check_lvm&quot;).set_sensitive(False)
+<a href="#l275" class="line" id="l275">    275</a>             self.builder.get_object(&quot;check_badblocks&quot;).set_sensitive(False)
+<a href="#l276" class="line" id="l276">    276</a>             self.builder.get_object(&quot;check_encrypt&quot;).set_sensitive(False)
+<a href="#l277" class="line" id="l277">    277</a>             self.builder.get_object(&quot;entry_passphrase&quot;).set_sensitive(False)
+<a href="#l278" class="line" id="l278">    278</a>             self.builder.get_object(&quot;entry_passphrase2&quot;).set_sensitive(False)
+<a href="#l279" class="line" id="l279">    279</a> 
+<a href="#l280" class="line" id="l280">    280</a>         # build partition list
+<a href="#l281" class="line" id="l281">    281</a>         self.should_pulse = False
+<a href="#l282" class="line" id="l282">    282</a> 
+<a href="#l283" class="line" id="l283">    283</a>         # initiate the slide show
+<a href="#l284" class="line" id="l284">    284</a>         # We have no significant browsing interface, so there isn&#39;t much point
+<a href="#l285" class="line" id="l285">    285</a>         # in WebKit creating a memory-hungry cache.
+<a href="#l286" class="line" id="l286">    286</a>         context = WebKit2.WebContext.get_default()
+<a href="#l287" class="line" id="l287">    287</a>         context.set_cache_model(WebKit2.CacheModel.DOCUMENT_VIEWER)
+<a href="#l288" class="line" id="l288">    288</a> 
+<a href="#l289" class="line" id="l289">    289</a>         self.partitions_browser = WebKit2.WebView()
+<a href="#l290" class="line" id="l290">    290</a>         s = self.partitions_browser.get_settings()
+<a href="#l291" class="line" id="l291">    291</a>         s.set_allow_file_access_from_file_urls(True)
+<a href="#l292" class="line" id="l292">    292</a>         self.partitions_browser.connect(&#39;context-menu&#39;, self.on_context_menu)
+<a href="#l293" class="line" id="l293">    293</a>         self.partitions_browser.show()
+<a href="#l294" class="line" id="l294">    294</a>         self.partitions_browser.set_size_request(-1, 80)
+<a href="#l295" class="line" id="l295">    295</a>         self.builder.get_object(&quot;scrolled_partitions&quot;).add(self.partitions_browser)
+<a href="#l296" class="line" id="l296">    296</a> 
+<a href="#l297" class="line" id="l297">    297</a>         self.builder.get_object(&quot;button_lets_go&quot;).connect(&quot;clicked&quot;, self.on_lets_go_clicked)
+<a href="#l298" class="line" id="l298">    298</a> 
+<a href="#l299" class="line" id="l299">    299</a>         # the pages scroll when the screen is short, so Back and Next never end up under the panel
+<a href="#l300" class="line" id="l300">    300</a>         notebook = self.builder.get_object(&quot;notebook1&quot;)
+<a href="#l301" class="line" id="l301">    301</a>         holder = notebook.get_parent()
+<a href="#l302" class="line" id="l302">    302</a>         holder.remove(notebook)
+<a href="#l303" class="line" id="l303">    303</a>         scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER,
+<a href="#l304" class="line" id="l304">    304</a>                                     propagate_natural_height=True, propagate_natural_width=True)
+<a href="#l305" class="line" id="l305">    305</a>         scroll.add(notebook)
+<a href="#l306" class="line" id="l306">    306</a>         holder.add(scroll)
+<a href="#l307" class="line" id="l307">    307</a> 
+<a href="#l308" class="line" id="l308">    308</a>         self.window.show_all()
+<a href="#l309" class="line" id="l309">    309</a>         area = Gdk.Display.get_default().get_monitor_at_window(self.window.get_window()).get_workarea()
+<a href="#l310" class="line" id="l310">    310</a>         width, height = self.window.get_size()
+<a href="#l311" class="line" id="l311">    311</a>         if height &gt; area.height - 60:
+<a href="#l312" class="line" id="l312">    312</a>             self.window.resize(width, area.height - 60)
+<a href="#l313" class="line" id="l313">    313</a> 
+<a href="#l314" class="line" id="l314">    314</a>     def on_key_press(self, widget, event):
+<a href="#l315" class="line" id="l315">    315</a>         # CTRL+T key
+<a href="#l316" class="line" id="l316">    316</a>         if (event.state &amp; Gdk.ModifierType.CONTROL_MASK and event.keyval == Gdk.KEY_t):
+<a href="#l317" class="line" id="l317">    317</a>             subprocess.Popen([&#39;xfce4-terminal&#39;])
+<a href="#l318" class="line" id="l318">    318</a>             return True
+<a href="#l319" class="line" id="l319">    319</a>         return False
+<a href="#l320" class="line" id="l320">    320</a> 
+<a href="#l321" class="line" id="l321">    321</a>     def on_lets_go_clicked(self, button):
+<a href="#l322" class="line" id="l322">    322</a>         self.build_lang_list()
+<a href="#l323" class="line" id="l323">    323</a>         self.activate_page(self.PAGE_LANGUAGE)
+<a href="#l324" class="line" id="l324">    324</a>         self.builder.get_object(&quot;stack&quot;).set_visible_child_name(&quot;page_notebook&quot;)
+<a href="#l325" class="line" id="l325">    325</a>         GLib.timeout_add(400, self.remove_dark_mode)
+<a href="#l326" class="line" id="l326">    326</a> 
+<a href="#l327" class="line" id="l327">    327</a>     def remove_dark_mode(self):
+<a href="#l328" class="line" id="l328">    328</a>         Gtk.Settings.get_default().set_property(&quot;gtk-application-prefer-dark-theme&quot;, False)
+<a href="#l329" class="line" id="l329">    329</a> 
+<a href="#l330" class="line" id="l330">    330</a>     def on_context_menu(self, unused_web_view, unused_context_menu,
+<a href="#l331" class="line" id="l331">    331</a>                     unused_event, unused_hit_test_result):
+<a href="#l332" class="line" id="l332">    332</a>         # True will not show the menu
+<a href="#l333" class="line" id="l333">    333</a>         return True
+<a href="#l334" class="line" id="l334">    334</a> 
+<a href="#l335" class="line" id="l335">    335</a>     def i18n(self):
+<a href="#l336" class="line" id="l336">    336</a>         title = _(&quot;Installer&quot;)
+<a href="#l337" class="line" id="l337">    337</a>         if self.oem_mode:
+<a href="#l338" class="line" id="l338">    338</a>             title = &quot;OEM Installation&quot;
+<a href="#l339" class="line" id="l339">    339</a>         if self.oem_config:
+<a href="#l340" class="line" id="l340">    340</a>             title = _(&quot;Initial Setup&quot;)
+<a href="#l341" class="line" id="l341">    341</a>         self.builder.get_object(&quot;button_expert&quot;).set_no_show_all(True)
+<a href="#l342" class="line" id="l342">    342</a>         if self.expert_mode:
+<a href="#l343" class="line" id="l343">    343</a>             self.builder.get_object(&quot;button_expert&quot;).show()
+<a href="#l344" class="line" id="l344">    344</a>         else:
+<a href="#l345" class="line" id="l345">    345</a>             self.builder.get_object(&quot;button_expert&quot;).hide()
+<a href="#l346" class="line" id="l346">    346</a> 
+<a href="#l347" class="line" id="l347">    347</a>         if __debug__:
+<a href="#l348" class="line" id="l348">    348</a>             self.builder.get_object(&quot;debug_label&quot;).set_text(&quot;Debug mode&quot;)
+<a href="#l349" class="line" id="l349">    349</a> 
+<a href="#l350" class="line" id="l350">    350</a>         self.builder.get_object(&quot;headerbar&quot;).set_title(title)
+<a href="#l351" class="line" id="l351">    351</a> 
+<a href="#l352" class="line" id="l352">    352</a>         # Header
+<a href="#l353" class="line" id="l353">    353</a>         self.wizard_pages = list(range(11))
+<a href="#l354" class="line" id="l354">    354</a>         self.wizard_pages[self.PAGE_LANGUAGE] = WizardPage(_(&quot;Language&quot;), &quot;preferences-desktop-locale-symbolic&quot;, _(&quot;What language would you like to use?&quot;))
+<a href="#l355" class="line" id="l355">    355</a>         self.wizard_pages[self.PAGE_TIMEZONE] = WizardPage(_(&quot;Timezone&quot;), &quot;mark-location-symbolic&quot;, _(&quot;Where are you?&quot;))
+<a href="#l356" class="line" id="l356">    356</a>         self.wizard_pages[self.PAGE_KEYBOARD] = WizardPage(_(&quot;Keyboard layout&quot;), &quot;preferences-desktop-keyboard-symbolic&quot;, _(&quot;What is your keyboard layout?&quot;))
+<a href="#l357" class="line" id="l357">    357</a>         self.wizard_pages[self.PAGE_USER] = WizardPage(_(&quot;User account&quot;), &quot;avatar-default-symbolic&quot;, _(&quot;Who are you?&quot;))
+<a href="#l358" class="line" id="l358">    358</a>         self.wizard_pages[self.PAGE_TYPE] = WizardPage(_(&quot;Installation Type&quot;), &quot;drive-harddisk-system-symbolic&quot;, _(&quot;Where do you want to install %s?&quot;) % DISTRIBUTION)
+<a href="#l359" class="line" id="l359">    359</a>         self.wizard_pages[self.PAGE_PARTITIONS] = WizardPage(_(&quot;Partitioning&quot;), &quot;drive-harddisk-system-symbolic&quot;, _(&quot;Where do you want to install %s?&quot;) % DISTRIBUTION)
+<a href="#l360" class="line" id="l360">    360</a>         self.wizard_pages[self.PAGE_ADVANCED] = WizardPage(_(&quot;Advanced options&quot;), &quot;preferences-system-symbolic&quot;, _(&quot;Configure the boot menu&quot;))
+<a href="#l361" class="line" id="l361">    361</a>         self.wizard_pages[self.PAGE_OVERVIEW] = WizardPage(_(&quot;Summary&quot;), &quot;object-select-symbolic&quot;, _(&quot;Check that everything is correct&quot;))
+<a href="#l362" class="line" id="l362">    362</a>         self.wizard_pages[self.PAGE_INSTALL] = WizardPage(_(&quot;Installing&quot;), &quot;system-run-symbolic&quot;, &quot;Please wait...&quot;)
+<a href="#l363" class="line" id="l363">    363</a>         self.wizard_pages[self.PAGE_CUSTOMWARNING] = WizardPage(_(&quot;Expert mode&quot;), &quot;drive-harddisk-system-symbolic&quot;, &quot;&quot;)
+<a href="#l364" class="line" id="l364">    364</a>         self.wizard_pages[self.PAGE_CUSTOMPAUSED] = WizardPage(_(&quot;Installation paused&quot;), &quot;system-run-symbolic&quot;, &quot;&quot;)
+<a href="#l365" class="line" id="l365">    365</a> 
+<a href="#l366" class="line" id="l366">    366</a>         # Buttons
+<a href="#l367" class="line" id="l367">    367</a>         self.builder.get_object(&quot;button_quit&quot;).set_label(_(&quot;Quit&quot;))
+<a href="#l368" class="line" id="l368">    368</a>         self.builder.get_object(&quot;button_back&quot;).set_label(_(&quot;Back&quot;))
+<a href="#l369" class="line" id="l369">    369</a>         self.builder.get_object(&quot;button_next&quot;).set_label(_(&quot;Next&quot;))
+<a href="#l370" class="line" id="l370">    370</a> 
+<a href="#l371" class="line" id="l371">    371</a>         # Welcome page
+<a href="#l372" class="line" id="l372">    372</a>         image_widget = self.builder.get_object(&quot;welcome_image&quot;)
+<a href="#l373" class="line" id="l373">    373</a>         if self.oem_config:
+<a href="#l374" class="line" id="l374">    374</a>             # Localized to the language chosen by the manufacturer
+<a href="#l375" class="line" id="l375">    375</a>             pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(&quot;/usr/share/live-installer/welcome.svg&quot;, -1, 400 * self.scale, True)
+<a href="#l376" class="line" id="l376">    376</a>             self.builder.get_object(&quot;welcome_label&quot;).set_markup(&quot;&lt;b&gt;&lt;span size=&#39;large&#39;&gt;%s&lt;/span&gt;&lt;/b&gt;&quot; % _(&quot;Welcome to your new computer!&quot;))
+<a href="#l377" class="line" id="l377">    377</a>             self.builder.get_object(&quot;welcome_button_label&quot;).set_markup(&quot;&lt;b&gt;&lt;span size=&#39;large&#39;&gt;%s&lt;/span&gt;&lt;/b&gt;&quot; % _(&quot;Start&quot;))
+<a href="#l378" class="line" id="l378">    378</a>         elif self.oem_mode:
+<a href="#l379" class="line" id="l379">    379</a>             # Always in English
+<a href="#l380" class="line" id="l380">    380</a>             pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(&quot;/usr/share/live-installer/logo.png&quot;, -1, 150 * self.scale, True)
+<a href="#l381" class="line" id="l381">    381</a>             self.builder.get_object(&quot;welcome_release_label&quot;).set_text(f&quot;Welcome to {DISTRIBUTION} {VERSION}!&quot;)
+<a href="#l382" class="line" id="l382">    382</a>             self.builder.get_object(&quot;welcome_label&quot;).set_text(f&quot;This program will pre-install {DISTRIBUTION} on this computer.&quot;)
+<a href="#l383" class="line" id="l383">    383</a>             self.builder.get_object(&quot;welcome_button_label&quot;).set_label(&quot;Let&#39;s go!&quot;)
+<a href="#l384" class="line" id="l384">    384</a>         else:
+<a href="#l385" class="line" id="l385">    385</a>             # Always in English
+<a href="#l386" class="line" id="l386">    386</a>             pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(&quot;/usr/share/live-installer/logo.png&quot;, -1, 150 * self.scale, True)
+<a href="#l387" class="line" id="l387">    387</a>             self.builder.get_object(&quot;welcome_release_label&quot;).set_text(f&quot;Welcome to {DISTRIBUTION} {VERSION}!&quot;)
+<a href="#l388" class="line" id="l388">    388</a>             self.builder.get_object(&quot;welcome_label&quot;).set_text(f&quot;This program will ask you some questions and install {DISTRIBUTION} on your computer.&quot;)
+<a href="#l389" class="line" id="l389">    389</a>             self.builder.get_object(&quot;welcome_button_label&quot;).set_label(&quot;Let&#39;s go!&quot;)
+<a href="#l390" class="line" id="l390">    390</a>         surface = Gdk.cairo_surface_create_from_pixbuf(pixbuf, self.scale, image_widget.get_window())
+<a href="#l391" class="line" id="l391">    391</a>         image_widget.set_from_surface(surface)
+<a href="#l392" class="line" id="l392">    392</a> 
+<a href="#l393" class="line" id="l393">    393</a>         # Language page
+<a href="#l394" class="line" id="l394">    394</a>         self.language_column.set_title(_(&quot;Language&quot;))
+<a href="#l395" class="line" id="l395">    395</a>         self.country_column.set_title(_(&quot;Location&quot;))
+<a href="#l396" class="line" id="l396">    396</a> 
+<a href="#l397" class="line" id="l397">    397</a>         # Keyboard page
+<a href="#l398" class="line" id="l398">    398</a>         self.builder.get_object(&quot;label_kb_model&quot;).set_label(_(&quot;Keyboard Model:&quot;))
+<a href="#l399" class="line" id="l399">    399</a>         self.column10.set_title(_(&quot;Layout&quot;))
+<a href="#l400" class="line" id="l400">    400</a>         self.column11.set_title(_(&quot;Variant&quot;))
+<a href="#l401" class="line" id="l401">    401</a>         self.builder.get_object(&quot;entry_test_kb&quot;).set_placeholder_text(_(&quot;Type here to test your keyboard layout&quot;))
+<a href="#l402" class="line" id="l402">    402</a>         self.builder.get_object(&quot;label_non_latin&quot;).set_text(_(&quot;* Your username, your computer&#39;s name and your password should only contain Latin characters. In addition to your selected layout, English (US) is set as the default. You can switch layouts by pressing Super+Space.&quot;))
+<a href="#l403" class="line" id="l403">    403</a> 
+<a href="#l404" class="line" id="l404">    404</a>         # User page
+<a href="#l405" class="line" id="l405">    405</a>         self.builder.get_object(&quot;label_name&quot;).set_text(_(&quot;Your name:&quot;))
+<a href="#l406" class="line" id="l406">    406</a>         self.builder.get_object(&quot;label_hostname&quot;).set_text(_(&quot;Your computer&#39;s name:&quot;))
+<a href="#l407" class="line" id="l407">    407</a>         self.builder.get_object(&quot;label_hostname_help&quot;).set_text(_(&quot;The name it uses when it talks to other computers.&quot;))
+<a href="#l408" class="line" id="l408">    408</a>         self.builder.get_object(&quot;label_username&quot;).set_text(_(&quot;Pick a username:&quot;))
+<a href="#l409" class="line" id="l409">    409</a>         self.builder.get_object(&quot;label_password&quot;).set_text(_(&quot;Choose a password:&quot;))
+<a href="#l410" class="line" id="l410">    410</a>         self.builder.get_object(&quot;label_confirm&quot;).set_text(_(&quot;Confirm your password:&quot;))
+<a href="#l411" class="line" id="l411">    411</a> 
+<a href="#l412" class="line" id="l412">    412</a>         self.builder.get_object(&quot;radiobutton_autologin&quot;).set_label(_(&quot;Log in automatically&quot;))
+<a href="#l413" class="line" id="l413">    413</a>         self.builder.get_object(&quot;radiobutton_passwordlogin&quot;).set_label(_(&quot;Require my password to log in&quot;))
+<a href="#l414" class="line" id="l414">    414</a>         self.builder.get_object(&quot;checkbutton_encrypt_home&quot;).set_label(_(&quot;Encrypt my home folder&quot;))
+<a href="#l415" class="line" id="l415">    415</a>         self.builder.get_object(&quot;checkbutton_encrypt_home&quot;).set_no_show_all(True)
+<a href="#l416" class="line" id="l416">    416</a>         self.builder.get_object(&quot;checkbutton_encrypt_home&quot;).hide()
+<a href="#l417" class="line" id="l417">    417</a> 
+<a href="#l418" class="line" id="l418">    418</a>         # Type page
+<a href="#l419" class="line" id="l419">    419</a>         self.builder.get_object(&quot;label_automated&quot;).set_text(_(&quot;Automated Installation&quot;))
+<a href="#l420" class="line" id="l420">    420</a>         self.builder.get_object(&quot;label_automated2&quot;).set_text(_(&quot;Erase a disk and install %s on it.&quot;) % DISTRIBUTION)
+<a href="#l421" class="line" id="l421">    421</a>         self.builder.get_object(&quot;label_disk&quot;).set_text(_(&quot;Disk:&quot;))
+<a href="#l422" class="line" id="l422">    422</a>         self.builder.get_object(&quot;label_encrypt&quot;).set_text(_(&quot;Encrypt the operating system&quot;))
+<a href="#l423" class="line" id="l423">    423</a>         self.builder.get_object(&quot;entry_passphrase&quot;).set_placeholder_text(_(&quot;Passphrase&quot;))
+<a href="#l424" class="line" id="l424">    424</a>         self.builder.get_object(&quot;entry_passphrase2&quot;).set_placeholder_text(_(&quot;Confirm passphrase&quot;))
+<a href="#l425" class="line" id="l425">    425</a>         self.builder.get_object(&quot;label_lvm&quot;).set_text(_(&quot;Use LVM (Logical Volume Management)&quot;))
+<a href="#l426" class="line" id="l426">    426</a>         self.builder.get_object(&quot;label_manual&quot;).set_text(_(&quot;Manual Partitioning&quot;))
+<a href="#l427" class="line" id="l427">    427</a>         self.builder.get_object(&quot;label_manual2&quot;).set_text(_(&quot;Manually create, resize or choose partitions for %s.&quot;) % DISTRIBUTION)
+<a href="#l428" class="line" id="l428">    428</a>         self.builder.get_object(&quot;label_badblocks&quot;).set_text(_(&quot;Fill the disk with random data&quot;))
+<a href="#l429" class="line" id="l429">    429</a>         self.builder.get_object(&quot;check_badblocks&quot;).set_tooltip_text(_(&quot;This provides extra security but it can take hours.&quot;))
+<a href="#l430" class="line" id="l430">    430</a> 
+<a href="#l431" class="line" id="l431">    431</a>         # Partitions page
+<a href="#l432" class="line" id="l432">    432</a>         self.builder.get_object(&quot;button_edit&quot;).set_label(_(&quot;Edit&quot;))
+<a href="#l433" class="line" id="l433">    433</a>         self.builder.get_object(&quot;button_gparted&quot;).set_label(_(&quot;Launch GParted&quot;))
+<a href="#l434" class="line" id="l434">    434</a>         self.builder.get_object(&quot;button_refresh&quot;).set_label(_(&quot;Refresh&quot;))
+<a href="#l435" class="line" id="l435">    435</a>         self.builder.get_object(&quot;button_expert&quot;).set_label(_(&quot;Expert mode&quot;))
+<a href="#l436" class="line" id="l436">    436</a>         for col, title in zip(self.builder.get_object(&quot;treeview_disks&quot;).get_columns(),
+<a href="#l437" class="line" id="l437">    437</a>                               (_(&quot;Device&quot;),
+<a href="#l438" class="line" id="l438">    438</a>                                _(&quot;Type&quot;),
+<a href="#l439" class="line" id="l439">    439</a>                                _(&quot;Mount point&quot;),
+<a href="#l440" class="line" id="l440">    440</a>                                _(&quot;Format as&quot;),
+<a href="#l441" class="line" id="l441">    441</a>                                _(&quot;Operating system&quot;),
+<a href="#l442" class="line" id="l442">    442</a>                                _(&quot;Size&quot;),
+<a href="#l443" class="line" id="l443">    443</a>                                _(&quot;Free space&quot;))):
+<a href="#l444" class="line" id="l444">    444</a>             col.set_title(title)
+<a href="#l445" class="line" id="l445">    445</a> 
+<a href="#l446" class="line" id="l446">    446</a>         # Advanced page
+<a href="#l447" class="line" id="l447">    447</a>         self.builder.get_object(&quot;checkbutton_grub&quot;).set_label(_(&quot;Install the GRUB boot menu on:&quot;))
+<a href="#l448" class="line" id="l448">    448</a> 
+<a href="#l449" class="line" id="l449">    449</a>         # Custom install warning
+<a href="#l450" class="line" id="l450">    450</a>         self.builder.get_object(&quot;label_custom_install_directions_1&quot;).set_label(_(&quot;You selected to manage your partitions manually, this feature is for ADVANCED USERS ONLY.&quot;))
+<a href="#l451" class="line" id="l451">    451</a>         self.builder.get_object(&quot;label_custom_install_directions_2&quot;).set_label(_(&quot;Before continuing, mount your target filesystem(s) on /target.&quot;))
+<a href="#l452" class="line" id="l452">    452</a>         self.builder.get_object(&quot;label_custom_install_directions_3&quot;).set_label(_(&quot;Do NOT mount virtual devices such as /dev, /proc, /sys, etc on /target/.&quot;))
+<a href="#l453" class="line" id="l453">    453</a>         self.builder.get_object(&quot;label_custom_install_directions_4&quot;).set_label(_(&quot;During the install, you will be given time to chroot into /target and install any packages that will be needed to boot your new system.&quot;))
+<a href="#l454" class="line" id="l454">    454</a>         self.builder.get_object(&quot;label_custom_install_directions_5&quot;).set_label(_(&quot;During the install, you will be required to write your own /etc/fstab.&quot;))
+<a href="#l455" class="line" id="l455">    455</a> 
+<a href="#l456" class="line" id="l456">    456</a>         # Custom install installation paused directions
+<a href="#l457" class="line" id="l457">    457</a>         self.builder.get_object(&quot;label_custom_install_paused_1&quot;).set_label(_(&quot;Do the following and then click Next to finish installation:&quot;))
+<a href="#l458" class="line" id="l458">    458</a>         self.builder.get_object(&quot;label_custom_install_paused_2&quot;).set_label(_(&quot;Create /target/etc/fstab for the filesystems as they will be mounted in your new system, matching those currently mounted at /target (without using the /target prefix in the mount paths themselves).&quot;))
+<a href="#l459" class="line" id="l459">    459</a>         self.builder.get_object(&quot;label_custom_install_paused_3&quot;).set_label(_(&quot;Install any packages that may be needed for first boot (mdadm, cryptsetup, dmraid, etc) by calling \&quot;sudo chroot /target\&quot; followed by the relevant apk add commands.&quot;))
+<a href="#l460" class="line" id="l460">    460</a>         self.builder.get_object(&quot;label_custom_install_paused_4&quot;).set_label(_(&quot;Note that in order for update-initramfs to work properly in some cases (such as dm-crypt), you may need to have drives currently mounted using the same block device name as they appear in /target/etc/fstab.&quot;))
+<a href="#l461" class="line" id="l461">    461</a>         self.builder.get_object(&quot;label_custom_install_paused_5&quot;).set_label(_(&quot;Double-check that your /target/etc/fstab is correct, matches what your new system will have at first boot, and matches what is currently mounted at /target.&quot;))
+<a href="#l462" class="line" id="l462">    462</a> 
+<a href="#l463" class="line" id="l463">    463</a>         self.builder.get_object(&quot;label_install_progress&quot;).set_text(_(&quot;Calculating file indexes ...&quot;))
+<a href="#l464" class="line" id="l464">    464</a> 
+<a href="#l465" class="line" id="l465">    465</a>         # Refresh the current title and help question in the page header
+<a href="#l466" class="line" id="l466">    466</a>         self.activate_page(self.PAGE_LANGUAGE)
+<a href="#l467" class="line" id="l467">    467</a> 
+<a href="#l468" class="line" id="l468">    468</a>     def validate_entry(self, entry, validate_regex, len_range, check_lower=False, check_space=False, check_hyphens=False, check_match=None, also_true=True):
+<a href="#l469" class="line" id="l469">    469</a>         error = None
+<a href="#l470" class="line" id="l470">    470</a>         value = entry.props.text
+<a href="#l471" class="line" id="l471">    471</a> 
+<a href="#l472" class="line" id="l472">    472</a>         while True:
+<a href="#l473" class="line" id="l473">    473</a>             if check_match != None and value != check_match:
+<a href="#l474" class="line" id="l474">    474</a>                 error = _(&quot;The values do not match.&quot;)
+<a href="#l475" class="line" id="l475">    475</a>                 break
+<a href="#l476" class="line" id="l476">    476</a>             if len(value) == 0:
+<a href="#l477" class="line" id="l477">    477</a>                 error = _(&quot;This field cannot be empty.&quot;)
+<a href="#l478" class="line" id="l478">    478</a>                 break
+<a href="#l479" class="line" id="l479">    479</a>             if check_space and re.search(WHITESPACE_REGEX, value):
+<a href="#l480" class="line" id="l480">    480</a>                 error = _(&quot;This field may not contain space characters.&quot;)
+<a href="#l481" class="line" id="l481">    481</a>                 break
+<a href="#l482" class="line" id="l482">    482</a>             if check_lower and re.search(HAS_LOWER_REGEX, value):
+<a href="#l483" class="line" id="l483">    483</a>                 error = _(&quot;This field must be lower case.&quot;)
+<a href="#l484" class="line" id="l484">    484</a>                 break
+<a href="#l485" class="line" id="l485">    485</a>             if check_hyphens and value[0] in (&quot;-&quot;, &quot;.&quot;) or value[-1] in (&quot;-&quot;, &quot;.&quot;):
+<a href="#l486" class="line" id="l486">    486</a>                 error = _(&quot;This field cannot start or end with a hyphen or period.&quot;)
+<a href="#l487" class="line" id="l487">    487</a>                 break
+<a href="#l488" class="line" id="l488">    488</a>             if len_range:
+<a href="#l489" class="line" id="l489">    489</a>                 if len(value) &lt; len_range[0]:
+<a href="#l490" class="line" id="l490">    490</a>                     error = _(&quot;The entry is too short.&quot;)
+<a href="#l491" class="line" id="l491">    491</a>                 elif len(value) &gt; len_range[1]:
+<a href="#l492" class="line" id="l492">    492</a>                     error = _(&quot;The entry is too long.&quot;)
+<a href="#l493" class="line" id="l493">    493</a>                     break
+<a href="#l494" class="line" id="l494">    494</a> 
+<a href="#l495" class="line" id="l495">    495</a>             r = re.fullmatch(validate_regex, value)
+<a href="#l496" class="line" id="l496">    496</a>             if validate_regex != None and (not re.fullmatch(validate_regex, value)):
+<a href="#l497" class="line" id="l497">    497</a>                 error = _(&quot;This field contains invalid characters.&quot;)
+<a href="#l498" class="line" id="l498">    498</a>                 break
+<a href="#l499" class="line" id="l499">    499</a>             break
+<a href="#l500" class="line" id="l500">    500</a> 
+<a href="#l501" class="line" id="l501">    501</a>         if error and also_true:
+<a href="#l502" class="line" id="l502">    502</a>             entry.set_icon_from_icon_name(Gtk.EntryIconPosition.SECONDARY, &quot;dialog-error&quot;)
+<a href="#l503" class="line" id="l503">    503</a>             entry.set_icon_tooltip_text(Gtk.EntryIconPosition.SECONDARY, error)
+<a href="#l504" class="line" id="l504">    504</a>         else:
+<a href="#l505" class="line" id="l505">    505</a>             entry.set_icon_from_icon_name(Gtk.EntryIconPosition.SECONDARY, None)
+<a href="#l506" class="line" id="l506">    506</a>             entry.set_icon_tooltip_text(Gtk.EntryIconPosition.SECONDARY, &quot;&quot;)
+<a href="#l507" class="line" id="l507">    507</a> 
+<a href="#l508" class="line" id="l508">    508</a>         return error
+<a href="#l509" class="line" id="l509">    509</a> 
+<a href="#l510" class="line" id="l510">    510</a>     def validate_user_page(self, focus_widget=False):
+<a href="#l511" class="line" id="l511">    511</a>         for name in [&quot;entry_name&quot;, &quot;entry_hostname&quot;, &quot;entry_username&quot;, &quot;entry_password&quot;, &quot;entry_confirm&quot;]:
+<a href="#l512" class="line" id="l512">    512</a>             entry = self.builder.get_object(name)
+<a href="#l513" class="line" id="l513">    513</a>             if entry.get_text() == &quot;&quot; or entry.get_icon_name(Gtk.EntryIconPosition.SECONDARY) == &quot;dialog-error&quot;:
+<a href="#l514" class="line" id="l514">    514</a>                 if focus_widget:
+<a href="#l515" class="line" id="l515">    515</a>                     entry.grab_focus()
+<a href="#l516" class="line" id="l516">    516</a>                 if entry.is_visible():
+<a href="#l517" class="line" id="l517">    517</a>                     self.builder.get_object(&quot;button_next&quot;).set_sensitive(False)
+<a href="#l518" class="line" id="l518">    518</a>                 return
+<a href="#l519" class="line" id="l519">    519</a>         self.builder.get_object(&quot;button_next&quot;).set_sensitive(True)
+<a href="#l520" class="line" id="l520">    520</a> 
+<a href="#l521" class="line" id="l521">    521</a>     def hostname_too_long(self, hostname):
+<a href="#l522" class="line" id="l522">    522</a>         segments = hostname.split(&quot;.&quot;)
+<a href="#l523" class="line" id="l523">    523</a> 
+<a href="#l524" class="line" id="l524">    524</a>         for segment in segments:
+<a href="#l525" class="line" id="l525">    525</a>             if len(segment) &gt; HOSTNAME_SEG_LENGTH:
+<a href="#l526" class="line" id="l526">    526</a>                 return True
+<a href="#l527" class="line" id="l527">    527</a> 
+<a href="#l528" class="line" id="l528">    528</a>         if len(hostname) &gt; HOSTNAME_TOTAL_LENGTH:
+<a href="#l529" class="line" id="l529">    529</a>             return True
+<a href="#l530" class="line" id="l530">    530</a> 
+<a href="#l531" class="line" id="l531">    531</a>         return False
+<a href="#l532" class="line" id="l532">    532</a> 
+<a href="#l533" class="line" id="l533">    533</a>     def assign_realname(self, entry, prop):
+<a href="#l534" class="line" id="l534">    534</a>         self.setup.real_name = entry.props.text
+<a href="#l535" class="line" id="l535">    535</a>         # Try to set the username (doesn&#39;t matter if it fails)
+<a href="#l536" class="line" id="l536">    536</a>         try:
+<a href="#l537" class="line" id="l537">    537</a>             text = entry.props.text.strip().lower()
+<a href="#l538" class="line" id="l538">    538</a>             if &quot; &quot; in entry.props.text:
+<a href="#l539" class="line" id="l539">    539</a>                 elements = text.split()
+<a href="#l540" class="line" id="l540">    540</a>                 text = elements[0]
+<a href="#l541" class="line" id="l541">    541</a>             self.setup.username = text
+<a href="#l542" class="line" id="l542">    542</a>             self.builder.get_object(&quot;entry_username&quot;).set_text(text)
+<a href="#l543" class="line" id="l543">    543</a>         except:
+<a href="#l544" class="line" id="l544">    544</a>             pass
+<a href="#l545" class="line" id="l545">    545</a> 
+<a href="#l546" class="line" id="l546">    546</a>         self.validate_entry(self.builder.get_object(&quot;entry_username&quot;), USERNAME_REGEX, USERNAME_LENGTH, check_lower=True, check_space=True)
+<a href="#l547" class="line" id="l547">    547</a>         self.validate_user_page()
+<a href="#l548" class="line" id="l548">    548</a>         self.setup.print_setup()
+<a href="#l549" class="line" id="l549">    549</a> 
+<a href="#l550" class="line" id="l550">    550</a>     def assign_username(self, entry, prop):
+<a href="#l551" class="line" id="l551">    551</a>         self.setup.username = entry.props.text
+<a href="#l552" class="line" id="l552">    552</a> 
+<a href="#l553" class="line" id="l553">    553</a>         self.validate_entry(entry, USERNAME_REGEX, USERNAME_LENGTH, check_lower=True, check_space=True)
+<a href="#l554" class="line" id="l554">    554</a>         self.validate_user_page()
+<a href="#l555" class="line" id="l555">    555</a>         self.setup.print_setup()
+<a href="#l556" class="line" id="l556">    556</a> 
+<a href="#l557" class="line" id="l557">    557</a>     def assign_hostname(self, entry, prop):
+<a href="#l558" class="line" id="l558">    558</a>         self.setup.hostname = entry.props.text
+<a href="#l559" class="line" id="l559">    559</a> 
+<a href="#l560" class="line" id="l560">    560</a>         # Hostname is too complicated for validate_entry, as it can have multiple domains separated by a &#39;.&#39;,
+<a href="#l561" class="line" id="l561">    561</a>         # and there are length rules for each segment and the total length. Do the check here, then pass along
+<a href="#l562" class="line" id="l562">    562</a>         # such length requirements as to trigger too short/long warnings.
+<a href="#l563" class="line" id="l563">    563</a>         if self.hostname_too_long(self.setup.hostname):
+<a href="#l564" class="line" id="l564">    564</a>             self.validate_entry(entry, HOSTNAME_REGEX, (0, 0), check_space=True, check_hyphens=True)
+<a href="#l565" class="line" id="l565">    565</a>         else:
+<a href="#l566" class="line" id="l566">    566</a>             self.validate_entry(entry, HOSTNAME_REGEX, (HOSTNAME_MIN_LENGTH, 9999), check_space=True, check_hyphens=True)
+<a href="#l567" class="line" id="l567">    567</a> 
+<a href="#l568" class="line" id="l568">    568</a>         self.validate_user_page()
+<a href="#l569" class="line" id="l569">    569</a>         self.setup.print_setup()
+<a href="#l570" class="line" id="l570">    570</a> 
+<a href="#l571" class="line" id="l571">    571</a>     def assign_password(self, widget):
+<a href="#l572" class="line" id="l572">    572</a>         self.setup.password1 = self.builder.get_object(&quot;entry_password&quot;).get_text()
+<a href="#l573" class="line" id="l573">    573</a>         self.setup.password2 = self.builder.get_object(&quot;entry_confirm&quot;).get_text()
+<a href="#l574" class="line" id="l574">    574</a> 
+<a href="#l575" class="line" id="l575">    575</a>         self.validate_entry(self.builder.get_object(&quot;entry_password&quot;), PASSWORD_REGEX, PASSWORD_LENGTHS)
+<a href="#l576" class="line" id="l576">    576</a>         self.validate_entry(self.builder.get_object(&quot;entry_confirm&quot;), PASSWORD_REGEX, PASSWORD_LENGTHS, check_match=self.setup.password1)
+<a href="#l577" class="line" id="l577">    577</a>         self.validate_user_page()
+<a href="#l578" class="line" id="l578">    578</a>         self.setup.print_setup()
+<a href="#l579" class="line" id="l579">    579</a> 
+<a href="#l580" class="line" id="l580">    580</a>     def build_alongside(self):
+<a href="#l581" class="line" id="l581">    581</a>         # &quot;Install alongside Windows&quot;, only there when windows is found and has room to spare
+<a href="#l582" class="line" id="l582">    582</a>         self.radio_alongside = Gtk.RadioButton.new_from_widget(self.builder.get_object(&quot;radio_automated&quot;))
+<a href="#l583" class="line" id="l583">    583</a>         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+<a href="#l584" class="line" id="l584">    584</a>         self.label_alongside = Gtk.Label(xalign=0)
+<a href="#l585" class="line" id="l585">    585</a>         self.label_alongside.set_markup(&quot;&lt;b&gt;%s&lt;/b&gt;&quot; % _(&quot;Install alongside Windows&quot;))
+<a href="#l586" class="line" id="l586">    586</a>         box.pack_start(self.label_alongside, False, False, 0)
+<a href="#l587" class="line" id="l587">    587</a>         box.pack_start(Gtk.Label(label=_(&quot;Keep Windows, and choose which one to start every time the computer boots.&quot;), xalign=0), False, False, 0)
+<a href="#l588" class="line" id="l588">    588</a>         self.radio_alongside.add(box)
+<a href="#l589" class="line" id="l589">    589</a> 
+<a href="#l590" class="line" id="l590">    590</a>         self.alongside_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_start=28)
+<a href="#l591" class="line" id="l591">    591</a>         self.label_split = Gtk.Label(xalign=0)
+<a href="#l592" class="line" id="l592">    592</a>         self.scale_split = Gtk.Scale.new(Gtk.Orientation.HORIZONTAL, None)
+<a href="#l593" class="line" id="l593">    593</a>         self.scale_split.set_draw_value(False)
+<a href="#l594" class="line" id="l594">    594</a>         self.scale_split.connect(&quot;value-changed&quot;, self.assign_split)
+<a href="#l595" class="line" id="l595">    595</a>         self.alongside_box.pack_start(self.label_split, False, False, 0)
+<a href="#l596" class="line" id="l596">    596</a>         self.alongside_box.pack_start(self.scale_split, False, False, 0)
+<a href="#l597" class="line" id="l597">    597</a> 
+<a href="#l598" class="line" id="l598">    598</a>         vbox = self.builder.get_object(&quot;vbox_type&quot;)
+<a href="#l599" class="line" id="l599">    599</a>         vbox.pack_start(self.radio_alongside, False, False, 0)
+<a href="#l600" class="line" id="l600">    600</a>         vbox.reorder_child(self.radio_alongside, 0)
+<a href="#l601" class="line" id="l601">    601</a>         vbox.pack_start(self.alongside_box, False, False, 0)
+<a href="#l602" class="line" id="l602">    602</a>         vbox.reorder_child(self.alongside_box, 1)
+<a href="#l603" class="line" id="l603">    603</a>         self.radio_alongside.connect(&quot;toggled&quot;, self.assign_type_options)
+<a href="#l604" class="line" id="l604">    604</a>         self.radio_alongside.set_no_show_all(True)
+<a href="#l605" class="line" id="l605">    605</a>         self.alongside_box.set_no_show_all(True)
+<a href="#l606" class="line" id="l606">    606</a>         self.find_windows()
+<a href="#l607" class="line" id="l607">    607</a> 
+<a href="#l608" class="line" id="l608">    608</a>     @asynchronous
+<a href="#l609" class="line" id="l609">    609</a>     def find_windows(self):
+<a href="#l610" class="line" id="l610">    610</a>         win = alongside.find_windows()
+<a href="#l611" class="line" id="l611">    611</a>         if win:
+<a href="#l612" class="line" id="l612">    612</a>             self.show_alongside(win)
+<a href="#l613" class="line" id="l613">    613</a> 
+<a href="#l614" class="line" id="l614">    614</a>     @idle
+<a href="#l615" class="line" id="l615">    615</a>     def show_alongside(self, win):
+<a href="#l616" class="line" id="l616">    616</a>         self.setup.windows = win
+<a href="#l617" class="line" id="l617">    617</a>         room = win[&quot;size&quot;] - win[&quot;min&quot;]
+<a href="#l618" class="line" id="l618">    618</a>         # chamesle gets half of what windows can spare, at least the minimum
+<a href="#l619" class="line" id="l619">    619</a>         self.scale_split.set_range(alongside.MIN_CHAMESLE // alongside.GB, room // alongside.GB)
+<a href="#l620" class="line" id="l620">    620</a>         self.scale_split.set_increments(1, 10)
+<a href="#l621" class="line" id="l621">    621</a>         self.scale_split.set_value(max(alongside.MIN_CHAMESLE // alongside.GB, room // alongside.GB // 2))
+<a href="#l622" class="line" id="l622">    622</a>         self.label_alongside.set_markup(&quot;&lt;b&gt;%s&lt;/b&gt;&quot; % (_(&quot;Install alongside Windows (%s)&quot;) % win[&quot;path&quot;]))
+<a href="#l623" class="line" id="l623">    623</a>         self.radio_alongside.show_all()
+<a href="#l624" class="line" id="l624">    624</a>         self.alongside_box.show_all()
+<a href="#l625" class="line" id="l625">    625</a>         self.radio_alongside.set_active(True)
+<a href="#l626" class="line" id="l626">    626</a>         self.assign_type_options()
+<a href="#l627" class="line" id="l627">    627</a> 
+<a href="#l628" class="line" id="l628">    628</a>     def assign_split(self, scale):
+<a href="#l629" class="line" id="l629">    629</a>         chamesle = int(scale.get_value())
+<a href="#l630" class="line" id="l630">    630</a>         windows = self.setup.windows[&quot;size&quot;] // alongside.GB - chamesle
+<a href="#l631" class="line" id="l631">    631</a>         self.setup.alongside_size = chamesle * alongside.GB
+<a href="#l632" class="line" id="l632">    632</a>         self.label_split.set_markup(_(&quot;Windows: &lt;b&gt;%d GB&lt;/b&gt;      %s: &lt;b&gt;%d GB&lt;/b&gt;&quot;) % (windows, DISTRIBUTION, chamesle))
+<a href="#l633" class="line" id="l633">    633</a> 
+<a href="#l634" class="line" id="l634">    634</a>     def assign_type_options(self, widget=None, data=None):
+<a href="#l635" class="line" id="l635">    635</a>         self.setup.alongside = self.radio_alongside.get_active()
+<a href="#l636" class="line" id="l636">    636</a>         self.alongside_box.set_sensitive(self.setup.alongside)
+<a href="#l637" class="line" id="l637">    637</a>         automated = self.builder.get_object(&quot;radio_automated&quot;).get_active()
+<a href="#l638" class="line" id="l638">    638</a>         self.setup.automated = automated or self.setup.alongside
+<a href="#l639" class="line" id="l639">    639</a>         self.builder.get_object(&quot;combo_disk&quot;).set_sensitive(automated)
+<a href="#l640" class="line" id="l640">    640</a>         if not self.oem_mode:
+<a href="#l641" class="line" id="l641">    641</a>             self.builder.get_object(&quot;check_badblocks&quot;).set_sensitive(automated)
+<a href="#l642" class="line" id="l642">    642</a>             self.builder.get_object(&quot;check_encrypt&quot;).set_sensitive(automated)
+<a href="#l643" class="line" id="l643">    643</a>             self.builder.get_object(&quot;check_lvm&quot;).set_sensitive(automated)
+<a href="#l644" class="line" id="l644">    644</a>             self.builder.get_object(&quot;entry_passphrase&quot;).set_sensitive(automated)
+<a href="#l645" class="line" id="l645">    645</a>             self.builder.get_object(&quot;entry_passphrase2&quot;).set_sensitive(automated)
+<a href="#l646" class="line" id="l646">    646</a>         if not automated:
+<a href="#l647" class="line" id="l647">    647</a>             self.builder.get_object(&quot;check_badblocks&quot;).set_active(False)
+<a href="#l648" class="line" id="l648">    648</a>             self.builder.get_object(&quot;check_encrypt&quot;).set_active(False)
+<a href="#l649" class="line" id="l649">    649</a>             self.builder.get_object(&quot;check_lvm&quot;).set_active(False)
+<a href="#l650" class="line" id="l650">    650</a>             self.builder.get_object(&quot;combo_disk&quot;).set_active(-1)
+<a href="#l651" class="line" id="l651">    651</a>             self.builder.get_object(&quot;entry_passphrase&quot;).set_text(&quot;&quot;)
+<a href="#l652" class="line" id="l652">    652</a>             self.builder.get_object(&quot;entry_passphrase2&quot;).set_text(&quot;&quot;)
+<a href="#l653" class="line" id="l653">    653</a> 
+<a href="#l654" class="line" id="l654">    654</a>         self.setup.lvm = self.builder.get_object(&quot;check_lvm&quot;).get_active()
+<a href="#l655" class="line" id="l655">    655</a>         if not self.setup.lvm:
+<a href="#l656" class="line" id="l656">    656</a>             # Force LVM for LUKs
+<a href="#l657" class="line" id="l657">    657</a>             self.builder.get_object(&quot;check_badblocks&quot;).set_active(False)
+<a href="#l658" class="line" id="l658">    658</a>             self.builder.get_object(&quot;check_encrypt&quot;).set_active(False)
+<a href="#l659" class="line" id="l659">    659</a>             self.builder.get_object(&quot;entry_passphrase&quot;).set_text(&quot;&quot;)
+<a href="#l660" class="line" id="l660">    660</a>             self.builder.get_object(&quot;entry_passphrase2&quot;).set_text(&quot;&quot;)
+<a href="#l661" class="line" id="l661">    661</a>             self.builder.get_object(&quot;check_badblocks&quot;).set_sensitive(False)
+<a href="#l662" class="line" id="l662">    662</a>             self.builder.get_object(&quot;check_encrypt&quot;).set_sensitive(False)
+<a href="#l663" class="line" id="l663">    663</a> 
+<a href="#l664" class="line" id="l664">    664</a>         self.setup.passphrase1 = self.builder.get_object(&quot;entry_passphrase&quot;).get_text()
+<a href="#l665" class="line" id="l665">    665</a>         self.setup.passphrase2 = self.builder.get_object(&quot;entry_passphrase2&quot;).get_text()
+<a href="#l666" class="line" id="l666">    666</a>         self.setup.luks = self.builder.get_object(&quot;check_encrypt&quot;).get_active()
+<a href="#l667" class="line" id="l667">    667</a>         model = self.builder.get_object(&quot;combo_disk&quot;).get_model()
+<a href="#l668" class="line" id="l668">    668</a>         active = self.builder.get_object(&quot;combo_disk&quot;).get_active()
+<a href="#l669" class="line" id="l669">    669</a>         if(active &gt; -1):
+<a href="#l670" class="line" id="l670">    670</a>             row = model[active]
+<a href="#l671" class="line" id="l671">    671</a>             self.setup.disk = row[1]
+<a href="#l672" class="line" id="l672">    672</a>             self.setup.diskname = row[0]
+<a href="#l673" class="line" id="l673">    673</a>         if self.setup.alongside:
+<a href="#l674" class="line" id="l674">    674</a>             self.setup.disk = self.setup.windows[&quot;disk&quot;]
+<a href="#l675" class="line" id="l675">    675</a>             self.setup.diskname = self.setup.windows[&quot;disk&quot;]
+<a href="#l676" class="line" id="l676">    676</a>         if not self.builder.get_object(&quot;check_encrypt&quot;).get_active():
+<a href="#l677" class="line" id="l677">    677</a>             self.builder.get_object(&quot;entry_passphrase&quot;).set_text(&quot;&quot;)
+<a href="#l678" class="line" id="l678">    678</a>             self.builder.get_object(&quot;entry_passphrase2&quot;).set_text(&quot;&quot;)
+<a href="#l679" class="line" id="l679">    679</a>             self.builder.get_object(&quot;entry_passphrase&quot;).set_sensitive(False)
+<a href="#l680" class="line" id="l680">    680</a>             self.builder.get_object(&quot;entry_passphrase2&quot;).set_sensitive(False)
+<a href="#l681" class="line" id="l681">    681</a>             self.builder.get_object(&quot;check_badblocks&quot;).set_active(False)
+<a href="#l682" class="line" id="l682">    682</a>             self.builder.get_object(&quot;check_badblocks&quot;).set_sensitive(False)
+<a href="#l683" class="line" id="l683">    683</a>         else:
+<a href="#l684" class="line" id="l684">    684</a>             self.builder.get_object(&quot;entry_passphrase&quot;).set_sensitive(True)
+<a href="#l685" class="line" id="l685">    685</a>             self.builder.get_object(&quot;entry_passphrase2&quot;).set_sensitive(True)
+<a href="#l686" class="line" id="l686">    686</a>             self.builder.get_object(&quot;check_badblocks&quot;).set_sensitive(True)
+<a href="#l687" class="line" id="l687">    687</a> 
+<a href="#l688" class="line" id="l688">    688</a>         self.setup.badblocks = self.builder.get_object(&quot;check_badblocks&quot;).get_active()
+<a href="#l689" class="line" id="l689">    689</a> 
+<a href="#l690" class="line" id="l690">    690</a>         block_next = False
+<a href="#l691" class="line" id="l691">    691</a> 
+<a href="#l692" class="line" id="l692">    692</a>         if self.setup.automated:
+<a href="#l693" class="line" id="l693">    693</a>             block_next = block_next or self.setup.disk == None
+<a href="#l694" class="line" id="l694">    694</a>             if self.builder.get_object(&quot;check_encrypt&quot;).get_active():
+<a href="#l695" class="line" id="l695">    695</a>                 block_next = block_next or self.setup.passphrase1 in (None, &quot;&quot;) or self.setup.passphrase1 != self.setup.passphrase2
+<a href="#l696" class="line" id="l696">    696</a> 
+<a href="#l697" class="line" id="l697">    697</a>         self.builder.get_object(&quot;button_next&quot;).set_sensitive(not block_next)
+<a href="#l698" class="line" id="l698">    698</a>         self.setup.print_setup()
+<a href="#l699" class="line" id="l699">    699</a> 
+<a href="#l700" class="line" id="l700">    700</a>     def assign_passphrase(self, widget):
+<a href="#l701" class="line" id="l701">    701</a>         self.setup.passphrase1 = self.builder.get_object(&quot;entry_passphrase&quot;).get_text()
+<a href="#l702" class="line" id="l702">    702</a>         self.setup.passphrase2 = self.builder.get_object(&quot;entry_passphrase2&quot;).get_text()
+<a href="#l703" class="line" id="l703">    703</a> 
+<a href="#l704" class="line" id="l704">    704</a>         self.validate_entry(self.builder.get_object(&quot;entry_passphrase&quot;), PASSWORD_REGEX, PASSWORD_LENGTHS, also_true=self.setup.luks)
+<a href="#l705" class="line" id="l705">    705</a>         self.validate_entry(self.builder.get_object(&quot;entry_passphrase2&quot;), PASSWORD_REGEX, PASSWORD_LENGTHS, check_match=self.setup.passphrase1, also_true=self.setup.luks)
+<a href="#l706" class="line" id="l706">    706</a> 
+<a href="#l707" class="line" id="l707">    707</a>         self.update_disk_selection_next()
+<a href="#l708" class="line" id="l708">    708</a>         self.setup.print_setup()
+<a href="#l709" class="line" id="l709">    709</a> 
+<a href="#l710" class="line" id="l710">    710</a>     def update_disk_selection_next(self):
+<a href="#l711" class="line" id="l711">    711</a>         error = self.setup.disk == None
+<a href="#l712" class="line" id="l712">    712</a>         error = error or self.setup.luks and (self.setup.passphrase1 in (None, &quot;&quot;) or self.setup.passphrase1 != self.setup.passphrase2)
+<a href="#l713" class="line" id="l713">    713</a> 
+<a href="#l714" class="line" id="l714">    714</a>         self.builder.get_object(&quot;button_next&quot;).set_sensitive(not error)
+<a href="#l715" class="line" id="l715">    715</a> 
+<a href="#l716" class="line" id="l716">    716</a>     def quit_cb(self, widget, data=None):
+<a href="#l717" class="line" id="l717">    717</a>         if QuestionDialog(_(&quot;Quit?&quot;), _(&quot;Are you sure you want to quit?&quot;)):
+<a href="#l718" class="line" id="l718">    718</a>             Gtk.main_quit()
+<a href="#l719" class="line" id="l719">    719</a>             return False
+<a href="#l720" class="line" id="l720">    720</a>         else:
+<a href="#l721" class="line" id="l721">    721</a>             return True
+<a href="#l722" class="line" id="l722">    722</a> 
+<a href="#l723" class="line" id="l723">    723</a>     def show_customwarning(self, widget):
+<a href="#l724" class="line" id="l724">    724</a>         self.activate_page(self.PAGE_CUSTOMWARNING)
+<a href="#l725" class="line" id="l725">    725</a> 
+<a href="#l726" class="line" id="l726">    726</a>     def data_func_surface(self, column, cell, model, iter_, *args):
+<a href="#l727" class="line" id="l727">    727</a>         pixbuf = model.get_value(iter_, 2)
+<a href="#l728" class="line" id="l728">    728</a>         surface = Gdk.cairo_surface_create_from_pixbuf(pixbuf, self.scale)
+<a href="#l729" class="line" id="l729">    729</a>         cell.set_property(&quot;surface&quot;, surface)
+<a href="#l730" class="line" id="l730">    730</a> 
+<a href="#l731" class="line" id="l731">    731</a>     def flag(self, lang, language, ccode):
+<a href="#l732" class="line" id="l732">    732</a>         for filename in [language.lower(), ccode.lower(), &quot;united_nations&quot;]:
+<a href="#l733" class="line" id="l733">    733</a>             path = f&quot;/usr/share/circle-flags-svg/{filename}.svg&quot;
+<a href="#l734" class="line" id="l734">    734</a>             if os.path.exists(path):
+<a href="#l735" class="line" id="l735">    735</a>                 break
+<a href="#l736" class="line" id="l736">    736</a>         pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_size(path, -1, 18 * self.scale)
+<a href="#l737" class="line" id="l737">    737</a>         return pixbuf
+<a href="#l738" class="line" id="l738">    738</a> 
+<a href="#l739" class="line" id="l739">    739</a>     def detect_geoip(self):
+<a href="#l740" class="line" id="l740">    740</a>         # Try to find out where we&#39;re located...
+<a href="#l741" class="line" id="l741">    741</a>         try:
+<a href="#l742" class="line" id="l742">    742</a>             lookup = requests.get(&#39;https://ipapi.co/json&#39;, timeout=5).json()
+<a href="#l743" class="line" id="l743">    743</a>             self.cur_country_code = lookup.get(&quot;country_code&quot;) or &quot;US&quot;
+<a href="#l744" class="line" id="l744">    744</a>             self.cur_timezone = lookup.get(&quot;timezone&quot;) or &quot;America/New_York&quot;
+<a href="#l745" class="line" id="l745">    745</a>         except:
+<a href="#l746" class="line" id="l746">    746</a>             self.cur_country_code, self.cur_timezone = &quot;US&quot;, &quot;America/New_York&quot;  # no internet connection
+<a href="#l747" class="line" id="l747">    747</a> 
+<a href="#l748" class="line" id="l748">    748</a>     def build_lang_list(self):
+<a href="#l749" class="line" id="l749">    749</a>         #Load countries into memory
+<a href="#l750" class="line" id="l750">    750</a>         countries = {}
+<a href="#l751" class="line" id="l751">    751</a>         with open(&quot;/usr/share/iso-codes/json/iso_3166-1.json&quot;) as f:
+<a href="#l752" class="line" id="l752">    752</a>             for c in json.load(f)[&quot;3166-1&quot;]:
+<a href="#l753" class="line" id="l753">    753</a>                 countries[c[&quot;alpha_2&quot;]] = c[&quot;name&quot;]
+<a href="#l754" class="line" id="l754">    754</a> 
+<a href="#l755" class="line" id="l755">    755</a>         #Load languages into memory
+<a href="#l756" class="line" id="l756">    756</a>         languages = {}
+<a href="#l757" class="line" id="l757">    757</a>         with open(&quot;/usr/share/iso-codes/json/iso_639-2.json&quot;) as f:
+<a href="#l758" class="line" id="l758">    758</a>             entries = json.load(f)[&quot;639-2&quot;]
+<a href="#l759" class="line" id="l759">    759</a>         for l in entries:
+<a href="#l760" class="line" id="l760">    760</a>             if &quot;alpha_2&quot; in l:
+<a href="#l761" class="line" id="l761">    761</a>                 languages[l[&quot;alpha_2&quot;]] = l[&quot;name&quot;].replace(&quot;;&quot;, &quot;,&quot;)
+<a href="#l762" class="line" id="l762">    762</a>         for l in entries:
+<a href="#l763" class="line" id="l763">    763</a>             if l[&quot;alpha_3&quot;] not in languages:
+<a href="#l764" class="line" id="l764">    764</a>                 languages[l[&quot;alpha_3&quot;]] = l[&quot;name&quot;].replace(&quot;;&quot;, &quot;,&quot;)
+<a href="#l765" class="line" id="l765">    765</a> 
+<a href="#l766" class="line" id="l766">    766</a>         # Construct language selection model
+<a href="#l767" class="line" id="l767">    767</a>         model = Gtk.ListStore(str, str, GdkPixbuf.Pixbuf, str)
+<a href="#l768" class="line" id="l768">    768</a>         set_iter = None
+<a href="#l769" class="line" id="l769">    769</a>         for locale in subprocess.getoutput(&quot;sed &#39;s/^#//&#39; /etc/default/libc-locales | awk -F&#39;[@ .]&#39; &#39;/UTF-8/{ print $1 }&#39; | uniq&quot;).split(&#39;\n&#39;):
+<a href="#l770" class="line" id="l770">    770</a>             if &#39;_&#39; in locale:
+<a href="#l771" class="line" id="l771">    771</a>                 lang, ccode = locale.split(&#39;_&#39;)
+<a href="#l772" class="line" id="l772">    772</a>                 language = lang
+<a href="#l773" class="line" id="l773">    773</a>                 country = ccode
+<a href="#l774" class="line" id="l774">    774</a>                 try:
+<a href="#l775" class="line" id="l775">    775</a>                     language = languages[lang]
+<a href="#l776" class="line" id="l776">    776</a>                 except:
+<a href="#l777" class="line" id="l777">    777</a>                     print(f&quot;Skipping unknown language code &#39;{lang}&#39;&quot;)
+<a href="#l778" class="line" id="l778">    778</a>                     continue
+<a href="#l779" class="line" id="l779">    779</a>                 try:
+<a href="#l780" class="line" id="l780">    780</a>                     country = countries[ccode]
+<a href="#l781" class="line" id="l781">    781</a>                 except:
+<a href="#l782" class="line" id="l782">    782</a>                     pass
+<a href="#l783" class="line" id="l783">    783</a>             else:
+<a href="#l784" class="line" id="l784">    784</a>                 lang = locale
+<a href="#l785" class="line" id="l785">    785</a>                 try:
+<a href="#l786" class="line" id="l786">    786</a>                     language = languages[lang]
+<a href="#l787" class="line" id="l787">    787</a>                 except:
+<a href="#l788" class="line" id="l788">    788</a>                     print(f&quot;Skipping unknown language code &#39;{lang}&#39;&quot;)
+<a href="#l789" class="line" id="l789">    789</a>                     continue
+<a href="#l790" class="line" id="l790">    790</a>                 country = &#39;&#39;
+<a href="#l791" class="line" id="l791">    791</a>             language = language.split(&quot;,&quot;)[0].split(&quot;(&quot;)[0]
+<a href="#l792" class="line" id="l792">    792</a>             country = country.split(&quot;,&quot;)[0].split(&quot;(&quot;)[0]
+<a href="#l793" class="line" id="l793">    793</a>             if country == &#39;&#39;:
+<a href="#l794" class="line" id="l794">    794</a>                 continue
+<a href="#l795" class="line" id="l795">    795</a>             pixbuf = self.flag(lang, language, ccode)
+<a href="#l796" class="line" id="l796">    796</a>             iter = model.append((language, country, pixbuf, locale))
+<a href="#l797" class="line" id="l797">    797</a>             if (ccode == self.cur_country_code and
+<a href="#l798" class="line" id="l798">    798</a>                 (not set_iter or
+<a href="#l799" class="line" id="l799">    799</a>                  set_iter and lang == &#39;en&#39; or  # prefer English, or
+<a href="#l800" class="line" id="l800">    800</a>                  set_iter and lang == ccode.lower())):  # fuzzy: lang matching ccode (fr_FR, de_DE, es_ES, ...)
+<a href="#l801" class="line" id="l801">    801</a>                 set_iter = iter
+<a href="#l802" class="line" id="l802">    802</a> 
+<a href="#l803" class="line" id="l803">    803</a>         # Sort by language then country
+<a href="#l804" class="line" id="l804">    804</a>         model.set_sort_column_id(1, Gtk.SortType.ASCENDING)
+<a href="#l805" class="line" id="l805">    805</a>         model.set_sort_column_id(0, Gtk.SortType.ASCENDING)
+<a href="#l806" class="line" id="l806">    806</a>         # Set the model and pre-select the correct language
+<a href="#l807" class="line" id="l807">    807</a>         treeview = self.builder.get_object(&quot;treeview_language_list&quot;)
+<a href="#l808" class="line" id="l808">    808</a>         treeview.set_model(model)
+<a href="#l809" class="line" id="l809">    809</a>         if set_iter:
+<a href="#l810" class="line" id="l810">    810</a>             path = model.get_path(set_iter)
+<a href="#l811" class="line" id="l811">    811</a>             treeview.set_cursor(path)
+<a href="#l812" class="line" id="l812">    812</a>             treeview.scroll_to_cell(path, None, True, 0.0, 0.0)
+<a href="#l813" class="line" id="l813">    813</a> 
+<a href="#l814" class="line" id="l814">    814</a>     def build_kb_lists(self):
+<a href="#l815" class="line" id="l815">    815</a>         &#39;&#39;&#39; Do some xml kung-fu and load the keyboard stuffs &#39;&#39;&#39;
+<a href="#l816" class="line" id="l816">    816</a>         # Determine the layouts in use
+<a href="#l817" class="line" id="l817">    817</a>         (keyboard_geom,
+<a href="#l818" class="line" id="l818">    818</a>          self.setup.keyboard_layout) = subprocess.check_output(&quot;setxkbmap -query | awk &#39;/^(model|layout)/{print $2}&#39;&quot;, shell=True, encoding=&#39;utf-8&#39;).split()
+<a href="#l819" class="line" id="l819">    819</a>         # Build the models
+<a href="#l820" class="line" id="l820">    820</a>         from collections import defaultdict
+<a href="#l821" class="line" id="l821">    821</a>         def _ListStore_factory():
+<a href="#l822" class="line" id="l822">    822</a>             model = Gtk.ListStore(str, str)
+<a href="#l823" class="line" id="l823">    823</a>             model.set_sort_column_id(0, Gtk.SortType.ASCENDING)
+<a href="#l824" class="line" id="l824">    824</a>             return model
+<a href="#l825" class="line" id="l825">    825</a>         models = _ListStore_factory()
+<a href="#l826" class="line" id="l826">    826</a>         layouts = _ListStore_factory()
+<a href="#l827" class="line" id="l827">    827</a>         variants = defaultdict(_ListStore_factory)
+<a href="#l828" class="line" id="l828">    828</a>         try:
+<a href="#l829" class="line" id="l829">    829</a>             import xml.etree.cElementTree as ET
+<a href="#l830" class="line" id="l830">    830</a>         except ImportError:
+<a href="#l831" class="line" id="l831">    831</a>             import xml.etree.ElementTree as ET
+<a href="#l832" class="line" id="l832">    832</a>         xml = ET.parse(&#39;/usr/share/X11/xkb/rules/xorg.xml&#39;)
+<a href="#l833" class="line" id="l833">    833</a>         for node in xml.iterfind(&#39;.//modelList/model/configItem&#39;):
+<a href="#l834" class="line" id="l834">    834</a>             name, desc = node.find(&#39;name&#39;).text, node.find(&#39;description&#39;).text
+<a href="#l835" class="line" id="l835">    835</a>             iterator = models.append((desc, name))
+<a href="#l836" class="line" id="l836">    836</a>             if name == keyboard_geom:
+<a href="#l837" class="line" id="l837">    837</a>                 set_keyboard_model = iterator
+<a href="#l838" class="line" id="l838">    838</a>         for node in xml.iterfind(&#39;.//layoutList/layout&#39;):
+<a href="#l839" class="line" id="l839">    839</a>             name, desc = node.find(&#39;configItem/name&#39;).text, node.find(&#39;configItem/description&#39;).text
+<a href="#l840" class="line" id="l840">    840</a>             nonedesc = desc
+<a href="#l841" class="line" id="l841">    841</a>             if name in NON_LATIN_KB_LAYOUTS:
+<a href="#l842" class="line" id="l842">    842</a>                 nonedesc = &quot;English (US) + %s&quot; % nonedesc
+<a href="#l843" class="line" id="l843">    843</a>             variants[name].append((nonedesc, None))
+<a href="#l844" class="line" id="l844">    844</a>             for variant in node.iterfind(&#39;variantList/variant/configItem&#39;):
+<a href="#l845" class="line" id="l845">    845</a>                 var_name, var_desc = variant.find(&#39;name&#39;).text, variant.find(&#39;description&#39;).text
+<a href="#l846" class="line" id="l846">    846</a>                 var_desc = var_desc if var_desc.startswith(desc) else &#39;{} - {}&#39;.format(desc, var_desc)
+<a href="#l847" class="line" id="l847">    847</a>                 if name in NON_LATIN_KB_LAYOUTS and &quot;Latin&quot; not in var_desc:
+<a href="#l848" class="line" id="l848">    848</a>                     var_desc = &quot;English (US) + %s&quot; % var_desc
+<a href="#l849" class="line" id="l849">    849</a>                 variants[name].append((var_desc, var_name))
+<a href="#l850" class="line" id="l850">    850</a>             if name in NON_LATIN_KB_LAYOUTS:
+<a href="#l851" class="line" id="l851">    851</a>                 desc = desc + &quot; *&quot;
+<a href="#l852" class="line" id="l852">    852</a>             iterator = layouts.append((desc, name))
+<a href="#l853" class="line" id="l853">    853</a>             if name == self.setup.keyboard_layout:
+<a href="#l854" class="line" id="l854">    854</a>                 set_keyboard_layout = iterator
+<a href="#l855" class="line" id="l855">    855</a>         # Set the models
+<a href="#l856" class="line" id="l856">    856</a>         self.builder.get_object(&quot;combobox_kb_model&quot;).set_model(models)
+<a href="#l857" class="line" id="l857">    857</a>         self.builder.get_object(&quot;treeview_layouts&quot;).set_model(layouts)
+<a href="#l858" class="line" id="l858">    858</a>         self.layout_variants = variants
+<a href="#l859" class="line" id="l859">    859</a>         # Preselect currently active keyboard info
+<a href="#l860" class="line" id="l860">    860</a>         try:
+<a href="#l861" class="line" id="l861">    861</a>             self.builder.get_object(&quot;combobox_kb_model&quot;).set_active_iter(set_keyboard_model)
+<a href="#l862" class="line" id="l862">    862</a>         except NameError: pass  # set_keyboard_model not set
+<a href="#l863" class="line" id="l863">    863</a>         try:
+<a href="#l864" class="line" id="l864">    864</a>             treeview = self.builder.get_object(&quot;treeview_layouts&quot;)
+<a href="#l865" class="line" id="l865">    865</a>             path = layouts.get_path(set_keyboard_layout)
+<a href="#l866" class="line" id="l866">    866</a>             treeview.set_cursor(path)
+<a href="#l867" class="line" id="l867">    867</a>             treeview.scroll_to_cell(path)
+<a href="#l868" class="line" id="l868">    868</a>         except NameError: pass  # set_keyboard_layout not set
+<a href="#l869" class="line" id="l869">    869</a> 
+<a href="#l870" class="line" id="l870">    870</a>     def assign_language(self, treeview, data=None):
+<a href="#l871" class="line" id="l871">    871</a>         &#39;&#39;&#39; Called whenever someone updates the language &#39;&#39;&#39;
+<a href="#l872" class="line" id="l872">    872</a>         model = treeview.get_model()
+<a href="#l873" class="line" id="l873">    873</a>         selection = treeview.get_selection()
+<a href="#l874" class="line" id="l874">    874</a>         if selection.count_selected_rows() &gt; 0:
+<a href="#l875" class="line" id="l875">    875</a>             (model, iter) = selection.get_selected()
+<a href="#l876" class="line" id="l876">    876</a>             if iter is not None:
+<a href="#l877" class="line" id="l877">    877</a>                 self.setup.language = model.get_value(iter, 3)
+<a href="#l878" class="line" id="l878">    878</a>                 self.setup.print_setup()
+<a href="#l879" class="line" id="l879">    879</a>                 gettext.translation(&#39;live-installer&#39;, &quot;/usr/share/locale&quot;,
+<a href="#l880" class="line" id="l880">    880</a>                                 languages=[self.setup.language, self.setup.language.split(&#39;_&#39;)[0]],
+<a href="#l881" class="line" id="l881">    881</a>                                 fallback=True).install()  # Try e.g. zh_CN, zh, or fallback to hardcoded English
+<a href="#l882" class="line" id="l882">    882</a>                 try:
+<a href="#l883" class="line" id="l883">    883</a>                     self.i18n()
+<a href="#l884" class="line" id="l884">    884</a>                 except:
+<a href="#l885" class="line" id="l885">    885</a>                     pass # Best effort. Fails the first time as self.column1 doesn&#39;t exist yet.
+<a href="#l886" class="line" id="l886">    886</a> 
+<a href="#l887" class="line" id="l887">    887</a>     def assign_login_options(self, checkbox, data=None):
+<a href="#l888" class="line" id="l888">    888</a>         if self.builder.get_object(&quot;radiobutton_passwordlogin&quot;).get_active():
+<a href="#l889" class="line" id="l889">    889</a>             self.builder.get_object(&quot;checkbutton_encrypt_home&quot;).set_sensitive(True)
+<a href="#l890" class="line" id="l890">    890</a>         else:
+<a href="#l891" class="line" id="l891">    891</a>             self.builder.get_object(&quot;checkbutton_encrypt_home&quot;).set_active(False)
+<a href="#l892" class="line" id="l892">    892</a>             self.builder.get_object(&quot;checkbutton_encrypt_home&quot;).set_sensitive(False)
+<a href="#l893" class="line" id="l893">    893</a> 
+<a href="#l894" class="line" id="l894">    894</a>         self.setup.ecryptfs = self.builder.get_object(&quot;checkbutton_encrypt_home&quot;).get_active()
+<a href="#l895" class="line" id="l895">    895</a>         self.setup.autologin = self.builder.get_object(&quot;radiobutton_autologin&quot;).get_active()
+<a href="#l896" class="line" id="l896">    896</a>         self.setup.print_setup()
+<a href="#l897" class="line" id="l897">    897</a> 
+<a href="#l898" class="line" id="l898">    898</a>     def assign_grub_install(self, checkbox, grub_box, data=None):
+<a href="#l899" class="line" id="l899">    899</a>         grub_box.set_sensitive(checkbox.get_active())
+<a href="#l900" class="line" id="l900">    900</a>         if checkbox.get_active():
+<a href="#l901" class="line" id="l901">    901</a>             self.assign_grub_device(grub_box)
+<a href="#l902" class="line" id="l902">    902</a>         else:
+<a href="#l903" class="line" id="l903">    903</a>             self.setup.grub_device = None
+<a href="#l904" class="line" id="l904">    904</a>         self.setup.print_setup()
+<a href="#l905" class="line" id="l905">    905</a> 
+<a href="#l906" class="line" id="l906">    906</a>     def assign_grub_device(self, combobox, data=None):
+<a href="#l907" class="line" id="l907">    907</a>         &#39;&#39;&#39; Called whenever someone updates the grub device &#39;&#39;&#39;
+<a href="#l908" class="line" id="l908">    908</a>         model = combobox.get_model()
+<a href="#l909" class="line" id="l909">    909</a>         active = combobox.get_active()
+<a href="#l910" class="line" id="l910">    910</a>         if(active &gt; -1):
+<a href="#l911" class="line" id="l911">    911</a>             row = model[active]
+<a href="#l912" class="line" id="l912">    912</a>             self.setup.grub_device = row[0]
+<a href="#l913" class="line" id="l913">    913</a>         self.setup.print_setup()
+<a href="#l914" class="line" id="l914">    914</a> 
+<a href="#l915" class="line" id="l915">    915</a>     def assign_keyboard_model(self, combobox):
+<a href="#l916" class="line" id="l916">    916</a>         &#39;&#39;&#39; Called whenever someone updates the keyboard model &#39;&#39;&#39;
+<a href="#l917" class="line" id="l917">    917</a>         model = combobox.get_model()
+<a href="#l918" class="line" id="l918">    918</a>         active = combobox.get_active()
+<a href="#l919" class="line" id="l919">    919</a>         (self.setup.keyboard_model_description, self.setup.keyboard_model) = model[active]
+<a href="#l920" class="line" id="l920">    920</a>         if not __debug__:
+<a href="#l921" class="line" id="l921">    921</a>             os.system(&#39;setxkbmap -model &#39; + self.setup.keyboard_model)
+<a href="#l922" class="line" id="l922">    922</a>         self.setup.print_setup()
+<a href="#l923" class="line" id="l923">    923</a> 
+<a href="#l924" class="line" id="l924">    924</a>     def assign_keyboard_layout(self, treeview):
+<a href="#l925" class="line" id="l925">    925</a>         &#39;&#39;&#39; Called whenever someone updates the keyboard layout &#39;&#39;&#39;
+<a href="#l926" class="line" id="l926">    926</a>         model, active = treeview.get_selection().get_selected_rows()
+<a href="#l927" class="line" id="l927">    927</a>         if not active: return
+<a href="#l928" class="line" id="l928">    928</a>         (self.setup.keyboard_layout_description,
+<a href="#l929" class="line" id="l929">    929</a>          self.setup.keyboard_layout) = model[active[0]]
+<a href="#l930" class="line" id="l930">    930</a>         # Set the correct variant list model ...
+<a href="#l931" class="line" id="l931">    931</a>         model = self.layout_variants[self.setup.keyboard_layout]
+<a href="#l932" class="line" id="l932">    932</a>         self.builder.get_object(&quot;treeview_variants&quot;).set_model(model)
+<a href="#l933" class="line" id="l933">    933</a>         # ... and select the first variant (standard)
+<a href="#l934" class="line" id="l934">    934</a>         self.builder.get_object(&quot;treeview_variants&quot;).set_cursor(0)
+<a href="#l935" class="line" id="l935">    935</a> 
+<a href="#l936" class="line" id="l936">    936</a>     def assign_keyboard_variant(self, treeview):
+<a href="#l937" class="line" id="l937">    937</a>         &#39;&#39;&#39; Called whenever someone updates the keyboard layout or variant &#39;&#39;&#39;
+<a href="#l938" class="line" id="l938">    938</a>         #GObject.source_remove(self.kbd_preview_generation)  # stop previous preview generation, if any
+<a href="#l939" class="line" id="l939">    939</a>         model, active = treeview.get_selection().get_selected_rows()
+<a href="#l940" class="line" id="l940">    940</a>         if not active: return
+<a href="#l941" class="line" id="l941">    941</a>         (self.setup.keyboard_variant_description,
+<a href="#l942" class="line" id="l942">    942</a>          self.setup.keyboard_variant) = model[active[0]]
+<a href="#l943" class="line" id="l943">    943</a> 
+<a href="#l944" class="line" id="l944">    944</a>         if self.setup.keyboard_variant is None:
+<a href="#l945" class="line" id="l945">    945</a>             self.setup.keyboard_variant = &quot;&quot;
+<a href="#l946" class="line" id="l946">    946</a> 
+<a href="#l947" class="line" id="l947">    947</a>         if self.setup.keyboard_layout in NON_LATIN_KB_LAYOUTS:
+<a href="#l948" class="line" id="l948">    948</a>             # Add US layout for non-latin layouts
+<a href="#l949" class="line" id="l949">    949</a>             self.setup.keyboard_layout = &#39;us,%s&#39; % self.setup.keyboard_layout
+<a href="#l950" class="line" id="l950">    950</a> 
+<a href="#l951" class="line" id="l951">    951</a>         if &quot;Latin&quot; in self.setup.keyboard_variant_description:
+<a href="#l952" class="line" id="l952">    952</a>             # Remove US layout for Latin variants
+<a href="#l953" class="line" id="l953">    953</a>             self.setup.keyboard_layout = self.setup.keyboard_layout.replace(&quot;us,&quot;, &quot;&quot;)
+<a href="#l954" class="line" id="l954">    954</a> 
+<a href="#l955" class="line" id="l955">    955</a>         if &quot;us,&quot; in self.setup.keyboard_layout:
+<a href="#l956" class="line" id="l956">    956</a>             # Add None variant for US layout
+<a href="#l957" class="line" id="l957">    957</a>             self.setup.keyboard_variant = &#39;,%s&#39; % self.setup.keyboard_variant
+<a href="#l958" class="line" id="l958">    958</a> 
+<a href="#l959" class="line" id="l959">    959</a>         if &quot;us,&quot; in self.setup.keyboard_layout:
+<a href="#l960" class="line" id="l960">    960</a>             self.builder.get_object(&quot;label_non_latin&quot;).show()
+<a href="#l961" class="line" id="l961">    961</a>         else:
+<a href="#l962" class="line" id="l962">    962</a>             self.builder.get_object(&quot;label_non_latin&quot;).hide()
+<a href="#l963" class="line" id="l963">    963</a> 
+<a href="#l964" class="line" id="l964">    964</a>         command = &quot;setxkbmap -layout &#39;%s&#39; -variant &#39;%s&#39; -option grp:win_space_toggle&quot; % (self.setup.keyboard_layout, self.setup.keyboard_variant)
+<a href="#l965" class="line" id="l965">    965</a>         if not __debug__:
+<a href="#l966" class="line" id="l966">    966</a>             os.system(command)
+<a href="#l967" class="line" id="l967">    967</a>             self.setup.print_setup()
+<a href="#l968" class="line" id="l968">    968</a> 
+<a href="#l969" class="line" id="l969">    969</a>         # Set preview image
+<a href="#l970" class="line" id="l970">    970</a>         self._generate_keyboard_layout_preview()
+<a href="#l971" class="line" id="l971">    971</a> 
+<a href="#l972" class="line" id="l972">    972</a>     @idle
+<a href="#l973" class="line" id="l973">    973</a>     def _generate_keyboard_layout_preview(self, *args, **kwargs):
+<a href="#l974" class="line" id="l974">    974</a>         filename = &quot;/tmp/live-install-keyboard-layout.png&quot;
+<a href="#l975" class="line" id="l975">    975</a>         layout = self.setup.keyboard_layout.split(&quot;,&quot;)[-1]
+<a href="#l976" class="line" id="l976">    976</a>         variant = self.setup.keyboard_variant.split(&quot;,&quot;)[-1]
+<a href="#l977" class="line" id="l977">    977</a>         if variant == &quot;&quot;:
+<a href="#l978" class="line" id="l978">    978</a>             variant = None
+<a href="#l979" class="line" id="l979">    979</a> 
+<a href="#l980" class="line" id="l980">    980</a>         if self.builder.get_object(&quot;image_keyboard&quot;).get_scale_factor() &gt; 1:
+<a href="#l981" class="line" id="l981">    981</a>             hidpi = &quot;hidpi&quot;
+<a href="#l982" class="line" id="l982">    982</a>         else:
+<a href="#l983" class="line" id="l983">    983</a>             hidpi = &quot;normal&quot;
+<a href="#l984" class="line" id="l984">    984</a> 
+<a href="#l985" class="line" id="l985">    985</a>         os.system(&quot;/usr/lib/live-installer/generate_keyboard_layout.py %s %s %s %s&quot; % (layout, variant, filename, hidpi))
+<a href="#l986" class="line" id="l986">    986</a>         self._on_layout_generated()
+<a href="#l987" class="line" id="l987">    987</a> 
+<a href="#l988" class="line" id="l988">    988</a>     @idle
+<a href="#l989" class="line" id="l989">    989</a>     def _on_layout_generated(self):
+<a href="#l990" class="line" id="l990">    990</a>         filename = &quot;/tmp/live-install-keyboard-layout.png&quot;
+<a href="#l991" class="line" id="l991">    991</a>         widget = self.builder.get_object(&quot;image_keyboard&quot;)
+<a href="#l992" class="line" id="l992">    992</a>         try:
+<a href="#l993" class="line" id="l993">    993</a>             pixbuf = GdkPixbuf.Pixbuf.new_from_file(filename)
+<a href="#l994" class="line" id="l994">    994</a>             surface = Gdk.cairo_surface_create_from_pixbuf(pixbuf, widget.get_scale_factor(), widget.get_window())
+<a href="#l995" class="line" id="l995">    995</a>             widget.set_from_surface(surface)
+<a href="#l996" class="line" id="l996">    996</a>         except GLib.Error as e:
+<a href="#l997" class="line" id="l997">    997</a>             print(&quot;could not load keyboard layout: %s&quot; % e.message)
+<a href="#l998" class="line" id="l998">    998</a>         return False
+<a href="#l999" class="line" id="l999">    999</a> 
+<a href="#l1000" class="line" id="l1000">   1000</a>     def activate_page(self, index):
+<a href="#l1001" class="line" id="l1001">   1001</a> 
+<a href="#l1002" class="line" id="l1002">   1002</a>         # progress images
+<a href="#l1003" class="line" id="l1003">   1003</a>         for i in range(8):
+<a href="#l1004" class="line" id="l1004">   1004</a>             img = self.builder.get_object(&quot;progress_%d&quot; % i)
+<a href="#l1005" class="line" id="l1005">   1005</a>             if i &lt;= index:
+<a href="#l1006" class="line" id="l1006">   1006</a>                 img.set_from_file(&quot;/usr/share/icons/live-installer-progress-dot-on.png&quot;)
+<a href="#l1007" class="line" id="l1007">   1007</a>             else:
+<a href="#l1008" class="line" id="l1008">   1008</a>                 img.set_from_file(&quot;/usr/share/icons/live-installer-progress-dot-off.png&quot;)
+<a href="#l1009" class="line" id="l1009">   1009</a>         help_text = _(self.wizard_pages[index].help_text)
+<a href="#l1010" class="line" id="l1010">   1010</a>         self.builder.get_object(&quot;help_label&quot;).set_markup(&quot;&lt;big&gt;&lt;b&gt;%s&lt;/b&gt;&lt;/big&gt;&quot; % help_text)
+<a href="#l1011" class="line" id="l1011">   1011</a>         self.builder.get_object(&quot;help_icon&quot;).set_from_icon_name(self.wizard_pages[index].icon, Gtk.IconSize.LARGE_TOOLBAR)
+<a href="#l1012" class="line" id="l1012">   1012</a>         self.builder.get_object(&quot;help_question&quot;).set_text(self.wizard_pages[index].question)
+<a href="#l1013" class="line" id="l1013">   1013</a>         self.builder.get_object(&quot;notebook1&quot;).set_current_page(index)
+<a href="#l1014" class="line" id="l1014">   1014</a>         # TODO: move other page-depended actions from the wizard_cb into here below
+<a href="#l1015" class="line" id="l1015">   1015</a>         if index == self.PAGE_LANGUAGE:
+<a href="#l1016" class="line" id="l1016">   1016</a>             self.builder.get_object(&quot;button_back&quot;).hide()
+<a href="#l1017" class="line" id="l1017">   1017</a>         else:
+<a href="#l1018" class="line" id="l1018">   1018</a>             self.builder.get_object(&quot;button_back&quot;).show()
+<a href="#l1019" class="line" id="l1019">   1019</a>         if index == self.PAGE_PARTITIONS:
+<a href="#l1020" class="line" id="l1020">   1020</a>             self.setup.skip_mount = False
+<a href="#l1021" class="line" id="l1021">   1021</a>         if index == self.PAGE_CUSTOMWARNING:
+<a href="#l1022" class="line" id="l1022">   1022</a>             self.setup.skip_mount = True
+<a href="#l1023" class="line" id="l1023">   1023</a> 
+<a href="#l1024" class="line" id="l1024">   1024</a>     def ensure_paths_unmounted(self, mounted):
+<a href="#l1025" class="line" id="l1025">   1025</a>         # Offer to unmount any mounted partitions that would cause format to fail.
+<a href="#l1026" class="line" id="l1026">   1026</a>         if not mounted:
+<a href="#l1027" class="line" id="l1027">   1027</a>             return True
+<a href="#l1028" class="line" id="l1028">   1028</a>         paths = &quot;&quot;
+<a href="#l1029" class="line" id="l1029">   1029</a>         for p in mounted:
+<a href="#l1030" class="line" id="l1030">   1030</a>             paths += f&quot;{GLib.markup_escape_text(p)}\n&quot;
+<a href="#l1031" class="line" id="l1031">   1031</a>         title = _(&quot;Unmount required&quot;)
+<a href="#l1032" class="line" id="l1032">   1032</a>         text = &quot;&lt;b&gt;%s&lt;/b&gt;&quot; % _(&quot;The following partitions must be unmounted before proceeding:&quot;)
+<a href="#l1033" class="line" id="l1033">   1033</a> 
+<a href="#l1034" class="line" id="l1034">   1034</a>         if not ConfirmDialog(title, text, paths, _(&quot;Unmount&quot;), _(&quot;Cancel&quot;)):
+<a href="#l1035" class="line" id="l1035">   1035</a>             return False
+<a href="#l1036" class="line" id="l1036">   1036</a> 
+<a href="#l1037" class="line" id="l1037">   1037</a>         failed = partitioning.unmount_partitions(mounted)
+<a href="#l1038" class="line" id="l1038">   1038</a> 
+<a href="#l1039" class="line" id="l1039">   1039</a>         if failed:
+<a href="#l1040" class="line" id="l1040">   1040</a>             details = &quot;\n&quot;.join(failed)
+<a href="#l1041" class="line" id="l1041">   1041</a>             ErrorDialog(_(&quot;Installer&quot;), _(&quot;Failed to unmount one or more partitions.&quot;), details)
+<a href="#l1042" class="line" id="l1042">   1042</a>             return False
+<a href="#l1043" class="line" id="l1043">   1043</a>         return True
+<a href="#l1044" class="line" id="l1044">   1044</a> 
+<a href="#l1045" class="line" id="l1045">   1045</a>     def wizard_cb(self, widget, goback, data=None):
+<a href="#l1046" class="line" id="l1046">   1046</a>         &#39;&#39;&#39; wizard buttons &#39;&#39;&#39;
+<a href="#l1047" class="line" id="l1047">   1047</a>         sel = self.builder.get_object(&quot;notebook1&quot;).get_current_page()
+<a href="#l1048" class="line" id="l1048">   1048</a>         self.builder.get_object(&quot;button_back&quot;).set_sensitive(True)
+<a href="#l1049" class="line" id="l1049">   1049</a> 
+<a href="#l1050" class="line" id="l1050">   1050</a>         # check each page for errors
+<a href="#l1051" class="line" id="l1051">   1051</a>         if(not goback):
+<a href="#l1052" class="line" id="l1052">   1052</a>             if(sel == self.PAGE_LANGUAGE):
+<a href="#l1053" class="line" id="l1053">   1053</a>                 if self.setup.language is None:
+<a href="#l1054" class="line" id="l1054">   1054</a>                     WarningDialog(_(&quot;Installer&quot;), _(&quot;Please choose a language&quot;))
+<a href="#l1055" class="line" id="l1055">   1055</a>                 else:
+<a href="#l1056" class="line" id="l1056">   1056</a>                     lang_country_code = self.setup.language.split(&#39;_&#39;)[-1]
+<a href="#l1057" class="line" id="l1057">   1057</a>                     for value in (self.cur_timezone,      # timezone guessed from IP
+<a href="#l1058" class="line" id="l1058">   1058</a>                                   self.cur_country_code,  # otherwise pick country from IP
+<a href="#l1059" class="line" id="l1059">   1059</a>                                   lang_country_code):     # otherwise use country from language selection
+<a href="#l1060" class="line" id="l1060">   1060</a>                         if not value:
+<a href="#l1061" class="line" id="l1061">   1061</a>                             continue
+<a href="#l1062" class="line" id="l1062">   1062</a>                         for row in timezones.timezones:
+<a href="#l1063" class="line" id="l1063">   1063</a>                             if value in row:
+<a href="#l1064" class="line" id="l1064">   1064</a>                                 timezones.select_timezone(row)
+<a href="#l1065" class="line" id="l1065">   1065</a>                                 break
+<a href="#l1066" class="line" id="l1066">   1066</a>                         break
+<a href="#l1067" class="line" id="l1067">   1067</a>                     self.activate_page(self.PAGE_TIMEZONE)
+<a href="#l1068" class="line" id="l1068">   1068</a>             elif (sel == self.PAGE_TIMEZONE):
+<a href="#l1069" class="line" id="l1069">   1069</a>                 if (&quot;_&quot; in self.setup.language):
+<a href="#l1070" class="line" id="l1070">   1070</a>                     country_code = self.setup.language.split(&quot;_&quot;)[1]
+<a href="#l1071" class="line" id="l1071">   1071</a>                 else:
+<a href="#l1072" class="line" id="l1072">   1072</a>                     country_code = self.setup.language
+<a href="#l1073" class="line" id="l1073">   1073</a>                 treeview = self.builder.get_object(&quot;treeview_layouts&quot;)
+<a href="#l1074" class="line" id="l1074">   1074</a>                 model = treeview.get_model()
+<a href="#l1075" class="line" id="l1075">   1075</a>                 iter = model.get_iter_first()
+<a href="#l1076" class="line" id="l1076">   1076</a>                 while iter is not None:
+<a href="#l1077" class="line" id="l1077">   1077</a>                     iter_country_code = model.get_value(iter, 1)
+<a href="#l1078" class="line" id="l1078">   1078</a>                     if iter_country_code.lower() == country_code.lower():
+<a href="#l1079" class="line" id="l1079">   1079</a>                         column = treeview.get_column(0)
+<a href="#l1080" class="line" id="l1080">   1080</a>                         path = model.get_path(iter)
+<a href="#l1081" class="line" id="l1081">   1081</a>                         treeview.set_cursor(path)
+<a href="#l1082" class="line" id="l1082">   1082</a>                         treeview.scroll_to_cell(path, column=column)
+<a href="#l1083" class="line" id="l1083">   1083</a>                         break
+<a href="#l1084" class="line" id="l1084">   1084</a>                     iter = model.iter_next(iter)
+<a href="#l1085" class="line" id="l1085">   1085</a>                 self.activate_page(self.PAGE_KEYBOARD)
+<a href="#l1086" class="line" id="l1086">   1086</a>             elif(sel == self.PAGE_KEYBOARD):
+<a href="#l1087" class="line" id="l1087">   1087</a>                 self.activate_page(self.PAGE_USER)
+<a href="#l1088" class="line" id="l1088">   1088</a>                 self.validate_user_page(focus_widget=True)
+<a href="#l1089" class="line" id="l1089">   1089</a>             elif(sel == self.PAGE_USER):
+<a href="#l1090" class="line" id="l1090">   1090</a>                 if self.oem_config:
+<a href="#l1091" class="line" id="l1091">   1091</a>                     # OEM config, skip straight from user page to overview. HDD, GRUB is already set up.
+<a href="#l1092" class="line" id="l1092">   1092</a>                     self.activate_page(self.PAGE_OVERVIEW)
+<a href="#l1093" class="line" id="l1093">   1093</a>                     self.show_overview()
+<a href="#l1094" class="line" id="l1094">   1094</a>                     self.builder.get_object(&quot;treeview_overview&quot;).expand_all()
+<a href="#l1095" class="line" id="l1095">   1095</a>                     self.builder.get_object(&quot;button_next&quot;).set_label(_(&quot;Install&quot;))
+<a href="#l1096" class="line" id="l1096">   1096</a>                 else:
+<a href="#l1097" class="line" id="l1097">   1097</a>                     self.activate_page(self.PAGE_TYPE)
+<a href="#l1098" class="line" id="l1098">   1098</a>                     self.assign_type_options()
+<a href="#l1099" class="line" id="l1099">   1099</a>             elif(sel == self.PAGE_TYPE):
+<a href="#l1100" class="line" id="l1100">   1100</a>                 if self.setup.alongside:
+<a href="#l1101" class="line" id="l1101">   1101</a>                     win = self.setup.windows
+<a href="#l1102" class="line" id="l1102">   1102</a>                     if QuestionDialog(_(&quot;Install alongside Windows&quot;),
+<a href="#l1103" class="line" id="l1103">   1103</a>                                       _(&quot;Windows on %(part)s will be shrunk to %(win)d GB, and %(distro)s installed in the %(size)d GB that frees up.\n\n&quot;
+<a href="#l1104" class="line" id="l1104">   1104</a>                                         &quot;Nothing changes until you click Install, but back up anything important first.&quot;) %
+<a href="#l1105" class="line" id="l1105">   1105</a>                                       {&quot;part&quot;: win[&quot;path&quot;], &quot;win&quot;: (win[&quot;size&quot;] - self.setup.alongside_size) // alongside.GB,
+<a href="#l1106" class="line" id="l1106">   1106</a>                                        &quot;distro&quot;: DISTRIBUTION, &quot;size&quot;: self.setup.alongside_size // alongside.GB}):
+<a href="#l1107" class="line" id="l1107">   1107</a>                         partitioning.build_partitions(self)
+<a href="#l1108" class="line" id="l1108">   1108</a>                         partitioning.build_grub_partitions()
+<a href="#l1109" class="line" id="l1109">   1109</a>                         combo = self.builder.get_object(&quot;combobox_grub&quot;)
+<a href="#l1110" class="line" id="l1110">   1110</a>                         for i, row in enumerate(combo.get_model()):
+<a href="#l1111" class="line" id="l1111">   1111</a>                             if row[0] == win[&quot;disk&quot;]:
+<a href="#l1112" class="line" id="l1112">   1112</a>                                 combo.set_active(i)
+<a href="#l1113" class="line" id="l1113">   1113</a>                         self.activate_page(self.PAGE_ADVANCED)
+<a href="#l1114" class="line" id="l1114">   1114</a>                 elif self.setup.automated:
+<a href="#l1115" class="line" id="l1115">   1115</a>                     if QuestionDialog(_(&quot;Warning&quot;), _(&quot;This will delete all the data on %s. Are you sure?&quot;) % self.setup.diskname):
+<a href="#l1116" class="line" id="l1116">   1116</a>                         if not self.ensure_paths_unmounted(partitioning.get_mounted_partitions_on_target_disk(self.setup.disk)):
+<a href="#l1117" class="line" id="l1117">   1117</a>                             return
+<a href="#l1118" class="line" id="l1118">   1118</a>                         partitioning.build_partitions(self)
+<a href="#l1119" class="line" id="l1119">   1119</a>                         partitioning.build_grub_partitions()
+<a href="#l1120" class="line" id="l1120">   1120</a>                         self.activate_page(self.PAGE_ADVANCED)
+<a href="#l1121" class="line" id="l1121">   1121</a>                 else:
+<a href="#l1122" class="line" id="l1122">   1122</a>                     self.activate_page(self.PAGE_PARTITIONS)
+<a href="#l1123" class="line" id="l1123">   1123</a>                     partitioning.build_partitions(self)
+<a href="#l1124" class="line" id="l1124">   1124</a>             elif(sel == self.PAGE_PARTITIONS):
+<a href="#l1125" class="line" id="l1125">   1125</a>                 model = self.builder.get_object(&quot;treeview_disks&quot;).get_model()
+<a href="#l1126" class="line" id="l1126">   1126</a> 
+<a href="#l1127" class="line" id="l1127">   1127</a>                 if not self.ensure_paths_unmounted(partitioning.get_mounted_target_partitions(self.setup.partitions)):
+<a href="#l1128" class="line" id="l1128">   1128</a>                     return
+<a href="#l1129" class="line" id="l1129">   1129</a> 
+<a href="#l1130" class="line" id="l1130">   1130</a>                 # Check for root partition
+<a href="#l1131" class="line" id="l1131">   1131</a>                 found_root_partition = False
+<a href="#l1132" class="line" id="l1132">   1132</a>                 for partition in self.setup.partitions:
+<a href="#l1133" class="line" id="l1133">   1133</a>                     if(partition.mount_as == &quot;/&quot;):
+<a href="#l1134" class="line" id="l1134">   1134</a>                         found_root_partition = True
+<a href="#l1135" class="line" id="l1135">   1135</a>                         if partition.format_as is None or partition.format_as == &quot;&quot;:
+<a href="#l1136" class="line" id="l1136">   1136</a>                             ErrorDialog(_(&quot;Installer&quot;), _(&quot;Please indicate a filesystem to format the root (/) partition with before proceeding.&quot;))
+<a href="#l1137" class="line" id="l1137">   1137</a>                             return
+<a href="#l1138" class="line" id="l1138">   1138</a> 
+<a href="#l1139" class="line" id="l1139">   1139</a>                 if not found_root_partition:
+<a href="#l1140" class="line" id="l1140">   1140</a>                     ErrorDialog(_(&quot;Installer&quot;), &quot;&lt;b&gt;%s&lt;/b&gt;&quot; % _(&quot;Please select a root (/) partition.&quot;), _(
+<a href="#l1141" class="line" id="l1141">   1141</a>                         &quot;A root partition is needed to install %s on.\n\n&quot; % DISTRIBUTION +
+<a href="#l1142" class="line" id="l1142">   1142</a>                         &quot; - Mount point: /\n - Recommended size: 30GB\n&quot;
+<a href="#l1143" class="line" id="l1143">   1143</a>                         &quot; - Recommended filesystem format: ext4\n&quot;))
+<a href="#l1144" class="line" id="l1144">   1144</a>                     return
+<a href="#l1145" class="line" id="l1145">   1145</a> 
+<a href="#l1146" class="line" id="l1146">   1146</a>                 if self.setup.gptonefi:
+<a href="#l1147" class="line" id="l1147">   1147</a>                     # Several ESPs may have been pre-assigned during detection,
+<a href="#l1148" class="line" id="l1148">   1148</a>                     # keep the one on the same disk as the root partition.
+<a href="#l1149" class="line" id="l1149">   1149</a>                     efi_partitions = [p for p in self.setup.partitions if p.mount_as == partitioning.EFI_MOUNT_POINT]
+<a href="#l1150" class="line" id="l1150">   1150</a>                     if len(efi_partitions) &gt; 1:
+<a href="#l1151" class="line" id="l1151">   1151</a>                         root_disk = [p for p in self.setup.partitions if p.mount_as == &quot;/&quot;][0].partition.disk.device.path
+<a href="#l1152" class="line" id="l1152">   1152</a>                         same_disk = [p for p in efi_partitions if p.partition.disk.device.path == root_disk]
+<a href="#l1153" class="line" id="l1153">   1153</a>                         preferred = same_disk[0] if same_disk else efi_partitions[0]
+<a href="#l1154" class="line" id="l1154">   1154</a>                         partitioning.assign_mount_point(preferred, partitioning.EFI_MOUNT_POINT, preferred.format_as)
+<a href="#l1155" class="line" id="l1155">   1155</a>                         efi_partitions = [preferred]
+<a href="#l1156" class="line" id="l1156">   1156</a> 
+<a href="#l1157" class="line" id="l1157">   1157</a>                     for partition in efi_partitions:
+<a href="#l1158" class="line" id="l1158">   1158</a>                         if not partition.is_esp:
+<a href="#l1159" class="line" id="l1159">   1159</a>                             ErrorDialog(_(&quot;Installer&quot;), _(&quot;%s is not an EFI System Partition. Please edit the partition type or flags, or select another partition.&quot;) % partition.path)
+<a href="#l1160" class="line" id="l1160">   1160</a>                             return
+<a href="#l1161" class="line" id="l1161">   1161</a>                         if int(float(partition.partition.getLength(&#39;MB&#39;))) &lt; 35:
+<a href="#l1162" class="line" id="l1162">   1162</a>                             ErrorDialog(_(&quot;Installer&quot;), _(&quot;The EFI partition (%s) is too small. It must be at least 35MB.&quot;) % partition.path)
+<a href="#l1163" class="line" id="l1163">   1163</a>                             return
+<a href="#l1164" class="line" id="l1164">   1164</a>                         if partition.format_as:
+<a href="#l1165" class="line" id="l1165">   1165</a>                             fs = partition.format_as
+<a href="#l1166" class="line" id="l1166">   1166</a>                         else:
+<a href="#l1167" class="line" id="l1167">   1167</a>                             fs = partition.type
+<a href="#l1168" class="line" id="l1168">   1168</a>                         if fs not in (&quot;vfat&quot;, &quot;fat32&quot;, &quot;fat16&quot;):
+<a href="#l1169" class="line" id="l1169">   1169</a>                             ErrorDialog(_(&quot;Installer&quot;), _(&quot;The EFI partition (%s) must be formatted as vfat.&quot;) % partition.path)
+<a href="#l1170" class="line" id="l1170">   1170</a>                             return
+<a href="#l1171" class="line" id="l1171">   1171</a> 
+<a href="#l1172" class="line" id="l1172">   1172</a>                     if not efi_partitions:
+<a href="#l1173" class="line" id="l1173">   1173</a>                         ErrorDialog(_(&quot;Installer&quot;), &quot;&lt;b&gt;%s&lt;/b&gt;&quot; % _(&quot;Please select an EFI partition.&quot;),_(&quot;An EFI system partition is needed with the following requirements:\n\n - Mount point: /boot/efi\n - Partition type: EFI System Partition (the &#39;esp&#39; flag)\n - Size: at least 35MB (100MB or more recommended)\n - Format: vfat or fat32\n\nTo ensure compatibility with Windows we recommend you use the first partition of the disk as the EFI system partition.\n &quot;))
+<a href="#l1174" class="line" id="l1174">   1174</a>                         return
+<a href="#l1175" class="line" id="l1175">   1175</a> 
+<a href="#l1176" class="line" id="l1176">   1176</a>                 partitioning.build_grub_partitions()
+<a href="#l1177" class="line" id="l1177">   1177</a>                 self.activate_page(self.PAGE_ADVANCED)
+<a href="#l1178" class="line" id="l1178">   1178</a> 
+<a href="#l1179" class="line" id="l1179">   1179</a>             elif(sel == self.PAGE_CUSTOMWARNING):
+<a href="#l1180" class="line" id="l1180">   1180</a>                 if not os.path.exists(&quot;/target&quot;):
+<a href="#l1181" class="line" id="l1181">   1181</a>                     ErrorDialog(_(&quot;Installer&quot;), _(&quot;Before continuing, mount your target filesystem(s) on /target.&quot;))
+<a href="#l1182" class="line" id="l1182">   1182</a>                     return
+<a href="#l1183" class="line" id="l1183">   1183</a>                 partitioning.build_grub_partitions()
+<a href="#l1184" class="line" id="l1184">   1184</a>                 self.activate_page(self.PAGE_ADVANCED)
+<a href="#l1185" class="line" id="l1185">   1185</a>             elif(sel == self.PAGE_ADVANCED):
+<a href="#l1186" class="line" id="l1186">   1186</a>                 self.activate_page(self.PAGE_OVERVIEW)
+<a href="#l1187" class="line" id="l1187">   1187</a>                 self.show_overview()
+<a href="#l1188" class="line" id="l1188">   1188</a>                 self.builder.get_object(&quot;treeview_overview&quot;).expand_all()
+<a href="#l1189" class="line" id="l1189">   1189</a>                 self.builder.get_object(&quot;button_next&quot;).set_label(_(&quot;Install&quot;))
+<a href="#l1190" class="line" id="l1190">   1190</a>             elif(sel == self.PAGE_OVERVIEW):
+<a href="#l1191" class="line" id="l1191">   1191</a>                 self.activate_page(self.PAGE_INSTALL)
+<a href="#l1192" class="line" id="l1192">   1192</a>                 self.builder.get_object(&quot;button_next&quot;).set_sensitive(False)
+<a href="#l1193" class="line" id="l1193">   1193</a>                 self.builder.get_object(&quot;button_back&quot;).set_sensitive(False)
+<a href="#l1194" class="line" id="l1194">   1194</a>                 self.builder.get_object(&quot;button_quit&quot;).set_sensitive(False)
+<a href="#l1195" class="line" id="l1195">   1195</a>                 if self.oem_config:
+<a href="#l1196" class="line" id="l1196">   1196</a>                     self.do_oem_config()
+<a href="#l1197" class="line" id="l1197">   1197</a>                 else:
+<a href="#l1198" class="line" id="l1198">   1198</a>                     self.do_install()
+<a href="#l1199" class="line" id="l1199">   1199</a>                 self.slideshow_browser = WebKit2.WebView()
+<a href="#l1200" class="line" id="l1200">   1200</a>                 s = self.slideshow_browser.get_settings()
+<a href="#l1201" class="line" id="l1201">   1201</a>                 s.set_allow_file_access_from_file_urls(True)
+<a href="#l1202" class="line" id="l1202">   1202</a>                 s.set_property(&#39;enable-caret-browsing&#39;, False)
+<a href="#l1203" class="line" id="l1203">   1203</a>                 self.slideshow_browser.load_uri(&quot;file:////usr/share/live-installer/slideshow/index.html#locale=%s&quot; % self.setup.language)
+<a href="#l1204" class="line" id="l1204">   1204</a>                 self.builder.get_object(&quot;scrolled_slideshow&quot;).add(self.slideshow_browser)
+<a href="#l1205" class="line" id="l1205">   1205</a>                 self.builder.get_object(&quot;scrolled_slideshow&quot;).show_all()
+<a href="#l1206" class="line" id="l1206">   1206</a>                 self.slideshow_browser.connect(&#39;context-menu&#39;, self.on_context_menu)
+<a href="#l1207" class="line" id="l1207">   1207</a>                 self.builder.get_object(&quot;title_eventbox&quot;).hide()
+<a href="#l1208" class="line" id="l1208">   1208</a>                 self.builder.get_object(&quot;button_eventbox&quot;).hide()
+<a href="#l1209" class="line" id="l1209">   1209</a>             elif(sel == self.PAGE_CUSTOMPAUSED):
+<a href="#l1210" class="line" id="l1210">   1210</a>                 self.activate_page(self.PAGE_INSTALL)
+<a href="#l1211" class="line" id="l1211">   1211</a>                 self.builder.get_object(&quot;button_next&quot;).set_sensitive(False)
+<a href="#l1212" class="line" id="l1212">   1212</a>                 self.builder.get_object(&quot;button_back&quot;).set_sensitive(False)
+<a href="#l1213" class="line" id="l1213">   1213</a>                 self.builder.get_object(&quot;button_quit&quot;).set_sensitive(False)
+<a href="#l1214" class="line" id="l1214">   1214</a>                 self.builder.get_object(&quot;title_eventbox&quot;).hide()
+<a href="#l1215" class="line" id="l1215">   1215</a>                 self.builder.get_object(&quot;button_eventbox&quot;).hide()
+<a href="#l1216" class="line" id="l1216">   1216</a>                 self.paused = False
+<a href="#l1217" class="line" id="l1217">   1217</a>         else:
+<a href="#l1218" class="line" id="l1218">   1218</a>             self.builder.get_object(&quot;button_back&quot;).set_sensitive(True)
+<a href="#l1219" class="line" id="l1219">   1219</a>             self.builder.get_object(&quot;button_next&quot;).set_sensitive(True)
+<a href="#l1220" class="line" id="l1220">   1220</a>             self.builder.get_object(&quot;button_next&quot;).set_label(_(&quot;Next&quot;))
+<a href="#l1221" class="line" id="l1221">   1221</a>             if(sel == self.PAGE_OVERVIEW):
+<a href="#l1222" class="line" id="l1222">   1222</a>                 if self.oem_config:
+<a href="#l1223" class="line" id="l1223">   1223</a>                     self.activate_page(self.PAGE_USER)
+<a href="#l1224" class="line" id="l1224">   1224</a>                 else:
+<a href="#l1225" class="line" id="l1225">   1225</a>                     self.activate_page(self.PAGE_ADVANCED)
+<a href="#l1226" class="line" id="l1226">   1226</a>             elif(sel == self.PAGE_ADVANCED):
+<a href="#l1227" class="line" id="l1227">   1227</a>                 if (self.setup.skip_mount):
+<a href="#l1228" class="line" id="l1228">   1228</a>                     self.activate_page(self.PAGE_CUSTOMWARNING)
+<a href="#l1229" class="line" id="l1229">   1229</a>                 elif self.setup.automated:
+<a href="#l1230" class="line" id="l1230">   1230</a>                     self.activate_page(self.PAGE_TYPE)
+<a href="#l1231" class="line" id="l1231">   1231</a>                 else:
+<a href="#l1232" class="line" id="l1232">   1232</a>                     self.activate_page(self.PAGE_PARTITIONS)
+<a href="#l1233" class="line" id="l1233">   1233</a>             elif(sel == self.PAGE_CUSTOMWARNING):
+<a href="#l1234" class="line" id="l1234">   1234</a>                 self.activate_page(self.PAGE_PARTITIONS)
+<a href="#l1235" class="line" id="l1235">   1235</a>             elif(sel == self.PAGE_PARTITIONS):
+<a href="#l1236" class="line" id="l1236">   1236</a>                 self.activate_page(self.PAGE_TYPE)
+<a href="#l1237" class="line" id="l1237">   1237</a>             elif(sel == self.PAGE_TYPE):
+<a href="#l1238" class="line" id="l1238">   1238</a>                 self.activate_page(self.PAGE_USER)
+<a href="#l1239" class="line" id="l1239">   1239</a>             elif(sel == self.PAGE_USER):
+<a href="#l1240" class="line" id="l1240">   1240</a>                 self.activate_page(self.PAGE_KEYBOARD)
+<a href="#l1241" class="line" id="l1241">   1241</a>             elif(sel == self.PAGE_KEYBOARD):
+<a href="#l1242" class="line" id="l1242">   1242</a>                 self.activate_page(self.PAGE_TIMEZONE)
+<a href="#l1243" class="line" id="l1243">   1243</a>             elif(sel == self.PAGE_TIMEZONE):
+<a href="#l1244" class="line" id="l1244">   1244</a>                 self.activate_page(self.PAGE_LANGUAGE)
+<a href="#l1245" class="line" id="l1245">   1245</a> 
+<a href="#l1246" class="line" id="l1246">   1246</a>     def show_overview(self):
+<a href="#l1247" class="line" id="l1247">   1247</a>         bold = lambda str: &#39;&lt;b&gt;&#39; + str + &#39;&lt;/b&gt;&#39;
+<a href="#l1248" class="line" id="l1248">   1248</a>         model = Gtk.TreeStore(str)
+<a href="#l1249" class="line" id="l1249">   1249</a>         self.builder.get_object(&quot;treeview_overview&quot;).set_model(model)
+<a href="#l1250" class="line" id="l1250">   1250</a>         top = model.append(None, (_(&quot;Localization&quot;),))
+<a href="#l1251" class="line" id="l1251">   1251</a>         model.append(top, (_(&quot;Language: &quot;) + bold(self.setup.language),))
+<a href="#l1252" class="line" id="l1252">   1252</a>         model.append(top, (_(&quot;Timezone: &quot;) + bold(self.setup.timezone),))
+<a href="#l1253" class="line" id="l1253">   1253</a>         # the layout, its variant if there is one, the model only when it&#39;s known (often it isn&#39;t: &quot;None - ...&quot;)
+<a href="#l1254" class="line" id="l1254">   1254</a>         keyboard = self.setup.keyboard_layout_description or &quot;&quot;
+<a href="#l1255" class="line" id="l1255">   1255</a>         if self.setup.keyboard_variant_description and self.setup.keyboard_variant_description != keyboard:
+<a href="#l1256" class="line" id="l1256">   1256</a>             keyboard += &quot; (%s)&quot; % self.setup.keyboard_variant_description
+<a href="#l1257" class="line" id="l1257">   1257</a>         if self.setup.keyboard_model_description:
+<a href="#l1258" class="line" id="l1258">   1258</a>             keyboard = &quot;%s - %s&quot; % (self.setup.keyboard_model_description, keyboard)
+<a href="#l1259" class="line" id="l1259">   1259</a>         model.append(top, (_(&quot;Keyboard layout: &quot;) + &quot;&lt;b&gt;%s&lt;/b&gt;&quot; % GLib.markup_escape_text(keyboard),))
+<a href="#l1260" class="line" id="l1260">   1260</a>         top = model.append(None, (_(&quot;User settings&quot;),))
+<a href="#l1261" class="line" id="l1261">   1261</a>         model.append(top, (_(&quot;Real name: &quot;) + bold(self.setup.real_name),))
+<a href="#l1262" class="line" id="l1262">   1262</a>         model.append(top, (_(&quot;Username: &quot;) + bold(self.setup.username),))
+<a href="#l1263" class="line" id="l1263">   1263</a>         model.append(top, (_(&quot;Automatic login: &quot;) + bold(_(&quot;enabled&quot;) if self.setup.autologin else _(&quot;disabled&quot;)),))
+<a href="#l1264" class="line" id="l1264">   1264</a>         top = model.append(None, (_(&quot;System settings&quot;),))
+<a href="#l1265" class="line" id="l1265">   1265</a>         model.append(top, (_(&quot;Computer&#39;s name: &quot;) + bold(self.setup.hostname),))
+<a href="#l1266" class="line" id="l1266">   1266</a> 
+<a href="#l1267" class="line" id="l1267">   1267</a>         if not self.oem_config:
+<a href="#l1268" class="line" id="l1268">   1268</a>             top = model.append(None, (_(&quot;Filesystem operations&quot;),))
+<a href="#l1269" class="line" id="l1269">   1269</a>             model.append(top, (bold(_(&quot;Install bootloader on %s&quot;) % self.setup.grub_device) if self.setup.grub_device else _(&quot;Do not install bootloader&quot;),))
+<a href="#l1270" class="line" id="l1270">   1270</a>             if self.setup.skip_mount:
+<a href="#l1271" class="line" id="l1271">   1271</a>                 model.append(top, (bold(_(&quot;Use already-mounted /target.&quot;)),))
+<a href="#l1272" class="line" id="l1272">   1272</a>                 return
+<a href="#l1273" class="line" id="l1273">   1273</a>             if self.setup.alongside:
+<a href="#l1274" class="line" id="l1274">   1274</a>                 model.append(top, (bold(_(&quot;Shrink Windows (%(part)s) and install alongside it, %(size)d GB&quot;) %
+<a href="#l1275" class="line" id="l1275">   1275</a>                                         {&quot;part&quot;: self.setup.windows[&quot;path&quot;], &quot;size&quot;: self.setup.alongside_size // alongside.GB}),))
+<a href="#l1276" class="line" id="l1276">   1276</a>             elif self.setup.automated:
+<a href="#l1277" class="line" id="l1277">   1277</a>                 model.append(top, (bold(_(&quot;Automated installation on %s&quot;) % self.setup.diskname),))
+<a href="#l1278" class="line" id="l1278">   1278</a>                 model.append(top, (_(&quot;LVM: &quot;) + bold(_(&quot;enabled&quot;) if self.setup.lvm else _(&quot;disabled&quot;)),))
+<a href="#l1279" class="line" id="l1279">   1279</a>                 model.append(top, (_(&quot;Disk Encryption: &quot;) + bold(_(&quot;enabled&quot;) if self.setup.luks else _(&quot;disabled&quot;)),))
+<a href="#l1280" class="line" id="l1280">   1280</a>             else:
+<a href="#l1281" class="line" id="l1281">   1281</a>                 for p in self.setup.partitions:
+<a href="#l1282" class="line" id="l1282">   1282</a>                     if p.format_as:
+<a href="#l1283" class="line" id="l1283">   1283</a>                         model.append(top, (bold(_(&quot;Format %(path)s as %(filesystem)s&quot;) % {&#39;path&#39;:p.path, &#39;filesystem&#39;:p.format_as}),))
+<a href="#l1284" class="line" id="l1284">   1284</a>                 for p in self.setup.partitions:
+<a href="#l1285" class="line" id="l1285">   1285</a>                     if p.mount_as:
+<a href="#l1286" class="line" id="l1286">   1286</a>                         model.append(top, (bold(_(&quot;Mount %(path)s as %(mount)s&quot;) % {&#39;path&#39;: p.path, &#39;mount&#39;:p.mount_as}),))
+<a href="#l1287" class="line" id="l1287">   1287</a> 
+<a href="#l1288" class="line" id="l1288">   1288</a>     @idle
+<a href="#l1289" class="line" id="l1289">   1289</a>     def show_error_dialog(self, message, detail):
+<a href="#l1290" class="line" id="l1290">   1290</a>         ErrorDialog(message, detail)
+<a href="#l1291" class="line" id="l1291">   1291</a>         if self.showing_last_dialog:
+<a href="#l1292" class="line" id="l1292">   1292</a>             self.showing_last_dialog = False
+<a href="#l1293" class="line" id="l1293">   1293</a> 
+<a href="#l1294" class="line" id="l1294">   1294</a>     @idle
+<a href="#l1295" class="line" id="l1295">   1295</a>     def show_reboot_dialog(self):
+<a href="#l1296" class="line" id="l1296">   1296</a>         reboot = QuestionDialog(_(&quot;Installation finished&quot;), _(&quot;The installation is now complete. Do you want to restart your computer to use the new system?&quot;))
+<a href="#l1297" class="line" id="l1297">   1297</a>         if self.showing_last_dialog:
+<a href="#l1298" class="line" id="l1298">   1298</a>             self.showing_last_dialog = False
+<a href="#l1299" class="line" id="l1299">   1299</a>         if reboot:
+<a href="#l1300" class="line" id="l1300">   1300</a>             os.system(&#39;reboot&#39;)
+<a href="#l1301" class="line" id="l1301">   1301</a> 
+<a href="#l1302" class="line" id="l1302">   1302</a>     @idle
+<a href="#l1303" class="line" id="l1303">   1303</a>     def pause_installation(self):
+<a href="#l1304" class="line" id="l1304">   1304</a>         self.activate_page(self.PAGE_CUSTOMPAUSED)
+<a href="#l1305" class="line" id="l1305">   1305</a>         self.builder.get_object(&quot;button_next&quot;).set_sensitive(True)
+<a href="#l1306" class="line" id="l1306">   1306</a>         self.builder.get_object(&quot;button_next&quot;).set_label(_(&quot;Next&quot;))
+<a href="#l1307" class="line" id="l1307">   1307</a>         self.builder.get_object(&quot;button_back&quot;).hide()
+<a href="#l1308" class="line" id="l1308">   1308</a>         self.builder.get_object(&quot;button_quit&quot;).hide()
+<a href="#l1309" class="line" id="l1309">   1309</a>         self.builder.get_object(&quot;title_eventbox&quot;).show()
+<a href="#l1310" class="line" id="l1310">   1310</a>         self.builder.get_object(&quot;button_eventbox&quot;).show()
+<a href="#l1311" class="line" id="l1311">   1311</a>         MessageDialog(_(&quot;Installation paused&quot;), _(&quot;The installation is now paused. Please read the instructions on the page carefully before clicking Next to finish the installation.&quot;))
+<a href="#l1312" class="line" id="l1312">   1312</a> 
+<a href="#l1313" class="line" id="l1313">   1313</a>     @asynchronous
+<a href="#l1314" class="line" id="l1314">   1314</a>     def do_oem_config(self):
+<a href="#l1315" class="line" id="l1315">   1315</a>         print(&quot; ## OEM CONFIG &quot;)
+<a href="#l1316" class="line" id="l1316">   1316</a>         print(&#39; Actually perform the OEM config .. &#39;)
+<a href="#l1317" class="line" id="l1317">   1317</a> 
+<a href="#l1318" class="line" id="l1318">   1318</a>         if __debug__:
+<a href="#l1319" class="line" id="l1319">   1319</a>             print(&quot; ## DEBUG MODE - OEM CONFIG NOT LAUNCHED&quot;)
+<a href="#l1320" class="line" id="l1320">   1320</a>             time.sleep(200)
+<a href="#l1321" class="line" id="l1321">   1321</a>             Gtk.main_quit()
+<a href="#l1322" class="line" id="l1322">   1322</a>             sys.exit(0)
+<a href="#l1323" class="line" id="l1323">   1323</a> 
+<a href="#l1324" class="line" id="l1324">   1324</a>         self.installer.set_progress_hook(self.update_progress)
+<a href="#l1325" class="line" id="l1325">   1325</a>         self.installer.set_error_hook(self.set_critical_error)
+<a href="#l1326" class="line" id="l1326">   1326</a>         self.critical_error_happened = False
+<a href="#l1327" class="line" id="l1327">   1327</a> 
+<a href="#l1328" class="line" id="l1328">   1328</a>         try:
+<a href="#l1329" class="line" id="l1329">   1329</a>             self.installer.perform_oem_config()
+<a href="#l1330" class="line" id="l1330">   1330</a>         except Exception as detail:
+<a href="#l1331" class="line" id="l1331">   1331</a>             self.set_critical_error(str(detail))
+<a href="#l1332" class="line" id="l1332">   1332</a> 
+<a href="#l1333" class="line" id="l1333">   1333</a>         if self.critical_error_happened:
+<a href="#l1334" class="line" id="l1334">   1334</a>             self.showing_last_dialog = True
+<a href="#l1335" class="line" id="l1335">   1335</a>             self.show_error_dialog(_(&quot;OEM config error&quot;), self.critical_error_message)
+<a href="#l1336" class="line" id="l1336">   1336</a>             while(self.showing_last_dialog):
+<a href="#l1337" class="line" id="l1337">   1337</a>                 time.sleep(0.1)
+<a href="#l1338" class="line" id="l1338">   1338</a> 
+<a href="#l1339" class="line" id="l1339">   1339</a>         print(&quot; ## OEM CONFIG COMPLETE &quot;)
+<a href="#l1340" class="line" id="l1340">   1340</a> 
+<a href="#l1341" class="line" id="l1341">   1341</a>         os.system(&quot;reboot&quot;)
+<a href="#l1342" class="line" id="l1342">   1342</a>         Gtk.main_quit()
+<a href="#l1343" class="line" id="l1343">   1343</a>         sys.exit(0)
+<a href="#l1344" class="line" id="l1344">   1344</a> 
+<a href="#l1345" class="line" id="l1345">   1345</a>     @asynchronous
+<a href="#l1346" class="line" id="l1346">   1346</a>     def do_install(self):
+<a href="#l1347" class="line" id="l1347">   1347</a>         print(&quot; ## INSTALLATION &quot;)
+<a href="#l1348" class="line" id="l1348">   1348</a>         print(&#39; Actually perform the installation .. &#39;)
+<a href="#l1349" class="line" id="l1349">   1349</a> 
+<a href="#l1350" class="line" id="l1350">   1350</a>         if __debug__:
+<a href="#l1351" class="line" id="l1351">   1351</a>             print(&quot; ## DEBUG MODE - INSTALLATION PROCESS NOT LAUNCHED&quot;)
+<a href="#l1352" class="line" id="l1352">   1352</a>             for partition in self.setup.partitions:
+<a href="#l1353" class="line" id="l1353">   1353</a>                 if(partition.format_as is not None and partition.format_as != &quot;&quot;):
+<a href="#l1354" class="line" id="l1354">   1354</a>                     partition.type = partition.format_as
+<a href="#l1355" class="line" id="l1355">   1355</a>             self.installer.write_fstab(&quot;dummy_fstab&quot;)
+<a href="#l1356" class="line" id="l1356">   1356</a>             self.installer.write_mtab(&quot;dummy_fstab&quot;, &quot;dummy_mtab&quot;)
+<a href="#l1357" class="line" id="l1357">   1357</a>             self.installer.write_crypttab(&quot;dummy_crypttab&quot;)
+<a href="#l1358" class="line" id="l1358">   1358</a>             time.sleep(200)
+<a href="#l1359" class="line" id="l1359">   1359</a>             Gtk.main_quit()
+<a href="#l1360" class="line" id="l1360">   1360</a>             sys.exit(0)
+<a href="#l1361" class="line" id="l1361">   1361</a> 
+<a href="#l1362" class="line" id="l1362">   1362</a>         self.installer.set_progress_hook(self.update_progress)
+<a href="#l1363" class="line" id="l1363">   1363</a>         self.installer.set_error_hook(self.set_critical_error)
+<a href="#l1364" class="line" id="l1364">   1364</a>         self.critical_error_happened = False
+<a href="#l1365" class="line" id="l1365">   1365</a> 
+<a href="#l1366" class="line" id="l1366">   1366</a>         try:
+<a href="#l1367" class="line" id="l1367">   1367</a>             self.installer.start_installation()
+<a href="#l1368" class="line" id="l1368">   1368</a>         except Exception as detail1:
+<a href="#l1369" class="line" id="l1369">   1369</a>             self.set_critical_error(str(detail1))
+<a href="#l1370" class="line" id="l1370">   1370</a> 
+<a href="#l1371" class="line" id="l1371">   1371</a>         if not self.critical_error_happened:
+<a href="#l1372" class="line" id="l1372">   1372</a>             if(self.setup.skip_mount):
+<a href="#l1373" class="line" id="l1373">   1373</a>                 self.paused = True
+<a href="#l1374" class="line" id="l1374">   1374</a>                 self.pause_installation()
+<a href="#l1375" class="line" id="l1375">   1375</a>                 while(self.paused):
+<a href="#l1376" class="line" id="l1376">   1376</a>                     time.sleep(0.1)
+<a href="#l1377" class="line" id="l1377">   1377</a> 
+<a href="#l1378" class="line" id="l1378">   1378</a>             try:
+<a href="#l1379" class="line" id="l1379">   1379</a>                 self.installer.finish_installation()
+<a href="#l1380" class="line" id="l1380">   1380</a>             except Exception as detail1:
+<a href="#l1381" class="line" id="l1381">   1381</a>                 self.set_critical_error(str(detail1))
+<a href="#l1382" class="line" id="l1382">   1382</a> 
+<a href="#l1383" class="line" id="l1383">   1383</a>         # Wait for the end of the installation (or a critical error)
+<a href="#l1384" class="line" id="l1384">   1384</a>         while(not self.done):
+<a href="#l1385" class="line" id="l1385">   1385</a>             time.sleep(0.1)
+<a href="#l1386" class="line" id="l1386">   1386</a> 
+<a href="#l1387" class="line" id="l1387">   1387</a>         # Either show a critical error, or a reboot dialog
+<a href="#l1388" class="line" id="l1388">   1388</a>         # In both cases, wait for the user to acknowledge the dialog before quitting the installer
+<a href="#l1389" class="line" id="l1389">   1389</a>         self.showing_last_dialog = True
+<a href="#l1390" class="line" id="l1390">   1390</a>         if self.critical_error_happened:
+<a href="#l1391" class="line" id="l1391">   1391</a>             self.show_error_dialog(_(&quot;Installation error&quot;), self.critical_error_message)
+<a href="#l1392" class="line" id="l1392">   1392</a>         else:
+<a href="#l1393" class="line" id="l1393">   1393</a>             self.show_reboot_dialog()
+<a href="#l1394" class="line" id="l1394">   1394</a>         while(self.showing_last_dialog):
+<a href="#l1395" class="line" id="l1395">   1395</a>             time.sleep(0.1)
+<a href="#l1396" class="line" id="l1396">   1396</a> 
+<a href="#l1397" class="line" id="l1397">   1397</a>         Gtk.main_quit()
+<a href="#l1398" class="line" id="l1398">   1398</a>         sys.exit(0)
+<a href="#l1399" class="line" id="l1399">   1399</a> 
+<a href="#l1400" class="line" id="l1400">   1400</a>     def set_critical_error(self, message=&quot;&quot;):
+<a href="#l1401" class="line" id="l1401">   1401</a>         print(&quot; ## CRITICAL ERROR: %s&quot; % message)
+<a href="#l1402" class="line" id="l1402">   1402</a>         self.critical_error_happened = True
+<a href="#l1403" class="line" id="l1403">   1403</a>         self.critical_error_message = message
+<a href="#l1404" class="line" id="l1404">   1404</a>         self.done = True
+<a href="#l1405" class="line" id="l1405">   1405</a> 
+<a href="#l1406" class="line" id="l1406">   1406</a>     @idle
+<a href="#l1407" class="line" id="l1407">   1407</a>     def update_progress(self, percentage, pulse, done, message):
+<a href="#l1408" class="line" id="l1408">   1408</a>         if(pulse):
+<a href="#l1409" class="line" id="l1409">   1409</a>             self.builder.get_object(&quot;label_install_progress&quot;).set_label(message)
+<a href="#l1410" class="line" id="l1410">   1410</a>             self.do_progress_pulse(message)
+<a href="#l1411" class="line" id="l1411">   1411</a>             return
+<a href="#l1412" class="line" id="l1412">   1412</a>         if(done):
+<a href="#l1413" class="line" id="l1413">   1413</a>             self.should_pulse = False
+<a href="#l1414" class="line" id="l1414">   1414</a>             self.done = done
+<a href="#l1415" class="line" id="l1415">   1415</a>             self.builder.get_object(&quot;progressbar&quot;).set_fraction(1)
+<a href="#l1416" class="line" id="l1416">   1416</a>             self.builder.get_object(&quot;label_install_progress&quot;).set_label(message)
+<a href="#l1417" class="line" id="l1417">   1417</a>             return
+<a href="#l1418" class="line" id="l1418">   1418</a>         self.should_pulse = False
+<a href="#l1419" class="line" id="l1419">   1419</a>         fraction = float(percentage) / float(100)
+<a href="#l1420" class="line" id="l1420">   1420</a>         self.builder.get_object(&quot;progressbar&quot;).set_fraction(fraction)
+<a href="#l1421" class="line" id="l1421">   1421</a>         self.builder.get_object(&quot;label_install_progress&quot;).set_label(message)
+<a href="#l1422" class="line" id="l1422">   1422</a> 
+<a href="#l1423" class="line" id="l1423">   1423</a>     @idle
+<a href="#l1424" class="line" id="l1424">   1424</a>     def do_progress_pulse(self, message):
+<a href="#l1425" class="line" id="l1425">   1425</a>         def pbar_pulse():
+<a href="#l1426" class="line" id="l1426">   1426</a>             if(not self.should_pulse):
+<a href="#l1427" class="line" id="l1427">   1427</a>                 return False
+<a href="#l1428" class="line" id="l1428">   1428</a>             self.builder.get_object(&quot;progressbar&quot;).pulse()
+<a href="#l1429" class="line" id="l1429">   1429</a>             return self.should_pulse
+<a href="#l1430" class="line" id="l1430">   1430</a>         if(not self.should_pulse):
+<a href="#l1431" class="line" id="l1431">   1431</a>             self.should_pulse = True
+<a href="#l1432" class="line" id="l1432">   1432</a>             GLib.timeout_add(100, pbar_pulse)
+<a href="#l1433" class="line" id="l1433">   1433</a>         else:
+<a href="#l1434" class="line" id="l1434">   1434</a>             # asssume we&#39;re &quot;pulsing&quot; already
+<a href="#l1435" class="line" id="l1435">   1435</a>             self.should_pulse = True
+<a href="#l1436" class="line" id="l1436">   1436</a>             pbar_pulse()
+<a href="#l1437" class="line" id="l1437">   1437</a> 
+<a href="#l1438" class="line" id="l1438">   1438</a> # main entry
+<a href="#l1439" class="line" id="l1439">   1439</a> if __name__ == &quot;__main__&quot;:
+<a href="#l1440" class="line" id="l1440">   1440</a>     expert_mode = &quot;--expert-mode&quot; in sys.argv
+<a href="#l1441" class="line" id="l1441">   1441</a>     oem_mode = &quot;--oem-mode&quot; in sys.argv
+<a href="#l1442" class="line" id="l1442">   1442</a>     oem_config = &quot;--oem-config&quot; in sys.argv
+<a href="#l1443" class="line" id="l1443">   1443</a>     if &quot;oem-mode&quot; in subprocess.getoutput(&quot;cat /proc/cmdline&quot;):
+<a href="#l1444" class="line" id="l1444">   1444</a>         oem_mode = True
+<a href="#l1445" class="line" id="l1445">   1445</a>     win = InstallerWindow(expert_mode, oem_mode, oem_config)
+<a href="#l1446" class="line" id="l1446">   1446</a>     Gtk.main()
+</pre>
+</div>
+</body>
+</html>

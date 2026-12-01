@@ -1,0 +1,1111 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>interber.c - chamesle - Chamesle Linux: a Void-based desktop for people switching from Windows. Latest: 0.7 &quot;Be Kool&quot;
+</title>
+<link rel="icon" type="image/png" href="../../../../../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="chamesle.git Atom Feed" href="../../../../../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="chamesle.git Atom Feed (tags)" href="../../../../../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../../../../../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../../../../../"><img src="../../../../../logo.png" alt="" width="32" height="32" /></a></td><td><h1>chamesle</h1><span class="desc">Chamesle Linux: a Void-based desktop for people switching from Windows. Latest: 0.7 &quot;Be Kool&quot;
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/chamesle">https://github.com/tortr-rs/chamesle</a></td></tr><tr><td></td><td>
+<a href="../../../../../log.html">Log</a> | <a href="../../../../../files.html">Files</a> | <a href="../../../../../refs.html">Refs</a> | <a href="../../../../../file/README.md.html">README</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> interber.c (34084B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> /* interber - a web browser that looks like a tty: tabs, one line to type in, nothing else */
+<a href="#l2" class="line" id="l2">      2</a> #include &lt;ctype.h&gt;
+<a href="#l3" class="line" id="l3">      3</a> #include &lt;stdio.h&gt;
+<a href="#l4" class="line" id="l4">      4</a> #include &lt;stdlib.h&gt;
+<a href="#l5" class="line" id="l5">      5</a> #include &lt;string.h&gt;
+<a href="#l6" class="line" id="l6">      6</a> #include &lt;strings.h&gt;
+<a href="#l7" class="line" id="l7">      7</a> #include &lt;unistd.h&gt;
+<a href="#l8" class="line" id="l8">      8</a> #include &lt;sys/stat.h&gt;
+<a href="#l9" class="line" id="l9">      9</a> #include &lt;gtk/gtk.h&gt;
+<a href="#l10" class="line" id="l10">     10</a> #include &lt;gdk/gdkkeysyms.h&gt;
+<a href="#l11" class="line" id="l11">     11</a> #include &lt;webkit2/webkit2.h&gt;
+<a href="#l12" class="line" id="l12">     12</a> 
+<a href="#l13" class="line" id="l13">     13</a> #define LENGTH(X)       (sizeof(X) / sizeof(X)[0])
+<a href="#l14" class="line" id="l14">     14</a> #define NCLOSED         16
+<a href="#l15" class="line" id="l15">     15</a> 
+<a href="#l16" class="line" id="l16">     16</a> typedef struct {
+<a href="#l17" class="line" id="l17">     17</a> 	WebKitWebView *view;
+<a href="#l18" class="line" id="l18">     18</a> 	GtkWidget *label;
+<a href="#l19" class="line" id="l19">     19</a> 	int loading;
+<a href="#l20" class="line" id="l20">     20</a> } Tab;
+<a href="#l21" class="line" id="l21">     21</a> 
+<a href="#l22" class="line" id="l22">     22</a> /* settings, from ~/.config/interber/config */
+<a href="#l23" class="line" id="l23">     23</a> static char home[1024] = &quot;interber:home&quot;, search[1024] = &quot;https://duckduckgo.com/?q=%s&quot;;
+<a href="#l24" class="line" id="l24">     24</a> static char downloads[1024], fg[32] = &quot;grey&quot;, bg[32] = &quot;black&quot;;
+<a href="#l25" class="line" id="l25">     25</a> static int javascript = 1, remember = 1, zoom = 100;
+<a href="#l26" class="line" id="l26">     26</a> 
+<a href="#l27" class="line" id="l27">     27</a> static const char defaultconfig[] =
+<a href="#l28" class="line" id="l28">     28</a> &quot;# interber settings\n&quot;
+<a href="#l29" class="line" id="l29">     29</a> &quot;# change what&#39;s after the = and save. it works on the next page you open\n&quot;
+<a href="#l30" class="line" id="l30">     30</a> &quot;\n&quot;
+<a href="#l31" class="line" id="l31">     31</a> &quot;# the first page, and new tabs. interber:home is your bookmarks\n&quot;
+<a href="#l32" class="line" id="l32">     32</a> &quot;home page = interber:home\n&quot;
+<a href="#l33" class="line" id="l33">     33</a> &quot;# where words you type go. %s is what you typed\n&quot;
+<a href="#l34" class="line" id="l34">     34</a> &quot;search = https://duckduckgo.com/?q=%s\n&quot;
+<a href="#l35" class="line" id="l35">     35</a> &quot;\n&quot;
+<a href="#l36" class="line" id="l36">     36</a> &quot;# tabs you had open come back when you start it again\n&quot;
+<a href="#l37" class="line" id="l37">     37</a> &quot;remember tabs = on\n&quot;
+<a href="#l38" class="line" id="l38">     38</a> &quot;javascript = on\n&quot;
+<a href="#l39" class="line" id="l39">     39</a> &quot;# how big pages are, in percent\n&quot;
+<a href="#l40" class="line" id="l40">     40</a> &quot;zoom = 100%\n&quot;
+<a href="#l41" class="line" id="l41">     41</a> &quot;# where downloads go. nothing means ~/Downloads\n&quot;
+<a href="#l42" class="line" id="l42">     42</a> &quot;downloads =\n&quot;
+<a href="#l43" class="line" id="l43">     43</a> &quot;\n&quot;
+<a href="#l44" class="line" id="l44">     44</a> &quot;# colours: black blue green cyan red magenta brown grey\n&quot;
+<a href="#l45" class="line" id="l45">     45</a> &quot;#          dark grey, light blue, light green, light cyan, light red, pink, yellow, white\n&quot;
+<a href="#l46" class="line" id="l46">     46</a> &quot;#          or #rrggbb\n&quot;
+<a href="#l47" class="line" id="l47">     47</a> &quot;text colour = grey\n&quot;
+<a href="#l48" class="line" id="l48">     48</a> &quot;background colour = black\n&quot;
+<a href="#l49" class="line" id="l49">     49</a> &quot;\n&quot;
+<a href="#l50" class="line" id="l50">     50</a> &quot;# keys: ctrl+t new tab, ctrl+w close it, ctrl+shift+t bring it back, ctrl+tab next tab, ctrl+1 to 9 a tab,\n&quot;
+<a href="#l51" class="line" id="l51">     51</a> &quot;# ctrl+l the address line, ctrl+r reload, alt+left back, alt+right forward, ctrl+f find, ctrl+d bookmark,\n&quot;
+<a href="#l52" class="line" id="l52">     52</a> &quot;# ctrl+plus and ctrl+minus zoom, ctrl+0 back to normal, f11 full screen, ctrl+h home, ctrl+q quit.\n&quot;
+<a href="#l53" class="line" id="l53">     53</a> &quot;# middle click or ctrl+click a link for a new tab\n&quot;;
+<a href="#l54" class="line" id="l54">     54</a> 
+<a href="#l55" class="line" id="l55">     55</a> static GtkWidget *win, *book, *tabline, *entry, *status, *bars[2];
+<a href="#l56" class="line" id="l56">     56</a> static GtkListStore *known;	/* history and bookmarks, for the address line */
+<a href="#l57" class="line" id="l57">     57</a> static GHashTable *seen;
+<a href="#l58" class="line" id="l58">     58</a> static WebKitWebContext *ctx;
+<a href="#l59" class="line" id="l59">     59</a> static WebKitSettings *settings;
+<a href="#l60" class="line" id="l60">     60</a> static GtkCssProvider *css;
+<a href="#l61" class="line" id="l61">     61</a> static char cfgdir[1024], datadir[1024], cachedir[1024], cfgpath[1100];
+<a href="#l62" class="line" id="l62">     62</a> static char *closed[NCLOSED];
+<a href="#l63" class="line" id="l63">     63</a> static int nclosed, findmode;
+<a href="#l64" class="line" id="l64">     64</a> static char hover[1024], dlstatus[256];
+<a href="#l65" class="line" id="l65">     65</a> static time_t cfgmtime;
+<a href="#l66" class="line" id="l66">     66</a> 
+<a href="#l67" class="line" id="l67">     67</a> static Tab *newtab(const char *uri, WebKitWebView *related, int show);
+<a href="#l68" class="line" id="l68">     68</a> 
+<a href="#l69" class="line" id="l69">     69</a> /* ---- small things ---- */
+<a href="#l70" class="line" id="l70">     70</a> 
+<a href="#l71" class="line" id="l71">     71</a> static char *
+<a href="#l72" class="line" id="l72">     72</a> trim(char *s)
+<a href="#l73" class="line" id="l73">     73</a> {
+<a href="#l74" class="line" id="l74">     74</a> 	char *e;
+<a href="#l75" class="line" id="l75">     75</a> 
+<a href="#l76" class="line" id="l76">     76</a> 	while (isspace((unsigned char)*s))
+<a href="#l77" class="line" id="l77">     77</a> 		s++;
+<a href="#l78" class="line" id="l78">     78</a> 	for (e = s + strlen(s); e &gt; s &amp;&amp; isspace((unsigned char)e[-1]); e--);
+<a href="#l79" class="line" id="l79">     79</a> 	*e = &#39;\0&#39;;
+<a href="#l80" class="line" id="l80">     80</a> 	return s;
+<a href="#l81" class="line" id="l81">     81</a> }
+<a href="#l82" class="line" id="l82">     82</a> 
+<a href="#l83" class="line" id="l83">     83</a> /* &quot;Dark  Grey&quot; -&gt; &quot;darkgrey&quot; */
+<a href="#l84" class="line" id="l84">     84</a> static void
+<a href="#l85" class="line" id="l85">     85</a> squash(char *dst, const char *src, size_t n)
+<a href="#l86" class="line" id="l86">     86</a> {
+<a href="#l87" class="line" id="l87">     87</a> 	size_t i = 0;
+<a href="#l88" class="line" id="l88">     88</a> 
+<a href="#l89" class="line" id="l89">     89</a> 	for (; *src &amp;&amp; i &lt; n - 1; src++)
+<a href="#l90" class="line" id="l90">     90</a> 		if (!isspace((unsigned char)*src))
+<a href="#l91" class="line" id="l91">     91</a> 			dst[i++] = tolower((unsigned char)*src);
+<a href="#l92" class="line" id="l92">     92</a> 	dst[i] = &#39;\0&#39;;
+<a href="#l93" class="line" id="l93">     93</a> }
+<a href="#l94" class="line" id="l94">     94</a> 
+<a href="#l95" class="line" id="l95">     95</a> static int
+<a href="#l96" class="line" id="l96">     96</a> yes(const char *v)
+<a href="#l97" class="line" id="l97">     97</a> {
+<a href="#l98" class="line" id="l98">     98</a> 	char s[16];
+<a href="#l99" class="line" id="l99">     99</a> 
+<a href="#l100" class="line" id="l100">    100</a> 	squash(s, v, sizeof s);
+<a href="#l101" class="line" id="l101">    101</a> 	return !strcmp(s, &quot;on&quot;) || !strcmp(s, &quot;yes&quot;) || !strcmp(s, &quot;true&quot;) || !strcmp(s, &quot;1&quot;);
+<a href="#l102" class="line" id="l102">    102</a> }
+<a href="#l103" class="line" id="l103">    103</a> 
+<a href="#l104" class="line" id="l104">    104</a> static const char *
+<a href="#l105" class="line" id="l105">    105</a> colourhex(const char *name)
+<a href="#l106" class="line" id="l106">    106</a> {
+<a href="#l107" class="line" id="l107">    107</a> 	static const char *vga[][2] = {
+<a href="#l108" class="line" id="l108">    108</a> 		{ &quot;black&quot;, &quot;#000000&quot; }, { &quot;blue&quot;, &quot;#0000aa&quot; }, { &quot;green&quot;, &quot;#00aa00&quot; }, { &quot;cyan&quot;, &quot;#00aaaa&quot; },
+<a href="#l109" class="line" id="l109">    109</a> 		{ &quot;red&quot;, &quot;#aa0000&quot; }, { &quot;magenta&quot;, &quot;#aa00aa&quot; }, { &quot;brown&quot;, &quot;#aa5500&quot; }, { &quot;grey&quot;, &quot;#aaaaaa&quot; },
+<a href="#l110" class="line" id="l110">    110</a> 		{ &quot;gray&quot;, &quot;#aaaaaa&quot; }, { &quot;darkgrey&quot;, &quot;#555555&quot; }, { &quot;darkgray&quot;, &quot;#555555&quot; },
+<a href="#l111" class="line" id="l111">    111</a> 		{ &quot;lightblue&quot;, &quot;#5555ff&quot; }, { &quot;lightgreen&quot;, &quot;#55ff55&quot; }, { &quot;lightcyan&quot;, &quot;#55ffff&quot; },
+<a href="#l112" class="line" id="l112">    112</a> 		{ &quot;lightred&quot;, &quot;#ff5555&quot; }, { &quot;pink&quot;, &quot;#ff55ff&quot; }, { &quot;yellow&quot;, &quot;#ffff55&quot; }, { &quot;white&quot;, &quot;#ffffff&quot; },
+<a href="#l113" class="line" id="l113">    113</a> 	};
+<a href="#l114" class="line" id="l114">    114</a> 	char s[32];
+<a href="#l115" class="line" id="l115">    115</a> 	unsigned int i;
+<a href="#l116" class="line" id="l116">    116</a> 
+<a href="#l117" class="line" id="l117">    117</a> 	squash(s, name, sizeof s);
+<a href="#l118" class="line" id="l118">    118</a> 	for (i = 0; i &lt; LENGTH(vga); i++)
+<a href="#l119" class="line" id="l119">    119</a> 		if (!strcmp(s, vga[i][0]))
+<a href="#l120" class="line" id="l120">    120</a> 			return vga[i][1];
+<a href="#l121" class="line" id="l121">    121</a> 	return name[0] == &#39;#&#39; ? name : &quot;#aaaaaa&quot;;
+<a href="#l122" class="line" id="l122">    122</a> }
+<a href="#l123" class="line" id="l123">    123</a> 
+<a href="#l124" class="line" id="l124">    124</a> /* the first n characters of s */
+<a href="#l125" class="line" id="l125">    125</a> static void
+<a href="#l126" class="line" id="l126">    126</a> ucut(char *dst, const char *s, int n, size_t size)
+<a href="#l127" class="line" id="l127">    127</a> {
+<a href="#l128" class="line" id="l128">    128</a> 	size_t i = 0;
+<a href="#l129" class="line" id="l129">    129</a> 
+<a href="#l130" class="line" id="l130">    130</a> 	for (; *s &amp;&amp; i &lt; size - 1; s++) {
+<a href="#l131" class="line" id="l131">    131</a> 		if ((*s &amp; 0xc0) != 0x80 &amp;&amp; n-- &lt;= 0)
+<a href="#l132" class="line" id="l132">    132</a> 			break;
+<a href="#l133" class="line" id="l133">    133</a> 		dst[i++] = *s;
+<a href="#l134" class="line" id="l134">    134</a> 	}
+<a href="#l135" class="line" id="l135">    135</a> 	dst[i] = &#39;\0&#39;;
+<a href="#l136" class="line" id="l136">    136</a> }
+<a href="#l137" class="line" id="l137">    137</a> 
+<a href="#l138" class="line" id="l138">    138</a> static void
+<a href="#l139" class="line" id="l139">    139</a> run(const char *cmd)
+<a href="#l140" class="line" id="l140">    140</a> {
+<a href="#l141" class="line" id="l141">    141</a> 	GError *err = NULL;
+<a href="#l142" class="line" id="l142">    142</a> 
+<a href="#l143" class="line" id="l143">    143</a> 	if (!g_spawn_command_line_async(cmd, &amp;err))
+<a href="#l144" class="line" id="l144">    144</a> 		g_clear_error(&amp;err);
+<a href="#l145" class="line" id="l145">    145</a> }
+<a href="#l146" class="line" id="l146">    146</a> 
+<a href="#l147" class="line" id="l147">    147</a> /* ---- settings ---- */
+<a href="#l148" class="line" id="l148">    148</a> 
+<a href="#l149" class="line" id="l149">    149</a> static void
+<a href="#l150" class="line" id="l150">    150</a> loadconfig(void)
+<a href="#l151" class="line" id="l151">    151</a> {
+<a href="#l152" class="line" id="l152">    152</a> 	char line[1024], key[64], *name, *value, *eq;
+<a href="#l153" class="line" id="l153">    153</a> 	struct stat st;
+<a href="#l154" class="line" id="l154">    154</a> 	FILE *f;
+<a href="#l155" class="line" id="l155">    155</a> 
+<a href="#l156" class="line" id="l156">    156</a> 	if (stat(cfgpath, &amp;st) &lt; 0 &amp;&amp; (f = fopen(cfgpath, &quot;w&quot;))) {
+<a href="#l157" class="line" id="l157">    157</a> 		fputs(defaultconfig, f);
+<a href="#l158" class="line" id="l158">    158</a> 		fclose(f);
+<a href="#l159" class="line" id="l159">    159</a> 	}
+<a href="#l160" class="line" id="l160">    160</a> 	if (stat(cfgpath, &amp;st) == 0)
+<a href="#l161" class="line" id="l161">    161</a> 		cfgmtime = st.st_mtime;
+<a href="#l162" class="line" id="l162">    162</a> 	downloads[0] = &#39;\0&#39;;
+<a href="#l163" class="line" id="l163">    163</a> 	if (!(f = fopen(cfgpath, &quot;r&quot;)))
+<a href="#l164" class="line" id="l164">    164</a> 		return;
+<a href="#l165" class="line" id="l165">    165</a> 	while (fgets(line, sizeof line, f)) {
+<a href="#l166" class="line" id="l166">    166</a> 		/* a # in a url isn&#39;t a comment: only at the start of a line */
+<a href="#l167" class="line" id="l167">    167</a> 		if (*trim(line) == &#39;#&#39; || !(eq = strchr(line, &#39;=&#39;)))
+<a href="#l168" class="line" id="l168">    168</a> 			continue;
+<a href="#l169" class="line" id="l169">    169</a> 		*eq = &#39;\0&#39;;
+<a href="#l170" class="line" id="l170">    170</a> 		name = trim(line);
+<a href="#l171" class="line" id="l171">    171</a> 		value = trim(eq + 1);
+<a href="#l172" class="line" id="l172">    172</a> 		squash(key, name, sizeof key);
+<a href="#l173" class="line" id="l173">    173</a> 		if (!strcmp(key, &quot;homepage&quot;))
+<a href="#l174" class="line" id="l174">    174</a> 			snprintf(home, sizeof home, &quot;%s&quot;, value);
+<a href="#l175" class="line" id="l175">    175</a> 		else if (!strcmp(key, &quot;search&quot;))
+<a href="#l176" class="line" id="l176">    176</a> 			snprintf(search, sizeof search, &quot;%s&quot;, value);
+<a href="#l177" class="line" id="l177">    177</a> 		else if (!strcmp(key, &quot;remembertabs&quot;))
+<a href="#l178" class="line" id="l178">    178</a> 			remember = yes(value);
+<a href="#l179" class="line" id="l179">    179</a> 		else if (!strcmp(key, &quot;javascript&quot;))
+<a href="#l180" class="line" id="l180">    180</a> 			javascript = yes(value);
+<a href="#l181" class="line" id="l181">    181</a> 		else if (!strcmp(key, &quot;zoom&quot;))
+<a href="#l182" class="line" id="l182">    182</a> 			zoom = atoi(value) &gt; 0 ? atoi(value) : 100;
+<a href="#l183" class="line" id="l183">    183</a> 		else if (!strcmp(key, &quot;downloads&quot;))
+<a href="#l184" class="line" id="l184">    184</a> 			snprintf(downloads, sizeof downloads, &quot;%s&quot;, value);
+<a href="#l185" class="line" id="l185">    185</a> 		else if (!strcmp(key, &quot;textcolour&quot;) || !strcmp(key, &quot;textcolor&quot;))
+<a href="#l186" class="line" id="l186">    186</a> 			snprintf(fg, sizeof fg, &quot;%s&quot;, value);
+<a href="#l187" class="line" id="l187">    187</a> 		else if (!strcmp(key, &quot;backgroundcolour&quot;) || !strcmp(key, &quot;backgroundcolor&quot;))
+<a href="#l188" class="line" id="l188">    188</a> 			snprintf(bg, sizeof bg, &quot;%s&quot;, value);
+<a href="#l189" class="line" id="l189">    189</a> 		else
+<a href="#l190" class="line" id="l190">    190</a> 			fprintf(stderr, &quot;interber: %s: don&#39;t know &#39;%s&#39;\n&quot;, cfgpath, name);
+<a href="#l191" class="line" id="l191">    191</a> 	}
+<a href="#l192" class="line" id="l192">    192</a> 	fclose(f);
+<a href="#l193" class="line" id="l193">    193</a> 	if (!downloads[0])
+<a href="#l194" class="line" id="l194">    194</a> 		snprintf(downloads, sizeof downloads, &quot;%s/Downloads&quot;, g_get_home_dir());
+<a href="#l195" class="line" id="l195">    195</a> 	else if (downloads[0] == &#39;~&#39;) {
+<a href="#l196" class="line" id="l196">    196</a> 		snprintf(line, sizeof line, &quot;%s%s&quot;, g_get_home_dir(), downloads + 1);
+<a href="#l197" class="line" id="l197">    197</a> 		snprintf(downloads, sizeof downloads, &quot;%s&quot;, line);
+<a href="#l198" class="line" id="l198">    198</a> 	}
+<a href="#l199" class="line" id="l199">    199</a> }
+<a href="#l200" class="line" id="l200">    200</a> 
+<a href="#l201" class="line" id="l201">    201</a> /* the console&#39;s font and colours, everywhere but the page */
+<a href="#l202" class="line" id="l202">    202</a> static void
+<a href="#l203" class="line" id="l203">    203</a> loadcss(void)
+<a href="#l204" class="line" id="l204">    204</a> {
+<a href="#l205" class="line" id="l205">    205</a> 	char buf[2048];
+<a href="#l206" class="line" id="l206">    206</a> 	const char *f = colourhex(fg), *b = colourhex(bg);
+<a href="#l207" class="line" id="l207">    207</a> 
+<a href="#l208" class="line" id="l208">    208</a> 	snprintf(buf, sizeof buf,
+<a href="#l209" class="line" id="l209">    209</a> 		&quot;* { font-family: VGA, monospace; font-size: 16px; }\n&quot;
+<a href="#l210" class="line" id="l210">    210</a> 		&quot;window, box, entry, label, button, notebook, popover { background: %s; color: %s;&quot;
+<a href="#l211" class="line" id="l211">    211</a> 		&quot; border: none; border-radius: 0; box-shadow: none; outline: none; margin: 0;&quot;
+<a href="#l212" class="line" id="l212">    212</a> 		&quot; padding: 0; min-height: 0; background-image: none; text-shadow: none; }\n&quot;
+<a href="#l213" class="line" id="l213">    213</a> 		&quot;entry { caret-color: %s; padding: 0 8px; }\n&quot;
+<a href="#l214" class="line" id="l214">    214</a> 		&quot;entry selection, button.cur { background: %s; color: %s; }\n&quot;
+<a href="#l215" class="line" id="l215">    215</a> 		&quot;button { padding: 0 8px 0 0; }\n&quot;
+<a href="#l216" class="line" id="l216">    216</a> 		&quot;label.status { padding: 0 8px; }\n&quot;
+<a href="#l217" class="line" id="l217">    217</a> 		&quot;treeview, treeview.view { background: %s; color: %s; }\n&quot;
+<a href="#l218" class="line" id="l218">    218</a> 		&quot;treeview:selected { background: %s; color: %s; }\n&quot;,
+<a href="#l219" class="line" id="l219">    219</a> 		b, f, f, f, b, b, f, f, b);
+<a href="#l220" class="line" id="l220">    220</a> 	gtk_css_provider_load_from_data(css, buf, -1, NULL);
+<a href="#l221" class="line" id="l221">    221</a> }
+<a href="#l222" class="line" id="l222">    222</a> 
+<a href="#l223" class="line" id="l223">    223</a> static void
+<a href="#l224" class="line" id="l224">    224</a> applysettings(void)
+<a href="#l225" class="line" id="l225">    225</a> {
+<a href="#l226" class="line" id="l226">    226</a> 	int i;
+<a href="#l227" class="line" id="l227">    227</a> 
+<a href="#l228" class="line" id="l228">    228</a> 	webkit_settings_set_enable_javascript(settings, javascript);
+<a href="#l229" class="line" id="l229">    229</a> 	for (i = 0; i &lt; gtk_notebook_get_n_pages(GTK_NOTEBOOK(book)); i++)
+<a href="#l230" class="line" id="l230">    230</a> 		webkit_web_view_set_zoom_level(WEBKIT_WEB_VIEW(gtk_notebook_get_nth_page(GTK_NOTEBOOK(book), i)), zoom / 100.0);
+<a href="#l231" class="line" id="l231">    231</a> }
+<a href="#l232" class="line" id="l232">    232</a> 
+<a href="#l233" class="line" id="l233">    233</a> /* ---- history and bookmarks: plain text, one &quot;url title&quot; a line ---- */
+<a href="#l234" class="line" id="l234">    234</a> 
+<a href="#l235" class="line" id="l235">    235</a> static void
+<a href="#l236" class="line" id="l236">    236</a> remember1(const char *uri, const char *title)
+<a href="#l237" class="line" id="l237">    237</a> {
+<a href="#l238" class="line" id="l238">    238</a> 	GtkTreeIter it;
+<a href="#l239" class="line" id="l239">    239</a> 
+<a href="#l240" class="line" id="l240">    240</a> 	if (!uri || !*uri || g_hash_table_contains(seen, uri) || !strncmp(uri, &quot;interber:&quot;, 9))
+<a href="#l241" class="line" id="l241">    241</a> 		return;
+<a href="#l242" class="line" id="l242">    242</a> 	g_hash_table_add(seen, g_strdup(uri));
+<a href="#l243" class="line" id="l243">    243</a> 	gtk_list_store_append(known, &amp;it);
+<a href="#l244" class="line" id="l244">    244</a> 	gtk_list_store_set(known, &amp;it, 0, uri, 1, title ? title : &quot;&quot;, -1);
+<a href="#l245" class="line" id="l245">    245</a> }
+<a href="#l246" class="line" id="l246">    246</a> 
+<a href="#l247" class="line" id="l247">    247</a> static void
+<a href="#l248" class="line" id="l248">    248</a> readlist(const char *path)
+<a href="#l249" class="line" id="l249">    249</a> {
+<a href="#l250" class="line" id="l250">    250</a> 	char line[4096], *sp;
+<a href="#l251" class="line" id="l251">    251</a> 	FILE *f;
+<a href="#l252" class="line" id="l252">    252</a> 
+<a href="#l253" class="line" id="l253">    253</a> 	if (!(f = fopen(path, &quot;r&quot;)))
+<a href="#l254" class="line" id="l254">    254</a> 		return;
+<a href="#l255" class="line" id="l255">    255</a> 	while (fgets(line, sizeof line, f)) {
+<a href="#l256" class="line" id="l256">    256</a> 		line[strcspn(line, &quot;\n&quot;)] = &#39;\0&#39;;
+<a href="#l257" class="line" id="l257">    257</a> 		if ((sp = strchr(line, &#39; &#39;)))
+<a href="#l258" class="line" id="l258">    258</a> 			*sp++ = &#39;\0&#39;;
+<a href="#l259" class="line" id="l259">    259</a> 		remember1(line, sp);
+<a href="#l260" class="line" id="l260">    260</a> 	}
+<a href="#l261" class="line" id="l261">    261</a> 	fclose(f);
+<a href="#l262" class="line" id="l262">    262</a> }
+<a href="#l263" class="line" id="l263">    263</a> 
+<a href="#l264" class="line" id="l264">    264</a> static void
+<a href="#l265" class="line" id="l265">    265</a> addline(const char *path, const char *uri, const char *title)
+<a href="#l266" class="line" id="l266">    266</a> {
+<a href="#l267" class="line" id="l267">    267</a> 	FILE *f;
+<a href="#l268" class="line" id="l268">    268</a> 
+<a href="#l269" class="line" id="l269">    269</a> 	if (!uri || !strncmp(uri, &quot;interber:&quot;, 9) || !(f = fopen(path, &quot;a&quot;)))
+<a href="#l270" class="line" id="l270">    270</a> 		return;
+<a href="#l271" class="line" id="l271">    271</a> 	fprintf(f, &quot;%s %s\n&quot;, uri, title ? title : &quot;&quot;);
+<a href="#l272" class="line" id="l272">    272</a> 	fclose(f);
+<a href="#l273" class="line" id="l273">    273</a> }
+<a href="#l274" class="line" id="l274">    274</a> 
+<a href="#l275" class="line" id="l275">    275</a> /* the address line finds anything typed in the address or the title */
+<a href="#l276" class="line" id="l276">    276</a> static gboolean
+<a href="#l277" class="line" id="l277">    277</a> matchknown(GtkEntryCompletion *c, const char *key, GtkTreeIter *it, gpointer data)
+<a href="#l278" class="line" id="l278">    278</a> {
+<a href="#l279" class="line" id="l279">    279</a> 	char *uri, *title, *k = g_utf8_casefold(gtk_entry_get_text(GTK_ENTRY(entry)), -1), *u, *t;
+<a href="#l280" class="line" id="l280">    280</a> 	gboolean ok;
+<a href="#l281" class="line" id="l281">    281</a> 
+<a href="#l282" class="line" id="l282">    282</a> 	gtk_tree_model_get(GTK_TREE_MODEL(known), it, 0, &amp;uri, 1, &amp;title, -1);
+<a href="#l283" class="line" id="l283">    283</a> 	u = g_utf8_casefold(uri ? uri : &quot;&quot;, -1);
+<a href="#l284" class="line" id="l284">    284</a> 	t = g_utf8_casefold(title ? title : &quot;&quot;, -1);
+<a href="#l285" class="line" id="l285">    285</a> 	ok = *k &amp;&amp; (strstr(u, k) || strstr(t, k));
+<a href="#l286" class="line" id="l286">    286</a> 	g_free(uri); g_free(title); g_free(u); g_free(t); g_free(k);
+<a href="#l287" class="line" id="l287">    287</a> 	return ok;
+<a href="#l288" class="line" id="l288">    288</a> }
+<a href="#l289" class="line" id="l289">    289</a> 
+<a href="#l290" class="line" id="l290">    290</a> /* ---- the start page: your bookmarks ---- */
+<a href="#l291" class="line" id="l291">    291</a> 
+<a href="#l292" class="line" id="l292">    292</a> static void
+<a href="#l293" class="line" id="l293">    293</a> homepage(WebKitURISchemeRequest *req, gpointer data)
+<a href="#l294" class="line" id="l294">    294</a> {
+<a href="#l295" class="line" id="l295">    295</a> 	GString *s = g_string_new(NULL);
+<a href="#l296" class="line" id="l296">    296</a> 	char path[1100], line[4096], *sp, *e1, *e2;
+<a href="#l297" class="line" id="l297">    297</a> 	GInputStream *in;
+<a href="#l298" class="line" id="l298">    298</a> 	FILE *f;
+<a href="#l299" class="line" id="l299">    299</a> 	int n = 0;
+<a href="#l300" class="line" id="l300">    300</a> 
+<a href="#l301" class="line" id="l301">    301</a> 	g_string_append_printf(s, &quot;&lt;!doctype html&gt;&lt;meta charset=utf-8&gt;&lt;title&gt;home&lt;/title&gt;&lt;style&gt;&quot;
+<a href="#l302" class="line" id="l302">    302</a> 		&quot;body{background:%s;color:%s;font:16px VGA,monospace;margin:16px}&quot;
+<a href="#l303" class="line" id="l303">    303</a> 		&quot;a{color:%s;text-decoration:none}a:hover{background:%s;color:%s}&quot;
+<a href="#l304" class="line" id="l304">    304</a> 		&quot;form input{font:16px VGA,monospace;background:%s;color:%s;border:0;width:60ch;outline:0}&quot;
+<a href="#l305" class="line" id="l305">    305</a> 		&quot;&lt;/style&gt;&lt;pre&gt;Chamesle Linux interber\n\n&lt;form action=interber:search&gt;search: &lt;input name=q autofocus&gt;&lt;/form&gt;\nbookmarks:\n&quot;,
+<a href="#l306" class="line" id="l306">    306</a> 		colourhex(bg), colourhex(fg), colourhex(fg), colourhex(fg), colourhex(bg), colourhex(bg), colourhex(fg));
+<a href="#l307" class="line" id="l307">    307</a> 	snprintf(path, sizeof path, &quot;%s/bookmarks&quot;, cfgdir);
+<a href="#l308" class="line" id="l308">    308</a> 	if ((f = fopen(path, &quot;r&quot;))) {
+<a href="#l309" class="line" id="l309">    309</a> 		while (fgets(line, sizeof line, f)) {
+<a href="#l310" class="line" id="l310">    310</a> 			line[strcspn(line, &quot;\n&quot;)] = &#39;\0&#39;;
+<a href="#l311" class="line" id="l311">    311</a> 			if (!*line)
+<a href="#l312" class="line" id="l312">    312</a> 				continue;
+<a href="#l313" class="line" id="l313">    313</a> 			if ((sp = strchr(line, &#39; &#39;)))
+<a href="#l314" class="line" id="l314">    314</a> 				*sp++ = &#39;\0&#39;;
+<a href="#l315" class="line" id="l315">    315</a> 			e1 = g_markup_escape_text(line, -1);
+<a href="#l316" class="line" id="l316">    316</a> 			e2 = g_markup_escape_text(sp &amp;&amp; *sp ? sp : line, -1);
+<a href="#l317" class="line" id="l317">    317</a> 			g_string_append_printf(s, &quot;  &lt;a href=\&quot;%s\&quot;&gt;%s&lt;/a&gt;\n&quot;, e1, e2);
+<a href="#l318" class="line" id="l318">    318</a> 			g_free(e1); g_free(e2);
+<a href="#l319" class="line" id="l319">    319</a> 			n++;
+<a href="#l320" class="line" id="l320">    320</a> 		}
+<a href="#l321" class="line" id="l321">    321</a> 		fclose(f);
+<a href="#l322" class="line" id="l322">    322</a> 	}
+<a href="#l323" class="line" id="l323">    323</a> 	if (!n)
+<a href="#l324" class="line" id="l324">    324</a> 		g_string_append(s, &quot;  none yet: ctrl+d keeps the page you&#39;re on\n&quot;);
+<a href="#l325" class="line" id="l325">    325</a> 	g_string_append(s, &quot;&lt;/pre&gt;&quot;);
+<a href="#l326" class="line" id="l326">    326</a> 	in = g_memory_input_stream_new_from_data(g_string_free(s, FALSE), -1, g_free);
+<a href="#l327" class="line" id="l327">    327</a> 	webkit_uri_scheme_request_finish(req, in, -1, &quot;text/html&quot;);
+<a href="#l328" class="line" id="l328">    328</a> 	g_object_unref(in);
+<a href="#l329" class="line" id="l329">    329</a> }
+<a href="#l330" class="line" id="l330">    330</a> 
+<a href="#l331" class="line" id="l331">    331</a> /* ---- tabs ---- */
+<a href="#l332" class="line" id="l332">    332</a> 
+<a href="#l333" class="line" id="l333">    333</a> static Tab *
+<a href="#l334" class="line" id="l334">    334</a> tabof(WebKitWebView *v)
+<a href="#l335" class="line" id="l335">    335</a> {
+<a href="#l336" class="line" id="l336">    336</a> 	return g_object_get_data(G_OBJECT(v), &quot;tab&quot;);
+<a href="#l337" class="line" id="l337">    337</a> }
+<a href="#l338" class="line" id="l338">    338</a> 
+<a href="#l339" class="line" id="l339">    339</a> static Tab *
+<a href="#l340" class="line" id="l340">    340</a> curtab(void)
+<a href="#l341" class="line" id="l341">    341</a> {
+<a href="#l342" class="line" id="l342">    342</a> 	int i = gtk_notebook_get_current_page(GTK_NOTEBOOK(book));
+<a href="#l343" class="line" id="l343">    343</a> 	GtkWidget *w = i &gt;= 0 ? gtk_notebook_get_nth_page(GTK_NOTEBOOK(book), i) : NULL;
+<a href="#l344" class="line" id="l344">    344</a> 
+<a href="#l345" class="line" id="l345">    345</a> 	return w ? tabof(WEBKIT_WEB_VIEW(w)) : NULL;
+<a href="#l346" class="line" id="l346">    346</a> }
+<a href="#l347" class="line" id="l347">    347</a> 
+<a href="#l348" class="line" id="l348">    348</a> static void
+<a href="#l349" class="line" id="l349">    349</a> updatestatus(void)
+<a href="#l350" class="line" id="l350">    350</a> {
+<a href="#l351" class="line" id="l351">    351</a> 	char buf[1300];
+<a href="#l352" class="line" id="l352">    352</a> 	Tab *t = curtab();
+<a href="#l353" class="line" id="l353">    353</a> 
+<a href="#l354" class="line" id="l354">    354</a> 	if (dlstatus[0])
+<a href="#l355" class="line" id="l355">    355</a> 		snprintf(buf, sizeof buf, &quot;%s&quot;, dlstatus);
+<a href="#l356" class="line" id="l356">    356</a> 	else if (hover[0])
+<a href="#l357" class="line" id="l357">    357</a> 		ucut(buf, hover, 60, sizeof buf);
+<a href="#l358" class="line" id="l358">    358</a> 	else if (t &amp;&amp; t-&gt;loading)
+<a href="#l359" class="line" id="l359">    359</a> 		snprintf(buf, sizeof buf, &quot;%d%%&quot;, (int)(webkit_web_view_get_estimated_load_progress(t-&gt;view) * 100));
+<a href="#l360" class="line" id="l360">    360</a> 	else
+<a href="#l361" class="line" id="l361">    361</a> 		buf[0] = &#39;\0&#39;;
+<a href="#l362" class="line" id="l362">    362</a> 	gtk_label_set_text(GTK_LABEL(status), buf);
+<a href="#l363" class="line" id="l363">    363</a> }
+<a href="#l364" class="line" id="l364">    364</a> 
+<a href="#l365" class="line" id="l365">    365</a> /* the address line shows where you are, unless you&#39;re typing in it */
+<a href="#l366" class="line" id="l366">    366</a> static void
+<a href="#l367" class="line" id="l367">    367</a> showuri(void)
+<a href="#l368" class="line" id="l368">    368</a> {
+<a href="#l369" class="line" id="l369">    369</a> 	Tab *t = curtab();
+<a href="#l370" class="line" id="l370">    370</a> 	const char *u = t ? webkit_web_view_get_uri(t-&gt;view) : NULL;
+<a href="#l371" class="line" id="l371">    371</a> 
+<a href="#l372" class="line" id="l372">    372</a> 	if (!gtk_widget_has_focus(entry) &amp;&amp; !findmode)
+<a href="#l373" class="line" id="l373">    373</a> 		gtk_entry_set_text(GTK_ENTRY(entry), u &amp;&amp; strncmp(u, &quot;interber:&quot;, 9) ? u : &quot;&quot;);
+<a href="#l374" class="line" id="l374">    374</a> }
+<a href="#l375" class="line" id="l375">    375</a> 
+<a href="#l376" class="line" id="l376">    376</a> /* [ github ] [ youtube ] on top, only when there&#39;s more than one */
+<a href="#l377" class="line" id="l377">    377</a> static void
+<a href="#l378" class="line" id="l378">    378</a> drawtabs(void)
+<a href="#l379" class="line" id="l379">    379</a> {
+<a href="#l380" class="line" id="l380">    380</a> 	GtkNotebook *nb = GTK_NOTEBOOK(book);
+<a href="#l381" class="line" id="l381">    381</a> 	int i, n = gtk_notebook_get_n_pages(nb), cur = gtk_notebook_get_current_page(nb);
+<a href="#l382" class="line" id="l382">    382</a> 	char name[64], buf[96];
+<a href="#l383" class="line" id="l383">    383</a> 	const char *title;
+<a href="#l384" class="line" id="l384">    384</a> 	Tab *t;
+<a href="#l385" class="line" id="l385">    385</a> 
+<a href="#l386" class="line" id="l386">    386</a> 	for (i = 0; i &lt; n; i++) {
+<a href="#l387" class="line" id="l387">    387</a> 		t = tabof(WEBKIT_WEB_VIEW(gtk_notebook_get_nth_page(nb, i)));
+<a href="#l388" class="line" id="l388">    388</a> 		title = webkit_web_view_get_title(t-&gt;view);
+<a href="#l389" class="line" id="l389">    389</a> 		if (!title || !*title)
+<a href="#l390" class="line" id="l390">    390</a> 			title = webkit_web_view_get_uri(t-&gt;view);
+<a href="#l391" class="line" id="l391">    391</a> 		ucut(name, title &amp;&amp; *title ? title : &quot;new tab&quot;, 20, sizeof name);
+<a href="#l392" class="line" id="l392">    392</a> 		snprintf(buf, sizeof buf, &quot;[ %s ]&quot;, name);
+<a href="#l393" class="line" id="l393">    393</a> 		gtk_button_set_label(GTK_BUTTON(t-&gt;label), buf);
+<a href="#l394" class="line" id="l394">    394</a> 		if (i == cur)
+<a href="#l395" class="line" id="l395">    395</a> 			gtk_style_context_add_class(gtk_widget_get_style_context(t-&gt;label), &quot;cur&quot;);
+<a href="#l396" class="line" id="l396">    396</a> 		else
+<a href="#l397" class="line" id="l397">    397</a> 			gtk_style_context_remove_class(gtk_widget_get_style_context(t-&gt;label), &quot;cur&quot;);
+<a href="#l398" class="line" id="l398">    398</a> 		gtk_box_reorder_child(GTK_BOX(tabline), t-&gt;label, i);
+<a href="#l399" class="line" id="l399">    399</a> 	}
+<a href="#l400" class="line" id="l400">    400</a> 	gtk_widget_set_visible(tabline, n &gt; 1);
+<a href="#l401" class="line" id="l401">    401</a> 	t = curtab();
+<a href="#l402" class="line" id="l402">    402</a> 	title = t ? webkit_web_view_get_title(t-&gt;view) : NULL;
+<a href="#l403" class="line" id="l403">    403</a> 	gtk_window_set_title(GTK_WINDOW(win), title &amp;&amp; *title ? title : &quot;interber&quot;);
+<a href="#l404" class="line" id="l404">    404</a> }
+<a href="#l405" class="line" id="l405">    405</a> 
+<a href="#l406" class="line" id="l406">    406</a> static void
+<a href="#l407" class="line" id="l407">    407</a> go(Tab *t, const char *text)
+<a href="#l408" class="line" id="l408">    408</a> {
+<a href="#l409" class="line" id="l409">    409</a> 	char *u, *q, buf[4096];
+<a href="#l410" class="line" id="l410">    410</a> 	const char *p;
+<a href="#l411" class="line" id="l411">    411</a> 
+<a href="#l412" class="line" id="l412">    412</a> 	while (isspace((unsigned char)*text))
+<a href="#l413" class="line" id="l413">    413</a> 		text++;
+<a href="#l414" class="line" id="l414">    414</a> 	if (!*text)
+<a href="#l415" class="line" id="l415">    415</a> 		return;
+<a href="#l416" class="line" id="l416">    416</a> 	if (strstr(text, &quot;://&quot;) || !strncmp(text, &quot;about:&quot;, 6) || !strncmp(text, &quot;interber:&quot;, 9)) {
+<a href="#l417" class="line" id="l417">    417</a> 		webkit_web_view_load_uri(t-&gt;view, text);
+<a href="#l418" class="line" id="l418">    418</a> 		return;
+<a href="#l419" class="line" id="l419">    419</a> 	}
+<a href="#l420" class="line" id="l420">    420</a> 	if (text[0] == &#39;/&#39; || text[0] == &#39;~&#39;) {
+<a href="#l421" class="line" id="l421">    421</a> 		snprintf(buf, sizeof buf, &quot;%s%s&quot;, text[0] == &#39;~&#39; ? g_get_home_dir() : &quot;&quot;, text + (text[0] == &#39;~&#39;));
+<a href="#l422" class="line" id="l422">    422</a> 		u = g_filename_to_uri(buf, NULL, NULL);
+<a href="#l423" class="line" id="l423">    423</a> 		if (u)
+<a href="#l424" class="line" id="l424">    424</a> 			webkit_web_view_load_uri(t-&gt;view, u);
+<a href="#l425" class="line" id="l425">    425</a> 		g_free(u);
+<a href="#l426" class="line" id="l426">    426</a> 		return;
+<a href="#l427" class="line" id="l427">    427</a> 	}
+<a href="#l428" class="line" id="l428">    428</a> 	/* an address has a dot or a port and no spaces. anything else is a search */
+<a href="#l429" class="line" id="l429">    429</a> 	if (!strchr(text, &#39; &#39;) &amp;&amp; (strchr(text, &#39;.&#39;) || strchr(text, &#39;:&#39;) || !strcmp(text, &quot;localhost&quot;))) {
+<a href="#l430" class="line" id="l430">    430</a> 		snprintf(buf, sizeof buf, &quot;https://%s&quot;, text);
+<a href="#l431" class="line" id="l431">    431</a> 		webkit_web_view_load_uri(t-&gt;view, buf);
+<a href="#l432" class="line" id="l432">    432</a> 		return;
+<a href="#l433" class="line" id="l433">    433</a> 	}
+<a href="#l434" class="line" id="l434">    434</a> 	q = g_uri_escape_string(text, NULL, TRUE);
+<a href="#l435" class="line" id="l435">    435</a> 	if ((p = strstr(search, &quot;%s&quot;)))
+<a href="#l436" class="line" id="l436">    436</a> 		snprintf(buf, sizeof buf, &quot;%.*s%s%s&quot;, (int)(p - search), search, q, p + 2);
+<a href="#l437" class="line" id="l437">    437</a> 	else
+<a href="#l438" class="line" id="l438">    438</a> 		snprintf(buf, sizeof buf, &quot;%s%s&quot;, search, q);
+<a href="#l439" class="line" id="l439">    439</a> 	g_free(q);
+<a href="#l440" class="line" id="l440">    440</a> 	webkit_web_view_load_uri(t-&gt;view, buf);
+<a href="#l441" class="line" id="l441">    441</a> }
+<a href="#l442" class="line" id="l442">    442</a> 
+<a href="#l443" class="line" id="l443">    443</a> static void
+<a href="#l444" class="line" id="l444">    444</a> closetab(Tab *t)
+<a href="#l445" class="line" id="l445">    445</a> {
+<a href="#l446" class="line" id="l446">    446</a> 	const char *u = webkit_web_view_get_uri(t-&gt;view);
+<a href="#l447" class="line" id="l447">    447</a> 	int i;
+<a href="#l448" class="line" id="l448">    448</a> 
+<a href="#l449" class="line" id="l449">    449</a> 	if (u) {
+<a href="#l450" class="line" id="l450">    450</a> 		if (nclosed == NCLOSED) {
+<a href="#l451" class="line" id="l451">    451</a> 			g_free(closed[0]);
+<a href="#l452" class="line" id="l452">    452</a> 			memmove(closed, closed + 1, (NCLOSED - 1) * sizeof *closed);
+<a href="#l453" class="line" id="l453">    453</a> 			nclosed--;
+<a href="#l454" class="line" id="l454">    454</a> 		}
+<a href="#l455" class="line" id="l455">    455</a> 		closed[nclosed++] = g_strdup(u);
+<a href="#l456" class="line" id="l456">    456</a> 	}
+<a href="#l457" class="line" id="l457">    457</a> 	i = gtk_notebook_page_num(GTK_NOTEBOOK(book), GTK_WIDGET(t-&gt;view));
+<a href="#l458" class="line" id="l458">    458</a> 	gtk_widget_destroy(t-&gt;label);
+<a href="#l459" class="line" id="l459">    459</a> 	gtk_notebook_remove_page(GTK_NOTEBOOK(book), i);
+<a href="#l460" class="line" id="l460">    460</a> 	g_free(t);
+<a href="#l461" class="line" id="l461">    461</a> 	if (gtk_notebook_get_n_pages(GTK_NOTEBOOK(book)) == 0) {
+<a href="#l462" class="line" id="l462">    462</a> 		gtk_main_quit();
+<a href="#l463" class="line" id="l463">    463</a> 		return;
+<a href="#l464" class="line" id="l464">    464</a> 	}
+<a href="#l465" class="line" id="l465">    465</a> 	drawtabs();
+<a href="#l466" class="line" id="l466">    466</a> 	showuri();
+<a href="#l467" class="line" id="l467">    467</a> }
+<a href="#l468" class="line" id="l468">    468</a> 
+<a href="#l469" class="line" id="l469">    469</a> static void
+<a href="#l470" class="line" id="l470">    470</a> savetabs(void)
+<a href="#l471" class="line" id="l471">    471</a> {
+<a href="#l472" class="line" id="l472">    472</a> 	char path[1100];
+<a href="#l473" class="line" id="l473">    473</a> 	int i, n = gtk_notebook_get_n_pages(GTK_NOTEBOOK(book));
+<a href="#l474" class="line" id="l474">    474</a> 	const char *u;
+<a href="#l475" class="line" id="l475">    475</a> 	FILE *f;
+<a href="#l476" class="line" id="l476">    476</a> 
+<a href="#l477" class="line" id="l477">    477</a> 	snprintf(path, sizeof path, &quot;%s/tabs&quot;, datadir);
+<a href="#l478" class="line" id="l478">    478</a> 	if (!remember) {
+<a href="#l479" class="line" id="l479">    479</a> 		unlink(path);
+<a href="#l480" class="line" id="l480">    480</a> 		return;
+<a href="#l481" class="line" id="l481">    481</a> 	}
+<a href="#l482" class="line" id="l482">    482</a> 	if (!(f = fopen(path, &quot;w&quot;)))
+<a href="#l483" class="line" id="l483">    483</a> 		return;
+<a href="#l484" class="line" id="l484">    484</a> 	for (i = 0; i &lt; n; i++)
+<a href="#l485" class="line" id="l485">    485</a> 		if ((u = webkit_web_view_get_uri(WEBKIT_WEB_VIEW(gtk_notebook_get_nth_page(GTK_NOTEBOOK(book), i)))))
+<a href="#l486" class="line" id="l486">    486</a> 			fprintf(f, &quot;%s\n&quot;, u);
+<a href="#l487" class="line" id="l487">    487</a> 	fclose(f);
+<a href="#l488" class="line" id="l488">    488</a> }
+<a href="#l489" class="line" id="l489">    489</a> 
+<a href="#l490" class="line" id="l490">    490</a> /* ---- what pages do ---- */
+<a href="#l491" class="line" id="l491">    491</a> 
+<a href="#l492" class="line" id="l492">    492</a> static void
+<a href="#l493" class="line" id="l493">    493</a> onchange(WebKitWebView *v, GParamSpec *ps, gpointer data)
+<a href="#l494" class="line" id="l494">    494</a> {
+<a href="#l495" class="line" id="l495">    495</a> 	if (tabof(v) == curtab()) {
+<a href="#l496" class="line" id="l496">    496</a> 		showuri();
+<a href="#l497" class="line" id="l497">    497</a> 		updatestatus();
+<a href="#l498" class="line" id="l498">    498</a> 	}
+<a href="#l499" class="line" id="l499">    499</a> 	drawtabs();
+<a href="#l500" class="line" id="l500">    500</a> }
+<a href="#l501" class="line" id="l501">    501</a> 
+<a href="#l502" class="line" id="l502">    502</a> static void
+<a href="#l503" class="line" id="l503">    503</a> onload(WebKitWebView *v, WebKitLoadEvent e, gpointer data)
+<a href="#l504" class="line" id="l504">    504</a> {
+<a href="#l505" class="line" id="l505">    505</a> 	Tab *t = tabof(v);
+<a href="#l506" class="line" id="l506">    506</a> 	char path[1100];
+<a href="#l507" class="line" id="l507">    507</a> 
+<a href="#l508" class="line" id="l508">    508</a> 	t-&gt;loading = e != WEBKIT_LOAD_FINISHED;
+<a href="#l509" class="line" id="l509">    509</a> 	if (e == WEBKIT_LOAD_FINISHED) {
+<a href="#l510" class="line" id="l510">    510</a> 		snprintf(path, sizeof path, &quot;%s/history&quot;, datadir);
+<a href="#l511" class="line" id="l511">    511</a> 		if (!g_hash_table_contains(seen, webkit_web_view_get_uri(v) ? webkit_web_view_get_uri(v) : &quot;&quot;))
+<a href="#l512" class="line" id="l512">    512</a> 			addline(path, webkit_web_view_get_uri(v), webkit_web_view_get_title(v));
+<a href="#l513" class="line" id="l513">    513</a> 		remember1(webkit_web_view_get_uri(v), webkit_web_view_get_title(v));
+<a href="#l514" class="line" id="l514">    514</a> 	}
+<a href="#l515" class="line" id="l515">    515</a> 	if (t == curtab())
+<a href="#l516" class="line" id="l516">    516</a> 		updatestatus();
+<a href="#l517" class="line" id="l517">    517</a> }
+<a href="#l518" class="line" id="l518">    518</a> 
+<a href="#l519" class="line" id="l519">    519</a> static void
+<a href="#l520" class="line" id="l520">    520</a> onhover(WebKitWebView *v, WebKitHitTestResult *h, guint mods, gpointer data)
+<a href="#l521" class="line" id="l521">    521</a> {
+<a href="#l522" class="line" id="l522">    522</a> 	const char *u = webkit_hit_test_result_context_is_link(h) ? webkit_hit_test_result_get_link_uri(h) : NULL;
+<a href="#l523" class="line" id="l523">    523</a> 
+<a href="#l524" class="line" id="l524">    524</a> 	snprintf(hover, sizeof hover, &quot;%s&quot;, u ? u : &quot;&quot;);
+<a href="#l525" class="line" id="l525">    525</a> 	updatestatus();
+<a href="#l526" class="line" id="l526">    526</a> }
+<a href="#l527" class="line" id="l527">    527</a> 
+<a href="#l528" class="line" id="l528">    528</a> /* a site whose certificate doesn&#39;t check out isn&#39;t loaded. say why instead of showing nothing */
+<a href="#l529" class="line" id="l529">    529</a> static gboolean
+<a href="#l530" class="line" id="l530">    530</a> ontls(WebKitWebView *v, char *uri, GTlsCertificate *cert, GTlsCertificateFlags errors, gpointer data)
+<a href="#l531" class="line" id="l531">    531</a> {
+<a href="#l532" class="line" id="l532">    532</a> 	GUri *gu = g_uri_parse(uri, G_URI_FLAGS_NONE, NULL);
+<a href="#l533" class="line" id="l533">    533</a> 	char *e, *html;
+<a href="#l534" class="line" id="l534">    534</a> 
+<a href="#l535" class="line" id="l535">    535</a> 	e = g_markup_escape_text(gu &amp;&amp; g_uri_get_host(gu) ? g_uri_get_host(gu) : uri, -1);
+<a href="#l536" class="line" id="l536">    536</a> 	html = g_strdup_printf(&quot;&lt;!doctype html&gt;&lt;meta charset=utf-8&gt;&lt;style&gt;body{background:%s;color:%s;&quot;
+<a href="#l537" class="line" id="l537">    537</a> 		&quot;font:16px VGA,monospace;margin:16px}&lt;/style&gt;&lt;pre&gt;%s isn&#39;t safe to open.\n\n&quot;
+<a href="#l538" class="line" id="l538">    538</a> 		&quot;Its certificate doesn&#39;t check out%s, so someone could be in the middle\n&quot;
+<a href="#l539" class="line" id="l539">    539</a> 		&quot;reading or changing what you send. interber didn&#39;t load it.&lt;/pre&gt;&quot;,
+<a href="#l540" class="line" id="l540">    540</a> 		colourhex(bg), colourhex(fg), e,
+<a href="#l541" class="line" id="l541">    541</a> 		errors &amp; G_TLS_CERTIFICATE_EXPIRED ? &quot; (it&#39;s expired)&quot; :
+<a href="#l542" class="line" id="l542">    542</a> 		errors &amp; G_TLS_CERTIFICATE_BAD_IDENTITY ? &quot; (it&#39;s for a different site)&quot; :
+<a href="#l543" class="line" id="l543">    543</a> 		errors &amp; G_TLS_CERTIFICATE_UNKNOWN_CA ? &quot; (nobody we trust vouches for it)&quot; : &quot;&quot;);
+<a href="#l544" class="line" id="l544">    544</a> 	webkit_web_view_load_alternate_html(v, html, uri, NULL);
+<a href="#l545" class="line" id="l545">    545</a> 	g_free(html);
+<a href="#l546" class="line" id="l546">    546</a> 	g_free(e);
+<a href="#l547" class="line" id="l547">    547</a> 	if (gu)
+<a href="#l548" class="line" id="l548">    548</a> 		g_uri_unref(gu);
+<a href="#l549" class="line" id="l549">    549</a> 	return TRUE;
+<a href="#l550" class="line" id="l550">    550</a> }
+<a href="#l551" class="line" id="l551">    551</a> 
+<a href="#l552" class="line" id="l552">    552</a> /* target=_blank and window.open: a new tab */
+<a href="#l553" class="line" id="l553">    553</a> static GtkWidget *
+<a href="#l554" class="line" id="l554">    554</a> oncreate(WebKitWebView *v, WebKitNavigationAction *a, gpointer data)
+<a href="#l555" class="line" id="l555">    555</a> {
+<a href="#l556" class="line" id="l556">    556</a> 	return GTK_WIDGET(newtab(NULL, v, 1)-&gt;view);
+<a href="#l557" class="line" id="l557">    557</a> }
+<a href="#l558" class="line" id="l558">    558</a> 
+<a href="#l559" class="line" id="l559">    559</a> static gboolean
+<a href="#l560" class="line" id="l560">    560</a> onpolicy(WebKitWebView *v, WebKitPolicyDecision *d, WebKitPolicyDecisionType type, gpointer data)
+<a href="#l561" class="line" id="l561">    561</a> {
+<a href="#l562" class="line" id="l562">    562</a> 	WebKitNavigationAction *a;
+<a href="#l563" class="line" id="l563">    563</a> 	WebKitResponsePolicyDecision *r;
+<a href="#l564" class="line" id="l564">    564</a> 	const char *u, *q;
+<a href="#l565" class="line" id="l565">    565</a> 	char *p, *t;
+<a href="#l566" class="line" id="l566">    566</a> 
+<a href="#l567" class="line" id="l567">    567</a> 	if (type == WEBKIT_POLICY_DECISION_TYPE_NAVIGATION_ACTION) {
+<a href="#l568" class="line" id="l568">    568</a> 		a = webkit_navigation_policy_decision_get_navigation_action(WEBKIT_NAVIGATION_POLICY_DECISION(d));
+<a href="#l569" class="line" id="l569">    569</a> 		u = webkit_uri_request_get_uri(webkit_navigation_action_get_request(a));
+<a href="#l570" class="line" id="l570">    570</a> 		/* the home page&#39;s search box. only from our own pages: a website sending you to
+<a href="#l571" class="line" id="l571">    571</a> 		   interber:search?q=file:///... would get us to open your files for it */
+<a href="#l572" class="line" id="l572">    572</a> 		if (u &amp;&amp; !strncmp(u, &quot;interber:search&quot;, 15)) {
+<a href="#l573" class="line" id="l573">    573</a> 			const char *from = webkit_web_view_get_uri(v);
+<a href="#l574" class="line" id="l574">    574</a> 
+<a href="#l575" class="line" id="l575">    575</a> 			webkit_policy_decision_ignore(d);
+<a href="#l576" class="line" id="l576">    576</a> 			if (from &amp;&amp; !strncmp(from, &quot;interber:&quot;, 9) &amp;&amp; (q = strstr(u, &quot;q=&quot;))) {
+<a href="#l577" class="line" id="l577">    577</a> 				t = g_strdup(q + 2);
+<a href="#l578" class="line" id="l578">    578</a> 				for (p = t; *p; p++)
+<a href="#l579" class="line" id="l579">    579</a> 					if (*p == &#39;+&#39;)
+<a href="#l580" class="line" id="l580">    580</a> 						*p = &#39; &#39;;
+<a href="#l581" class="line" id="l581">    581</a> 				p = g_uri_unescape_string(t, NULL);
+<a href="#l582" class="line" id="l582">    582</a> 				go(tabof(v), p ? p : t);
+<a href="#l583" class="line" id="l583">    583</a> 				g_free(p);
+<a href="#l584" class="line" id="l584">    584</a> 				g_free(t);
+<a href="#l585" class="line" id="l585">    585</a> 			}
+<a href="#l586" class="line" id="l586">    586</a> 			return TRUE;
+<a href="#l587" class="line" id="l587">    587</a> 		}
+<a href="#l588" class="line" id="l588">    588</a> 		/* middle click or ctrl+click: in a new tab, behind this one */
+<a href="#l589" class="line" id="l589">    589</a> 		if (webkit_navigation_action_get_navigation_type(a) == WEBKIT_NAVIGATION_TYPE_LINK_CLICKED
+<a href="#l590" class="line" id="l590">    590</a> 		&amp;&amp; (webkit_navigation_action_get_mouse_button(a) == 2 || (webkit_navigation_action_get_modifiers(a) &amp; GDK_CONTROL_MASK))) {
+<a href="#l591" class="line" id="l591">    591</a> 			newtab(webkit_uri_request_get_uri(webkit_navigation_action_get_request(a)), NULL, 0);
+<a href="#l592" class="line" id="l592">    592</a> 			webkit_policy_decision_ignore(d);
+<a href="#l593" class="line" id="l593">    593</a> 			return TRUE;
+<a href="#l594" class="line" id="l594">    594</a> 		}
+<a href="#l595" class="line" id="l595">    595</a> 	} else if (type == WEBKIT_POLICY_DECISION_TYPE_RESPONSE) {
+<a href="#l596" class="line" id="l596">    596</a> 		r = WEBKIT_RESPONSE_POLICY_DECISION(d);
+<a href="#l597" class="line" id="l597">    597</a> 		/* what it can&#39;t show, it saves */
+<a href="#l598" class="line" id="l598">    598</a> 		if (!webkit_response_policy_decision_is_mime_type_supported(r)) {
+<a href="#l599" class="line" id="l599">    599</a> 			webkit_policy_decision_download(d);
+<a href="#l600" class="line" id="l600">    600</a> 			return TRUE;
+<a href="#l601" class="line" id="l601">    601</a> 		}
+<a href="#l602" class="line" id="l602">    602</a> 	}
+<a href="#l603" class="line" id="l603">    603</a> 	return FALSE;
+<a href="#l604" class="line" id="l604">    604</a> }
+<a href="#l605" class="line" id="l605">    605</a> 
+<a href="#l606" class="line" id="l606">    606</a> static void
+<a href="#l607" class="line" id="l607">    607</a> onclose(WebKitWebView *v, gpointer data)
+<a href="#l608" class="line" id="l608">    608</a> {
+<a href="#l609" class="line" id="l609">    609</a> 	closetab(tabof(v));
+<a href="#l610" class="line" id="l610">    610</a> }
+<a href="#l611" class="line" id="l611">    611</a> 
+<a href="#l612" class="line" id="l612">    612</a> /* full screen video and such: the lines go */
+<a href="#l613" class="line" id="l613">    613</a> static gboolean
+<a href="#l614" class="line" id="l614">    614</a> onfull(WebKitWebView *v, gpointer full)
+<a href="#l615" class="line" id="l615">    615</a> {
+<a href="#l616" class="line" id="l616">    616</a> 	gtk_widget_set_visible(bars[0], !full &amp;&amp; gtk_notebook_get_n_pages(GTK_NOTEBOOK(book)) &gt; 1);
+<a href="#l617" class="line" id="l617">    617</a> 	gtk_widget_set_visible(bars[1], !full);
+<a href="#l618" class="line" id="l618">    618</a> 	if (full)
+<a href="#l619" class="line" id="l619">    619</a> 		gtk_window_fullscreen(GTK_WINDOW(win));
+<a href="#l620" class="line" id="l620">    620</a> 	else
+<a href="#l621" class="line" id="l621">    621</a> 		gtk_window_unfullscreen(GTK_WINDOW(win));
+<a href="#l622" class="line" id="l622">    622</a> 	return TRUE;
+<a href="#l623" class="line" id="l623">    623</a> }
+<a href="#l624" class="line" id="l624">    624</a> 
+<a href="#l625" class="line" id="l625">    625</a> /* the mouse&#39;s side buttons: back and forward */
+<a href="#l626" class="line" id="l626">    626</a> static gboolean
+<a href="#l627" class="line" id="l627">    627</a> onbutton(GtkWidget *w, GdkEventButton *e, gpointer data)
+<a href="#l628" class="line" id="l628">    628</a> {
+<a href="#l629" class="line" id="l629">    629</a> 	if (e-&gt;type != GDK_BUTTON_PRESS)
+<a href="#l630" class="line" id="l630">    630</a> 		return FALSE;
+<a href="#l631" class="line" id="l631">    631</a> 	if (e-&gt;button == 8)
+<a href="#l632" class="line" id="l632">    632</a> 		webkit_web_view_go_back(WEBKIT_WEB_VIEW(w));
+<a href="#l633" class="line" id="l633">    633</a> 	else if (e-&gt;button == 9)
+<a href="#l634" class="line" id="l634">    634</a> 		webkit_web_view_go_forward(WEBKIT_WEB_VIEW(w));
+<a href="#l635" class="line" id="l635">    635</a> 	else
+<a href="#l636" class="line" id="l636">    636</a> 		return FALSE;
+<a href="#l637" class="line" id="l637">    637</a> 	return TRUE;
+<a href="#l638" class="line" id="l638">    638</a> }
+<a href="#l639" class="line" id="l639">    639</a> 
+<a href="#l640" class="line" id="l640">    640</a> static void
+<a href="#l641" class="line" id="l641">    641</a> ontabclick(GtkButton *b, gpointer view)
+<a href="#l642" class="line" id="l642">    642</a> {
+<a href="#l643" class="line" id="l643">    643</a> 	gtk_notebook_set_current_page(GTK_NOTEBOOK(book), gtk_notebook_page_num(GTK_NOTEBOOK(book), view));
+<a href="#l644" class="line" id="l644">    644</a> }
+<a href="#l645" class="line" id="l645">    645</a> 
+<a href="#l646" class="line" id="l646">    646</a> static gboolean
+<a href="#l647" class="line" id="l647">    647</a> ontabpress(GtkWidget *b, GdkEventButton *e, gpointer view)
+<a href="#l648" class="line" id="l648">    648</a> {
+<a href="#l649" class="line" id="l649">    649</a> 	if (e-&gt;button != 2)
+<a href="#l650" class="line" id="l650">    650</a> 		return FALSE;
+<a href="#l651" class="line" id="l651">    651</a> 	closetab(tabof(view));
+<a href="#l652" class="line" id="l652">    652</a> 	return TRUE;
+<a href="#l653" class="line" id="l653">    653</a> }
+<a href="#l654" class="line" id="l654">    654</a> 
+<a href="#l655" class="line" id="l655">    655</a> static Tab *
+<a href="#l656" class="line" id="l656">    656</a> newtab(const char *uri, WebKitWebView *related, int show)
+<a href="#l657" class="line" id="l657">    657</a> {
+<a href="#l658" class="line" id="l658">    658</a> 	Tab *t = g_new0(Tab, 1);
+<a href="#l659" class="line" id="l659">    659</a> 	int i;
+<a href="#l660" class="line" id="l660">    660</a> 
+<a href="#l661" class="line" id="l661">    661</a> 	if (related)
+<a href="#l662" class="line" id="l662">    662</a> 		t-&gt;view = WEBKIT_WEB_VIEW(webkit_web_view_new_with_related_view(related));
+<a href="#l663" class="line" id="l663">    663</a> 	else
+<a href="#l664" class="line" id="l664">    664</a> 		t-&gt;view = WEBKIT_WEB_VIEW(g_object_new(WEBKIT_TYPE_WEB_VIEW, &quot;web-context&quot;, ctx, &quot;settings&quot;, settings, NULL));
+<a href="#l665" class="line" id="l665">    665</a> 	g_object_set_data(G_OBJECT(t-&gt;view), &quot;tab&quot;, t);
+<a href="#l666" class="line" id="l666">    666</a> 	webkit_web_view_set_zoom_level(t-&gt;view, zoom / 100.0);
+<a href="#l667" class="line" id="l667">    667</a> 	g_signal_connect(t-&gt;view, &quot;notify::title&quot;, G_CALLBACK(onchange), NULL);
+<a href="#l668" class="line" id="l668">    668</a> 	g_signal_connect(t-&gt;view, &quot;notify::uri&quot;, G_CALLBACK(onchange), NULL);
+<a href="#l669" class="line" id="l669">    669</a> 	g_signal_connect(t-&gt;view, &quot;notify::estimated-load-progress&quot;, G_CALLBACK(onchange), NULL);
+<a href="#l670" class="line" id="l670">    670</a> 	g_signal_connect(t-&gt;view, &quot;load-changed&quot;, G_CALLBACK(onload), NULL);
+<a href="#l671" class="line" id="l671">    671</a> 	g_signal_connect(t-&gt;view, &quot;mouse-target-changed&quot;, G_CALLBACK(onhover), NULL);
+<a href="#l672" class="line" id="l672">    672</a> 	g_signal_connect(t-&gt;view, &quot;create&quot;, G_CALLBACK(oncreate), NULL);
+<a href="#l673" class="line" id="l673">    673</a> 	g_signal_connect(t-&gt;view, &quot;decide-policy&quot;, G_CALLBACK(onpolicy), NULL);
+<a href="#l674" class="line" id="l674">    674</a> 	g_signal_connect(t-&gt;view, &quot;close&quot;, G_CALLBACK(onclose), NULL);
+<a href="#l675" class="line" id="l675">    675</a> 	g_signal_connect(t-&gt;view, &quot;enter-fullscreen&quot;, G_CALLBACK(onfull), GINT_TO_POINTER(1));
+<a href="#l676" class="line" id="l676">    676</a> 	g_signal_connect(t-&gt;view, &quot;leave-fullscreen&quot;, G_CALLBACK(onfull), GINT_TO_POINTER(0));
+<a href="#l677" class="line" id="l677">    677</a> 	g_signal_connect(t-&gt;view, &quot;button-press-event&quot;, G_CALLBACK(onbutton), NULL);
+<a href="#l678" class="line" id="l678">    678</a> 	g_signal_connect(t-&gt;view, &quot;load-failed-with-tls-errors&quot;, G_CALLBACK(ontls), NULL);
+<a href="#l679" class="line" id="l679">    679</a> 
+<a href="#l680" class="line" id="l680">    680</a> 	t-&gt;label = gtk_button_new_with_label(&quot;[ new tab ]&quot;);
+<a href="#l681" class="line" id="l681">    681</a> 	gtk_button_set_relief(GTK_BUTTON(t-&gt;label), GTK_RELIEF_NONE);
+<a href="#l682" class="line" id="l682">    682</a> 	gtk_widget_set_can_focus(t-&gt;label, FALSE);
+<a href="#l683" class="line" id="l683">    683</a> 	g_signal_connect(t-&gt;label, &quot;clicked&quot;, G_CALLBACK(ontabclick), t-&gt;view);
+<a href="#l684" class="line" id="l684">    684</a> 	g_signal_connect(t-&gt;label, &quot;button-press-event&quot;, G_CALLBACK(ontabpress), t-&gt;view);
+<a href="#l685" class="line" id="l685">    685</a> 	gtk_box_pack_start(GTK_BOX(tabline), t-&gt;label, FALSE, FALSE, 0);
+<a href="#l686" class="line" id="l686">    686</a> 	gtk_widget_show(t-&gt;label);
+<a href="#l687" class="line" id="l687">    687</a> 
+<a href="#l688" class="line" id="l688">    688</a> 	/* next to the one you&#39;re on, like every browser */
+<a href="#l689" class="line" id="l689">    689</a> 	i = gtk_notebook_get_current_page(GTK_NOTEBOOK(book));
+<a href="#l690" class="line" id="l690">    690</a> 	gtk_widget_show(GTK_WIDGET(t-&gt;view));
+<a href="#l691" class="line" id="l691">    691</a> 	i = gtk_notebook_insert_page(GTK_NOTEBOOK(book), GTK_WIDGET(t-&gt;view), NULL, i + 1);
+<a href="#l692" class="line" id="l692">    692</a> 	if (show)
+<a href="#l693" class="line" id="l693">    693</a> 		gtk_notebook_set_current_page(GTK_NOTEBOOK(book), i);
+<a href="#l694" class="line" id="l694">    694</a> 	if (uri)
+<a href="#l695" class="line" id="l695">    695</a> 		go(t, uri);
+<a href="#l696" class="line" id="l696">    696</a> 	drawtabs();
+<a href="#l697" class="line" id="l697">    697</a> 	return t;
+<a href="#l698" class="line" id="l698">    698</a> }
+<a href="#l699" class="line" id="l699">    699</a> 
+<a href="#l700" class="line" id="l700">    700</a> /* ---- the address line ---- */
+<a href="#l701" class="line" id="l701">    701</a> 
+<a href="#l702" class="line" id="l702">    702</a> static void
+<a href="#l703" class="line" id="l703">    703</a> onactivate(GtkEntry *e, gpointer data)
+<a href="#l704" class="line" id="l704">    704</a> {
+<a href="#l705" class="line" id="l705">    705</a> 	const char *text = gtk_entry_get_text(e);
+<a href="#l706" class="line" id="l706">    706</a> 	Tab *t = curtab();
+<a href="#l707" class="line" id="l707">    707</a> 	WebKitFindController *fc;
+<a href="#l708" class="line" id="l708">    708</a> 
+<a href="#l709" class="line" id="l709">    709</a> 	if (!t)
+<a href="#l710" class="line" id="l710">    710</a> 		return;
+<a href="#l711" class="line" id="l711">    711</a> 	if (findmode) {
+<a href="#l712" class="line" id="l712">    712</a> 		fc = webkit_web_view_get_find_controller(t-&gt;view);
+<a href="#l713" class="line" id="l713">    713</a> 		if (webkit_find_controller_get_search_text(fc) &amp;&amp; !strcmp(webkit_find_controller_get_search_text(fc), text))
+<a href="#l714" class="line" id="l714">    714</a> 			webkit_find_controller_search_next(fc);
+<a href="#l715" class="line" id="l715">    715</a> 		else
+<a href="#l716" class="line" id="l716">    716</a> 			webkit_find_controller_search(fc, text, WEBKIT_FIND_OPTIONS_CASE_INSENSITIVE | WEBKIT_FIND_OPTIONS_WRAP_AROUND, G_MAXUINT);
+<a href="#l717" class="line" id="l717">    717</a> 		return;
+<a href="#l718" class="line" id="l718">    718</a> 	}
+<a href="#l719" class="line" id="l719">    719</a> 	go(t, text);
+<a href="#l720" class="line" id="l720">    720</a> 	gtk_widget_grab_focus(GTK_WIDGET(t-&gt;view));
+<a href="#l721" class="line" id="l721">    721</a> }
+<a href="#l722" class="line" id="l722">    722</a> 
+<a href="#l723" class="line" id="l723">    723</a> static void
+<a href="#l724" class="line" id="l724">    724</a> stopfind(void)
+<a href="#l725" class="line" id="l725">    725</a> {
+<a href="#l726" class="line" id="l726">    726</a> 	Tab *t = curtab();
+<a href="#l727" class="line" id="l727">    727</a> 
+<a href="#l728" class="line" id="l728">    728</a> 	if (!findmode)
+<a href="#l729" class="line" id="l729">    729</a> 		return;
+<a href="#l730" class="line" id="l730">    730</a> 	findmode = 0;
+<a href="#l731" class="line" id="l731">    731</a> 	gtk_entry_set_placeholder_text(GTK_ENTRY(entry), NULL);
+<a href="#l732" class="line" id="l732">    732</a> 	if (t)
+<a href="#l733" class="line" id="l733">    733</a> 		webkit_find_controller_search_finish(webkit_web_view_get_find_controller(t-&gt;view));
+<a href="#l734" class="line" id="l734">    734</a> }
+<a href="#l735" class="line" id="l735">    735</a> 
+<a href="#l736" class="line" id="l736">    736</a> static gboolean
+<a href="#l737" class="line" id="l737">    737</a> redrawtabs(gpointer data)
+<a href="#l738" class="line" id="l738">    738</a> {
+<a href="#l739" class="line" id="l739">    739</a> 	drawtabs();
+<a href="#l740" class="line" id="l740">    740</a> 	return G_SOURCE_REMOVE;
+<a href="#l741" class="line" id="l741">    741</a> }
+<a href="#l742" class="line" id="l742">    742</a> 
+<a href="#l743" class="line" id="l743">    743</a> static void
+<a href="#l744" class="line" id="l744">    744</a> onswitch(GtkNotebook *nb, GtkWidget *page, guint n, gpointer data)
+<a href="#l745" class="line" id="l745">    745</a> {
+<a href="#l746" class="line" id="l746">    746</a> 	stopfind();
+<a href="#l747" class="line" id="l747">    747</a> 	hover[0] = &#39;\0&#39;;
+<a href="#l748" class="line" id="l748">    748</a> 	/* the page isn&#39;t current yet while this runs */
+<a href="#l749" class="line" id="l749">    749</a> 	g_idle_add(redrawtabs, NULL);
+<a href="#l750" class="line" id="l750">    750</a> 	gtk_entry_set_text(GTK_ENTRY(entry), &quot;&quot;);
+<a href="#l751" class="line" id="l751">    751</a> 	if (webkit_web_view_get_uri(WEBKIT_WEB_VIEW(page)) &amp;&amp; strncmp(webkit_web_view_get_uri(WEBKIT_WEB_VIEW(page)), &quot;interber:&quot;, 9))
+<a href="#l752" class="line" id="l752">    752</a> 		gtk_entry_set_text(GTK_ENTRY(entry), webkit_web_view_get_uri(WEBKIT_WEB_VIEW(page)));
+<a href="#l753" class="line" id="l753">    753</a> 	gtk_widget_grab_focus(page);
+<a href="#l754" class="line" id="l754">    754</a> }
+<a href="#l755" class="line" id="l755">    755</a> 
+<a href="#l756" class="line" id="l756">    756</a> /* ---- downloads: straight into ~/Downloads ---- */
+<a href="#l757" class="line" id="l757">    757</a> 
+<a href="#l758" class="line" id="l758">    758</a> static gboolean
+<a href="#l759" class="line" id="l759">    759</a> ondest(WebKitDownload *d, char *name, gpointer data)
+<a href="#l760" class="line" id="l760">    760</a> {
+<a href="#l761" class="line" id="l761">    761</a> 	char path[2048], base[1024], *dot, *uri;
+<a href="#l762" class="line" id="l762">    762</a> 	int i;
+<a href="#l763" class="line" id="l763">    763</a> 
+<a href="#l764" class="line" id="l764">    764</a> 	char *b = name &amp;&amp; *name ? g_path_get_basename(name) : NULL;
+<a href="#l765" class="line" id="l765">    765</a> 
+<a href="#l766" class="line" id="l766">    766</a> 	g_mkdir_with_parents(downloads, 0755);
+<a href="#l767" class="line" id="l767">    767</a> 	/* the website picks the name: only the last part of it, so it can&#39;t climb out of Downloads */
+<a href="#l768" class="line" id="l768">    768</a> 	snprintf(base, sizeof base, &quot;%s&quot;, b &amp;&amp; strcmp(b, &quot;.&quot;) &amp;&amp; strcmp(b, &quot;..&quot;) &amp;&amp; strcmp(b, &quot;/&quot;) ? b : &quot;download&quot;);
+<a href="#l769" class="line" id="l769">    769</a> 	g_free(b);
+<a href="#l770" class="line" id="l770">    770</a> 	snprintf(path, sizeof path, &quot;%s/%s&quot;, downloads, base);
+<a href="#l771" class="line" id="l771">    771</a> 	/* never over something that&#39;s there: name (1).ext */
+<a href="#l772" class="line" id="l772">    772</a> 	for (i = 1; access(path, F_OK) == 0 &amp;&amp; i &lt; 1000; i++) {
+<a href="#l773" class="line" id="l773">    773</a> 		dot = strrchr(base, &#39;.&#39;);
+<a href="#l774" class="line" id="l774">    774</a> 		if (dot &amp;&amp; dot != base)
+<a href="#l775" class="line" id="l775">    775</a> 			snprintf(path, sizeof path, &quot;%s/%.*s (%d)%s&quot;, downloads, (int)(dot - base), base, i, dot);
+<a href="#l776" class="line" id="l776">    776</a> 		else
+<a href="#l777" class="line" id="l777">    777</a> 			snprintf(path, sizeof path, &quot;%s/%s (%d)&quot;, downloads, base, i);
+<a href="#l778" class="line" id="l778">    778</a> 	}
+<a href="#l779" class="line" id="l779">    779</a> 	uri = g_filename_to_uri(path, NULL, NULL);
+<a href="#l780" class="line" id="l780">    780</a> 	webkit_download_set_destination(d, uri);
+<a href="#l781" class="line" id="l781">    781</a> 	g_free(uri);
+<a href="#l782" class="line" id="l782">    782</a> 	return TRUE;
+<a href="#l783" class="line" id="l783">    783</a> }
+<a href="#l784" class="line" id="l784">    784</a> 
+<a href="#l785" class="line" id="l785">    785</a> static void
+<a href="#l786" class="line" id="l786">    786</a> dlname(WebKitDownload *d, char *buf, size_t n)
+<a href="#l787" class="line" id="l787">    787</a> {
+<a href="#l788" class="line" id="l788">    788</a> 	const char *dest = webkit_download_get_destination(d);
+<a href="#l789" class="line" id="l789">    789</a> 	char *path = dest ? g_filename_from_uri(dest, NULL, NULL) : NULL;
+<a href="#l790" class="line" id="l790">    790</a> 	char *base = path ? g_path_get_basename(path) : NULL;
+<a href="#l791" class="line" id="l791">    791</a> 
+<a href="#l792" class="line" id="l792">    792</a> 	ucut(buf, base ? base : &quot;download&quot;, 30, n);
+<a href="#l793" class="line" id="l793">    793</a> 	g_free(base);
+<a href="#l794" class="line" id="l794">    794</a> 	g_free(path);
+<a href="#l795" class="line" id="l795">    795</a> }
+<a href="#l796" class="line" id="l796">    796</a> 
+<a href="#l797" class="line" id="l797">    797</a> static void
+<a href="#l798" class="line" id="l798">    798</a> ondlprogress(WebKitDownload *d, GParamSpec *ps, gpointer data)
+<a href="#l799" class="line" id="l799">    799</a> {
+<a href="#l800" class="line" id="l800">    800</a> 	char name[128];
+<a href="#l801" class="line" id="l801">    801</a> 
+<a href="#l802" class="line" id="l802">    802</a> 	dlname(d, name, sizeof name);
+<a href="#l803" class="line" id="l803">    803</a> 	snprintf(dlstatus, sizeof dlstatus, &quot;%s %d%%&quot;, name, (int)(webkit_download_get_estimated_progress(d) * 100));
+<a href="#l804" class="line" id="l804">    804</a> 	updatestatus();
+<a href="#l805" class="line" id="l805">    805</a> }
+<a href="#l806" class="line" id="l806">    806</a> 
+<a href="#l807" class="line" id="l807">    807</a> static gboolean
+<a href="#l808" class="line" id="l808">    808</a> cleardl(gpointer data)
+<a href="#l809" class="line" id="l809">    809</a> {
+<a href="#l810" class="line" id="l810">    810</a> 	dlstatus[0] = &#39;\0&#39;;
+<a href="#l811" class="line" id="l811">    811</a> 	updatestatus();
+<a href="#l812" class="line" id="l812">    812</a> 	return G_SOURCE_REMOVE;
+<a href="#l813" class="line" id="l813">    813</a> }
+<a href="#l814" class="line" id="l814">    814</a> 
+<a href="#l815" class="line" id="l815">    815</a> static void
+<a href="#l816" class="line" id="l816">    816</a> ondlfinished(WebKitDownload *d, gpointer data)
+<a href="#l817" class="line" id="l817">    817</a> {
+<a href="#l818" class="line" id="l818">    818</a> 	char name[128], cmd[512], *q;
+<a href="#l819" class="line" id="l819">    819</a> 
+<a href="#l820" class="line" id="l820">    820</a> 	dlname(d, name, sizeof name);
+<a href="#l821" class="line" id="l821">    821</a> 	snprintf(dlstatus, sizeof dlstatus, &quot;%s saved&quot;, name);
+<a href="#l822" class="line" id="l822">    822</a> 	updatestatus();
+<a href="#l823" class="line" id="l823">    823</a> 	g_timeout_add_seconds(5, cleardl, NULL);
+<a href="#l824" class="line" id="l824">    824</a> 	q = g_shell_quote(name);
+<a href="#l825" class="line" id="l825">    825</a> 	snprintf(cmd, sizeof cmd, &quot;notify-send interber %s&#39; is in Downloads&#39;&quot;, q);
+<a href="#l826" class="line" id="l826">    826</a> 	g_free(q);
+<a href="#l827" class="line" id="l827">    827</a> 	run(cmd);
+<a href="#l828" class="line" id="l828">    828</a> }
+<a href="#l829" class="line" id="l829">    829</a> 
+<a href="#l830" class="line" id="l830">    830</a> static void
+<a href="#l831" class="line" id="l831">    831</a> ondlfailed(WebKitDownload *d, GError *err, gpointer data)
+<a href="#l832" class="line" id="l832">    832</a> {
+<a href="#l833" class="line" id="l833">    833</a> 	snprintf(dlstatus, sizeof dlstatus, &quot;download failed: %s&quot;, err-&gt;message);
+<a href="#l834" class="line" id="l834">    834</a> 	updatestatus();
+<a href="#l835" class="line" id="l835">    835</a> 	g_timeout_add_seconds(5, cleardl, NULL);
+<a href="#l836" class="line" id="l836">    836</a> }
+<a href="#l837" class="line" id="l837">    837</a> 
+<a href="#l838" class="line" id="l838">    838</a> static void
+<a href="#l839" class="line" id="l839">    839</a> ondownload(WebKitWebContext *c, WebKitDownload *d, gpointer data)
+<a href="#l840" class="line" id="l840">    840</a> {
+<a href="#l841" class="line" id="l841">    841</a> 	g_signal_connect(d, &quot;decide-destination&quot;, G_CALLBACK(ondest), NULL);
+<a href="#l842" class="line" id="l842">    842</a> 	g_signal_connect(d, &quot;notify::estimated-progress&quot;, G_CALLBACK(ondlprogress), NULL);
+<a href="#l843" class="line" id="l843">    843</a> 	g_signal_connect(d, &quot;finished&quot;, G_CALLBACK(ondlfinished), NULL);
+<a href="#l844" class="line" id="l844">    844</a> 	g_signal_connect(d, &quot;failed&quot;, G_CALLBACK(ondlfailed), NULL);
+<a href="#l845" class="line" id="l845">    845</a> }
+<a href="#l846" class="line" id="l846">    846</a> 
+<a href="#l847" class="line" id="l847">    847</a> /* ---- keys ---- */
+<a href="#l848" class="line" id="l848">    848</a> 
+<a href="#l849" class="line" id="l849">    849</a> static void
+<a href="#l850" class="line" id="l850">    850</a> switchto(int i)
+<a href="#l851" class="line" id="l851">    851</a> {
+<a href="#l852" class="line" id="l852">    852</a> 	int n = gtk_notebook_get_n_pages(GTK_NOTEBOOK(book));
+<a href="#l853" class="line" id="l853">    853</a> 
+<a href="#l854" class="line" id="l854">    854</a> 	gtk_notebook_set_current_page(GTK_NOTEBOOK(book), (i % n + n) % n);
+<a href="#l855" class="line" id="l855">    855</a> }
+<a href="#l856" class="line" id="l856">    856</a> 
+<a href="#l857" class="line" id="l857">    857</a> static gboolean
+<a href="#l858" class="line" id="l858">    858</a> onkey(GtkWidget *w, GdkEventKey *e, gpointer data)
+<a href="#l859" class="line" id="l859">    859</a> {
+<a href="#l860" class="line" id="l860">    860</a> 	guint mods = e-&gt;state &amp; (GDK_CONTROL_MASK | GDK_SHIFT_MASK | GDK_MOD1_MASK);
+<a href="#l861" class="line" id="l861">    861</a> 	guint k = gdk_keyval_to_lower(e-&gt;keyval);
+<a href="#l862" class="line" id="l862">    862</a> 	int cur = gtk_notebook_get_current_page(GTK_NOTEBOOK(book));
+<a href="#l863" class="line" id="l863">    863</a> 	Tab *t = curtab();
+<a href="#l864" class="line" id="l864">    864</a> 	char path[1100];
+<a href="#l865" class="line" id="l865">    865</a> 	const char *u;
+<a href="#l866" class="line" id="l866">    866</a> 
+<a href="#l867" class="line" id="l867">    867</a> 	if (!t)
+<a href="#l868" class="line" id="l868">    868</a> 		return FALSE;
+<a href="#l869" class="line" id="l869">    869</a> 	if (mods == GDK_CONTROL_MASK) {
+<a href="#l870" class="line" id="l870">    870</a> 		switch (k) {
+<a href="#l871" class="line" id="l871">    871</a> 		case GDK_KEY_t: newtab(home, NULL, 1); gtk_widget_grab_focus(entry); return TRUE;
+<a href="#l872" class="line" id="l872">    872</a> 		case GDK_KEY_w: closetab(t); return TRUE;
+<a href="#l873" class="line" id="l873">    873</a> 		case GDK_KEY_q: savetabs(); gtk_main_quit(); return TRUE;
+<a href="#l874" class="line" id="l874">    874</a> 		case GDK_KEY_l: gtk_widget_grab_focus(entry); return TRUE;
+<a href="#l875" class="line" id="l875">    875</a> 		case GDK_KEY_r: webkit_web_view_reload(t-&gt;view); return TRUE;
+<a href="#l876" class="line" id="l876">    876</a> 		case GDK_KEY_h: go(t, home); return TRUE;
+<a href="#l877" class="line" id="l877">    877</a> 		case GDK_KEY_Tab: case GDK_KEY_Page_Down: switchto(cur + 1); return TRUE;
+<a href="#l878" class="line" id="l878">    878</a> 		case GDK_KEY_Page_Up: switchto(cur - 1); return TRUE;
+<a href="#l879" class="line" id="l879">    879</a> 		case GDK_KEY_plus: case GDK_KEY_equal: case GDK_KEY_KP_Add:
+<a href="#l880" class="line" id="l880">    880</a> 			webkit_web_view_set_zoom_level(t-&gt;view, webkit_web_view_get_zoom_level(t-&gt;view) + 0.1);
+<a href="#l881" class="line" id="l881">    881</a> 			return TRUE;
+<a href="#l882" class="line" id="l882">    882</a> 		case GDK_KEY_minus: case GDK_KEY_KP_Subtract:
+<a href="#l883" class="line" id="l883">    883</a> 			webkit_web_view_set_zoom_level(t-&gt;view, webkit_web_view_get_zoom_level(t-&gt;view) - 0.1);
+<a href="#l884" class="line" id="l884">    884</a> 			return TRUE;
+<a href="#l885" class="line" id="l885">    885</a> 		case GDK_KEY_0: webkit_web_view_set_zoom_level(t-&gt;view, zoom / 100.0); return TRUE;
+<a href="#l886" class="line" id="l886">    886</a> 		case GDK_KEY_f:
+<a href="#l887" class="line" id="l887">    887</a> 			findmode = 1;
+<a href="#l888" class="line" id="l888">    888</a> 			gtk_entry_set_text(GTK_ENTRY(entry), &quot;&quot;);
+<a href="#l889" class="line" id="l889">    889</a> 			gtk_entry_set_placeholder_text(GTK_ENTRY(entry), &quot;find on this page&quot;);
+<a href="#l890" class="line" id="l890">    890</a> 			gtk_widget_grab_focus(entry);
+<a href="#l891" class="line" id="l891">    891</a> 			return TRUE;
+<a href="#l892" class="line" id="l892">    892</a> 		case GDK_KEY_d:
+<a href="#l893" class="line" id="l893">    893</a> 			u = webkit_web_view_get_uri(t-&gt;view);
+<a href="#l894" class="line" id="l894">    894</a> 			if (u &amp;&amp; strncmp(u, &quot;interber:&quot;, 9)) {
+<a href="#l895" class="line" id="l895">    895</a> 				snprintf(path, sizeof path, &quot;%s/bookmarks&quot;, cfgdir);
+<a href="#l896" class="line" id="l896">    896</a> 				addline(path, u, webkit_web_view_get_title(t-&gt;view));
+<a href="#l897" class="line" id="l897">    897</a> 				remember1(u, webkit_web_view_get_title(t-&gt;view));
+<a href="#l898" class="line" id="l898">    898</a> 				snprintf(dlstatus, sizeof dlstatus, &quot;bookmarked&quot;);
+<a href="#l899" class="line" id="l899">    899</a> 				updatestatus();
+<a href="#l900" class="line" id="l900">    900</a> 				g_timeout_add_seconds(2, cleardl, NULL);
+<a href="#l901" class="line" id="l901">    901</a> 			}
+<a href="#l902" class="line" id="l902">    902</a> 			return TRUE;
+<a href="#l903" class="line" id="l903">    903</a> 		}
+<a href="#l904" class="line" id="l904">    904</a> 		if (k &gt;= GDK_KEY_1 &amp;&amp; k &lt;= GDK_KEY_9) {
+<a href="#l905" class="line" id="l905">    905</a> 			/* 9 is the last, like everywhere */
+<a href="#l906" class="line" id="l906">    906</a> 			switchto(k == GDK_KEY_9 ? -1 : (int)(k - GDK_KEY_1));
+<a href="#l907" class="line" id="l907">    907</a> 			return TRUE;
+<a href="#l908" class="line" id="l908">    908</a> 		}
+<a href="#l909" class="line" id="l909">    909</a> 	} else if (mods == (GDK_CONTROL_MASK | GDK_SHIFT_MASK)) {
+<a href="#l910" class="line" id="l910">    910</a> 		switch (k) {
+<a href="#l911" class="line" id="l911">    911</a> 		case GDK_KEY_t:
+<a href="#l912" class="line" id="l912">    912</a> 			if (nclosed) {
+<a href="#l913" class="line" id="l913">    913</a> 				newtab(closed[--nclosed], NULL, 1);
+<a href="#l914" class="line" id="l914">    914</a> 				g_free(closed[nclosed]);
+<a href="#l915" class="line" id="l915">    915</a> 			}
+<a href="#l916" class="line" id="l916">    916</a> 			return TRUE;
+<a href="#l917" class="line" id="l917">    917</a> 		case GDK_KEY_ISO_Left_Tab: case GDK_KEY_Tab: switchto(cur - 1); return TRUE;
+<a href="#l918" class="line" id="l918">    918</a> 		case GDK_KEY_r: webkit_web_view_reload_bypass_cache(t-&gt;view); return TRUE;
+<a href="#l919" class="line" id="l919">    919</a> 		}
+<a href="#l920" class="line" id="l920">    920</a> 	} else if (mods == GDK_MOD1_MASK) {
+<a href="#l921" class="line" id="l921">    921</a> 		switch (k) {
+<a href="#l922" class="line" id="l922">    922</a> 		case GDK_KEY_Left: webkit_web_view_go_back(t-&gt;view); return TRUE;
+<a href="#l923" class="line" id="l923">    923</a> 		case GDK_KEY_Right: webkit_web_view_go_forward(t-&gt;view); return TRUE;
+<a href="#l924" class="line" id="l924">    924</a> 		case GDK_KEY_d: gtk_widget_grab_focus(entry); return TRUE;
+<a href="#l925" class="line" id="l925">    925</a> 		case GDK_KEY_Home: go(t, home); return TRUE;
+<a href="#l926" class="line" id="l926">    926</a> 		}
+<a href="#l927" class="line" id="l927">    927</a> 	} else if (!mods) {
+<a href="#l928" class="line" id="l928">    928</a> 		switch (k) {
+<a href="#l929" class="line" id="l929">    929</a> 		case GDK_KEY_F5: webkit_web_view_reload(t-&gt;view); return TRUE;
+<a href="#l930" class="line" id="l930">    930</a> 		case GDK_KEY_F6: gtk_widget_grab_focus(entry); return TRUE;
+<a href="#l931" class="line" id="l931">    931</a> 		case GDK_KEY_F11:
+<a href="#l932" class="line" id="l932">    932</a> 			if (gdk_window_get_state(gtk_widget_get_window(win)) &amp; GDK_WINDOW_STATE_FULLSCREEN)
+<a href="#l933" class="line" id="l933">    933</a> 				gtk_window_unfullscreen(GTK_WINDOW(win));
+<a href="#l934" class="line" id="l934">    934</a> 			else
+<a href="#l935" class="line" id="l935">    935</a> 				gtk_window_fullscreen(GTK_WINDOW(win));
+<a href="#l936" class="line" id="l936">    936</a> 			return TRUE;
+<a href="#l937" class="line" id="l937">    937</a> 		case GDK_KEY_Escape:
+<a href="#l938" class="line" id="l938">    938</a> 			if (gtk_widget_has_focus(entry) || findmode) {
+<a href="#l939" class="line" id="l939">    939</a> 				stopfind();
+<a href="#l940" class="line" id="l940">    940</a> 				gtk_widget_grab_focus(GTK_WIDGET(t-&gt;view));
+<a href="#l941" class="line" id="l941">    941</a> 				showuri();
+<a href="#l942" class="line" id="l942">    942</a> 				return TRUE;
+<a href="#l943" class="line" id="l943">    943</a> 			}
+<a href="#l944" class="line" id="l944">    944</a> 			if (t-&gt;loading) {
+<a href="#l945" class="line" id="l945">    945</a> 				webkit_web_view_stop_loading(t-&gt;view);
+<a href="#l946" class="line" id="l946">    946</a> 				return TRUE;
+<a href="#l947" class="line" id="l947">    947</a> 			}
+<a href="#l948" class="line" id="l948">    948</a> 			break;
+<a href="#l949" class="line" id="l949">    949</a> 		}
+<a href="#l950" class="line" id="l950">    950</a> 	}
+<a href="#l951" class="line" id="l951">    951</a> 	return FALSE;
+<a href="#l952" class="line" id="l952">    952</a> }
+<a href="#l953" class="line" id="l953">    953</a> 
+<a href="#l954" class="line" id="l954">    954</a> /* the settings file changed: from the next page on */
+<a href="#l955" class="line" id="l955">    955</a> static gboolean
+<a href="#l956" class="line" id="l956">    956</a> checkconfig(gpointer data)
+<a href="#l957" class="line" id="l957">    957</a> {
+<a href="#l958" class="line" id="l958">    958</a> 	struct stat st;
+<a href="#l959" class="line" id="l959">    959</a> 
+<a href="#l960" class="line" id="l960">    960</a> 	if (stat(cfgpath, &amp;st) == 0 &amp;&amp; st.st_mtime != cfgmtime) {
+<a href="#l961" class="line" id="l961">    961</a> 		loadconfig();
+<a href="#l962" class="line" id="l962">    962</a> 		loadcss();
+<a href="#l963" class="line" id="l963">    963</a> 		applysettings();
+<a href="#l964" class="line" id="l964">    964</a> 	}
+<a href="#l965" class="line" id="l965">    965</a> 	return G_SOURCE_CONTINUE;
+<a href="#l966" class="line" id="l966">    966</a> }
+<a href="#l967" class="line" id="l967">    967</a> 
+<a href="#l968" class="line" id="l968">    968</a> static void
+<a href="#l969" class="line" id="l969">    969</a> onquit(GtkWidget *w, gpointer data)
+<a href="#l970" class="line" id="l970">    970</a> {
+<a href="#l971" class="line" id="l971">    971</a> 	savetabs();
+<a href="#l972" class="line" id="l972">    972</a> 	gtk_main_quit();
+<a href="#l973" class="line" id="l973">    973</a> }
+<a href="#l974" class="line" id="l974">    974</a> 
+<a href="#l975" class="line" id="l975">    975</a> static gboolean
+<a href="#l976" class="line" id="l976">    976</a> ondelete(GtkWidget *w, GdkEvent *e, gpointer data)
+<a href="#l977" class="line" id="l977">    977</a> {
+<a href="#l978" class="line" id="l978">    978</a> 	savetabs();
+<a href="#l979" class="line" id="l979">    979</a> 	return FALSE;
+<a href="#l980" class="line" id="l980">    980</a> }
+<a href="#l981" class="line" id="l981">    981</a> 
+<a href="#l982" class="line" id="l982">    982</a> int
+<a href="#l983" class="line" id="l983">    983</a> main(int argc, char *argv[])
+<a href="#l984" class="line" id="l984">    984</a> {
+<a href="#l985" class="line" id="l985">    985</a> 	WebKitWebsiteDataManager *dm;
+<a href="#l986" class="line" id="l986">    986</a> 	WebKitCookieManager *cm;
+<a href="#l987" class="line" id="l987">    987</a> 	GtkEntryCompletion *comp;
+<a href="#l988" class="line" id="l988">    988</a> 	GtkCellRenderer *cell;
+<a href="#l989" class="line" id="l989">    989</a> 	GtkWidget *box, *bottom;
+<a href="#l990" class="line" id="l990">    990</a> 	char path[1100], line[4096];
+<a href="#l991" class="line" id="l991">    991</a> 	FILE *f;
+<a href="#l992" class="line" id="l992">    992</a> 	int i, opened = 0;
+<a href="#l993" class="line" id="l993">    993</a> 
+<a href="#l994" class="line" id="l994">    994</a> 	if (argc == 2 &amp;&amp; !strcmp(argv[1], &quot;-v&quot;)) {
+<a href="#l995" class="line" id="l995">    995</a> 		puts(&quot;interber-&quot; VERSION);
+<a href="#l996" class="line" id="l996">    996</a> 		return 0;
+<a href="#l997" class="line" id="l997">    997</a> 	}
+<a href="#l998" class="line" id="l998">    998</a> 	g_set_prgname(&quot;interber&quot;);
+<a href="#l999" class="line" id="l999">    999</a> 	gtk_init(&amp;argc, &amp;argv);
+<a href="#l1000" class="line" id="l1000">   1000</a> 	snprintf(cfgdir, sizeof cfgdir, &quot;%s/interber&quot;, g_get_user_config_dir());
+<a href="#l1001" class="line" id="l1001">   1001</a> 	snprintf(datadir, sizeof datadir, &quot;%s/interber&quot;, g_get_user_data_dir());
+<a href="#l1002" class="line" id="l1002">   1002</a> 	snprintf(cachedir, sizeof cachedir, &quot;%s/interber&quot;, g_get_user_cache_dir());
+<a href="#l1003" class="line" id="l1003">   1003</a> 	g_mkdir_with_parents(cfgdir, 0755);
+<a href="#l1004" class="line" id="l1004">   1004</a> 	g_mkdir_with_parents(datadir, 0700);
+<a href="#l1005" class="line" id="l1005">   1005</a> 	snprintf(cfgpath, sizeof cfgpath, &quot;%s/config&quot;, cfgdir);
+<a href="#l1006" class="line" id="l1006">   1006</a> 	loadconfig();
+<a href="#l1007" class="line" id="l1007">   1007</a> 
+<a href="#l1008" class="line" id="l1008">   1008</a> 	/* logins stay: cookies in a file, the third party ones not at all */
+<a href="#l1009" class="line" id="l1009">   1009</a> 	dm = webkit_website_data_manager_new(&quot;base-data-directory&quot;, datadir, &quot;base-cache-directory&quot;, cachedir, NULL);
+<a href="#l1010" class="line" id="l1010">   1010</a> 	webkit_website_data_manager_set_itp_enabled(dm, TRUE);
+<a href="#l1011" class="line" id="l1011">   1011</a> 	ctx = webkit_web_context_new_with_website_data_manager(dm);
+<a href="#l1012" class="line" id="l1012">   1012</a> 	cm = webkit_web_context_get_cookie_manager(ctx);
+<a href="#l1013" class="line" id="l1013">   1013</a> 	snprintf(path, sizeof path, &quot;%s/cookies.sqlite&quot;, datadir);
+<a href="#l1014" class="line" id="l1014">   1014</a> 	webkit_cookie_manager_set_persistent_storage(cm, path, WEBKIT_COOKIE_PERSISTENT_STORAGE_SQLITE);
+<a href="#l1015" class="line" id="l1015">   1015</a> 	webkit_cookie_manager_set_accept_policy(cm, WEBKIT_COOKIE_POLICY_ACCEPT_NO_THIRD_PARTY);
+<a href="#l1016" class="line" id="l1016">   1016</a> 	webkit_web_context_register_uri_scheme(ctx, &quot;interber&quot;, homepage, NULL, NULL);
+<a href="#l1017" class="line" id="l1017">   1017</a> 	g_signal_connect(ctx, &quot;download-started&quot;, G_CALLBACK(ondownload), NULL);
+<a href="#l1018" class="line" id="l1018">   1018</a> 	settings = webkit_settings_new_with_settings(&quot;enable-developer-extras&quot;, TRUE, &quot;enable-smooth-scrolling&quot;, TRUE,
+<a href="#l1019" class="line" id="l1019">   1019</a> 	                                             &quot;enable-back-forward-navigation-gestures&quot;, TRUE, NULL);
+<a href="#l1020" class="line" id="l1020">   1020</a> 
+<a href="#l1021" class="line" id="l1021">   1021</a> 	css = gtk_css_provider_new();
+<a href="#l1022" class="line" id="l1022">   1022</a> 	loadcss();
+<a href="#l1023" class="line" id="l1023">   1023</a> 	gtk_style_context_add_provider_for_screen(gdk_screen_get_default(), GTK_STYLE_PROVIDER(css),
+<a href="#l1024" class="line" id="l1024">   1024</a> 	                                          GTK_STYLE_PROVIDER_PRIORITY_USER);
+<a href="#l1025" class="line" id="l1025">   1025</a> 
+<a href="#l1026" class="line" id="l1026">   1026</a> 	win = gtk_window_new(GTK_WINDOW_TOPLEVEL);
+<a href="#l1027" class="line" id="l1027">   1027</a> 	gtk_window_set_default_size(GTK_WINDOW(win), 1024, 768);
+<a href="#l1028" class="line" id="l1028">   1028</a> 	g_signal_connect(win, &quot;destroy&quot;, G_CALLBACK(onquit), NULL);
+<a href="#l1029" class="line" id="l1029">   1029</a> 	g_signal_connect(win, &quot;delete-event&quot;, G_CALLBACK(ondelete), NULL);
+<a href="#l1030" class="line" id="l1030">   1030</a> 	g_signal_connect(win, &quot;key-press-event&quot;, G_CALLBACK(onkey), NULL);
+<a href="#l1031" class="line" id="l1031">   1031</a> 	box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+<a href="#l1032" class="line" id="l1032">   1032</a> 	gtk_container_add(GTK_CONTAINER(win), box);
+<a href="#l1033" class="line" id="l1033">   1033</a> 
+<a href="#l1034" class="line" id="l1034">   1034</a> 	bars[0] = tabline = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+<a href="#l1035" class="line" id="l1035">   1035</a> 	gtk_box_pack_start(GTK_BOX(box), tabline, FALSE, FALSE, 0);
+<a href="#l1036" class="line" id="l1036">   1036</a> 	book = gtk_notebook_new();
+<a href="#l1037" class="line" id="l1037">   1037</a> 	gtk_notebook_set_show_tabs(GTK_NOTEBOOK(book), FALSE);
+<a href="#l1038" class="line" id="l1038">   1038</a> 	gtk_notebook_set_show_border(GTK_NOTEBOOK(book), FALSE);
+<a href="#l1039" class="line" id="l1039">   1039</a> 	g_signal_connect(book, &quot;switch-page&quot;, G_CALLBACK(onswitch), NULL);
+<a href="#l1040" class="line" id="l1040">   1040</a> 	gtk_box_pack_start(GTK_BOX(box), book, TRUE, TRUE, 0);
+<a href="#l1041" class="line" id="l1041">   1041</a> 
+<a href="#l1042" class="line" id="l1042">   1042</a> 	bars[1] = bottom = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+<a href="#l1043" class="line" id="l1043">   1043</a> 	entry = gtk_entry_new();
+<a href="#l1044" class="line" id="l1044">   1044</a> 	gtk_entry_set_has_frame(GTK_ENTRY(entry), FALSE);
+<a href="#l1045" class="line" id="l1045">   1045</a> 	g_signal_connect(entry, &quot;activate&quot;, G_CALLBACK(onactivate), NULL);
+<a href="#l1046" class="line" id="l1046">   1046</a> 	gtk_box_pack_start(GTK_BOX(bottom), entry, TRUE, TRUE, 0);
+<a href="#l1047" class="line" id="l1047">   1047</a> 	status = gtk_label_new(&quot;&quot;);
+<a href="#l1048" class="line" id="l1048">   1048</a> 	gtk_style_context_add_class(gtk_widget_get_style_context(status), &quot;status&quot;);
+<a href="#l1049" class="line" id="l1049">   1049</a> 	gtk_box_pack_end(GTK_BOX(bottom), status, FALSE, FALSE, 0);
+<a href="#l1050" class="line" id="l1050">   1050</a> 	gtk_box_pack_end(GTK_BOX(box), bottom, FALSE, FALSE, 0);
+<a href="#l1051" class="line" id="l1051">   1051</a> 
+<a href="#l1052" class="line" id="l1052">   1052</a> 	known = gtk_list_store_new(2, G_TYPE_STRING, G_TYPE_STRING);
+<a href="#l1053" class="line" id="l1053">   1053</a> 	seen = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+<a href="#l1054" class="line" id="l1054">   1054</a> 	snprintf(path, sizeof path, &quot;%s/bookmarks&quot;, cfgdir);
+<a href="#l1055" class="line" id="l1055">   1055</a> 	readlist(path);
+<a href="#l1056" class="line" id="l1056">   1056</a> 	snprintf(path, sizeof path, &quot;%s/history&quot;, datadir);
+<a href="#l1057" class="line" id="l1057">   1057</a> 	readlist(path);
+<a href="#l1058" class="line" id="l1058">   1058</a> 	comp = gtk_entry_completion_new();
+<a href="#l1059" class="line" id="l1059">   1059</a> 	gtk_entry_completion_set_model(comp, GTK_TREE_MODEL(known));
+<a href="#l1060" class="line" id="l1060">   1060</a> 	gtk_entry_completion_set_text_column(comp, 0);
+<a href="#l1061" class="line" id="l1061">   1061</a> 	gtk_entry_completion_set_match_func(comp, matchknown, NULL, NULL);
+<a href="#l1062" class="line" id="l1062">   1062</a> 	gtk_entry_completion_set_minimum_key_length(comp, 2);
+<a href="#l1063" class="line" id="l1063">   1063</a> 	cell = gtk_cell_renderer_text_new();
+<a href="#l1064" class="line" id="l1064">   1064</a> 	gtk_cell_layout_pack_start(GTK_CELL_LAYOUT(comp), cell, FALSE);
+<a href="#l1065" class="line" id="l1065">   1065</a> 	gtk_cell_layout_add_attribute(GTK_CELL_LAYOUT(comp), cell, &quot;text&quot;, 1);
+<a href="#l1066" class="line" id="l1066">   1066</a> 	gtk_entry_set_completion(GTK_ENTRY(entry), comp);
+<a href="#l1067" class="line" id="l1067">   1067</a> 
+<a href="#l1068" class="line" id="l1068">   1068</a> 	gtk_widget_show_all(win);
+<a href="#l1069" class="line" id="l1069">   1069</a> 	/* interber URL..., or the tabs from last time, or home */
+<a href="#l1070" class="line" id="l1070">   1070</a> 	for (i = 1; i &lt; argc; i++, opened++)
+<a href="#l1071" class="line" id="l1071">   1071</a> 		newtab(argv[i], NULL, opened == 0);
+<a href="#l1072" class="line" id="l1072">   1072</a> 	snprintf(path, sizeof path, &quot;%s/tabs&quot;, datadir);
+<a href="#l1073" class="line" id="l1073">   1073</a> 	if (!opened &amp;&amp; remember &amp;&amp; (f = fopen(path, &quot;r&quot;))) {
+<a href="#l1074" class="line" id="l1074">   1074</a> 		while (fgets(line, sizeof line, f)) {
+<a href="#l1075" class="line" id="l1075">   1075</a> 			line[strcspn(line, &quot;\n&quot;)] = &#39;\0&#39;;
+<a href="#l1076" class="line" id="l1076">   1076</a> 			if (*line)
+<a href="#l1077" class="line" id="l1077">   1077</a> 				newtab(line, NULL, opened++ == 0);
+<a href="#l1078" class="line" id="l1078">   1078</a> 		}
+<a href="#l1079" class="line" id="l1079">   1079</a> 		fclose(f);
+<a href="#l1080" class="line" id="l1080">   1080</a> 	}
+<a href="#l1081" class="line" id="l1081">   1081</a> 	if (!opened)
+<a href="#l1082" class="line" id="l1082">   1082</a> 		newtab(home, NULL, 1);
+<a href="#l1083" class="line" id="l1083">   1083</a> 	switchto(0);
+<a href="#l1084" class="line" id="l1084">   1084</a> 	drawtabs();
+<a href="#l1085" class="line" id="l1085">   1085</a> 	g_timeout_add_seconds(2, checkconfig, NULL);
+<a href="#l1086" class="line" id="l1086">   1086</a> 	gtk_main();
+<a href="#l1087" class="line" id="l1087">   1087</a> 	return 0;
+<a href="#l1088" class="line" id="l1088">   1088</a> }
+</pre>
+</div>
+</body>
+</html>

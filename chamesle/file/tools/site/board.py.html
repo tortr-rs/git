@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>board.py - chamesle - Chamesle Linux: a Void-based desktop for people switching from Windows. Latest: 0.7 &quot;Be Kool&quot;
+</title>
+<link rel="icon" type="image/png" href="../../../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="chamesle.git Atom Feed" href="../../../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="chamesle.git Atom Feed (tags)" href="../../../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../../../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../../../"><img src="../../../logo.png" alt="" width="32" height="32" /></a></td><td><h1>chamesle</h1><span class="desc">Chamesle Linux: a Void-based desktop for people switching from Windows. Latest: 0.7 &quot;Be Kool&quot;
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/chamesle">https://github.com/tortr-rs/chamesle</a></td></tr><tr><td></td><td>
+<a href="../../../log.html">Log</a> | <a href="../../../files.html">Files</a> | <a href="../../../refs.html">Refs</a> | <a href="../../../file/README.md.html">README</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> board.py (2410B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> #!/usr/bin/env python3
+<a href="#l2" class="line" id="l2">      2</a> # fetch the board&#39;s posts (github discussions) into docs/board.json, run by the site workflow
+<a href="#l3" class="line" id="l3">      3</a> # usage: GITHUB_TOKEN=... tools/site/board.py &gt; docs/board.json
+<a href="#l4" class="line" id="l4">      4</a> import json, os, sys, urllib.request
+<a href="#l5" class="line" id="l5">      5</a> 
+<a href="#l6" class="line" id="l6">      6</a> REPO = (&quot;tortr-rs&quot;, &quot;chamesle&quot;)
+<a href="#l7" class="line" id="l7">      7</a> QUERY = &quot;&quot;&quot;
+<a href="#l8" class="line" id="l8">      8</a> query($owner: String!, $name: String!, $after: String) {
+<a href="#l9" class="line" id="l9">      9</a>   repository(owner: $owner, name: $name) {
+<a href="#l10" class="line" id="l10">     10</a>     discussions(first: 100, after: $after, orderBy: {field: UPDATED_AT, direction: DESC}) {
+<a href="#l11" class="line" id="l11">     11</a>       pageInfo { hasNextPage endCursor }
+<a href="#l12" class="line" id="l12">     12</a>       nodes {
+<a href="#l13" class="line" id="l13">     13</a>         number title createdAt updatedAt upvoteCount body
+<a href="#l14" class="line" id="l14">     14</a>         author { login avatarUrl }
+<a href="#l15" class="line" id="l15">     15</a>         category { name slug }
+<a href="#l16" class="line" id="l16">     16</a>         reactions(content: THUMBS_UP) { totalCount }
+<a href="#l17" class="line" id="l17">     17</a>         comments(first: 1) { totalCount nodes { body author { login avatarUrl } } }
+<a href="#l18" class="line" id="l18">     18</a>       }
+<a href="#l19" class="line" id="l19">     19</a>     }
+<a href="#l20" class="line" id="l20">     20</a>   }
+<a href="#l21" class="line" id="l21">     21</a> }&quot;&quot;&quot;
+<a href="#l22" class="line" id="l22">     22</a> 
+<a href="#l23" class="line" id="l23">     23</a> 
+<a href="#l24" class="line" id="l24">     24</a> def gql(variables):
+<a href="#l25" class="line" id="l25">     25</a>     req = urllib.request.Request(&quot;https://api.github.com/graphql&quot;,
+<a href="#l26" class="line" id="l26">     26</a>                                  data=json.dumps({&quot;query&quot;: QUERY, &quot;variables&quot;: variables}).encode(),
+<a href="#l27" class="line" id="l27">     27</a>                                  headers={&quot;Authorization&quot;: &quot;bearer &quot; + os.environ[&quot;GITHUB_TOKEN&quot;],
+<a href="#l28" class="line" id="l28">     28</a>                                           &quot;Content-Type&quot;: &quot;application/json&quot;})
+<a href="#l29" class="line" id="l29">     29</a>     with urllib.request.urlopen(req) as r:
+<a href="#l30" class="line" id="l30">     30</a>         return json.load(r)[&quot;data&quot;][&quot;repository&quot;][&quot;discussions&quot;]
+<a href="#l31" class="line" id="l31">     31</a> 
+<a href="#l32" class="line" id="l32">     32</a> 
+<a href="#l33" class="line" id="l33">     33</a> posts, after = [], None
+<a href="#l34" class="line" id="l34">     34</a> while len(posts) &lt; 500:
+<a href="#l35" class="line" id="l35">     35</a>     page = gql({&quot;owner&quot;: REPO[0], &quot;name&quot;: REPO[1], &quot;after&quot;: after})
+<a href="#l36" class="line" id="l36">     36</a>     for d in page[&quot;nodes&quot;]:
+<a href="#l37" class="line" id="l37">     37</a>         author, body = d[&quot;author&quot;] or {&quot;login&quot;: &quot;ghost&quot;, &quot;avatarUrl&quot;: &quot;&quot;}, d[&quot;body&quot;]
+<a href="#l38" class="line" id="l38">     38</a>         comments, site = d[&quot;comments&quot;][&quot;totalCount&quot;], 0
+<a href="#l39" class="line" id="l39">     39</a>         # posts made from the website start as a giscus discussion: the real post is its first comment
+<a href="#l40" class="line" id="l40">     40</a>         if author[&quot;login&quot;] == &quot;giscus&quot; and d[&quot;comments&quot;][&quot;nodes&quot;]:
+<a href="#l41" class="line" id="l41">     41</a>             first = d[&quot;comments&quot;][&quot;nodes&quot;][0]
+<a href="#l42" class="line" id="l42">     42</a>             author, body = first[&quot;author&quot;] or author, first[&quot;body&quot;]
+<a href="#l43" class="line" id="l43">     43</a>             comments -= 1
+<a href="#l44" class="line" id="l44">     44</a>             site = 1
+<a href="#l45" class="line" id="l45">     45</a>         posts.append({
+<a href="#l46" class="line" id="l46">     46</a>             &quot;n&quot;: d[&quot;number&quot;], &quot;t&quot;: d[&quot;title&quot;], &quot;c&quot;: d[&quot;category&quot;][&quot;slug&quot;],
+<a href="#l47" class="line" id="l47">     47</a>             &quot;a&quot;: author[&quot;login&quot;], &quot;av&quot;: author[&quot;avatarUrl&quot;],
+<a href="#l48" class="line" id="l48">     48</a>             &quot;at&quot;: d[&quot;createdAt&quot;], &quot;up&quot;: d[&quot;updatedAt&quot;],
+<a href="#l49" class="line" id="l49">     49</a>             &quot;v&quot;: d[&quot;upvoteCount&quot;] + d[&quot;reactions&quot;][&quot;totalCount&quot;],
+<a href="#l50" class="line" id="l50">     50</a>             &quot;k&quot;: comments, &quot;b&quot;: body if not site else body[:600], &quot;s&quot;: site,
+<a href="#l51" class="line" id="l51">     51</a>         })
+<a href="#l52" class="line" id="l52">     52</a>     if not page[&quot;pageInfo&quot;][&quot;hasNextPage&quot;]:
+<a href="#l53" class="line" id="l53">     53</a>         break
+<a href="#l54" class="line" id="l54">     54</a>     after = page[&quot;pageInfo&quot;][&quot;endCursor&quot;]
+<a href="#l55" class="line" id="l55">     55</a> 
+<a href="#l56" class="line" id="l56">     56</a> json.dump(posts, sys.stdout, separators=(&quot;,&quot;, &quot;:&quot;))
+</pre>
+</div>
+</body>
+</html>

@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>pkgsrc: run a package&#39;s own do-extract, do-build, do-install and the pre/post hooks, INSTALLATION_DIRS, BUILD_MAKE_FLAGS, DIST_SUBDIR, libtool; take the distfile from pkgsrc&#39;s mirror when the upstream one has changed; check the sum per source - mag - a package manager in one C file that reads NetBSD pkgsrc
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="mag.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="mag.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>mag</h1><span class="desc">a package manager in one C file that reads NetBSD pkgsrc
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/mag">https://github.com/tortr-rs/mag</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<pre><b>commit</b> <a href="../commit/88e60ae5d233595d1fb3e9e815000d5c9f59967c.html">88e60ae5d233595d1fb3e9e815000d5c9f59967c</a>
+<b>parent</b> <a href="../commit/d96fd35ea32345d6c74c6c5c77a44613feabce6b.html">d96fd35ea32345d6c74c6c5c77a44613feabce6b</a>
+<b>Author:</b> torter &lt;<a href="mailto:koubbamohamedrayan@gmail.com">koubbamohamedrayan@gmail.com</a>&gt;
+<b>Date:</b>   Sat, 14 Nov 2026 15:14:13 +0000
+
+pkgsrc: run a package&#39;s own do-extract, do-build, do-install and the pre/post hooks, INSTALLATION_DIRS, BUILD_MAKE_FLAGS, DIST_SUBDIR, libtool; take the distfile from pkgsrc&#39;s mirror when the upstream one has changed; check the sum per source
+
+<b>Diffstat:</b>
+<table><tr><td class="M">M</td><td><a href="#h0">mag.c</a></td><td> | </td><td class="num">104</td><td><span class="i">+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++</span><span class="d">--------------</span></td></tr>
+<tr><td class="M">M</td><td><a href="#h1">repo/app-arch/zstd</a></td><td> | </td><td class="num">6</td><td><span class="i">+++</span><span class="d">---</span></td></tr>
+</table></pre><pre>2 files changed, 89 insertions(+), 21 deletions(-)
+<hr/><b>diff --git a/<a id="h0" href="../file/mag.c.html">mag.c</a> b/<a href="../file/mag.c.html">mag.c</a></b>
+<a href="#h0-0" id="h0-0" class="h">@@ -622,6 +622,7 @@ static void read_makefile(struct vars *vs, const char *file, const char *pkgdir,
+</a>     char *text = slurp(file, NULL), *line, *next;
+     int skip[32], taken[32], sp = 0;
+     int i;
+<a href="#h0-0-3" id="h0-0-3" class="i">+    char tgt[64] = &quot;&quot;;
+</a>     if (!text || depth &gt; 6) { free(text); return; }
+     memset(skip, 0, sizeof skip); memset(taken, 0, sizeof taken);
+     for (line = text; line; line = next) {
+<a href="#h0-1" id="h0-1" class="h">@@ -638,6 +639,7 @@ static void read_makefile(struct vars *vs, const char *file, const char *pkgdir,
+</a>             next = n2 ? n2 + 1 : NULL;
+             if (!n2) break;
+         }
+<a href="#h0-1-3" id="h0-1-3" class="i">+        int tabbed = line[0] == &#39;\t&#39;;
+</a>         l = trim(line);
+         if (*l == &#39;#&#39; || !*l) continue;
+         if (*l == &#39;.&#39;) {
+<a href="#h0-2" id="h0-2" class="h">@@ -690,6 +692,20 @@ static void read_makefile(struct vars *vs, const char *file, const char *pkgdir,
+</a>         }
+         for (i = 0; i &lt; sp; i++) if (skip[i]) break;
+         if (i &lt; sp) continue;
+<a href="#h0-2-3" id="h0-2-3" class="i">+        if (tabbed &amp;&amp; *tgt) {
+</a><a href="#h0-2-4" id="h0-2-4" class="i">+            char *key = fmt(&quot;TARGET.%s&quot;, tgt);
+</a><a href="#h0-2-5" id="h0-2-5" class="i">+            const char *old = var_get(vs, key);
+</a><a href="#h0-2-6" id="h0-2-6" class="i">+            char *nv;
+</a><a href="#h0-2-7" id="h0-2-7" class="i">+            while (*l == &#39;@&#39; || *l == &#39;-&#39;) l++;
+</a><a href="#h0-2-8" id="h0-2-8" class="i">+            nv = old ? fmt(&quot;%s\n%s&quot;, old, l) : xstrdup(l);
+</a><a href="#h0-2-9" id="h0-2-9" class="i">+            var_set(vs, key, nv); free(nv); free(key);
+</a><a href="#h0-2-10" id="h0-2-10" class="i">+            continue;
+</a><a href="#h0-2-11" id="h0-2-11" class="i">+        }
+</a><a href="#h0-2-12" id="h0-2-12" class="i">+        tgt[0] = 0;
+</a><a href="#h0-2-13" id="h0-2-13" class="i">+        if (!strncmp(l, &quot;do-&quot;, 3) || !strncmp(l, &quot;pre-&quot;, 4) || !strncmp(l, &quot;post-&quot;, 5)) {
+</a><a href="#h0-2-14" id="h0-2-14" class="i">+            char *c = strchr(l, &#39;:&#39;);
+</a><a href="#h0-2-15" id="h0-2-15" class="i">+            if (c &amp;&amp; c[1] != &#39;=&#39; &amp;&amp; !strchr(l, &#39; &#39;) ) { snprintf(tgt, sizeof tgt, &quot;%.*s&quot;, (int)(c - l), l); continue; }
+</a><a href="#h0-2-16" id="h0-2-16" class="i">+        }
+</a>         /* VAR op value */
+         {
+             char *p = l;
+<a href="#h0-3" id="h0-3" class="h">@@ -755,6 +771,19 @@ static struct recipe *parse_pkgsrc(const char *id, const char *dir, const char *
+</a>     var_set(&amp;vs, &quot;MACHINE_PLATFORM&quot;, &quot;Linux-x86_64&quot;); var_set(&amp;vs, &quot;PKGSRC_COMPILER&quot;, &quot;clang&quot;); var_set(&amp;vs, &quot;OPSYS_VERSION&quot;, &quot;0&quot;);
+     { int ci; for (ci = 0; ci &lt; conf.n; ci++) var_set(&amp;vs, conf.k[ci], conf.v[ci]); }
+     var_set(&amp;vs, &quot;.CURDIR&quot;, dir); var_set(&amp;vs, &quot;PKGSRCDIR&quot;, repo);
+<a href="#h0-3-3" id="h0-3-3" class="i">+    {
+</a><a href="#h0-3-4" id="h0-3-4" class="i">+        static const char *const sh[][2] = {
+</a><a href="#h0-3-5" id="h0-3-5" class="i">+            { &quot;WRKDIR&quot;, &quot;$SRC/..&quot; }, { &quot;FILESDIR&quot;, &quot;$RECIPE_DIR/files&quot; }, { &quot;PATCHDIR&quot;, &quot;patches&quot; }, { &quot;DESTDIR&quot;, &quot;$DESTDIR&quot; }, { &quot;PREFIX&quot;, &quot;$PREFIX&quot; },
+</a><a href="#h0-3-6" id="h0-3-6" class="i">+            { &quot;LOCALBASE&quot;, &quot;$PREFIX&quot; }, { &quot;PKGMANDIR&quot;, &quot;man&quot; }, { &quot;SETENV&quot;, &quot;env&quot; }, { &quot;TOOLS_SHELL&quot;, &quot;/bin/sh&quot; }, { &quot;SH&quot;, &quot;/bin/sh&quot; },
+</a><a href="#h0-3-7" id="h0-3-7" class="i">+            { &quot;CP&quot;, &quot;cp&quot; }, { &quot;MV&quot;, &quot;mv&quot; }, { &quot;RM&quot;, &quot;rm&quot; }, { &quot;LN&quot;, &quot;ln&quot; }, { &quot;MKDIR&quot;, &quot;mkdir -p&quot; }, { &quot;ECHO&quot;, &quot;echo&quot; }, { &quot;SED&quot;, &quot;sed&quot; },
+</a><a href="#h0-3-8" id="h0-3-8" class="i">+            { &quot;CHMOD&quot;, &quot;chmod&quot; }, { &quot;TRUE&quot;, &quot;true&quot; }, { &quot;CAT&quot;, &quot;cat&quot; }, { &quot;TEST&quot;, &quot;test&quot; }, { &quot;TOUCH&quot;, &quot;touch&quot; }, { &quot;MAKE&quot;, &quot;make&quot; },
+</a><a href="#h0-3-9" id="h0-3-9" class="i">+            { &quot;INSTALL_PROGRAM&quot;, &quot;install -m 755&quot; }, { &quot;INSTALL_SCRIPT&quot;, &quot;install -m 755&quot; }, { &quot;INSTALL_DATA&quot;, &quot;install -m 644&quot; },
+</a><a href="#h0-3-10" id="h0-3-10" class="i">+            { &quot;INSTALL_MAN&quot;, &quot;install -m 644&quot; }, { &quot;INSTALL_PROGRAM_DIR&quot;, &quot;install -d -m 755&quot; }, { &quot;INSTALL_DATA_DIR&quot;, &quot;install -d -m 755&quot; },
+</a><a href="#h0-3-11" id="h0-3-11" class="i">+            { &quot;INSTALL_SCRIPT_DIR&quot;, &quot;install -d -m 755&quot; }, { &quot;INSTALL_MAN_DIR&quot;, &quot;install -d -m 755&quot; }, { &quot;CC&quot;, &quot;cc&quot; }, { &quot;LIBTOOL&quot;, &quot;$SRC/.mag-libtool&quot; }, { NULL, NULL }
+</a><a href="#h0-3-12" id="h0-3-12" class="i">+        };
+</a><a href="#h0-3-13" id="h0-3-13" class="i">+        int k;
+</a><a href="#h0-3-14" id="h0-3-14" class="i">+        for (k = 0; sh[k][0]; k++) var_set(&amp;vs, sh[k][0], sh[k][1]);
+</a><a href="#h0-3-15" id="h0-3-15" class="i">+    }
+</a>     load_sites(&amp;vs, repo);
+     read_makefile(&amp;vs, mf, dir, repo, &amp;bl, 0);
+     free(mf);
+<a href="#h0-4" id="h0-4" class="h">@@ -783,7 +812,12 @@ static struct recipe *parse_pkgsrc(const char *id, const char *dir, const char *
+</a>     if (var_get(&amp;vs, &quot;DISTINFO_FILE&quot;)) { char *e = expand(&amp;vs, var_get(&amp;vs, &quot;DISTINFO_FILE&quot;), 0); free(di); di = e[0] == &#39;/&#39; ? e : fmt(&quot;%s/%s&quot;, dir, e); if (di != e) free(e); }
+     dtext = slurp(di, NULL);
+     free(di);
+<a href="#h0-4-3" id="h0-4-3" class="d">-    r-&gt;sha512 = distinfo_hash(dtext, &quot;SHA512&quot;, dfile);
+</a><a href="#h0-4-4" id="h0-4-4" class="i">+    {
+</a><a href="#h0-4-5" id="h0-4-5" class="i">+        const char *sub = var_get(&amp;vs, &quot;DIST_SUBDIR&quot;);
+</a><a href="#h0-4-6" id="h0-4-6" class="i">+        char *dkey = sub ? fmt(&quot;%s/%s&quot;, sub, dfile) : xstrdup(dfile);
+</a><a href="#h0-4-7" id="h0-4-7" class="i">+        r-&gt;sha512 = distinfo_hash(dtext, &quot;SHA512&quot;, dkey);
+</a><a href="#h0-4-8" id="h0-4-8" class="i">+        free(dkey);
+</a><a href="#h0-4-9" id="h0-4-9" class="i">+    }
+</a>     {
+         /* github.mk: a site of the form https://github.com/account/ gets the project and tag or release put on by the framework */
+         char *site1 = xstrdup(sites), *sp = strchr(site1, &#39; &#39;);
+<a href="#h0-5" id="h0-5" class="h">@@ -826,6 +860,7 @@ static struct recipe *parse_pkgsrc(const char *id, const char *dir, const char *
+</a>         }
+         free(c2);
+     }
+<a href="#h0-5-3" id="h0-5-3" class="i">+    if (r-&gt;url &amp;&amp; r-&gt;sha512) push(&amp;r-&gt;alts, fmt(&quot;https://cdn.netbsd.org/pub/pkgsrc/distfiles/%s%s%s&quot;, var_get(&amp;vs, &quot;DIST_SUBDIR&quot;) ? var_get(&amp;vs, &quot;DIST_SUBDIR&quot;) : &quot;&quot;, var_get(&amp;vs, &quot;DIST_SUBDIR&quot;) ? &quot;/&quot; : &quot;&quot;, dfile));
+</a>     /* the dependencies: DEPENDS and BUILD_DEPENDS lines look like pkg&gt;=1.0:../../category/pkg, and buildlink3 includes */
+     {
+         static const char *const names[] = { &quot;DEPENDS&quot;, &quot;BUILD_DEPENDS&quot;, &quot;TOOL_DEPENDS&quot;, &quot;BUILD_TOOL_DEPENDS&quot;, NULL };
+<a href="#h0-6" id="h0-6" class="h">@@ -857,7 +892,7 @@ static struct recipe *parse_pkgsrc(const char *id, const char *dir, const char *
+</a>     {
+         const char *prefix_args = &quot;&quot;;
+         char *cfg = var_get(&amp;vs, &quot;CONFIGURE_ARGS&quot;) ? expand(&amp;vs, var_get(&amp;vs, &quot;CONFIGURE_ARGS&quot;), 0) : xstrdup(&quot;&quot;);
+<a href="#h0-6-3" id="h0-6-3" class="d">-        char *mflags = var_get(&amp;vs, &quot;MAKE_FLAGS&quot;) ? expand(&amp;vs, var_get(&amp;vs, &quot;MAKE_FLAGS&quot;), 0) : xstrdup(&quot;&quot;);
+</a><a href="#h0-6-4" id="h0-6-4" class="i">+        char *mflags = fmt(&quot;%s%s %s&quot;, var_get(&amp;vs, &quot;USE_LIBTOOL&quot;) ? &quot;LIBTOOL=$SRC/.mag-libtool &quot; : &quot;&quot;, var_get(&amp;vs, &quot;MAKE_FLAGS&quot;) ? expand(&amp;vs, var_get(&amp;vs, &quot;MAKE_FLAGS&quot;), 0) : &quot;&quot;, var_get(&amp;vs, &quot;BUILD_MAKE_FLAGS&quot;) ? expand(&amp;vs, var_get(&amp;vs, &quot;BUILD_MAKE_FLAGS&quot;), 0) : &quot;&quot;);
+</a>         char *menv = var_get(&amp;vs, &quot;MAKE_ENV&quot;) ? expand(&amp;vs, var_get(&amp;vs, &quot;MAKE_ENV&quot;), 0) : xstrdup(&quot;&quot;);
+         char *cenv = var_get(&amp;vs, &quot;CONFIGURE_ENV&quot;) ? expand(&amp;vs, var_get(&amp;vs, &quot;CONFIGURE_ENV&quot;), 0) : xstrdup(&quot;&quot;);
+         char *btarget = var_get(&amp;vs, &quot;BUILD_TARGET&quot;) ? expand(&amp;vs, var_get(&amp;vs, &quot;BUILD_TARGET&quot;), 0) : xstrdup(&quot;&quot;);
+<a href="#h0-7" id="h0-7" class="h">@@ -869,21 +904,54 @@ static struct recipe *parse_pkgsrc(const char *id, const char *dir, const char *
+</a>         size_t cap = 4096;
+         (void)prefix_args;
+         if ((g = var_get(&amp;vs, &quot;USE_TOOLS&quot;)) &amp;&amp; strstr(g, &quot;gmake&quot;)) make = &quot;gmake&quot;;
+<a href="#h0-7-3" id="h0-7-3" class="i">+        { int ti; for (ti = 0; ti &lt; vs.n; ti++) if (!strncmp(vs.k[ti], &quot;TARGET.&quot;, 7)) cap += strlen(vs.v[ti]) * 4; }
+</a>         steps = xmalloc(cap + strlen(cfg) + strlen(mflags) + strlen(menv) + strlen(cenv) + 1024);
+         steps[0] = 0;
+         cmd = steps;
+<a href="#h0-7-7" id="h0-7-7" class="i">+        cmd += sprintf(cmd, &quot;ln -sfn src \&quot;$SRC/../%s\&quot;\n&quot;, distname);
+</a><a href="#h0-7-8" id="h0-7-8" class="i">+        cmd += sprintf(cmd, &quot;printf &#39;#!/bin/sh\\nwhile case $1 in --*) :;; *) false;; esac; do shift; done\\nexec \&quot;$@\&quot;\\n&#39; &gt; \&quot;$SRC/.mag-libtool\&quot;\nchmod +x \&quot;$SRC/.mag-libtool\&quot;\n&quot;);
+</a>         if (wrksrc &amp;&amp; strstr(wrksrc, &quot;/&quot;) ) {
+             char *rel = strstr(wrksrc, distname);
+             if (rel &amp;&amp; rel[strlen(distname)] == &#39;/&#39;) cmd += sprintf(cmd, &quot;cd %s\n&quot;, rel + strlen(distname) + 1);
+         }
+<a href="#h0-7-13" id="h0-7-13" class="i">+        char *hook[16] = { 0 };
+</a><a href="#h0-7-14" id="h0-7-14" class="i">+        static const char *const hn[] = { &quot;do-extract&quot;, &quot;post-extract&quot;, &quot;pre-configure&quot;, &quot;do-configure&quot;, &quot;post-configure&quot;, &quot;pre-build&quot;, &quot;do-build&quot;, &quot;post-build&quot;, &quot;pre-install&quot;, &quot;do-install&quot;, &quot;post-install&quot;, NULL };
+</a><a href="#h0-7-15" id="h0-7-15" class="i">+        int hi, own_extract = var_get(&amp;vs, &quot;TARGET.do-extract&quot;) != NULL;
+</a><a href="#h0-7-16" id="h0-7-16" class="i">+        for (hi = 0; hn[hi]; hi++) {
+</a><a href="#h0-7-17" id="h0-7-17" class="i">+            char *key = fmt(&quot;TARGET.%s&quot;, hn[hi]);
+</a><a href="#h0-7-18" id="h0-7-18" class="i">+            if (var_get(&amp;vs, key)) hook[hi] = expand(&amp;vs, var_get(&amp;vs, key), 0);
+</a><a href="#h0-7-19" id="h0-7-19" class="i">+            free(key);
+</a><a href="#h0-7-20" id="h0-7-20" class="i">+        }
+</a><a href="#h0-7-21" id="h0-7-21" class="i">+        if (hook[0]) {
+</a><a href="#h0-7-22" id="h0-7-22" class="i">+            cmd += sprintf(cmd, &quot;%s\n&quot;, hook[0]);
+</a><a href="#h0-7-23" id="h0-7-23" class="i">+            if (wrksrc &amp;&amp; !strncmp(wrksrc, &quot;$SRC/../&quot;, 8)) cmd += sprintf(cmd, &quot;cd %s\n&quot;, wrksrc);
+</a><a href="#h0-7-24" id="h0-7-24" class="i">+        }
+</a><a href="#h0-7-25" id="h0-7-25" class="i">+        if (hook[1]) cmd += sprintf(cmd, &quot;%s\n&quot;, hook[1]);
+</a>         cmd += sprintf(cmd, &quot;for p in \&quot;$RECIPE_DIR\&quot;/%s/patch-*; do [ -f \&quot;$p\&quot; ] || continue; patch -p0 &lt; \&quot;$p\&quot;; done\n&quot;, pd);
+<a href="#h0-7-27" id="h0-7-27" class="d">-        if (cmake) cmd += sprintf(cmd, &quot;mkdir -p mag-build &amp;&amp; cd mag-build &amp;&amp; %s cmake -G Ninja -DCMAKE_INSTALL_PREFIX=$PREFIX %s ..\nsamu\nDESTDIR=$DESTDIR samu install\n&quot;, cenv, cfg);
+</a><a href="#h0-7-28" id="h0-7-28" class="i">+        if (hook[2]) cmd += sprintf(cmd, &quot;%s\n&quot;, hook[2]);
+</a><a href="#h0-7-29" id="h0-7-29" class="i">+        if (hook[3]) cmd += sprintf(cmd, &quot;%s\n&quot;, hook[3]);
+</a><a href="#h0-7-30" id="h0-7-30" class="i">+        else if (hasconfig &amp;&amp; !cmake) cmd += sprintf(cmd, &quot;%s ./configure --prefix=$PREFIX %s\n&quot;, cenv, cfg);
+</a><a href="#h0-7-31" id="h0-7-31" class="i">+        if (hook[4]) cmd += sprintf(cmd, &quot;%s\n&quot;, hook[4]);
+</a><a href="#h0-7-32" id="h0-7-32" class="i">+        if (cmake &amp;&amp; !hook[3]) cmd += sprintf(cmd, &quot;mkdir -p mag-build &amp;&amp; cd mag-build &amp;&amp; %s cmake -G Ninja -DCMAKE_INSTALL_PREFIX=$PREFIX %s ..\nsamu\n&quot;, cenv, cfg);
+</a>         else {
+<a href="#h0-7-34" id="h0-7-34" class="d">-            if (hasconfig) cmd += sprintf(cmd, &quot;%s ./configure --prefix=$PREFIX %s\n&quot;, cenv, cfg);
+</a><a href="#h0-7-35" id="h0-7-35" class="d">-            cmd += sprintf(cmd, &quot;%s %s -j$JOBS %s %s\n&quot;, menv, make, mflags, btarget);
+</a><a href="#h0-7-36" id="h0-7-36" class="d">-            cmd += sprintf(cmd, &quot;%s %s DESTDIR=$DESTDIR %s %s\n&quot;, menv, make, mflags, itarget);
+</a><a href="#h0-7-37" id="h0-7-37" class="i">+            if (hook[5]) cmd += sprintf(cmd, &quot;%s\n&quot;, hook[5]);
+</a><a href="#h0-7-38" id="h0-7-38" class="i">+            if (hook[6]) cmd += sprintf(cmd, &quot;%s\n&quot;, hook[6]);
+</a><a href="#h0-7-39" id="h0-7-39" class="i">+            else cmd += sprintf(cmd, &quot;%s %s -j$JOBS %s %s\n&quot;, menv, make, mflags, btarget);
+</a><a href="#h0-7-40" id="h0-7-40" class="i">+            if (hook[7]) cmd += sprintf(cmd, &quot;%s\n&quot;, hook[7]);
+</a><a href="#h0-7-41" id="h0-7-41" class="i">+        }
+</a><a href="#h0-7-42" id="h0-7-42" class="i">+        {
+</a><a href="#h0-7-43" id="h0-7-43" class="i">+            char *dirs = var_get(&amp;vs, &quot;INSTALLATION_DIRS&quot;) ? expand(&amp;vs, var_get(&amp;vs, &quot;INSTALLATION_DIRS&quot;), 0) : NULL;
+</a><a href="#h0-7-44" id="h0-7-44" class="i">+            char *dsave, *dw;
+</a><a href="#h0-7-45" id="h0-7-45" class="i">+            if (dirs) for (dw = strtok_r(dirs, &quot; \t&quot;, &amp;dsave); dw; dw = strtok_r(NULL, &quot; \t&quot;, &amp;dsave)) cmd += sprintf(cmd, &quot;mkdir -p $DESTDIR$PREFIX/%s\n&quot;, dw);
+</a><a href="#h0-7-46" id="h0-7-46" class="i">+            free(dirs);
+</a>         }
+<a href="#h0-7-48" id="h0-7-48" class="d">-        r-&gt;steps = r-&gt;url ? steps : xstrdup(&quot;true\n&quot;);
+</a><a href="#h0-7-49" id="h0-7-49" class="i">+        if (hook[8]) cmd += sprintf(cmd, &quot;%s\n&quot;, hook[8]);
+</a><a href="#h0-7-50" id="h0-7-50" class="i">+        if (hook[9]) cmd += sprintf(cmd, &quot;%s\n&quot;, hook[9]);
+</a><a href="#h0-7-51" id="h0-7-51" class="i">+        else if (cmake) cmd += sprintf(cmd, &quot;DESTDIR=$DESTDIR samu install\n&quot;);
+</a><a href="#h0-7-52" id="h0-7-52" class="i">+        else cmd += sprintf(cmd, &quot;%s %s DESTDIR=$DESTDIR %s %s\n&quot;, menv, make, mflags, itarget);
+</a><a href="#h0-7-53" id="h0-7-53" class="i">+        if (hook[10]) cmd += sprintf(cmd, &quot;%s\n&quot;, hook[10]);
+</a><a href="#h0-7-54" id="h0-7-54" class="i">+        for (hi = 0; hn[hi]; hi++) free(hook[hi]);
+</a><a href="#h0-7-55" id="h0-7-55" class="i">+        r-&gt;steps = r-&gt;url || own_extract ? steps : xstrdup(&quot;true\n&quot;);
+</a>         free(cfg); free(mflags); free(menv); free(cenv); free(btarget); free(itarget); free(wrksrc); free(pd);
+     }
+     free(dtext); free(distname); free(pkgname); free(sufx); free(distfiles); free(dfile); free(sites);
+<a href="#h0-8" id="h0-8" class="h">@@ -1063,20 +1131,20 @@ static int fetch(const struct recipe *r)
+</a>             av[0] = &quot;/bin/sh&quot;; av[1] = &quot;-c&quot;; av[2] = &quot;set -f; $0 \&quot;$1\&quot; \&quot;$2\&quot;&quot;; av[3] = (char *)(cmd ? cmd : &quot;curl -fsSL -o&quot;);
+             av[4] = tmp; av[5] = (char *)url; av[6] = NULL;
+             if (run(av, NULL)) { unlink(tmp); continue; }
+<a href="#h0-8-3" id="h0-8-3" class="d">-            rename(tmp, file);
+</a><a href="#h0-8-4" id="h0-8-4" class="d">-            got = 1;
+</a><a href="#h0-8-5" id="h0-8-5" class="i">+            sum = dist_sum(r, tmp);
+</a><a href="#h0-8-6" id="h0-8-6" class="i">+            if (sum &amp;&amp; !strcmp(sum, want)) { rename(tmp, file); got = 1; }
+</a><a href="#h0-8-7" id="h0-8-7" class="i">+            else {
+</a><a href="#h0-8-8" id="h0-8-8" class="i">+                say(&quot;%s: wrong %s from %s&quot;, r-&gt;id, r-&gt;sha512 ? &quot;sha512&quot; : &quot;sha256&quot;, url);
+</a><a href="#h0-8-9" id="h0-8-9" class="i">+                say(&quot;  recipe: %s&quot;, want);
+</a><a href="#h0-8-10" id="h0-8-10" class="i">+                say(&quot;  file:   %s&quot;, sum ? sum : &quot;unreadable&quot;);
+</a><a href="#h0-8-11" id="h0-8-11" class="i">+                unlink(tmp);
+</a><a href="#h0-8-12" id="h0-8-12" class="i">+            }
+</a><a href="#h0-8-13" id="h0-8-13" class="i">+            free(sum);
+</a><a href="#h0-8-14" id="h0-8-14" class="i">+            sum = NULL;
+</a>         }
+         if (!got) die(&quot;could not fetch %s&quot;, r-&gt;url);
+     }
+<a href="#h0-8-18" id="h0-8-18" class="d">-    sum = dist_sum(r, file);
+</a><a href="#h0-8-19" id="h0-8-19" class="d">-    if (!sum || strcmp(sum, want)) {
+</a><a href="#h0-8-20" id="h0-8-20" class="d">-        say(&quot;%s: wrong %s&quot;, r-&gt;id, r-&gt;sha512 ? &quot;sha512&quot; : &quot;sha256&quot;);
+</a><a href="#h0-8-21" id="h0-8-21" class="d">-        say(&quot;  recipe: %s&quot;, want);
+</a><a href="#h0-8-22" id="h0-8-22" class="d">-        say(&quot;  file:   %s&quot;, sum ? sum : &quot;unreadable&quot;);
+</a><a href="#h0-8-23" id="h0-8-23" class="d">-        unlink(file);
+</a><a href="#h0-8-24" id="h0-8-24" class="d">-        exit(1);
+</a><a href="#h0-8-25" id="h0-8-25" class="d">-    }
+</a><a href="#h0-8-26" id="h0-8-26" class="d">-    free(sum); free(tmp); free(file);
+</a><a href="#h0-8-27" id="h0-8-27" class="i">+    free(tmp); free(file);
+</a>     return 0;
+ }
+ 
+<b>diff --git a/<a id="h1" href="../file/repo/app-arch/zstd.html">repo/app-arch/zstd</a> b/<a href="../file/repo/app-arch/zstd.html">repo/app-arch/zstd</a></b>
+<a href="#h1-0" id="h1-0" class="h">@@ -2,7 +2,7 @@ desc: fast compression from Facebook
+</a> version: 1.5.7
+ url: https://github.com/facebook/zstd/releases/download/v${version}/zstd-${version}.tar.gz
+ sha256: eb33e51f49a15e023950cd7825ca74a4a2b43db8354825ac24fc1b7ee09e6fa3
+<a href="#h1-0-3" id="h1-0-3" class="d">-deps:
+</a><a href="#h1-0-4" id="h1-0-4" class="i">+deps: dev-build/gmake
+</a> steps:
+<a href="#h1-0-6" id="h1-0-6" class="d">-	make -j$JOBS prefix=$PREFIX HAVE_THREAD=0 HAVE_ZLIB=0 HAVE_LZMA=0 HAVE_LZ4=0
+</a><a href="#h1-0-7" id="h1-0-7" class="d">-	make prefix=$PREFIX DESTDIR=$DESTDIR install
+</a><a href="#h1-0-8" id="h1-0-8" class="i">+	gmake -j$JOBS prefix=$PREFIX HAVE_THREAD=0 HAVE_ZLIB=0 HAVE_LZMA=0 HAVE_LZ4=0
+</a><a href="#h1-0-9" id="h1-0-9" class="i">+	gmake prefix=$PREFIX DESTDIR=$DESTDIR install
+</a></pre>
+</div>
+</body>
+</html>

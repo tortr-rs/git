@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>ttywmbg.c - chamesle - Chamesle Linux: a Void-based desktop for people switching from Windows. Latest: 0.7 &quot;Be Kool&quot;
+</title>
+<link rel="icon" type="image/png" href="../../../../../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="chamesle.git Atom Feed" href="../../../../../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="chamesle.git Atom Feed (tags)" href="../../../../../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../../../../../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../../../../../"><img src="../../../../../logo.png" alt="" width="32" height="32" /></a></td><td><h1>chamesle</h1><span class="desc">Chamesle Linux: a Void-based desktop for people switching from Windows. Latest: 0.7 &quot;Be Kool&quot;
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/chamesle">https://github.com/tortr-rs/chamesle</a></td></tr><tr><td></td><td>
+<a href="../../../../../log.html">Log</a> | <a href="../../../../../files.html">Files</a> | <a href="../../../../../refs.html">Refs</a> | <a href="../../../../../file/README.md.html">README</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> ttywmbg.c (7294B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> /* ttywmbg - a picture or a colour behind the windows
+<a href="#l2" class="line" id="l2">      2</a>  *
+<a href="#l3" class="line" id="l3">      3</a>  *   ttywmbg ~/pictures/sea.png [fill|fit|centre|tile]
+<a href="#l4" class="line" id="l4">      4</a>  *   ttywmbg &#39;#000000&#39;   or   ttywmbg black
+<a href="#l5" class="line" id="l5">      5</a>  *
+<a href="#l6" class="line" id="l6">      6</a>  * png and jpeg. it stays after ttywmbg is gone, and programs that look for the
+<a href="#l7" class="line" id="l7">      7</a>  * wallpaper (_XROOTPMAP_ID) find it */
+<a href="#l8" class="line" id="l8">      8</a> #include &lt;ctype.h&gt;
+<a href="#l9" class="line" id="l9">      9</a> #include &lt;stdio.h&gt;
+<a href="#l10" class="line" id="l10">     10</a> #include &lt;stdlib.h&gt;
+<a href="#l11" class="line" id="l11">     11</a> #include &lt;string.h&gt;
+<a href="#l12" class="line" id="l12">     12</a> #include &lt;strings.h&gt;
+<a href="#l13" class="line" id="l13">     13</a> #include &lt;setjmp.h&gt;
+<a href="#l14" class="line" id="l14">     14</a> #include &lt;X11/Xlib.h&gt;
+<a href="#l15" class="line" id="l15">     15</a> #include &lt;X11/Xatom.h&gt;
+<a href="#l16" class="line" id="l16">     16</a> #include &lt;X11/Xutil.h&gt;
+<a href="#l17" class="line" id="l17">     17</a> #include &lt;png.h&gt;
+<a href="#l18" class="line" id="l18">     18</a> #include &lt;jpeglib.h&gt;
+<a href="#l19" class="line" id="l19">     19</a> 
+<a href="#l20" class="line" id="l20">     20</a> #define MIN(A, B)       ((A) &lt; (B) ? (A) : (B))
+<a href="#l21" class="line" id="l21">     21</a> #define MAX(A, B)       ((A) &gt; (B) ? (A) : (B))
+<a href="#l22" class="line" id="l22">     22</a> 
+<a href="#l23" class="line" id="l23">     23</a> enum { Fill, Fit, Centre, Tile };
+<a href="#l24" class="line" id="l24">     24</a> 
+<a href="#l25" class="line" id="l25">     25</a> static Display *dpy;
+<a href="#l26" class="line" id="l26">     26</a> static int scr, sw, sh;
+<a href="#l27" class="line" id="l27">     27</a> 
+<a href="#l28" class="line" id="l28">     28</a> static void
+<a href="#l29" class="line" id="l29">     29</a> die(const char *msg)
+<a href="#l30" class="line" id="l30">     30</a> {
+<a href="#l31" class="line" id="l31">     31</a> 	fprintf(stderr, &quot;ttywmbg: %s\n&quot;, msg);
+<a href="#l32" class="line" id="l32">     32</a> 	exit(1);
+<a href="#l33" class="line" id="l33">     33</a> }
+<a href="#l34" class="line" id="l34">     34</a> 
+<a href="#l35" class="line" id="l35">     35</a> static int
+<a href="#l36" class="line" id="l36">     36</a> parsecolour(const char *name, unsigned int *rgb)
+<a href="#l37" class="line" id="l37">     37</a> {
+<a href="#l38" class="line" id="l38">     38</a> 	static const char *names[][2] = {
+<a href="#l39" class="line" id="l39">     39</a> 		{ &quot;black&quot;, &quot;000000&quot; }, { &quot;blue&quot;, &quot;0000aa&quot; }, { &quot;green&quot;, &quot;00aa00&quot; }, { &quot;cyan&quot;, &quot;00aaaa&quot; },
+<a href="#l40" class="line" id="l40">     40</a> 		{ &quot;red&quot;, &quot;aa0000&quot; }, { &quot;magenta&quot;, &quot;aa00aa&quot; }, { &quot;brown&quot;, &quot;aa5500&quot; }, { &quot;grey&quot;, &quot;aaaaaa&quot; },
+<a href="#l41" class="line" id="l41">     41</a> 		{ &quot;gray&quot;, &quot;aaaaaa&quot; }, { &quot;darkgrey&quot;, &quot;555555&quot; }, { &quot;darkgray&quot;, &quot;555555&quot; },
+<a href="#l42" class="line" id="l42">     42</a> 		{ &quot;lightblue&quot;, &quot;5555ff&quot; }, { &quot;lightgreen&quot;, &quot;55ff55&quot; }, { &quot;lightcyan&quot;, &quot;55ffff&quot; },
+<a href="#l43" class="line" id="l43">     43</a> 		{ &quot;lightred&quot;, &quot;ff5555&quot; }, { &quot;pink&quot;, &quot;ff55ff&quot; }, { &quot;yellow&quot;, &quot;ffff55&quot; }, { &quot;white&quot;, &quot;ffffff&quot; },
+<a href="#l44" class="line" id="l44">     44</a> 	};
+<a href="#l45" class="line" id="l45">     45</a> 	char s[32];
+<a href="#l46" class="line" id="l46">     46</a> 	size_t i, n = 0;
+<a href="#l47" class="line" id="l47">     47</a> 
+<a href="#l48" class="line" id="l48">     48</a> 	for (; *name &amp;&amp; n &lt; sizeof s - 1; name++)
+<a href="#l49" class="line" id="l49">     49</a> 		if (!isspace((unsigned char)*name))
+<a href="#l50" class="line" id="l50">     50</a> 			s[n++] = tolower((unsigned char)*name);
+<a href="#l51" class="line" id="l51">     51</a> 	s[n] = &#39;\0&#39;;
+<a href="#l52" class="line" id="l52">     52</a> 	for (i = 0; i &lt; sizeof names / sizeof names[0]; i++)
+<a href="#l53" class="line" id="l53">     53</a> 		if (!strcmp(s, names[i][0]))
+<a href="#l54" class="line" id="l54">     54</a> 			return sscanf(names[i][1], &quot;%x&quot;, rgb) == 1;
+<a href="#l55" class="line" id="l55">     55</a> 	return s[0] == &#39;#&#39; &amp;&amp; strlen(s) == 7 &amp;&amp; sscanf(s + 1, &quot;%x&quot;, rgb) == 1;
+<a href="#l56" class="line" id="l56">     56</a> }
+<a href="#l57" class="line" id="l57">     57</a> 
+<a href="#l58" class="line" id="l58">     58</a> /* ---- pictures, into 0xRRGGBB ---- */
+<a href="#l59" class="line" id="l59">     59</a> 
+<a href="#l60" class="line" id="l60">     60</a> static unsigned int *
+<a href="#l61" class="line" id="l61">     61</a> loadpng(const char *path, int *w, int *h)
+<a href="#l62" class="line" id="l62">     62</a> {
+<a href="#l63" class="line" id="l63">     63</a> 	png_image pi;
+<a href="#l64" class="line" id="l64">     64</a> 	unsigned int *px;
+<a href="#l65" class="line" id="l65">     65</a> 
+<a href="#l66" class="line" id="l66">     66</a> 	memset(&amp;pi, 0, sizeof pi);
+<a href="#l67" class="line" id="l67">     67</a> 	pi.version = PNG_IMAGE_VERSION;
+<a href="#l68" class="line" id="l68">     68</a> 	if (!png_image_begin_read_from_file(&amp;pi, path))
+<a href="#l69" class="line" id="l69">     69</a> 		return NULL;
+<a href="#l70" class="line" id="l70">     70</a> 	pi.format = PNG_FORMAT_BGRA;
+<a href="#l71" class="line" id="l71">     71</a> 	if (!(px = malloc(PNG_IMAGE_SIZE(pi))) || !png_image_finish_read(&amp;pi, NULL, px, 0, NULL)) {
+<a href="#l72" class="line" id="l72">     72</a> 		free(px);
+<a href="#l73" class="line" id="l73">     73</a> 		png_image_free(&amp;pi);
+<a href="#l74" class="line" id="l74">     74</a> 		return NULL;
+<a href="#l75" class="line" id="l75">     75</a> 	}
+<a href="#l76" class="line" id="l76">     76</a> 	*w = pi.width, *h = pi.height;
+<a href="#l77" class="line" id="l77">     77</a> 	return px;
+<a href="#l78" class="line" id="l78">     78</a> }
+<a href="#l79" class="line" id="l79">     79</a> 
+<a href="#l80" class="line" id="l80">     80</a> struct jerr {
+<a href="#l81" class="line" id="l81">     81</a> 	struct jpeg_error_mgr mgr;
+<a href="#l82" class="line" id="l82">     82</a> 	jmp_buf jb;
+<a href="#l83" class="line" id="l83">     83</a> };
+<a href="#l84" class="line" id="l84">     84</a> 
+<a href="#l85" class="line" id="l85">     85</a> static void
+<a href="#l86" class="line" id="l86">     86</a> jpegfail(j_common_ptr c)
+<a href="#l87" class="line" id="l87">     87</a> {
+<a href="#l88" class="line" id="l88">     88</a> 	longjmp(((struct jerr *)c-&gt;err)-&gt;jb, 1);
+<a href="#l89" class="line" id="l89">     89</a> }
+<a href="#l90" class="line" id="l90">     90</a> 
+<a href="#l91" class="line" id="l91">     91</a> static unsigned int *
+<a href="#l92" class="line" id="l92">     92</a> loadjpeg(const char *path, int *w, int *h)
+<a href="#l93" class="line" id="l93">     93</a> {
+<a href="#l94" class="line" id="l94">     94</a> 	struct jpeg_decompress_struct c;
+<a href="#l95" class="line" id="l95">     95</a> 	struct jerr e;
+<a href="#l96" class="line" id="l96">     96</a> 	unsigned char *row = NULL;
+<a href="#l97" class="line" id="l97">     97</a> 	unsigned int *px = NULL;
+<a href="#l98" class="line" id="l98">     98</a> 	FILE *f;
+<a href="#l99" class="line" id="l99">     99</a> 	int x, y;
+<a href="#l100" class="line" id="l100">    100</a> 
+<a href="#l101" class="line" id="l101">    101</a> 	if (!(f = fopen(path, &quot;rb&quot;)))
+<a href="#l102" class="line" id="l102">    102</a> 		return NULL;
+<a href="#l103" class="line" id="l103">    103</a> 	c.err = jpeg_std_error(&amp;e.mgr);
+<a href="#l104" class="line" id="l104">    104</a> 	e.mgr.error_exit = jpegfail;
+<a href="#l105" class="line" id="l105">    105</a> 	if (setjmp(e.jb)) {
+<a href="#l106" class="line" id="l106">    106</a> 		jpeg_destroy_decompress(&amp;c);
+<a href="#l107" class="line" id="l107">    107</a> 		fclose(f);
+<a href="#l108" class="line" id="l108">    108</a> 		free(row);
+<a href="#l109" class="line" id="l109">    109</a> 		free(px);
+<a href="#l110" class="line" id="l110">    110</a> 		return NULL;
+<a href="#l111" class="line" id="l111">    111</a> 	}
+<a href="#l112" class="line" id="l112">    112</a> 	jpeg_create_decompress(&amp;c);
+<a href="#l113" class="line" id="l113">    113</a> 	jpeg_stdio_src(&amp;c, f);
+<a href="#l114" class="line" id="l114">    114</a> 	jpeg_read_header(&amp;c, TRUE);
+<a href="#l115" class="line" id="l115">    115</a> 	c.out_color_space = JCS_RGB;
+<a href="#l116" class="line" id="l116">    116</a> 	jpeg_start_decompress(&amp;c);
+<a href="#l117" class="line" id="l117">    117</a> 	*w = c.output_width, *h = c.output_height;
+<a href="#l118" class="line" id="l118">    118</a> 	px = malloc((size_t)*w * *h * 4);
+<a href="#l119" class="line" id="l119">    119</a> 	row = malloc((size_t)*w * 3);
+<a href="#l120" class="line" id="l120">    120</a> 	for (y = 0; px &amp;&amp; row &amp;&amp; c.output_scanline &lt; c.output_height; y++) {
+<a href="#l121" class="line" id="l121">    121</a> 		jpeg_read_scanlines(&amp;c, &amp;row, 1);
+<a href="#l122" class="line" id="l122">    122</a> 		for (x = 0; x &lt; *w; x++)
+<a href="#l123" class="line" id="l123">    123</a> 			px[y * *w + x] = row[x * 3] &lt;&lt; 16 | row[x * 3 + 1] &lt;&lt; 8 | row[x * 3 + 2];
+<a href="#l124" class="line" id="l124">    124</a> 	}
+<a href="#l125" class="line" id="l125">    125</a> 	jpeg_finish_decompress(&amp;c);
+<a href="#l126" class="line" id="l126">    126</a> 	jpeg_destroy_decompress(&amp;c);
+<a href="#l127" class="line" id="l127">    127</a> 	fclose(f);
+<a href="#l128" class="line" id="l128">    128</a> 	free(row);
+<a href="#l129" class="line" id="l129">    129</a> 	return px;
+<a href="#l130" class="line" id="l130">    130</a> }
+<a href="#l131" class="line" id="l131">    131</a> 
+<a href="#l132" class="line" id="l132">    132</a> /* one pixel of the picture at (x, y) in its own size, averaged over the box it covers on screen */
+<a href="#l133" class="line" id="l133">    133</a> static unsigned int
+<a href="#l134" class="line" id="l134">    134</a> sample(const unsigned int *px, int w, int h, double x0, double y0, double x1, double y1)
+<a href="#l135" class="line" id="l135">    135</a> {
+<a href="#l136" class="line" id="l136">    136</a> 	unsigned long r = 0, g = 0, b = 0, n = 0;
+<a href="#l137" class="line" id="l137">    137</a> 	int x, y, xa = x0, ya = y0, xb = MAX(xa + 1, (int)x1), yb = MAX(ya + 1, (int)y1);
+<a href="#l138" class="line" id="l138">    138</a> 	unsigned int p;
+<a href="#l139" class="line" id="l139">    139</a> 
+<a href="#l140" class="line" id="l140">    140</a> 	xb = MIN(xb, w), yb = MIN(yb, h);
+<a href="#l141" class="line" id="l141">    141</a> 	/* no more than 4x4 samples: big pictures shrunk a lot still look smooth enough */
+<a href="#l142" class="line" id="l142">    142</a> 	for (y = ya; y &lt; yb; y += MAX(1, (yb - ya) / 4))
+<a href="#l143" class="line" id="l143">    143</a> 		for (x = xa; x &lt; xb; x += MAX(1, (xb - xa) / 4)) {
+<a href="#l144" class="line" id="l144">    144</a> 			p = px[y * w + x];
+<a href="#l145" class="line" id="l145">    145</a> 			r += p &gt;&gt; 16 &amp; 255, g += p &gt;&gt; 8 &amp; 255, b += p &amp; 255, n++;
+<a href="#l146" class="line" id="l146">    146</a> 		}
+<a href="#l147" class="line" id="l147">    147</a> 	return n ? (r / n) &lt;&lt; 16 | (g / n) &lt;&lt; 8 | b / n : 0;
+<a href="#l148" class="line" id="l148">    148</a> }
+<a href="#l149" class="line" id="l149">    149</a> 
+<a href="#l150" class="line" id="l150">    150</a> static void
+<a href="#l151" class="line" id="l151">    151</a> paint(unsigned int *out, const unsigned int *px, int w, int h, int how, unsigned int bg)
+<a href="#l152" class="line" id="l152">    152</a> {
+<a href="#l153" class="line" id="l153">    153</a> 	double scale, ox, oy;
+<a href="#l154" class="line" id="l154">    154</a> 	int x, y, dw, dh;
+<a href="#l155" class="line" id="l155">    155</a> 
+<a href="#l156" class="line" id="l156">    156</a> 	for (x = 0; x &lt; sw * sh; x++)
+<a href="#l157" class="line" id="l157">    157</a> 		out[x] = bg;
+<a href="#l158" class="line" id="l158">    158</a> 	if (how == Tile) {
+<a href="#l159" class="line" id="l159">    159</a> 		for (y = 0; y &lt; sh; y++)
+<a href="#l160" class="line" id="l160">    160</a> 			for (x = 0; x &lt; sw; x++)
+<a href="#l161" class="line" id="l161">    161</a> 				out[y * sw + x] = px[(y % h) * w + x % w];
+<a href="#l162" class="line" id="l162">    162</a> 		return;
+<a href="#l163" class="line" id="l163">    163</a> 	}
+<a href="#l164" class="line" id="l164">    164</a> 	if (how == Centre)
+<a href="#l165" class="line" id="l165">    165</a> 		scale = 1;
+<a href="#l166" class="line" id="l166">    166</a> 	else if (how == Fit)
+<a href="#l167" class="line" id="l167">    167</a> 		scale = MIN((double)sw / w, (double)sh / h);
+<a href="#l168" class="line" id="l168">    168</a> 	else
+<a href="#l169" class="line" id="l169">    169</a> 		scale = MAX((double)sw / w, (double)sh / h);
+<a href="#l170" class="line" id="l170">    170</a> 	dw = w * scale, dh = h * scale;
+<a href="#l171" class="line" id="l171">    171</a> 	ox = (sw - dw) / 2, oy = (sh - dh) / 2;
+<a href="#l172" class="line" id="l172">    172</a> 	for (y = MAX(0, (int)oy); y &lt; MIN(sh, (int)oy + dh); y++)
+<a href="#l173" class="line" id="l173">    173</a> 		for (x = MAX(0, (int)ox); x &lt; MIN(sw, (int)ox + dw); x++)
+<a href="#l174" class="line" id="l174">    174</a> 			out[y * sw + x] = sample(px, w, h, (x - ox) / scale, (y - oy) / scale,
+<a href="#l175" class="line" id="l175">    175</a> 			                         (x + 1 - ox) / scale, (y + 1 - oy) / scale);
+<a href="#l176" class="line" id="l176">    176</a> }
+<a href="#l177" class="line" id="l177">    177</a> 
+<a href="#l178" class="line" id="l178">    178</a> /* ---- onto the root window ---- */
+<a href="#l179" class="line" id="l179">    179</a> 
+<a href="#l180" class="line" id="l180">    180</a> static void
+<a href="#l181" class="line" id="l181">    181</a> setroot(Pixmap pm)
+<a href="#l182" class="line" id="l182">    182</a> {
+<a href="#l183" class="line" id="l183">    183</a> 	Window root = RootWindow(dpy, scr);
+<a href="#l184" class="line" id="l184">    184</a> 	Atom xroot = XInternAtom(dpy, &quot;_XROOTPMAP_ID&quot;, False), eset = XInternAtom(dpy, &quot;ESETROOT_PMAP_ID&quot;, False);
+<a href="#l185" class="line" id="l185">    185</a> 	Atom type;
+<a href="#l186" class="line" id="l186">    186</a> 	int fmt;
+<a href="#l187" class="line" id="l187">    187</a> 	unsigned long n, after;
+<a href="#l188" class="line" id="l188">    188</a> 	unsigned char *data;
+<a href="#l189" class="line" id="l189">    189</a> 
+<a href="#l190" class="line" id="l190">    190</a> 	/* the one before: whoever made it kept it on the server, so it goes now */
+<a href="#l191" class="line" id="l191">    191</a> 	if (XGetWindowProperty(dpy, root, eset, 0, 1, False, XA_PIXMAP, &amp;type, &amp;fmt, &amp;n, &amp;after, &amp;data) == Success &amp;&amp; data) {
+<a href="#l192" class="line" id="l192">    192</a> 		if (type == XA_PIXMAP &amp;&amp; n == 1)
+<a href="#l193" class="line" id="l193">    193</a> 			XKillClient(dpy, *(Pixmap *)data);
+<a href="#l194" class="line" id="l194">    194</a> 		XFree(data);
+<a href="#l195" class="line" id="l195">    195</a> 	}
+<a href="#l196" class="line" id="l196">    196</a> 	XChangeProperty(dpy, root, xroot, XA_PIXMAP, 32, PropModeReplace, (unsigned char *)&amp;pm, 1);
+<a href="#l197" class="line" id="l197">    197</a> 	XChangeProperty(dpy, root, eset, XA_PIXMAP, 32, PropModeReplace, (unsigned char *)&amp;pm, 1);
+<a href="#l198" class="line" id="l198">    198</a> 	XSetWindowBackgroundPixmap(dpy, root, pm);
+<a href="#l199" class="line" id="l199">    199</a> 	XClearWindow(dpy, root);
+<a href="#l200" class="line" id="l200">    200</a> }
+<a href="#l201" class="line" id="l201">    201</a> 
+<a href="#l202" class="line" id="l202">    202</a> int
+<a href="#l203" class="line" id="l203">    203</a> main(int argc, char *argv[])
+<a href="#l204" class="line" id="l204">    204</a> {
+<a href="#l205" class="line" id="l205">    205</a> 	unsigned int *px = NULL, *out, bg = 0;
+<a href="#l206" class="line" id="l206">    206</a> 	const char *how = argc &gt; 2 ? argv[2] : &quot;fill&quot;, *ext;
+<a href="#l207" class="line" id="l207">    207</a> 	XImage *xi;
+<a href="#l208" class="line" id="l208">    208</a> 	Pixmap pm;
+<a href="#l209" class="line" id="l209">    209</a> 	GC gc;
+<a href="#l210" class="line" id="l210">    210</a> 	int w, h, mode;
+<a href="#l211" class="line" id="l211">    211</a> 
+<a href="#l212" class="line" id="l212">    212</a> 	if (argc &lt; 2 || argc &gt; 3)
+<a href="#l213" class="line" id="l213">    213</a> 		die(&quot;usage: ttywmbg picture [fill|fit|centre|tile] | ttywmbg colour&quot;);
+<a href="#l214" class="line" id="l214">    214</a> 	/* the wallpaper must outlive us: the server keeps it when we close */
+<a href="#l215" class="line" id="l215">    215</a> 	if (!(dpy = XOpenDisplay(NULL)))
+<a href="#l216" class="line" id="l216">    216</a> 		die(&quot;can&#39;t open the display&quot;);
+<a href="#l217" class="line" id="l217">    217</a> 	XSetCloseDownMode(dpy, RetainPermanent);
+<a href="#l218" class="line" id="l218">    218</a> 	scr = DefaultScreen(dpy);
+<a href="#l219" class="line" id="l219">    219</a> 	sw = DisplayWidth(dpy, scr);
+<a href="#l220" class="line" id="l220">    220</a> 	sh = DisplayHeight(dpy, scr);
+<a href="#l221" class="line" id="l221">    221</a> 	if (DefaultDepth(dpy, scr) &lt; 24)
+<a href="#l222" class="line" id="l222">    222</a> 		die(&quot;needs a 24 bit screen&quot;);
+<a href="#l223" class="line" id="l223">    223</a> 
+<a href="#l224" class="line" id="l224">    224</a> 	mode = !strcmp(how, &quot;fit&quot;) ? Fit : !strcmp(how, &quot;centre&quot;) || !strcmp(how, &quot;center&quot;) ? Centre :
+<a href="#l225" class="line" id="l225">    225</a> 	       !strcmp(how, &quot;tile&quot;) ? Tile : Fill;
+<a href="#l226" class="line" id="l226">    226</a> 	if (!parsecolour(argv[1], &amp;bg)) {
+<a href="#l227" class="line" id="l227">    227</a> 		ext = strrchr(argv[1], &#39;.&#39;);
+<a href="#l228" class="line" id="l228">    228</a> 		if (ext &amp;&amp; (!strcasecmp(ext, &quot;.jpg&quot;) || !strcasecmp(ext, &quot;.jpeg&quot;)))
+<a href="#l229" class="line" id="l229">    229</a> 			px = loadjpeg(argv[1], &amp;w, &amp;h);
+<a href="#l230" class="line" id="l230">    230</a> 		else
+<a href="#l231" class="line" id="l231">    231</a> 			px = loadpng(argv[1], &amp;w, &amp;h);
+<a href="#l232" class="line" id="l232">    232</a> 		if (!px &amp;&amp; !(px = loadjpeg(argv[1], &amp;w, &amp;h)))
+<a href="#l233" class="line" id="l233">    233</a> 			die(&quot;can&#39;t read the picture: png or jpeg only&quot;);
+<a href="#l234" class="line" id="l234">    234</a> 		bg = 0;
+<a href="#l235" class="line" id="l235">    235</a> 	}
+<a href="#l236" class="line" id="l236">    236</a> 	if (!(out = malloc((size_t)sw * sh * 4)))
+<a href="#l237" class="line" id="l237">    237</a> 		die(&quot;out of memory&quot;);
+<a href="#l238" class="line" id="l238">    238</a> 	if (px)
+<a href="#l239" class="line" id="l239">    239</a> 		paint(out, px, w, h, mode, bg);
+<a href="#l240" class="line" id="l240">    240</a> 	else
+<a href="#l241" class="line" id="l241">    241</a> 		for (w = 0; w &lt; sw * sh; w++)
+<a href="#l242" class="line" id="l242">    242</a> 			out[w] = bg;
+<a href="#l243" class="line" id="l243">    243</a> 	free(px);
+<a href="#l244" class="line" id="l244">    244</a> 
+<a href="#l245" class="line" id="l245">    245</a> 	pm = XCreatePixmap(dpy, RootWindow(dpy, scr), sw, sh, DefaultDepth(dpy, scr));
+<a href="#l246" class="line" id="l246">    246</a> 	gc = XCreateGC(dpy, pm, 0, NULL);
+<a href="#l247" class="line" id="l247">    247</a> 	xi = XCreateImage(dpy, DefaultVisual(dpy, scr), DefaultDepth(dpy, scr), ZPixmap, 0, (char *)out, sw, sh, 32, 0);
+<a href="#l248" class="line" id="l248">    248</a> 	XPutImage(dpy, pm, gc, xi, 0, 0, 0, 0, sw, sh);
+<a href="#l249" class="line" id="l249">    249</a> 	XDestroyImage(xi);
+<a href="#l250" class="line" id="l250">    250</a> 	XFreeGC(dpy, gc);
+<a href="#l251" class="line" id="l251">    251</a> 	setroot(pm);
+<a href="#l252" class="line" id="l252">    252</a> 	XCloseDisplay(dpy);
+<a href="#l253" class="line" id="l253">    253</a> 	return 0;
+<a href="#l254" class="line" id="l254">    254</a> }
+</pre>
+</div>
+</body>
+</html>

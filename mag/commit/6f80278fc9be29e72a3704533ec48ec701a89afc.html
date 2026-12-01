@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>plain http:// is fetched by mag itself, no curl needed; https still goes to the downloader - mag - a package manager in one C file that reads NetBSD pkgsrc
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="mag.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="mag.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>mag</h1><span class="desc">a package manager in one C file that reads NetBSD pkgsrc
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/mag">https://github.com/tortr-rs/mag</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<pre><b>commit</b> <a href="../commit/6f80278fc9be29e72a3704533ec48ec701a89afc.html">6f80278fc9be29e72a3704533ec48ec701a89afc</a>
+<b>parent</b> <a href="../commit/59e904e637e5737b579e3cfc80e6f61ba80e4c11.html">59e904e637e5737b579e3cfc80e6f61ba80e4c11</a>
+<b>Author:</b> torter &lt;<a href="mailto:koubbamohamedrayan@gmail.com">koubbamohamedrayan@gmail.com</a>&gt;
+<b>Date:</b>   Wed, 25 Nov 2026 16:22:25 +0000
+
+plain http:// is fetched by mag itself, no curl needed; https still goes to the downloader
+
+<b>Diffstat:</b>
+<table><tr><td class="M">M</td><td><a href="#h0">c.h</a></td><td> | </td><td class="num">4</td><td><span class="i">++</span><span class="d">--</span></td></tr>
+<tr><td class="M">M</td><td><a href="#h1">mag.c</a></td><td> | </td><td class="num">122</td><td><span class="i">+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++</span><span class="d">--</span></td></tr>
+</table></pre><pre>2 files changed, 121 insertions(+), 5 deletions(-)
+<hr/><b>diff --git a/<a id="h0" href="../file/c.h.html">c.h</a> b/<a href="../file/c.h.html">c.h</a></b>
+<a href="#h0-0" id="h0-0" class="h">@@ -1120,8 +1120,8 @@ int chroot(const char *path)
+</a> #endif
+ #define major(d) ((unsigned)((((d) &gt;&gt; 32) &amp; 0xfffff000) | (((d) &gt;&gt; 8) &amp; 0xfff)))
+ #define minor(d) ((unsigned)((((d) &gt;&gt; 12) &amp; 0xffffff00) | ((d) &amp; 0xff)))
+<a href="#h0-0-3" id="h0-0-3" class="d">-#define makedev(ma, mi) ((dev_t)((((unsigned long)(ma) &amp; 0xfffff000UL) &lt;&lt; 32) | (((unsigned long)(ma) &amp; 0xfffUL) &lt;&lt; 8) | \
+</a><a href="#h0-0-4" id="h0-0-4" class="d">-                                 (((unsigned long)(mi) &amp; 0xffffff00UL) &lt;&lt; 12) | ((unsigned long)(mi) &amp; 0xffUL)))
+</a><a href="#h0-0-5" id="h0-0-5" class="i">+#define makedev(ma, mi) ((dev_t)((((unsigned long long)(ma) &amp; 0xfffff000ULL) &lt;&lt; 32) | (((unsigned long long)(ma) &amp; 0xfffULL) &lt;&lt; 8) | \
+</a><a href="#h0-0-6" id="h0-0-6" class="i">+                                 (((unsigned long long)(mi) &amp; 0xffffff00ULL) &lt;&lt; 12) | ((unsigned long long)(mi) &amp; 0xffULL)))
+</a> 
+ /* ---- characters ---- */
+ int isdigit(int c)
+<b>diff --git a/<a id="h1" href="../file/mag.c.html">mag.c</a> b/<a href="../file/mag.c.html">mag.c</a></b>
+<a href="#h1-0" id="h1-0" class="h">@@ -16,7 +16,11 @@
+</a> #include &lt;stdlib.h&gt;
+ #include &lt;string.h&gt;
+ #include &lt;unistd.h&gt;
+<a href="#h1-0-3" id="h1-0-3" class="i">+#include &lt;netdb.h&gt;
+</a><a href="#h1-0-4" id="h1-0-4" class="i">+#include &lt;strings.h&gt;
+</a><a href="#h1-0-5" id="h1-0-5" class="i">+#include &lt;sys/socket.h&gt;
+</a> #include &lt;sys/stat.h&gt;
+<a href="#h1-0-7" id="h1-0-7" class="i">+#include &lt;sys/time.h&gt;
+</a> #include &lt;sys/sysmacros.h&gt;
+ #include &lt;sys/utsname.h&gt;
+ #include &lt;sys/wait.h&gt;
+<a href="#h1-1" id="h1-1" class="h">@@ -1758,13 +1762,125 @@ static const char *downloader(void)
+</a>     return &quot;curl -fsSL --retry 3 --retry-all-errors -o&quot;;
+ }
+ 
+<a href="#h1-1-3" id="h1-1-3" class="i">+static int fetch_ext(const char *url, const char *file)
+</a><a href="#h1-1-4" id="h1-1-4" class="i">+{
+</a><a href="#h1-1-5" id="h1-1-5" class="i">+    char *av[] = { &quot;/bin/sh&quot;, &quot;-c&quot;, &quot;set -f; $0 \&quot;$1\&quot; \&quot;$2\&quot;&quot;, (char *)downloader(), (char *)file, (char *)url, NULL };
+</a><a href="#h1-1-6" id="h1-1-6" class="i">+    return run(av);
+</a><a href="#h1-1-7" id="h1-1-7" class="i">+}
+</a><a href="#h1-1-8" id="h1-1-8" class="i">+
+</a><a href="#h1-1-9" id="h1-1-9" class="i">+/* plain http is fetched here, no curl needed. https goes to the downloader */
+</a><a href="#h1-1-10" id="h1-1-10" class="i">+struct hconn { int fd, p, n; char b[16384]; };
+</a><a href="#h1-1-11" id="h1-1-11" class="i">+
+</a><a href="#h1-1-12" id="h1-1-12" class="i">+static int h_fill(struct hconn *c)
+</a><a href="#h1-1-13" id="h1-1-13" class="i">+{
+</a><a href="#h1-1-14" id="h1-1-14" class="i">+    ssize_t r;
+</a><a href="#h1-1-15" id="h1-1-15" class="i">+    if (c-&gt;p &lt; c-&gt;n) return 1;
+</a><a href="#h1-1-16" id="h1-1-16" class="i">+    do r = read(c-&gt;fd, c-&gt;b, sizeof c-&gt;b); while (r &lt; 0 &amp;&amp; errno == EINTR);
+</a><a href="#h1-1-17" id="h1-1-17" class="i">+    if (r &lt;= 0) return 0;
+</a><a href="#h1-1-18" id="h1-1-18" class="i">+    c-&gt;p = 0;
+</a><a href="#h1-1-19" id="h1-1-19" class="i">+    c-&gt;n = r;
+</a><a href="#h1-1-20" id="h1-1-20" class="i">+    return 1;
+</a><a href="#h1-1-21" id="h1-1-21" class="i">+}
+</a><a href="#h1-1-22" id="h1-1-22" class="i">+
+</a><a href="#h1-1-23" id="h1-1-23" class="i">+static int h_line(struct hconn *c, char *s, int max)
+</a><a href="#h1-1-24" id="h1-1-24" class="i">+{
+</a><a href="#h1-1-25" id="h1-1-25" class="i">+    int k = 0;
+</a><a href="#h1-1-26" id="h1-1-26" class="i">+    while (h_fill(c)) {
+</a><a href="#h1-1-27" id="h1-1-27" class="i">+        char ch = c-&gt;b[c-&gt;p++];
+</a><a href="#h1-1-28" id="h1-1-28" class="i">+        if (ch == &#39;\n&#39;) { if (k &amp;&amp; s[k - 1] == &#39;\r&#39;) k--; s[k] = 0; return 1; }
+</a><a href="#h1-1-29" id="h1-1-29" class="i">+        if (k &lt; max - 1) s[k++] = ch;
+</a><a href="#h1-1-30" id="h1-1-30" class="i">+    }
+</a><a href="#h1-1-31" id="h1-1-31" class="i">+    return 0;
+</a><a href="#h1-1-32" id="h1-1-32" class="i">+}
+</a><a href="#h1-1-33" id="h1-1-33" class="i">+
+</a><a href="#h1-1-34" id="h1-1-34" class="i">+/* n bytes to out, or everything up to the end when n &lt; 0 */
+</a><a href="#h1-1-35" id="h1-1-35" class="i">+static int h_copy(struct hconn *c, int out, long long n)
+</a><a href="#h1-1-36" id="h1-1-36" class="i">+{
+</a><a href="#h1-1-37" id="h1-1-37" class="i">+    while (n &amp;&amp; h_fill(c)) {
+</a><a href="#h1-1-38" id="h1-1-38" class="i">+        int k = c-&gt;n - c-&gt;p, o;
+</a><a href="#h1-1-39" id="h1-1-39" class="i">+        ssize_t w;
+</a><a href="#h1-1-40" id="h1-1-40" class="i">+        if (n &gt; 0 &amp;&amp; k &gt; n) k = n;
+</a><a href="#h1-1-41" id="h1-1-41" class="i">+        for (o = 0; o &lt; k; o += w)
+</a><a href="#h1-1-42" id="h1-1-42" class="i">+            if ((w = write(out, c-&gt;b + c-&gt;p + o, k - o)) &lt;= 0) return -1;
+</a><a href="#h1-1-43" id="h1-1-43" class="i">+        c-&gt;p += k;
+</a><a href="#h1-1-44" id="h1-1-44" class="i">+        if (n &gt; 0) n -= k;
+</a><a href="#h1-1-45" id="h1-1-45" class="i">+    }
+</a><a href="#h1-1-46" id="h1-1-46" class="i">+    return n &gt; 0 ? -1 : 0;
+</a><a href="#h1-1-47" id="h1-1-47" class="i">+}
+</a><a href="#h1-1-48" id="h1-1-48" class="i">+
+</a><a href="#h1-1-49" id="h1-1-49" class="i">+static int http_get(const char *url, const char *file, int hops)
+</a><a href="#h1-1-50" id="h1-1-50" class="i">+{
+</a><a href="#h1-1-51" id="h1-1-51" class="i">+    struct hconn *c = xmalloc(sizeof *c);
+</a><a href="#h1-1-52" id="h1-1-52" class="i">+    struct addrinfo hints, *ai, *a;
+</a><a href="#h1-1-53" id="h1-1-53" class="i">+    struct timeval tv = { 30, 0 };
+</a><a href="#h1-1-54" id="h1-1-54" class="i">+    const char *h = url + 7, *path = strchr(h, &#39;/&#39;);
+</a><a href="#h1-1-55" id="h1-1-55" class="i">+    char host[256], port[8] = &quot;80&quot;, line[4096], *loc = NULL, *req, *col;
+</a><a href="#h1-1-56" id="h1-1-56" class="i">+    size_t hn = path ? (size_t)(path - h) : strlen(h);
+</a><a href="#h1-1-57" id="h1-1-57" class="i">+    int out, rc = 1, code = 0, chunked = 0;
+</a><a href="#h1-1-58" id="h1-1-58" class="i">+    long long len = -1;
+</a><a href="#h1-1-59" id="h1-1-59" class="i">+    c-&gt;fd = -1;
+</a><a href="#h1-1-60" id="h1-1-60" class="i">+    c-&gt;p = c-&gt;n = 0;
+</a><a href="#h1-1-61" id="h1-1-61" class="i">+    if (!path) path = &quot;/&quot;;
+</a><a href="#h1-1-62" id="h1-1-62" class="i">+    if (hn &gt;= sizeof host) goto done;
+</a><a href="#h1-1-63" id="h1-1-63" class="i">+    memcpy(host, h, hn);
+</a><a href="#h1-1-64" id="h1-1-64" class="i">+    host[hn] = 0;
+</a><a href="#h1-1-65" id="h1-1-65" class="i">+    if ((col = strchr(host, &#39;:&#39;))) { *col++ = 0; snprintf(port, sizeof port, &quot;%s&quot;, col); }
+</a><a href="#h1-1-66" id="h1-1-66" class="i">+    memset(&amp;hints, 0, sizeof hints);
+</a><a href="#h1-1-67" id="h1-1-67" class="i">+    hints.ai_family = AF_UNSPEC;
+</a><a href="#h1-1-68" id="h1-1-68" class="i">+    hints.ai_socktype = SOCK_STREAM;
+</a><a href="#h1-1-69" id="h1-1-69" class="i">+    if (getaddrinfo(host, port, &amp;hints, &amp;ai)) { say(&quot;cannot find %s&quot;, host); goto done; }
+</a><a href="#h1-1-70" id="h1-1-70" class="i">+    for (a = ai; a; a = a-&gt;ai_next) {
+</a><a href="#h1-1-71" id="h1-1-71" class="i">+        if ((c-&gt;fd = socket(a-&gt;ai_family, SOCK_STREAM, 0)) &lt; 0) continue;
+</a><a href="#h1-1-72" id="h1-1-72" class="i">+        setsockopt(c-&gt;fd, SOL_SOCKET, SO_RCVTIMEO, &amp;tv, sizeof tv);
+</a><a href="#h1-1-73" id="h1-1-73" class="i">+        if (!connect(c-&gt;fd, a-&gt;ai_addr, a-&gt;ai_addrlen)) break;
+</a><a href="#h1-1-74" id="h1-1-74" class="i">+        close(c-&gt;fd);
+</a><a href="#h1-1-75" id="h1-1-75" class="i">+        c-&gt;fd = -1;
+</a><a href="#h1-1-76" id="h1-1-76" class="i">+    }
+</a><a href="#h1-1-77" id="h1-1-77" class="i">+    freeaddrinfo(ai);
+</a><a href="#h1-1-78" id="h1-1-78" class="i">+    if (c-&gt;fd &lt; 0) { say(&quot;cannot connect to %s&quot;, host); goto done; }
+</a><a href="#h1-1-79" id="h1-1-79" class="i">+    req = fmt(&quot;GET %s HTTP/1.1\r\nHost: %.*s\r\nUser-Agent: mag\r\nConnection: close\r\n\r\n&quot;, path, (int)hn, h);
+</a><a href="#h1-1-80" id="h1-1-80" class="i">+    if (write(c-&gt;fd, req, strlen(req)) != (ssize_t)strlen(req)) { free(req); goto done; }
+</a><a href="#h1-1-81" id="h1-1-81" class="i">+    free(req);
+</a><a href="#h1-1-82" id="h1-1-82" class="i">+    if (!h_line(c, line, sizeof line) || sscanf(line, &quot;HTTP/%*s %d&quot;, &amp;code) != 1) goto done;
+</a><a href="#h1-1-83" id="h1-1-83" class="i">+    while (h_line(c, line, sizeof line) &amp;&amp; *line) {
+</a><a href="#h1-1-84" id="h1-1-84" class="i">+        char *v = strchr(line, &#39;:&#39;);
+</a><a href="#h1-1-85" id="h1-1-85" class="i">+        if (!v) continue;
+</a><a href="#h1-1-86" id="h1-1-86" class="i">+        for (*v++ = 0; *v == &#39; &#39; || *v == &#39;\t&#39;; v++) {}
+</a><a href="#h1-1-87" id="h1-1-87" class="i">+        if (!strcasecmp(line, &quot;content-length&quot;)) len = strtoll(v, NULL, 10);
+</a><a href="#h1-1-88" id="h1-1-88" class="i">+        else if (!strcasecmp(line, &quot;transfer-encoding&quot;) &amp;&amp; strstr(v, &quot;chunked&quot;)) chunked = 1;
+</a><a href="#h1-1-89" id="h1-1-89" class="i">+        else if (!strcasecmp(line, &quot;location&quot;)) { free(loc); loc = xstrdup(v); }
+</a><a href="#h1-1-90" id="h1-1-90" class="i">+    }
+</a><a href="#h1-1-91" id="h1-1-91" class="i">+    if (code / 100 == 3 &amp;&amp; loc &amp;&amp; hops &lt; 5) {
+</a><a href="#h1-1-92" id="h1-1-92" class="i">+        char *to = *loc == &#39;/&#39; ? fmt(&quot;http://%.*s%s&quot;, (int)hn, h, loc) : xstrdup(loc);
+</a><a href="#h1-1-93" id="h1-1-93" class="i">+        close(c-&gt;fd);
+</a><a href="#h1-1-94" id="h1-1-94" class="i">+        c-&gt;fd = -1;
+</a><a href="#h1-1-95" id="h1-1-95" class="i">+        rc = strncmp(to, &quot;http://&quot;, 7) ? fetch_ext(to, file) : http_get(to, file, hops + 1);
+</a><a href="#h1-1-96" id="h1-1-96" class="i">+        free(to);
+</a><a href="#h1-1-97" id="h1-1-97" class="i">+        goto done;
+</a><a href="#h1-1-98" id="h1-1-98" class="i">+    }
+</a><a href="#h1-1-99" id="h1-1-99" class="i">+    if (code != 200) { say(&quot;%s: http %d&quot;, url, code); goto done; }
+</a><a href="#h1-1-100" id="h1-1-100" class="i">+    if ((out = open(file, O_WRONLY | O_CREAT | O_TRUNC, 0644)) &lt; 0) goto done;
+</a><a href="#h1-1-101" id="h1-1-101" class="i">+    if (!chunked) rc = h_copy(c, out, len) ? 1 : 0;
+</a><a href="#h1-1-102" id="h1-1-102" class="i">+    else for (;;) {
+</a><a href="#h1-1-103" id="h1-1-103" class="i">+        long long k;
+</a><a href="#h1-1-104" id="h1-1-104" class="i">+        if (!h_line(c, line, sizeof line)) break;
+</a><a href="#h1-1-105" id="h1-1-105" class="i">+        if (!(k = strtoll(line, NULL, 16))) { rc = 0; break; }
+</a><a href="#h1-1-106" id="h1-1-106" class="i">+        if (h_copy(c, out, k) || !h_line(c, line, sizeof line)) break;
+</a><a href="#h1-1-107" id="h1-1-107" class="i">+    }
+</a><a href="#h1-1-108" id="h1-1-108" class="i">+    if (close(out) &lt; 0) rc = 1;
+</a><a href="#h1-1-109" id="h1-1-109" class="i">+done:
+</a><a href="#h1-1-110" id="h1-1-110" class="i">+    if (c-&gt;fd &gt;= 0) close(c-&gt;fd);
+</a><a href="#h1-1-111" id="h1-1-111" class="i">+    free(loc);
+</a><a href="#h1-1-112" id="h1-1-112" class="i">+    free(c);
+</a><a href="#h1-1-113" id="h1-1-113" class="i">+    return rc;
+</a><a href="#h1-1-114" id="h1-1-114" class="i">+}
+</a><a href="#h1-1-115" id="h1-1-115" class="i">+
+</a> static int download(const char *url, const char *file)
+ {
+     char *part = fmt(&quot;%s.part&quot;, file);
+<a href="#h1-1-119" id="h1-1-119" class="d">-    char *av[] = { &quot;/bin/sh&quot;, &quot;-c&quot;, &quot;set -f; $0 \&quot;$1\&quot; \&quot;$2\&quot;&quot;, (char *)downloader(), part, (char *)url, NULL };
+</a>     int rc;
+     mkparent(file);
+<a href="#h1-1-122" id="h1-1-122" class="d">-    rc = run(av);
+</a><a href="#h1-1-123" id="h1-1-123" class="i">+    rc = !strncmp(url, &quot;http://&quot;, 7) &amp;&amp; !getenv(&quot;MAG_FETCH&quot;) ? http_get(url, part, 0) : fetch_ext(url, part);
+</a>     if (!rc &amp;&amp; rename(part, file) &lt; 0) rc = 1;
+     if (rc) unlink(part);
+     free(part);
+<a href="#h1-2" id="h1-2" class="h">@@ -4909,7 +5025,7 @@ static void usage(void)
+</a>          &quot;packages are checked against the OpenPGP keyrings in /etc/mag/keys (*.gpg) and /usr/share/pacman/keyrings, and the\n&quot;
+          &quot;hooks in /usr/share/libalpm/hooks run after them. A name in two pacman repos comes from the first one, as in pacman.\n&quot;
+          &quot;\&quot;aur https://aur.archlinux.org\&quot; is the AUR: a PKGBUILD is built by makepkg as nobody in /var/cache/mag/aur.\n&quot;
+<a href="#h1-2-3" id="h1-2-3" class="d">-         &quot;MAG_ROOT installs somewhere else than /, MAG_ARCH overrides the arch, MAG_FETCH is the download command, which gets a file and an url (curl, else wget, else ftp)&quot;);
+</a><a href="#h1-2-4" id="h1-2-4" class="i">+         &quot;MAG_ROOT installs somewhere else than /, MAG_ARCH overrides the arch, MAG_FETCH is the download command, which gets a file and an url (curl, else wget, else ftp; plain http:// mag fetches itself)&quot;);
+</a> }
+ 
+ int main(int argc, char **argv)
+</pre>
+</div>
+</body>
+</html>

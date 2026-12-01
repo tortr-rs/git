@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>libtool - mag - a package manager in one C file that reads NetBSD pkgsrc
+</title>
+<link rel="icon" type="image/png" href="../../../../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="mag.git Atom Feed" href="../../../../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="mag.git Atom Feed (tags)" href="../../../../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../../../../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../../../../"><img src="../../../../logo.png" alt="" width="32" height="32" /></a></td><td><h1>mag</h1><span class="desc">a package manager in one C file that reads NetBSD pkgsrc
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/mag">https://github.com/tortr-rs/mag</a></td></tr><tr><td></td><td>
+<a href="../../../../log.html">Log</a> | <a href="../../../../files.html">Files</a> | <a href="../../../../refs.html">Refs</a> | <a href="../../../../file/README.md.html">README</a> | <a href="../../../../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> libtool (7311B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> #!/bin/sh
+<a href="#l2" class="line" id="l2">      2</a> # libtool: compile, link and install shared and static libraries, for the Makefiles of pkgsrc
+<a href="#l3" class="line" id="l3">      3</a> # libtool [--tag=TAG] --mode=compile|link|install|finish|clean|uninstall|execute COMMAND...
+<a href="#l4" class="line" id="l4">      4</a> 
+<a href="#l5" class="line" id="l5">      5</a> cc_cmd=
+<a href="#l6" class="line" id="l6">      6</a> mode=
+<a href="#l7" class="line" id="l7">      7</a> while [ $# -gt 0 ]; do
+<a href="#l8" class="line" id="l8">      8</a> 	case $1 in
+<a href="#l9" class="line" id="l9">      9</a> 	--mode=*) mode=${1#--mode=};;
+<a href="#l10" class="line" id="l10">     10</a> 	--mode) shift; mode=$1;;
+<a href="#l11" class="line" id="l11">     11</a> 	--tag=*|--quiet|--silent|--no-quiet|--no-silent|--debug|--dry-run|--preserve-dup-deps|--verbose|--finish) ;;
+<a href="#l12" class="line" id="l12">     12</a> 	--version) echo &quot;ltmain.sh (GNU libtool) 2.4.7&quot;; exit 0;;
+<a href="#l13" class="line" id="l13">     13</a> 	--features) echo &quot;enable shared libraries&quot;; echo &quot;enable static libraries&quot;; exit 0;;
+<a href="#l14" class="line" id="l14">     14</a> 	--config) exit 0;;
+<a href="#l15" class="line" id="l15">     15</a> 	*) break;;
+<a href="#l16" class="line" id="l16">     16</a> 	esac
+<a href="#l17" class="line" id="l17">     17</a> 	shift
+<a href="#l18" class="line" id="l18">     18</a> done
+<a href="#l19" class="line" id="l19">     19</a> [ -n &quot;$mode&quot; ] || { echo &quot;libtool: no --mode&quot; &gt;&amp;2; exit 1; }
+<a href="#l20" class="line" id="l20">     20</a> 
+<a href="#l21" class="line" id="l21">     21</a> run() { [ -n &quot;$LIBTOOL_VERBOSE&quot; ] &amp;&amp; echo &quot;$*&quot; &gt;&amp;2; &quot;$@&quot;; }
+<a href="#l22" class="line" id="l22">     22</a> 
+<a href="#l23" class="line" id="l23">     23</a> compile() {
+<a href="#l24" class="line" id="l24">     24</a> 	out= src= static=no
+<a href="#l25" class="line" id="l25">     25</a> 	n=$#
+<a href="#l26" class="line" id="l26">     26</a> 	while [ $n -gt 0 ]; do
+<a href="#l27" class="line" id="l27">     27</a> 		a=$1; shift; n=$((n - 1))
+<a href="#l28" class="line" id="l28">     28</a> 		case $a in
+<a href="#l29" class="line" id="l29">     29</a> 		-o) out=$1; shift; n=$((n - 1));;
+<a href="#l30" class="line" id="l30">     30</a> 		-static) static=yes;;
+<a href="#l31" class="line" id="l31">     31</a> 		-shared|-prefer-pic|-prefer-non-pic|-no-suppress|-c) ;;
+<a href="#l32" class="line" id="l32">     32</a> 		-Wc,*) set -- &quot;$@&quot; &quot;${a#-Wc,}&quot;;;
+<a href="#l33" class="line" id="l33">     33</a> 		*.c|*.cc|*.cpp|*.cxx|*.S|*.s|*.m) src=$a; set -- &quot;$@&quot; &quot;$a&quot;;;
+<a href="#l34" class="line" id="l34">     34</a> 		*) set -- &quot;$@&quot; &quot;$a&quot;;;
+<a href="#l35" class="line" id="l35">     35</a> 		esac
+<a href="#l36" class="line" id="l36">     36</a> 	done
+<a href="#l37" class="line" id="l37">     37</a> 	[ -n &quot;$out&quot; ] || { b=${src##*/}; out=${b%.*}.lo; }
+<a href="#l38" class="line" id="l38">     38</a> 	base=${out%.lo}
+<a href="#l39" class="line" id="l39">     39</a> 	d=${base%/*}; [ &quot;$d&quot; = &quot;$base&quot; ] &amp;&amp; d=.
+<a href="#l40" class="line" id="l40">     40</a> 	n=${base##*/}
+<a href="#l41" class="line" id="l41">     41</a> 	set -f
+<a href="#l42" class="line" id="l42">     42</a> 	case $out in
+<a href="#l43" class="line" id="l43">     43</a> 	*.lo)
+<a href="#l44" class="line" id="l44">     44</a> 		mkdir -p &quot;$d/.libs&quot;
+<a href="#l45" class="line" id="l45">     45</a> 		run $cc_cmd -c &quot;$@&quot; -o &quot;$d/$n.o&quot; || exit $?
+<a href="#l46" class="line" id="l46">     46</a> 		cat &gt; &quot;$out&quot; &lt;&lt;LO
+<a href="#l47" class="line" id="l47">     47</a> # libtool object
+<a href="#l48" class="line" id="l48">     48</a> pic_object=&#39;.libs/$n.o&#39;
+<a href="#l49" class="line" id="l49">     49</a> non_pic_object=&#39;$n.o&#39;
+<a href="#l50" class="line" id="l50">     50</a> LO
+<a href="#l51" class="line" id="l51">     51</a> 		if [ $static = no ]; then
+<a href="#l52" class="line" id="l52">     52</a> 			run $cc_cmd -c &quot;$@&quot; -fPIC -DPIC -o &quot;$d/.libs/$n.o&quot; || exit $?
+<a href="#l53" class="line" id="l53">     53</a> 		else
+<a href="#l54" class="line" id="l54">     54</a> 			echo &quot;pic_object=none&quot; &gt;&gt; &quot;$out&quot;
+<a href="#l55" class="line" id="l55">     55</a> 		fi
+<a href="#l56" class="line" id="l56">     56</a> 		;;
+<a href="#l57" class="line" id="l57">     57</a> 	*) run $cc_cmd -c &quot;$@&quot; -o &quot;$out&quot; || exit $? ;;
+<a href="#l58" class="line" id="l58">     58</a> 	esac
+<a href="#l59" class="line" id="l59">     59</a> }
+<a href="#l60" class="line" id="l60">     60</a> 
+<a href="#l61" class="line" id="l61">     61</a> write_la() {
+<a href="#l62" class="line" id="l62">     62</a> 	# write_la FILE DLNAME NAMES OLD DEPS LIBDIR INSTALLED
+<a href="#l63" class="line" id="l63">     63</a> 	cat &gt; &quot;$1&quot; &lt;&lt;LA
+<a href="#l64" class="line" id="l64">     64</a> # $1 - a libtool library file
+<a href="#l65" class="line" id="l65">     65</a> # Generated by libtool (chamesle) 2.4.7
+<a href="#l66" class="line" id="l66">     66</a> dlname=&#39;$2&#39;
+<a href="#l67" class="line" id="l67">     67</a> library_names=&#39;$3&#39;
+<a href="#l68" class="line" id="l68">     68</a> old_library=&#39;$4&#39;
+<a href="#l69" class="line" id="l69">     69</a> inherited_linker_flags=&#39;&#39;
+<a href="#l70" class="line" id="l70">     70</a> dependency_libs=&#39;$5&#39;
+<a href="#l71" class="line" id="l71">     71</a> weak_library_names=&#39;&#39;
+<a href="#l72" class="line" id="l72">     72</a> current=0
+<a href="#l73" class="line" id="l73">     73</a> age=0
+<a href="#l74" class="line" id="l74">     74</a> revision=0
+<a href="#l75" class="line" id="l75">     75</a> installed=$7
+<a href="#l76" class="line" id="l76">     76</a> shouldnotlink=no
+<a href="#l77" class="line" id="l77">     77</a> dlopen=&#39;&#39;
+<a href="#l78" class="line" id="l78">     78</a> dlpreopen=&#39;&#39;
+<a href="#l79" class="line" id="l79">     79</a> libdir=&#39;$6&#39;
+<a href="#l80" class="line" id="l80">     80</a> LA
+<a href="#l81" class="line" id="l81">     81</a> }
+<a href="#l82" class="line" id="l82">     82</a> 
+<a href="#l83" class="line" id="l83">     83</a> la_get() { sed -n &quot;s/^$2=&#39;\(.*\)&#39;\$/\1/p&quot; &quot;$1&quot;; }
+<a href="#l84" class="line" id="l84">     84</a> 
+<a href="#l85" class="line" id="l85">     85</a> link() {
+<a href="#l86" class="line" id="l86">     86</a> 	out= rpath= vinfo= release= avoid=no module=no static=no
+<a href="#l87" class="line" id="l87">     87</a> 	objs= pic= libs= flags= la_deps= dlibs=
+<a href="#l88" class="line" id="l88">     88</a> 	while [ $# -gt 0 ]; do
+<a href="#l89" class="line" id="l89">     89</a> 		case $1 in
+<a href="#l90" class="line" id="l90">     90</a> 		-o) out=$2; shift;;
+<a href="#l91" class="line" id="l91">     91</a> 		-rpath) rpath=$2; shift;;
+<a href="#l92" class="line" id="l92">     92</a> 		-R) shift;;
+<a href="#l93" class="line" id="l93">     93</a> 		-version-info) vinfo=$2; shift;;
+<a href="#l94" class="line" id="l94">     94</a> 		-version-number) vinfo=$2; shift;;
+<a href="#l95" class="line" id="l95">     95</a> 		-release) release=$2; shift;;
+<a href="#l96" class="line" id="l96">     96</a> 		-avoid-version) avoid=yes;;
+<a href="#l97" class="line" id="l97">     97</a> 		-module) module=yes;;
+<a href="#l98" class="line" id="l98">     98</a> 		-static|-all-static) static=yes;;
+<a href="#l99" class="line" id="l99">     99</a> 		-shared|-no-undefined|-export-dynamic|-prefer-pic|-prefer-non-pic|-no-install|-dlopen|-dlpreopen|-allow-undefined) ;;
+<a href="#l100" class="line" id="l100">    100</a> 		-export-symbols|-export-symbols-regex) shift;;
+<a href="#l101" class="line" id="l101">    101</a> 		-Wc,*) flags=&quot;$flags ${1#-Wc,}&quot;;;
+<a href="#l102" class="line" id="l102">    102</a> 		*.lo)
+<a href="#l103" class="line" id="l103">    103</a> 			d=${1%/*}; [ &quot;$d&quot; = &quot;$1&quot; ] &amp;&amp; d=.
+<a href="#l104" class="line" id="l104">    104</a> 			p=$(la_get &quot;$1&quot; pic_object); np=$(la_get &quot;$1&quot; non_pic_object)
+<a href="#l105" class="line" id="l105">    105</a> 			[ -n &quot;$np&quot; ] &amp;&amp; objs=&quot;$objs $d/$np&quot;
+<a href="#l106" class="line" id="l106">    106</a> 			[ -n &quot;$p&quot; ] &amp;&amp; [ &quot;$p&quot; != none ] &amp;&amp; pic=&quot;$pic $d/$p&quot;
+<a href="#l107" class="line" id="l107">    107</a> 			;;
+<a href="#l108" class="line" id="l108">    108</a> 		*.la)
+<a href="#l109" class="line" id="l109">    109</a> 			d=${1%/*}; [ &quot;$d&quot; = &quot;$1&quot; ] &amp;&amp; d=.
+<a href="#l110" class="line" id="l110">    110</a> 			names=$(la_get &quot;$1&quot; library_names); old=$(la_get &quot;$1&quot; old_library)
+<a href="#l111" class="line" id="l111">    111</a> 			ldir=$(la_get &quot;$1&quot; libdir); deps=$(la_get &quot;$1&quot; dependency_libs)
+<a href="#l112" class="line" id="l112">    112</a> 			set -f
+<a href="#l113" class="line" id="l113">    113</a> 			first=${names%% *}
+<a href="#l114" class="line" id="l114">    114</a> 			if [ -n &quot;$first&quot; ] &amp;&amp; [ -e &quot;$d/.libs/$first&quot; ]; then
+<a href="#l115" class="line" id="l115">    115</a> 				libs=&quot;$libs $d/.libs/$first&quot;
+<a href="#l116" class="line" id="l116">    116</a> 				[ -n &quot;$ldir&quot; ] &amp;&amp; flags=&quot;$flags -Wl,-rpath,$ldir&quot;
+<a href="#l117" class="line" id="l117">    117</a> 			elif [ -n &quot;$old&quot; ]; then libs=&quot;$libs -Wl,--whole-archive $d/.libs/$old -Wl,--no-whole-archive&quot;
+<a href="#l118" class="line" id="l118">    118</a> 			fi
+<a href="#l119" class="line" id="l119">    119</a> 			la_deps=&quot;$la_deps $deps&quot;
+<a href="#l120" class="line" id="l120">    120</a> 			;;
+<a href="#l121" class="line" id="l121">    121</a> 		*.o|*.a|*.so|*.so.*) objs=&quot;$objs $1&quot;; pic=&quot;$pic $1&quot;;;
+<a href="#l122" class="line" id="l122">    122</a> 		-l*) flags=&quot;$flags $1&quot;; dlibs=&quot;$dlibs $1&quot;;;
+<a href="#l123" class="line" id="l123">    123</a> 		-L*|-Wl,*|-pthread|-f*|-m*|-O*|-g|-s|-z|-B*|-W*|-isystem|--*|-nostdlib|-static-libgcc) flags=&quot;$flags $1&quot;;;
+<a href="#l124" class="line" id="l124">    124</a> 		*) flags=&quot;$flags $1&quot;;;
+<a href="#l125" class="line" id="l125">    125</a> 		esac
+<a href="#l126" class="line" id="l126">    126</a> 		shift
+<a href="#l127" class="line" id="l127">    127</a> 	done
+<a href="#l128" class="line" id="l128">    128</a> 	[ -n &quot;$out&quot; ] || { echo &quot;libtool: link: no -o&quot; &gt;&amp;2; exit 1; }
+<a href="#l129" class="line" id="l129">    129</a> 	set -f
+<a href="#l130" class="line" id="l130">    130</a> 	dir=${out%/*}; [ &quot;$dir&quot; = &quot;$out&quot; ] &amp;&amp; dir=.
+<a href="#l131" class="line" id="l131">    131</a> 	name=${out##*/}
+<a href="#l132" class="line" id="l132">    132</a> 	case $name in
+<a href="#l133" class="line" id="l133">    133</a> 	*.la)
+<a href="#l134" class="line" id="l134">    134</a> 		mkdir -p &quot;$dir/.libs&quot;
+<a href="#l135" class="line" id="l135">    135</a> 		stem=${name%.la}
+<a href="#l136" class="line" id="l136">    136</a> 		if [ -z &quot;$rpath&quot; ]; then
+<a href="#l137" class="line" id="l137">    137</a> 			rm -f &quot;$dir/.libs/$stem.a&quot;
+<a href="#l138" class="line" id="l138">    138</a> 			run ar cr &quot;$dir/.libs/$stem.a&quot; $pic || exit $?
+<a href="#l139" class="line" id="l139">    139</a> 			for a in $libs; do
+<a href="#l140" class="line" id="l140">    140</a> 				case $a in *.a)
+<a href="#l141" class="line" id="l141">    141</a> 					t=$(mktemp -d) &amp;&amp; abs=$(cd &quot;${a%/*}&quot; &amp;&amp; pwd)/${a##*/} &amp;&amp; (cd &quot;$t&quot; &amp;&amp; ar x &quot;$abs&quot;) &amp;&amp; { set +f; run ar cr &quot;$dir/.libs/$stem.a&quot; &quot;$t&quot;/*; set -f; } ; rm -rf &quot;$t&quot;;;
+<a href="#l142" class="line" id="l142">    142</a> 				esac
+<a href="#l143" class="line" id="l143">    143</a> 			done
+<a href="#l144" class="line" id="l144">    144</a> 			run ranlib &quot;$dir/.libs/$stem.a&quot; || exit $?
+<a href="#l145" class="line" id="l145">    145</a> 			write_la &quot;$out&quot; &quot;&quot; &quot;&quot; &quot;$stem.a&quot; &quot;$la_deps $dlibs&quot; &quot;&quot; no
+<a href="#l146" class="line" id="l146">    146</a> 			exit 0
+<a href="#l147" class="line" id="l147">    147</a> 		fi
+<a href="#l148" class="line" id="l148">    148</a> 		rm -f &quot;$dir/.libs/$stem.a&quot;
+<a href="#l149" class="line" id="l149">    149</a> 		run ar cr &quot;$dir/.libs/$stem.a&quot; $objs &amp;&amp; run ranlib &quot;$dir/.libs/$stem.a&quot; || exit $?
+<a href="#l150" class="line" id="l150">    150</a> 		old=$stem.a
+<a href="#l151" class="line" id="l151">    151</a> 		rel=
+<a href="#l152" class="line" id="l152">    152</a> 		[ -n &quot;$release&quot; ] &amp;&amp; rel=-$release
+<a href="#l153" class="line" id="l153">    153</a> 		case $vinfo in
+<a href="#l154" class="line" id="l154">    154</a> 		&quot;&quot;) cur=; ver=;;
+<a href="#l155" class="line" id="l155">    155</a> 		*) IFS=: read -r cur rev age &lt;&lt;VI
+<a href="#l156" class="line" id="l156">    156</a> $vinfo
+<a href="#l157" class="line" id="l157">    157</a> VI
+<a href="#l158" class="line" id="l158">    158</a> 		   : &quot;${rev:=0}&quot; &quot;${age:=0}&quot;
+<a href="#l159" class="line" id="l159">    159</a> 		   major=$((cur - age)); ver=$major.$age.$rev;;
+<a href="#l160" class="line" id="l160">    160</a> 		esac
+<a href="#l161" class="line" id="l161">    161</a> 		if [ $static = yes ]; then
+<a href="#l162" class="line" id="l162">    162</a> 			names=; dl=
+<a href="#l163" class="line" id="l163">    163</a> 		elif [ $avoid = yes ] || [ -z &quot;$vinfo&quot; ]; then
+<a href="#l164" class="line" id="l164">    164</a> 			real=$stem$rel.so; names=$real; dl=$real
+<a href="#l165" class="line" id="l165">    165</a> 			run $cc_cmd -shared -o &quot;$dir/.libs/$real&quot; $pic $libs $la_deps $flags -Wl,-soname,&quot;$real&quot; || exit $?
+<a href="#l166" class="line" id="l166">    166</a> 		else
+<a href="#l167" class="line" id="l167">    167</a> 			real=$stem$rel.so.$ver; so=$stem$rel.so.$major
+<a href="#l168" class="line" id="l168">    168</a> 			names=&quot;$real $so $stem$rel.so&quot;; dl=$so
+<a href="#l169" class="line" id="l169">    169</a> 			run $cc_cmd -shared -o &quot;$dir/.libs/$real&quot; $pic $libs $la_deps $flags -Wl,-soname,&quot;$so&quot; || exit $?
+<a href="#l170" class="line" id="l170">    170</a> 			(cd &quot;$dir/.libs&quot; &amp;&amp; ln -sf &quot;$real&quot; &quot;$so&quot; &amp;&amp; ln -sf &quot;$real&quot; &quot;$stem$rel.so&quot;)
+<a href="#l171" class="line" id="l171">    171</a> 		fi
+<a href="#l172" class="line" id="l172">    172</a> 		write_la &quot;$out&quot; &quot;$dl&quot; &quot;$names&quot; &quot;$old&quot; &quot;$la_deps $dlibs&quot; &quot;$rpath&quot; no
+<a href="#l173" class="line" id="l173">    173</a> 		;;
+<a href="#l174" class="line" id="l174">    174</a> 	*)
+<a href="#l175" class="line" id="l175">    175</a> 		libs=$(echo &quot;$libs&quot; | sed &#39;s/-Wl,--whole-archive//g; s/-Wl,--no-whole-archive//g&#39;)
+<a href="#l176" class="line" id="l176">    176</a> 		run $cc_cmd -o &quot;$out&quot; $objs $libs $la_deps $flags || exit $?
+<a href="#l177" class="line" id="l177">    177</a> 		;;
+<a href="#l178" class="line" id="l178">    178</a> 	esac
+<a href="#l179" class="line" id="l179">    179</a> }
+<a href="#l180" class="line" id="l180">    180</a> 
+<a href="#l181" class="line" id="l181">    181</a> install_la() {
+<a href="#l182" class="line" id="l182">    182</a> 	cmd=$1 src=$2 dest=$3
+<a href="#l183" class="line" id="l183">    183</a> 	d=${src%/*}; [ &quot;$d&quot; = &quot;$src&quot; ] &amp;&amp; d=.
+<a href="#l184" class="line" id="l184">    184</a> 	names=$(la_get &quot;$src&quot; library_names); old=$(la_get &quot;$src&quot; old_library)
+<a href="#l185" class="line" id="l185">    185</a> 	libdir=$(la_get &quot;$src&quot; libdir); deps=$(la_get &quot;$src&quot; dependency_libs)
+<a href="#l186" class="line" id="l186">    186</a> 	dd=$dest; [ -d &quot;$dd&quot; ] || dd=${dest%/*}
+<a href="#l187" class="line" id="l187">    187</a> 	first=${names%% *}
+<a href="#l188" class="line" id="l188">    188</a> 	set -f
+<a href="#l189" class="line" id="l189">    189</a> 	if [ -n &quot;$first&quot; ]; then
+<a href="#l190" class="line" id="l190">    190</a> 		# shellcheck disable=SC2086
+<a href="#l191" class="line" id="l191">    191</a> 		run $cmd &quot;$d/.libs/$first&quot; &quot;$dd/$first&quot; || exit $?
+<a href="#l192" class="line" id="l192">    192</a> 		for n in $names; do [ &quot;$n&quot; = &quot;$first&quot; ] || ln -sf &quot;$first&quot; &quot;$dd/$n&quot;; done
+<a href="#l193" class="line" id="l193">    193</a> 	fi
+<a href="#l194" class="line" id="l194">    194</a> 	[ -n &quot;$old&quot; ] &amp;&amp; [ -e &quot;$d/.libs/$old&quot; ] &amp;&amp; { run $cmd &quot;$d/.libs/$old&quot; &quot;$dd/$old&quot; || exit $?; }
+<a href="#l195" class="line" id="l195">    195</a> 	b=${src##*/}
+<a href="#l196" class="line" id="l196">    196</a> 	write_la &quot;$dd/$b&quot; &quot;$(la_get &quot;$src&quot; dlname)&quot; &quot;$names&quot; &quot;$old&quot; &quot;$deps&quot; &quot;$libdir&quot; yes
+<a href="#l197" class="line" id="l197">    197</a> }
+<a href="#l198" class="line" id="l198">    198</a> 
+<a href="#l199" class="line" id="l199">    199</a> install_cmd() {
+<a href="#l200" class="line" id="l200">    200</a> 	cmd=$1; shift
+<a href="#l201" class="line" id="l201">    201</a> 	while [ $# -gt 0 ]; do
+<a href="#l202" class="line" id="l202">    202</a> 		case $1 in
+<a href="#l203" class="line" id="l203">    203</a> 		-o|-g|-m|-S|-f) cmd=&quot;$cmd $1 $2&quot;; shift;;
+<a href="#l204" class="line" id="l204">    204</a> 		-*) cmd=&quot;$cmd $1&quot;;;
+<a href="#l205" class="line" id="l205">    205</a> 		*) break;;
+<a href="#l206" class="line" id="l206">    206</a> 		esac
+<a href="#l207" class="line" id="l207">    207</a> 		shift
+<a href="#l208" class="line" id="l208">    208</a> 	done
+<a href="#l209" class="line" id="l209">    209</a> 	[ $# -ge 2 ] || { echo &quot;libtool: install: need a source and a destination&quot; &gt;&amp;2; exit 1; }
+<a href="#l210" class="line" id="l210">    210</a> 	eval last=\${$#}
+<a href="#l211" class="line" id="l211">    211</a> 	for a in &quot;$@&quot;; do
+<a href="#l212" class="line" id="l212">    212</a> 		[ &quot;$a&quot; = &quot;$last&quot; ] &amp;&amp; continue
+<a href="#l213" class="line" id="l213">    213</a> 		case $a in
+<a href="#l214" class="line" id="l214">    214</a> 		*.la) install_la &quot;$cmd&quot; &quot;$a&quot; &quot;$last&quot;;;
+<a href="#l215" class="line" id="l215">    215</a> 		*) set -f; run $cmd &quot;$a&quot; &quot;$last&quot; || exit $?;;
+<a href="#l216" class="line" id="l216">    216</a> 		esac
+<a href="#l217" class="line" id="l217">    217</a> 	done
+<a href="#l218" class="line" id="l218">    218</a> }
+<a href="#l219" class="line" id="l219">    219</a> 
+<a href="#l220" class="line" id="l220">    220</a> case $mode in
+<a href="#l221" class="line" id="l221">    221</a> compile) cc_cmd=
+<a href="#l222" class="line" id="l222">    222</a> 	# the compiler is everything before the first option
+<a href="#l223" class="line" id="l223">    223</a> 	while [ $# -gt 0 ]; do
+<a href="#l224" class="line" id="l224">    224</a> 		case $1 in -*|*.c|*.cc|*.cpp|*.S|*.s) break;; esac
+<a href="#l225" class="line" id="l225">    225</a> 		cc_cmd=&quot;$cc_cmd $1&quot;; shift
+<a href="#l226" class="line" id="l226">    226</a> 	done
+<a href="#l227" class="line" id="l227">    227</a> 	compile &quot;$@&quot;;;
+<a href="#l228" class="line" id="l228">    228</a> link) cc_cmd=
+<a href="#l229" class="line" id="l229">    229</a> 	while [ $# -gt 0 ]; do
+<a href="#l230" class="line" id="l230">    230</a> 		case $1 in -*|*.o|*.lo|*.la|*.a) break;; esac
+<a href="#l231" class="line" id="l231">    231</a> 		cc_cmd=&quot;$cc_cmd $1&quot;; shift
+<a href="#l232" class="line" id="l232">    232</a> 	done
+<a href="#l233" class="line" id="l233">    233</a> 	link &quot;$@&quot;;;
+<a href="#l234" class="line" id="l234">    234</a> install) install_cmd &quot;$@&quot;;;
+<a href="#l235" class="line" id="l235">    235</a> finish) ;;
+<a href="#l236" class="line" id="l236">    236</a> execute) exec &quot;$@&quot;;;
+<a href="#l237" class="line" id="l237">    237</a> clean|uninstall) rm_files=; for a in &quot;$@&quot;; do case $a in rm|-f|-rf|-r) ;; *) rm_files=&quot;$rm_files $a&quot;;; esac; done
+<a href="#l238" class="line" id="l238">    238</a> 	for f in $rm_files; do
+<a href="#l239" class="line" id="l239">    239</a> 		rm -f &quot;$f&quot;
+<a href="#l240" class="line" id="l240">    240</a> 		case $f in
+<a href="#l241" class="line" id="l241">    241</a> 		*.lo) b=${f%.lo}; d=${b%/*}; [ &quot;$d&quot; = &quot;$b&quot; ] &amp;&amp; d=.; rm -f &quot;$b.o&quot; &quot;$d/.libs/${b##*/}.o&quot;;;
+<a href="#l242" class="line" id="l242">    242</a> 		*.la) b=${f%.la}; d=${b%/*}; [ &quot;$d&quot; = &quot;$b&quot; ] &amp;&amp; d=.; rm -f &quot;$d/.libs/${b##*/}&quot;.a &quot;$d/.libs/${b##*/}&quot;.so*;;
+<a href="#l243" class="line" id="l243">    243</a> 		esac
+<a href="#l244" class="line" id="l244">    244</a> 	done;;
+<a href="#l245" class="line" id="l245">    245</a> *) echo &quot;libtool: unknown mode $mode&quot; &gt;&amp;2; exit 1;;
+<a href="#l246" class="line" id="l246">    246</a> esac
+</pre>
+</div>
+</body>
+</html>

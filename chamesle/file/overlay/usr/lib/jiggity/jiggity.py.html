@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>jiggity.py - chamesle - Chamesle Linux: a Void-based desktop for people switching from Windows. Latest: 0.7 &quot;Be Kool&quot;
+</title>
+<link rel="icon" type="image/png" href="../../../../../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="chamesle.git Atom Feed" href="../../../../../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="chamesle.git Atom Feed (tags)" href="../../../../../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../../../../../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../../../../../"><img src="../../../../../logo.png" alt="" width="32" height="32" /></a></td><td><h1>chamesle</h1><span class="desc">Chamesle Linux: a Void-based desktop for people switching from Windows. Latest: 0.7 &quot;Be Kool&quot;
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/chamesle">https://github.com/tortr-rs/chamesle</a></td></tr><tr><td></td><td>
+<a href="../../../../../log.html">Log</a> | <a href="../../../../../files.html">Files</a> | <a href="../../../../../refs.html">Refs</a> | <a href="../../../../../file/README.md.html">README</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> jiggity.py (10605B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> #!/usr/bin/python3
+<a href="#l2" class="line" id="l2">      2</a> # jiggity - the chamesle installer
+<a href="#l3" class="line" id="l3">      3</a> import subprocess
+<a href="#l4" class="line" id="l4">      4</a> import sys
+<a href="#l5" class="line" id="l5">      5</a> import threading
+<a href="#l6" class="line" id="l6">      6</a> 
+<a href="#l7" class="line" id="l7">      7</a> import gi
+<a href="#l8" class="line" id="l8">      8</a> gi.require_version(&quot;Gtk&quot;, &quot;3.0&quot;)
+<a href="#l9" class="line" id="l9">      9</a> from gi.repository import Gtk, Gdk, GLib
+<a href="#l10" class="line" id="l10">     10</a> 
+<a href="#l11" class="line" id="l11">     11</a> sys.path.insert(0, &quot;/usr/lib/jiggity&quot;)
+<a href="#l12" class="line" id="l12">     12</a> import disks
+<a href="#l13" class="line" id="l13">     13</a> import install
+<a href="#l14" class="line" id="l14">     14</a> import ui
+<a href="#l15" class="line" id="l15">     15</a> from choices import LANGUAGES, STEPS, keyboards
+<a href="#l16" class="line" id="l16">     16</a> 
+<a href="#l17" class="line" id="l17">     17</a> 
+<a href="#l18" class="line" id="l18">     18</a> class Jiggity(ui.SetupWindow):
+<a href="#l19" class="line" id="l19">     19</a>     def __init__(self):
+<a href="#l20" class="line" id="l20">     20</a>         super().__init__(&quot;Chamesle Setup&quot;)
+<a href="#l21" class="line" id="l21">     21</a>         self.rows = []
+<a href="#l22" class="line" id="l22">     22</a>         self.pages = [self.page_language(), self.page_start(), self.page_where(), self.page_installing(), self.page_done()]
+<a href="#l23" class="line" id="l23">     23</a>         self.show_page(0)
+<a href="#l24" class="line" id="l24">     24</a> 
+<a href="#l25" class="line" id="l25">     25</a>     # language and keyboard
+<a href="#l26" class="line" id="l26">     26</a>     def page_language(self):
+<a href="#l27" class="line" id="l27">     27</a>         box = ui.page(&quot;&quot;, &quot;&quot;)
+<a href="#l28" class="line" id="l28">     28</a>         box.pack_start(ui.logo_line(&quot;Chamesle&quot;), False, False, 12)
+<a href="#l29" class="line" id="l29">     29</a>         grid = Gtk.Grid(column_spacing=16, row_spacing=14, halign=Gtk.Align.CENTER, margin_top=24)
+<a href="#l30" class="line" id="l30">     30</a>         self.language = Gtk.ComboBoxText()
+<a href="#l31" class="line" id="l31">     31</a>         for name, code in LANGUAGES:
+<a href="#l32" class="line" id="l32">     32</a>             self.language.append(code, name)
+<a href="#l33" class="line" id="l33">     33</a>         self.language.set_active_id(&quot;en_US&quot;)
+<a href="#l34" class="line" id="l34">     34</a>         self.keyboard = Gtk.ComboBoxText()
+<a href="#l35" class="line" id="l35">     35</a>         self.kbds = keyboards()
+<a href="#l36" class="line" id="l36">     36</a>         for i, (desc, layout, variant) in enumerate(self.kbds):
+<a href="#l37" class="line" id="l37">     37</a>             self.keyboard.append(str(i), desc)
+<a href="#l38" class="line" id="l38">     38</a>             if layout == &quot;us&quot; and not variant:
+<a href="#l39" class="line" id="l39">     39</a>                 self.keyboard.set_active(i)
+<a href="#l40" class="line" id="l40">     40</a>         self.keyboard.connect(&quot;changed&quot;, self.on_keyboard)
+<a href="#l41" class="line" id="l41">     41</a>         for r, (text, w) in enumerate([(&quot;Language to install:&quot;, self.language), (&quot;Keyboard or input method:&quot;, self.keyboard)]):
+<a href="#l42" class="line" id="l42">     42</a>             l = Gtk.Label(label=text, xalign=1)
+<a href="#l43" class="line" id="l43">     43</a>             grid.attach(l, 0, r, 1, 1)
+<a href="#l44" class="line" id="l44">     44</a>             w.set_size_request(320, -1)
+<a href="#l45" class="line" id="l45">     45</a>             grid.attach(w, 1, r, 1, 1)
+<a href="#l46" class="line" id="l46">     46</a>         box.pack_start(grid, False, False, 0)
+<a href="#l47" class="line" id="l47">     47</a>         hint = Gtk.Label(label=&quot;Enter your language and other preferences and click \&quot;Next\&quot; to continue.&quot;, margin_top=40)
+<a href="#l48" class="line" id="l48">     48</a>         hint.get_style_context().add_class(&quot;dim&quot;)
+<a href="#l49" class="line" id="l49">     49</a>         box.pack_start(hint, False, False, 0)
+<a href="#l50" class="line" id="l50">     50</a>         return box, [(&quot;Next&quot;, lambda *a: self.show_page(1))]
+<a href="#l51" class="line" id="l51">     51</a> 
+<a href="#l52" class="line" id="l52">     52</a>     def on_keyboard(self, combo):
+<a href="#l53" class="line" id="l53">     53</a>         desc, layout, variant = self.kbds[int(combo.get_active_id())]
+<a href="#l54" class="line" id="l54">     54</a>         subprocess.run([&quot;setxkbmap&quot;, layout] + ([&quot;-variant&quot;, variant] if variant else []))
+<a href="#l55" class="line" id="l55">     55</a> 
+<a href="#l56" class="line" id="l56">     56</a>     # install now
+<a href="#l57" class="line" id="l57">     57</a>     def page_start(self):
+<a href="#l58" class="line" id="l58">     58</a>         box = ui.page(&quot;&quot;, &quot;&quot;)
+<a href="#l59" class="line" id="l59">     59</a>         box.pack_start(ui.logo_line(&quot;Chamesle&quot;), False, False, 40)
+<a href="#l60" class="line" id="l60">     60</a>         button = Gtk.Button(label=&quot;Install now&quot;, halign=Gtk.Align.CENTER)
+<a href="#l61" class="line" id="l61">     61</a>         button.get_style_context().add_class(&quot;big&quot;)
+<a href="#l62" class="line" id="l62">     62</a>         button.connect(&quot;clicked&quot;, lambda *a: self.show_page(2))
+<a href="#l63" class="line" id="l63">     63</a>         box.pack_start(button, False, False, 0)
+<a href="#l64" class="line" id="l64">     64</a>         return box, [(&quot;Back&quot;, lambda *a: self.show_page(0))]
+<a href="#l65" class="line" id="l65">     65</a> 
+<a href="#l66" class="line" id="l66">     66</a>     # where
+<a href="#l67" class="line" id="l67">     67</a>     def page_where(self):
+<a href="#l68" class="line" id="l68">     68</a>         box = ui.page(&quot;Where do you want to install Chamesle?&quot;, &quot;&quot;)
+<a href="#l69" class="line" id="l69">     69</a>         self.store = Gtk.ListStore(str, str, str, str, bool, int)
+<a href="#l70" class="line" id="l70">     70</a>         view = Gtk.TreeView(model=self.store, headers_visible=True)
+<a href="#l71" class="line" id="l71">     71</a>         for i, (title, xalign) in enumerate([(&quot;Name&quot;, 0), (&quot;Total size&quot;, 1), (&quot;Free space&quot;, 1), (&quot;Type&quot;, 0)]):
+<a href="#l72" class="line" id="l72">     72</a>             cell = Gtk.CellRendererText(xalign=xalign)
+<a href="#l73" class="line" id="l73">     73</a>             col = Gtk.TreeViewColumn(title, cell, text=i, sensitive=4)
+<a href="#l74" class="line" id="l74">     74</a>             col.set_expand(i == 0)
+<a href="#l75" class="line" id="l75">     75</a>             view.append_column(col)
+<a href="#l76" class="line" id="l76">     76</a>         self.selection = view.get_selection()
+<a href="#l77" class="line" id="l77">     77</a>         self.selection.set_select_function(lambda sel, model, path, selected: model[path][4])
+<a href="#l78" class="line" id="l78">     78</a>         self.selection.connect(&quot;changed&quot;, self.on_where)
+<a href="#l79" class="line" id="l79">     79</a>         scroll = Gtk.ScrolledWindow(min_content_height=220)
+<a href="#l80" class="line" id="l80">     80</a>         scroll.add(view)
+<a href="#l81" class="line" id="l81">     81</a>         scroll.get_style_context().add_class(&quot;table&quot;)
+<a href="#l82" class="line" id="l82">     82</a>         box.pack_start(scroll, True, True, 0)
+<a href="#l83" class="line" id="l83">     83</a>         tools = Gtk.Box(spacing=18, margin_top=6)
+<a href="#l84" class="line" id="l84">     84</a>         refresh = Gtk.LinkButton(label=&quot;Refresh&quot;, uri=&quot;&quot;)
+<a href="#l85" class="line" id="l85">     85</a>         refresh.connect(&quot;activate-link&quot;, lambda *a: self.fill_where() or True)
+<a href="#l86" class="line" id="l86">     86</a>         tools.pack_start(refresh, False, False, 0)
+<a href="#l87" class="line" id="l87">     87</a>         box.pack_start(tools, False, False, 0)
+<a href="#l88" class="line" id="l88">     88</a>         self.where_note = Gtk.Label(xalign=0, wrap=True, margin_top=6)
+<a href="#l89" class="line" id="l89">     89</a>         self.where_note.get_style_context().add_class(&quot;note&quot;)
+<a href="#l90" class="line" id="l90">     90</a>         box.pack_start(self.where_note, False, False, 0)
+<a href="#l91" class="line" id="l91">     91</a>         self.encrypt = Gtk.CheckButton(label=&quot;Encrypt Chamesle with a passphrase&quot;, margin_top=10)
+<a href="#l92" class="line" id="l92">     92</a>         box.pack_start(self.encrypt, False, False, 0)
+<a href="#l93" class="line" id="l93">     93</a>         self.pass_grid = Gtk.Grid(column_spacing=12, row_spacing=8, margin_start=28, no_show_all=True)
+<a href="#l94" class="line" id="l94">     94</a>         self.pass1 = Gtk.Entry(visibility=False, width_chars=28)
+<a href="#l95" class="line" id="l95">     95</a>         self.pass2 = Gtk.Entry(visibility=False, width_chars=28)
+<a href="#l96" class="line" id="l96">     96</a>         for r, (text, e) in enumerate([(&quot;Passphrase:&quot;, self.pass1), (&quot;Confirm:&quot;, self.pass2)]):
+<a href="#l97" class="line" id="l97">     97</a>             self.pass_grid.attach(Gtk.Label(label=text, xalign=1), 0, r, 1, 1)
+<a href="#l98" class="line" id="l98">     98</a>             self.pass_grid.attach(e, 1, r, 1, 1)
+<a href="#l99" class="line" id="l99">     99</a>             e.connect(&quot;changed&quot;, self.on_where)
+<a href="#l100" class="line" id="l100">    100</a>         warn = Gtk.Label(label=&quot;You type it every time the computer starts. If you forget it, your files can&#39;t be &quot;
+<a href="#l101" class="line" id="l101">    101</a>                                &quot;recovered.&quot;, xalign=0, wrap=True, max_width_chars=60)
+<a href="#l102" class="line" id="l102">    102</a>         warn.get_style_context().add_class(&quot;note&quot;)
+<a href="#l103" class="line" id="l103">    103</a>         self.pass_grid.attach(warn, 0, 2, 2, 1)
+<a href="#l104" class="line" id="l104">    104</a>         box.pack_start(self.pass_grid, False, False, 0)
+<a href="#l105" class="line" id="l105">    105</a>         self.encrypt.connect(&quot;toggled&quot;, self.on_encrypt)
+<a href="#l106" class="line" id="l106">    106</a>         return box, [(&quot;Next&quot;, self.on_install), (&quot;Back&quot;, lambda *a: self.show_page(1))]
+<a href="#l107" class="line" id="l107">    107</a> 
+<a href="#l108" class="line" id="l108">    108</a>     def fill_where(self):
+<a href="#l109" class="line" id="l109">    109</a>         self.store.clear()
+<a href="#l110" class="line" id="l110">    110</a>         self.rows = disks.scan()
+<a href="#l111" class="line" id="l111">    111</a>         for i, r in enumerate(self.rows):
+<a href="#l112" class="line" id="l112">    112</a>             name = r.label if r.kind == &quot;drive&quot; else &quot;    &quot; + r.label
+<a href="#l113" class="line" id="l113">    113</a>             free = disks.size_text(r.free) if r.kind != &quot;drive&quot; else &quot;&quot;
+<a href="#l114" class="line" id="l114">    114</a>             self.store.append([name, disks.size_text(r.total), free, r.type_text, r.usable, i])
+<a href="#l115" class="line" id="l115">    115</a>         if not self.rows:
+<a href="#l116" class="line" id="l116">    116</a>             self.where_note.set_text(&quot;No drives were found. Check that the drive is connected, then click Refresh.&quot;)
+<a href="#l117" class="line" id="l117">    117</a>         self.on_where()
+<a href="#l118" class="line" id="l118">    118</a> 
+<a href="#l119" class="line" id="l119">    119</a>     def on_encrypt(self, check):
+<a href="#l120" class="line" id="l120">    120</a>         self.pass_grid.set_visible(check.get_active())
+<a href="#l121" class="line" id="l121">    121</a>         if check.get_active():
+<a href="#l122" class="line" id="l122">    122</a>             self.pass_grid.show_all()
+<a href="#l123" class="line" id="l123">    123</a>         self.on_where()
+<a href="#l124" class="line" id="l124">    124</a> 
+<a href="#l125" class="line" id="l125">    125</a>     def chosen(self):
+<a href="#l126" class="line" id="l126">    126</a>         model, it = self.selection.get_selected()
+<a href="#l127" class="line" id="l127">    127</a>         return self.rows[model[it][5]] if it else None
+<a href="#l128" class="line" id="l128">    128</a> 
+<a href="#l129" class="line" id="l129">    129</a>     def on_where(self, *a):
+<a href="#l130" class="line" id="l130">    130</a>         row = self.chosen()
+<a href="#l131" class="line" id="l131">    131</a>         ok = row is not None
+<a href="#l132" class="line" id="l132">    132</a>         if row is None:
+<a href="#l133" class="line" id="l133">    133</a>             if self.rows:
+<a href="#l134" class="line" id="l134">    134</a>                 self.where_note.set_text(&quot;Pick a drive (to use all of it) or its unallocated space (to keep what&#39;s on &quot;
+<a href="#l135" class="line" id="l135">    135</a>                                          &quot;the drive). Chamesle needs at least %s.&quot; % disks.size_text(disks.MIN_SIZE))
+<a href="#l136" class="line" id="l136">    136</a>         elif row.kind == &quot;drive&quot;:
+<a href="#l137" class="line" id="l137">    137</a>             self.where_note.set_text(&quot;Everything on %s will be erased.&quot; % row.label.split(&quot;:&quot;)[0])
+<a href="#l138" class="line" id="l138">    138</a>         else:
+<a href="#l139" class="line" id="l139">    139</a>             self.where_note.set_text(&quot;Chamesle goes in the unallocated space. Nothing else on the drive changes. &quot;
+<a href="#l140" class="line" id="l140">    140</a>                                      &quot;When the computer starts, you choose between Chamesle and what&#39;s already there.&quot;)
+<a href="#l141" class="line" id="l141">    141</a>         if self.encrypt.get_active():
+<a href="#l142" class="line" id="l142">    142</a>             p1, p2 = self.pass1.get_text(), self.pass2.get_text()
+<a href="#l143" class="line" id="l143">    143</a>             ok = ok and len(p1) &gt;= 8 and p1 == p2
+<a href="#l144" class="line" id="l144">    144</a>             if p1 and len(p1) &lt; 8:
+<a href="#l145" class="line" id="l145">    145</a>                 self.where_note.set_text(&quot;The passphrase needs at least 8 characters.&quot;)
+<a href="#l146" class="line" id="l146">    146</a>             elif p2 and p1 != p2:
+<a href="#l147" class="line" id="l147">    147</a>                 self.where_note.set_text(&quot;The passphrases don&#39;t match.&quot;)
+<a href="#l148" class="line" id="l148">    148</a>         self.set_button_sensitive(&quot;Next&quot;, ok)
+<a href="#l149" class="line" id="l149">    149</a> 
+<a href="#l150" class="line" id="l150">    150</a>     def on_install(self, *a):
+<a href="#l151" class="line" id="l151">    151</a>         row = self.chosen()
+<a href="#l152" class="line" id="l152">    152</a>         if row.kind == &quot;drive&quot;:
+<a href="#l153" class="line" id="l153">    153</a>             if not ui.confirm(self, &quot;Erase %s?&quot; % row.label.split(&quot;:&quot;)[0],
+<a href="#l154" class="line" id="l154">    154</a>                               &quot;Everything on this drive will be deleted, and Chamesle will be installed on it. &quot;
+<a href="#l155" class="line" id="l155">    155</a>                               &quot;This can&#39;t be undone.&quot;):
+<a href="#l156" class="line" id="l156">    156</a>                 return
+<a href="#l157" class="line" id="l157">    157</a>         passphrase = self.pass1.get_text() if self.encrypt.get_active() else None
+<a href="#l158" class="line" id="l158">    158</a>         language = self.language.get_active_id()
+<a href="#l159" class="line" id="l159">    159</a>         desc, layout, variant = self.kbds[int(self.keyboard.get_active_id())]
+<a href="#l160" class="line" id="l160">    160</a>         self.show_page(3)
+<a href="#l161" class="line" id="l161">    161</a>         threading.Thread(target=self.run_install, args=(row, passphrase, language, (layout, variant)), daemon=True).start()
+<a href="#l162" class="line" id="l162">    162</a> 
+<a href="#l163" class="line" id="l163">    163</a>     # installing
+<a href="#l164" class="line" id="l164">    164</a>     def page_installing(self):
+<a href="#l165" class="line" id="l165">    165</a>         box = ui.page(&quot;Installing Chamesle&quot;, &quot;&quot;)
+<a href="#l166" class="line" id="l166">    166</a>         box.pack_start(Gtk.Label(label=&quot;Status&quot;, xalign=0, margin_top=10), False, False, 0)
+<a href="#l167" class="line" id="l167">    167</a>         self.step_labels = []
+<a href="#l168" class="line" id="l168">    168</a>         for s in STEPS:
+<a href="#l169" class="line" id="l169">    169</a>             l = Gtk.Label(label=s, xalign=0, margin_start=12, margin_top=6)
+<a href="#l170" class="line" id="l170">    170</a>             l.get_style_context().add_class(&quot;step&quot;)
+<a href="#l171" class="line" id="l171">    171</a>             box.pack_start(l, False, False, 0)
+<a href="#l172" class="line" id="l172">    172</a>             self.step_labels.append(l)
+<a href="#l173" class="line" id="l173">    173</a>         return box, []
+<a href="#l174" class="line" id="l174">    174</a> 
+<a href="#l175" class="line" id="l175">    175</a>     def progress(self, step, percent):
+<a href="#l176" class="line" id="l176">    176</a>         def show():
+<a href="#l177" class="line" id="l177">    177</a>             for i, l in enumerate(self.step_labels):
+<a href="#l178" class="line" id="l178">    178</a>                 ctx = l.get_style_context()
+<a href="#l179" class="line" id="l179">    179</a>                 ctx.remove_class(&quot;now&quot;)
+<a href="#l180" class="line" id="l180">    180</a>                 if i &lt; step or (i == step and percent &gt;= 100):
+<a href="#l181" class="line" id="l181">    181</a>                     l.set_text(&quot;✓  &quot; + STEPS[i])
+<a href="#l182" class="line" id="l182">    182</a>                     ctx.add_class(&quot;done&quot;)
+<a href="#l183" class="line" id="l183">    183</a>                 elif i == step:
+<a href="#l184" class="line" id="l184">    184</a>                     l.set_text(&quot;      &quot; + STEPS[i] + (&quot; (%d%%)&quot; % percent if i == 1 else &quot;...&quot;))
+<a href="#l185" class="line" id="l185">    185</a>                     ctx.add_class(&quot;now&quot;)
+<a href="#l186" class="line" id="l186">    186</a>                 else:
+<a href="#l187" class="line" id="l187">    187</a>                     l.set_text(&quot;      &quot; + STEPS[i])
+<a href="#l188" class="line" id="l188">    188</a>         GLib.idle_add(show)
+<a href="#l189" class="line" id="l189">    189</a> 
+<a href="#l190" class="line" id="l190">    190</a>     def run_install(self, *args):
+<a href="#l191" class="line" id="l191">    191</a>         try:
+<a href="#l192" class="line" id="l192">    192</a>             install.install(*args, progress=self.progress)
+<a href="#l193" class="line" id="l193">    193</a>         except Exception as e:
+<a href="#l194" class="line" id="l194">    194</a>             print(&quot;jiggity: the installation failed:&quot;, e)
+<a href="#l195" class="line" id="l195">    195</a>             GLib.idle_add(self.failed, str(e))
+<a href="#l196" class="line" id="l196">    196</a>             return
+<a href="#l197" class="line" id="l197">    197</a>         GLib.idle_add(self.show_page, 4)
+<a href="#l198" class="line" id="l198">    198</a>         GLib.idle_add(self.countdown, 10)
+<a href="#l199" class="line" id="l199">    199</a> 
+<a href="#l200" class="line" id="l200">    200</a>     def failed(self, why):
+<a href="#l201" class="line" id="l201">    201</a>         ui.message(self, &quot;Chamesle couldn&#39;t be installed&quot;,
+<a href="#l202" class="line" id="l202">    202</a>                    &quot;%s\n\nThe details are in /var/log/jiggity.log. Click OK to restart.&quot; % why)
+<a href="#l203" class="line" id="l203">    203</a>         subprocess.run([&quot;reboot&quot;])
+<a href="#l204" class="line" id="l204">    204</a> 
+<a href="#l205" class="line" id="l205">    205</a>     # restart
+<a href="#l206" class="line" id="l206">    206</a>     def page_done(self):
+<a href="#l207" class="line" id="l207">    207</a>         box = ui.page(&quot;Chamesle needs to restart to continue&quot;, &quot;&quot;)
+<a href="#l208" class="line" id="l208">    208</a>         self.count_label = Gtk.Label(xalign=0, margin_top=20)
+<a href="#l209" class="line" id="l209">    209</a>         box.pack_start(self.count_label, False, False, 0)
+<a href="#l210" class="line" id="l210">    210</a>         note = Gtk.Label(label=&quot;Take out the USB stick when the screen goes dark. After the restart you&#39;ll set up &quot;
+<a href="#l211" class="line" id="l211">    211</a>                                &quot;your account.&quot;, xalign=0, wrap=True, margin_top=12)
+<a href="#l212" class="line" id="l212">    212</a>         note.get_style_context().add_class(&quot;dim&quot;)
+<a href="#l213" class="line" id="l213">    213</a>         box.pack_start(note, False, False, 0)
+<a href="#l214" class="line" id="l214">    214</a>         return box, [(&quot;Restart now&quot;, lambda *a: subprocess.run([&quot;reboot&quot;]))]
+<a href="#l215" class="line" id="l215">    215</a> 
+<a href="#l216" class="line" id="l216">    216</a>     def countdown(self, n):
+<a href="#l217" class="line" id="l217">    217</a>         self.count_label.set_text(&quot;Restarting in %d seconds&quot; % n)
+<a href="#l218" class="line" id="l218">    218</a>         if n == 0:
+<a href="#l219" class="line" id="l219">    219</a>             subprocess.run([&quot;reboot&quot;])
+<a href="#l220" class="line" id="l220">    220</a>             return False
+<a href="#l221" class="line" id="l221">    221</a>         GLib.timeout_add_seconds(1, self.countdown, n - 1)
+<a href="#l222" class="line" id="l222">    222</a>         return False
+<a href="#l223" class="line" id="l223">    223</a> 
+<a href="#l224" class="line" id="l224">    224</a>     def show_page(self, n):
+<a href="#l225" class="line" id="l225">    225</a>         super().show_page(n)
+<a href="#l226" class="line" id="l226">    226</a>         if n == 2:
+<a href="#l227" class="line" id="l227">    227</a>             self.fill_where()
+<a href="#l228" class="line" id="l228">    228</a> 
+<a href="#l229" class="line" id="l229">    229</a> 
+<a href="#l230" class="line" id="l230">    230</a> if __name__ == &quot;__main__&quot;:
+<a href="#l231" class="line" id="l231">    231</a>     Jiggity()
+<a href="#l232" class="line" id="l232">    232</a>     Gtk.main()
+</pre>
+</div>
+</body>
+</html>

@@ -1,0 +1,1194 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>grep, egrep and fgrep, with a regex matcher of their own - rifle - coreutils in one C file, 86 tools, no GNU
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="rifle.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="rifle.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>rifle</h1><span class="desc">coreutils in one C file, 86 tools, no GNU
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/rifle">https://github.com/tortr-rs/rifle</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<pre><b>commit</b> <a href="../commit/0fb12aeb9286947543f62b7db4993b423bd9befa.html">0fb12aeb9286947543f62b7db4993b423bd9befa</a>
+<b>parent</b> <a href="../commit/f1f5241ee436b442cfbe4beb63866bb7696d092f.html">f1f5241ee436b442cfbe4beb63866bb7696d092f</a>
+<b>Author:</b> torter &lt;<a href="mailto:koubbamohamedrayan@gmail.com">koubbamohamedrayan@gmail.com</a>&gt;
+<b>Date:</b>   Sat, 14 Nov 2026 20:06:52 +0000
+
+grep, egrep and fgrep, with a regex matcher of their own
+
+<b>Diffstat:</b>
+<table><tr><td class="M">M</td><td><a href="#h0">README.md</a></td><td> | </td><td class="num">7</td><td><span class="i">+++++</span><span class="d">--</span></td></tr>
+<tr><td class="M">M</td><td><a href="#h1">rifle.c</a></td><td> | </td><td class="num">854</td><td><span class="i">+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++</span><span class="d"></span></td></tr>
+<tr><td class="M">M</td><td><a href="#h2">tests/cases</a></td><td> | </td><td class="num">255</td><td><span class="i">+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++</span><span class="d"></span></td></tr>
+<tr><td class="M">M</td><td><a href="#h3">tests/run.sh</a></td><td> | </td><td class="num">4</td><td><span class="i">++</span><span class="d">--</span></td></tr>
+</table></pre><pre>4 files changed, 1116 insertions(+), 4 deletions(-)
+<hr/><b>diff --git a/<a id="h0" href="../file/README.md.html">README.md</a> b/<a href="../file/README.md.html">README.md</a></b>
+<a href="#h0-0" id="h0-0" class="h">@@ -15,11 +15,14 @@ You type `cat`, not `rifle cat`.
+</a> 
+ It sorts and compares by bytes, always. No locales.
+ 
+<a href="#h0-0-3" id="h0-0-3" class="i">+grep has its own regex matcher (BRE and ERE, backtracking, longest match from the leftmost start). The grep, sed, find
+</a><a href="#h0-0-4" id="h0-0-4" class="i">+and xargs cases are compared against GNU grep 3.12, sed 4.10 and findutils 4.11, the rest against GNU coreutils.
+</a><a href="#h0-0-5" id="h0-0-5" class="i">+
+</a> What&#39;s in so far
+ ----------------
+ 
+<a href="#h0-0-9" id="h0-0-9" class="d">-[ arch base32 base64 basename cat chgrp chmod chown chroot cksum comm cp cut date dd df dirname du echo env
+</a><a href="#h0-0-10" id="h0-0-10" class="d">-expand expr factor false fold groups head hostid hostname id install join link ln logname ls md5sum mkdir
+</a><a href="#h0-0-11" id="h0-0-11" class="i">+[ arch base32 base64 basename cat chgrp chmod chown chroot cksum comm cp cut date dd df dirname du echo egrep env
+</a><a href="#h0-0-12" id="h0-0-12" class="i">+expand expr factor false fgrep fold grep groups head hostid hostname id install join link ln logname ls md5sum mkdir
+</a> mkfifo mknod mktemp mv nice nl nohup nproc od paste printenv printf pwd readlink realpath rm rmdir seq
+ sha1sum sha224sum sha256sum sha384sum sha512sum shuf sleep sort split stat sum sync tac tail tee test
+ timeout touch tr true truncate tsort tty uname unexpand uniq unlink wc whoami yes
+<b>diff --git a/<a id="h1" href="../file/rifle.c.html">rifle.c</a> b/<a href="../file/rifle.c.html">rifle.c</a></b>
+<a href="#h1-0" id="h1-0" class="h">@@ -7023,6 +7023,857 @@ static int t_factor(int argc, char **argv)
+</a>     }
+     return finish_stdout() ? 1 : bad;
+ }
+<a href="#h1-0-3" id="h1-0-3" class="i">+/* ---- regex ----
+</a><a href="#h1-0-4" id="h1-0-4" class="i">+ * BRE and ERE read the way GNU reads them (\w \&lt; \b \+ \| work in a BRE too), on bytes. a pattern becomes a node tree,
+</a><a href="#h1-0-5" id="h1-0-5" class="i">+ * the tree a short program, and a backtracking machine runs that, keeping the longest match from the leftmost start.
+</a><a href="#h1-0-6" id="h1-0-6" class="i">+ * grep and sed both use it */
+</a><a href="#h1-0-7" id="h1-0-7" class="i">+
+</a><a href="#h1-0-8" id="h1-0-8" class="i">+enum { R_CHAR, R_ANY, R_SET, R_SPLIT, R_JMP, R_SAVE, R_BOL, R_EOL, R_WB, R_NWB, R_WBEG, R_WEND, R_BEFORE, R_AFTER,
+</a><a href="#h1-0-9" id="h1-0-9" class="i">+       R_BREF, R_MARK, R_PROG, R_MATCH };
+</a><a href="#h1-0-10" id="h1-0-10" class="i">+enum { N_EMPTY, N_CHAR, N_ANY, N_SET, N_CAT, N_ALT, N_REP, N_GRP, N_ASSERT, N_BREF };
+</a><a href="#h1-0-11" id="h1-0-11" class="i">+
+</a><a href="#h1-0-12" id="h1-0-12" class="i">+struct rinst { int op, x, y, id; };
+</a><a href="#h1-0-13" id="h1-0-13" class="i">+struct rnode { int t, c, min, max; struct rnode *a, *b; };
+</a><a href="#h1-0-14" id="h1-0-14" class="i">+struct regex {
+</a><a href="#h1-0-15" id="h1-0-15" class="i">+    struct rinst *prog; int n, cap, ngrp, nslot, nsplit, nmark, backref, icase, first;
+</a><a href="#h1-0-16" id="h1-0-16" class="i">+    unsigned char (*sets)[32]; int nsets;
+</a><a href="#h1-0-17" id="h1-0-17" class="i">+};
+</a><a href="#h1-0-18" id="h1-0-18" class="i">+struct rparse { const char *p, *e; int ere, sed, depth, local; struct regex *re; };
+</a><a href="#h1-0-19" id="h1-0-19" class="i">+
+</a><a href="#h1-0-20" id="h1-0-20" class="i">+static int re_exit = 2;
+</a><a href="#h1-0-21" id="h1-0-21" class="i">+#define RE_DUP_MAX 32767
+</a><a href="#h1-0-22" id="h1-0-22" class="i">+
+</a><a href="#h1-0-23" id="h1-0-23" class="i">+static __attribute__((noreturn)) void re_die(const char *m) { die(re_exit, &quot;%s&quot;, m); }
+</a><a href="#h1-0-24" id="h1-0-24" class="i">+
+</a><a href="#h1-0-25" id="h1-0-25" class="i">+static struct rnode *rn(int t, struct rnode *a, struct rnode *b)
+</a><a href="#h1-0-26" id="h1-0-26" class="i">+{
+</a><a href="#h1-0-27" id="h1-0-27" class="i">+    struct rnode *n = xmalloc(sizeof *n);
+</a><a href="#h1-0-28" id="h1-0-28" class="i">+    memset(n, 0, sizeof *n);
+</a><a href="#h1-0-29" id="h1-0-29" class="i">+    n-&gt;t = t; n-&gt;a = a; n-&gt;b = b;
+</a><a href="#h1-0-30" id="h1-0-30" class="i">+    return n;
+</a><a href="#h1-0-31" id="h1-0-31" class="i">+}
+</a><a href="#h1-0-32" id="h1-0-32" class="i">+static struct rnode *rn_cat(struct rnode *a, struct rnode *b) { return a ? rn(N_CAT, a, b) : b; }
+</a><a href="#h1-0-33" id="h1-0-33" class="i">+
+</a><a href="#h1-0-34" id="h1-0-34" class="i">+static struct regex *re_new(int icase)
+</a><a href="#h1-0-35" id="h1-0-35" class="i">+{
+</a><a href="#h1-0-36" id="h1-0-36" class="i">+    struct regex *re = xmalloc(sizeof *re);
+</a><a href="#h1-0-37" id="h1-0-37" class="i">+    memset(re, 0, sizeof *re);
+</a><a href="#h1-0-38" id="h1-0-38" class="i">+    re-&gt;icase = icase; re-&gt;first = -1;
+</a><a href="#h1-0-39" id="h1-0-39" class="i">+    return re;
+</a><a href="#h1-0-40" id="h1-0-40" class="i">+}
+</a><a href="#h1-0-41" id="h1-0-41" class="i">+
+</a><a href="#h1-0-42" id="h1-0-42" class="i">+static int re_newset(struct regex *re)
+</a><a href="#h1-0-43" id="h1-0-43" class="i">+{
+</a><a href="#h1-0-44" id="h1-0-44" class="i">+    re-&gt;sets = xrealloc(re-&gt;sets, (re-&gt;nsets + 1) * sizeof *re-&gt;sets);
+</a><a href="#h1-0-45" id="h1-0-45" class="i">+    memset(re-&gt;sets[re-&gt;nsets], 0, 32);
+</a><a href="#h1-0-46" id="h1-0-46" class="i">+    return re-&gt;nsets++;
+</a><a href="#h1-0-47" id="h1-0-47" class="i">+}
+</a><a href="#h1-0-48" id="h1-0-48" class="i">+#define SET_ADD(s, c) ((s)[(unsigned char)(c) &gt;&gt; 3] |= 1 &lt;&lt; ((c) &amp; 7))
+</a><a href="#h1-0-49" id="h1-0-49" class="i">+#define SET_HAS(s, c) ((s)[(unsigned char)(c) &gt;&gt; 3] &gt;&gt; ((c) &amp; 7) &amp; 1)
+</a><a href="#h1-0-50" id="h1-0-50" class="i">+
+</a><a href="#h1-0-51" id="h1-0-51" class="i">+static void set_fold(unsigned char *s)
+</a><a href="#h1-0-52" id="h1-0-52" class="i">+{
+</a><a href="#h1-0-53" id="h1-0-53" class="i">+    int c;
+</a><a href="#h1-0-54" id="h1-0-54" class="i">+    for (c = &#39;a&#39;; c &lt;= &#39;z&#39;; c++) {
+</a><a href="#h1-0-55" id="h1-0-55" class="i">+        if (SET_HAS(s, c) || SET_HAS(s, c - 32)) { SET_ADD(s, c); SET_ADD(s, c - 32); }
+</a><a href="#h1-0-56" id="h1-0-56" class="i">+    }
+</a><a href="#h1-0-57" id="h1-0-57" class="i">+}
+</a><a href="#h1-0-58" id="h1-0-58" class="i">+
+</a><a href="#h1-0-59" id="h1-0-59" class="i">+static struct rnode *re_ch(struct rparse *ps, int c)
+</a><a href="#h1-0-60" id="h1-0-60" class="i">+{
+</a><a href="#h1-0-61" id="h1-0-61" class="i">+    struct rnode *n;
+</a><a href="#h1-0-62" id="h1-0-62" class="i">+    if (ps-&gt;re-&gt;icase &amp;&amp; isalpha(c)) {
+</a><a href="#h1-0-63" id="h1-0-63" class="i">+        n = rn(N_SET, NULL, NULL);
+</a><a href="#h1-0-64" id="h1-0-64" class="i">+        n-&gt;c = re_newset(ps-&gt;re);
+</a><a href="#h1-0-65" id="h1-0-65" class="i">+        SET_ADD(ps-&gt;re-&gt;sets[n-&gt;c], c); SET_ADD(ps-&gt;re-&gt;sets[n-&gt;c], c ^ 32);
+</a><a href="#h1-0-66" id="h1-0-66" class="i">+        return n;
+</a><a href="#h1-0-67" id="h1-0-67" class="i">+    }
+</a><a href="#h1-0-68" id="h1-0-68" class="i">+    n = rn(N_CHAR, NULL, NULL);
+</a><a href="#h1-0-69" id="h1-0-69" class="i">+    n-&gt;c = c;
+</a><a href="#h1-0-70" id="h1-0-70" class="i">+    return n;
+</a><a href="#h1-0-71" id="h1-0-71" class="i">+}
+</a><a href="#h1-0-72" id="h1-0-72" class="i">+
+</a><a href="#h1-0-73" id="h1-0-73" class="i">+static int class_has(const char *name, size_t l, int c)
+</a><a href="#h1-0-74" id="h1-0-74" class="i">+{
+</a><a href="#h1-0-75" id="h1-0-75" class="i">+    static const char *names[] = { &quot;alpha&quot;, &quot;digit&quot;, &quot;alnum&quot;, &quot;upper&quot;, &quot;lower&quot;, &quot;space&quot;, &quot;blank&quot;, &quot;punct&quot;, &quot;print&quot;, &quot;graph&quot;, &quot;cntrl&quot;, &quot;xdigit&quot; };
+</a><a href="#h1-0-76" id="h1-0-76" class="i">+    int k;
+</a><a href="#h1-0-77" id="h1-0-77" class="i">+    for (k = 0; k &lt; 12; k++) if (strlen(names[k]) == l &amp;&amp; !strncmp(names[k], name, l)) break;
+</a><a href="#h1-0-78" id="h1-0-78" class="i">+    switch (k) {
+</a><a href="#h1-0-79" id="h1-0-79" class="i">+    case 0: return isalpha(c);
+</a><a href="#h1-0-80" id="h1-0-80" class="i">+    case 1: return isdigit(c);
+</a><a href="#h1-0-81" id="h1-0-81" class="i">+    case 2: return isalnum(c);
+</a><a href="#h1-0-82" id="h1-0-82" class="i">+    case 3: return isupper(c);
+</a><a href="#h1-0-83" id="h1-0-83" class="i">+    case 4: return islower(c);
+</a><a href="#h1-0-84" id="h1-0-84" class="i">+    case 5: return isspace(c);
+</a><a href="#h1-0-85" id="h1-0-85" class="i">+    case 6: return c == &#39; &#39; || c == &#39;\t&#39;;
+</a><a href="#h1-0-86" id="h1-0-86" class="i">+    case 7: return ispunct(c);
+</a><a href="#h1-0-87" id="h1-0-87" class="i">+    case 8: return c &gt;= 32 &amp;&amp; c &lt; 127;
+</a><a href="#h1-0-88" id="h1-0-88" class="i">+    case 9: return c &gt; 32 &amp;&amp; c &lt; 127;
+</a><a href="#h1-0-89" id="h1-0-89" class="i">+    case 10: return c &lt; 32 || c == 127;
+</a><a href="#h1-0-90" id="h1-0-90" class="i">+    case 11: return isxdigit(c);
+</a><a href="#h1-0-91" id="h1-0-91" class="i">+    }
+</a><a href="#h1-0-92" id="h1-0-92" class="i">+    return -1;
+</a><a href="#h1-0-93" id="h1-0-93" class="i">+}
+</a><a href="#h1-0-94" id="h1-0-94" class="i">+
+</a><a href="#h1-0-95" id="h1-0-95" class="i">+static int class_name_ok(const char *name, size_t l) { return class_has(name, l, &#39;a&#39;) &gt;= 0; }
+</a><a href="#h1-0-96" id="h1-0-96" class="i">+
+</a><a href="#h1-0-97" id="h1-0-97" class="i">+static void class_add(unsigned char *set, const char *name, size_t l)
+</a><a href="#h1-0-98" id="h1-0-98" class="i">+{
+</a><a href="#h1-0-99" id="h1-0-99" class="i">+    int c;
+</a><a href="#h1-0-100" id="h1-0-100" class="i">+    for (c = 0; c &lt; 256; c++) if (class_has(name, l, c) &gt; 0) SET_ADD(set, c);
+</a><a href="#h1-0-101" id="h1-0-101" class="i">+}
+</a><a href="#h1-0-102" id="h1-0-102" class="i">+
+</a><a href="#h1-0-103" id="h1-0-103" class="i">+static int re_bchar(struct rparse *ps, const char **pp)
+</a><a href="#h1-0-104" id="h1-0-104" class="i">+{
+</a><a href="#h1-0-105" id="h1-0-105" class="i">+    const char *p = *pp;
+</a><a href="#h1-0-106" id="h1-0-106" class="i">+    int c = (unsigned char)*p++;
+</a><a href="#h1-0-107" id="h1-0-107" class="i">+    if (c == &#39;[&#39; &amp;&amp; p &lt; ps-&gt;e &amp;&amp; *p == &#39;.&#39;) {
+</a><a href="#h1-0-108" id="h1-0-108" class="i">+        if (p + 3 &gt;= ps-&gt;e || p[2] != &#39;.&#39; || p[3] != &#39;]&#39;) re_die(&quot;Invalid collation character&quot;);
+</a><a href="#h1-0-109" id="h1-0-109" class="i">+        c = (unsigned char)p[1]; p += 4;
+</a><a href="#h1-0-110" id="h1-0-110" class="i">+    } else if (ps-&gt;sed &amp;&amp; c == &#39;\\&#39; &amp;&amp; p &lt; ps-&gt;e &amp;&amp; (*p == &#39;n&#39; || *p == &#39;t&#39;)) c = *p++ == &#39;n&#39; ? &#39;\n&#39; : &#39;\t&#39;;
+</a><a href="#h1-0-111" id="h1-0-111" class="i">+    *pp = p;
+</a><a href="#h1-0-112" id="h1-0-112" class="i">+    return c;
+</a><a href="#h1-0-113" id="h1-0-113" class="i">+}
+</a><a href="#h1-0-114" id="h1-0-114" class="i">+
+</a><a href="#h1-0-115" id="h1-0-115" class="i">+/* after the [ */
+</a><a href="#h1-0-116" id="h1-0-116" class="i">+static struct rnode *re_bracket(struct rparse *ps)
+</a><a href="#h1-0-117" id="h1-0-117" class="i">+{
+</a><a href="#h1-0-118" id="h1-0-118" class="i">+    struct regex *re = ps-&gt;re;
+</a><a href="#h1-0-119" id="h1-0-119" class="i">+    int idx = re_newset(re), neg = 0, first = 1, c, k;
+</a><a href="#h1-0-120" id="h1-0-120" class="i">+    const char *p = ps-&gt;p, *start;
+</a><a href="#h1-0-121" id="h1-0-121" class="i">+    if (p &lt; ps-&gt;e &amp;&amp; *p == &#39;^&#39;) { neg = 1; p++; }
+</a><a href="#h1-0-122" id="h1-0-122" class="i">+    start = p;
+</a><a href="#h1-0-123" id="h1-0-123" class="i">+    for (;; first = 0) {
+</a><a href="#h1-0-124" id="h1-0-124" class="i">+        int lo;
+</a><a href="#h1-0-125" id="h1-0-125" class="i">+        if (p &gt;= ps-&gt;e) re_die(&quot;Unmatched [, [^, [:, [., or [=&quot;);
+</a><a href="#h1-0-126" id="h1-0-126" class="i">+        if (*p == &#39;]&#39; &amp;&amp; !first) { p++; break; }
+</a><a href="#h1-0-127" id="h1-0-127" class="i">+        if (*p == &#39;[&#39; &amp;&amp; p + 1 &lt; ps-&gt;e &amp;&amp; (p[1] == &#39;:&#39; || p[1] == &#39;=&#39;)) {
+</a><a href="#h1-0-128" id="h1-0-128" class="i">+            const char *q = p + 2;
+</a><a href="#h1-0-129" id="h1-0-129" class="i">+            while (q + 1 &lt; ps-&gt;e &amp;&amp; !(*q == p[1] &amp;&amp; q[1] == &#39;]&#39;)) q++;
+</a><a href="#h1-0-130" id="h1-0-130" class="i">+            if (q + 1 &gt;= ps-&gt;e) re_die(&quot;Unmatched [, [^, [:, [., or [=&quot;);
+</a><a href="#h1-0-131" id="h1-0-131" class="i">+            if (p[1] == &#39;:&#39;) {
+</a><a href="#h1-0-132" id="h1-0-132" class="i">+                if (!class_name_ok(p + 2, q - p - 2)) re_die(&quot;Invalid character class name&quot;);
+</a><a href="#h1-0-133" id="h1-0-133" class="i">+                class_add(re-&gt;sets[idx], p + 2, q - p - 2);
+</a><a href="#h1-0-134" id="h1-0-134" class="i">+            } else {
+</a><a href="#h1-0-135" id="h1-0-135" class="i">+                if (q - p != 3) re_die(&quot;Invalid collation character&quot;);
+</a><a href="#h1-0-136" id="h1-0-136" class="i">+                SET_ADD(re-&gt;sets[idx], p[2]);
+</a><a href="#h1-0-137" id="h1-0-137" class="i">+            }
+</a><a href="#h1-0-138" id="h1-0-138" class="i">+            p = q + 2;
+</a><a href="#h1-0-139" id="h1-0-139" class="i">+            continue;
+</a><a href="#h1-0-140" id="h1-0-140" class="i">+        }
+</a><a href="#h1-0-141" id="h1-0-141" class="i">+        lo = re_bchar(ps, &amp;p);
+</a><a href="#h1-0-142" id="h1-0-142" class="i">+        if (p + 1 &lt; ps-&gt;e &amp;&amp; *p == &#39;-&#39; &amp;&amp; p[1] != &#39;]&#39;) {
+</a><a href="#h1-0-143" id="h1-0-143" class="i">+            int hi;
+</a><a href="#h1-0-144" id="h1-0-144" class="i">+            p++;
+</a><a href="#h1-0-145" id="h1-0-145" class="i">+            hi = re_bchar(ps, &amp;p);
+</a><a href="#h1-0-146" id="h1-0-146" class="i">+            if (hi &lt; lo) re_die(&quot;Invalid range end&quot;);
+</a><a href="#h1-0-147" id="h1-0-147" class="i">+            for (c = lo; c &lt;= hi; c++) SET_ADD(re-&gt;sets[idx], c);
+</a><a href="#h1-0-148" id="h1-0-148" class="i">+        } else SET_ADD(re-&gt;sets[idx], lo);
+</a><a href="#h1-0-149" id="h1-0-149" class="i">+    }
+</a><a href="#h1-0-150" id="h1-0-150" class="i">+    if (p - start &gt;= 3 &amp;&amp; *start == &#39;:&#39; &amp;&amp; p[-2] == &#39;:&#39;) re_die(&quot;character class syntax is [[:space:]], not [:space:]&quot;);
+</a><a href="#h1-0-151" id="h1-0-151" class="i">+    ps-&gt;p = p;
+</a><a href="#h1-0-152" id="h1-0-152" class="i">+    if (re-&gt;icase) set_fold(re-&gt;sets[idx]);
+</a><a href="#h1-0-153" id="h1-0-153" class="i">+    if (neg) for (k = 0; k &lt; 32; k++) re-&gt;sets[idx][k] = ~re-&gt;sets[idx][k];
+</a><a href="#h1-0-154" id="h1-0-154" class="i">+    {
+</a><a href="#h1-0-155" id="h1-0-155" class="i">+        struct rnode *n = rn(N_SET, NULL, NULL);
+</a><a href="#h1-0-156" id="h1-0-156" class="i">+        n-&gt;c = idx;
+</a><a href="#h1-0-157" id="h1-0-157" class="i">+        return n;
+</a><a href="#h1-0-158" id="h1-0-158" class="i">+    }
+</a><a href="#h1-0-159" id="h1-0-159" class="i">+}
+</a><a href="#h1-0-160" id="h1-0-160" class="i">+
+</a><a href="#h1-0-161" id="h1-0-161" class="i">+static struct rnode *re_alt(struct rparse *ps);
+</a><a href="#h1-0-162" id="h1-0-162" class="i">+
+</a><a href="#h1-0-163" id="h1-0-163" class="i">+static struct rnode *re_assert(int op)
+</a><a href="#h1-0-164" id="h1-0-164" class="i">+{
+</a><a href="#h1-0-165" id="h1-0-165" class="i">+    struct rnode *n = rn(N_ASSERT, NULL, NULL);
+</a><a href="#h1-0-166" id="h1-0-166" class="i">+    n-&gt;c = op;
+</a><a href="#h1-0-167" id="h1-0-167" class="i">+    return n;
+</a><a href="#h1-0-168" id="h1-0-168" class="i">+}
+</a><a href="#h1-0-169" id="h1-0-169" class="i">+
+</a><a href="#h1-0-170" id="h1-0-170" class="i">+static struct rnode *re_shorthand(struct rparse *ps, int c)
+</a><a href="#h1-0-171" id="h1-0-171" class="i">+{
+</a><a href="#h1-0-172" id="h1-0-172" class="i">+    struct rnode *n = rn(N_SET, NULL, NULL);
+</a><a href="#h1-0-173" id="h1-0-173" class="i">+    unsigned char *s;
+</a><a href="#h1-0-174" id="h1-0-174" class="i">+    int k;
+</a><a href="#h1-0-175" id="h1-0-175" class="i">+    n-&gt;c = re_newset(ps-&gt;re);
+</a><a href="#h1-0-176" id="h1-0-176" class="i">+    s = ps-&gt;re-&gt;sets[n-&gt;c];
+</a><a href="#h1-0-177" id="h1-0-177" class="i">+    for (k = 0; k &lt; 256; k++) {
+</a><a href="#h1-0-178" id="h1-0-178" class="i">+        int w = isalnum(k) || k == &#39;_&#39;, sp = isspace(k);
+</a><a href="#h1-0-179" id="h1-0-179" class="i">+        if (c == &#39;w&#39; ? w : c == &#39;W&#39; ? !w : c == &#39;s&#39; ? sp : !sp) SET_ADD(s, k);
+</a><a href="#h1-0-180" id="h1-0-180" class="i">+    }
+</a><a href="#h1-0-181" id="h1-0-181" class="i">+    return n;
+</a><a href="#h1-0-182" id="h1-0-182" class="i">+}
+</a><a href="#h1-0-183" id="h1-0-183" class="i">+
+</a><a href="#h1-0-184" id="h1-0-184" class="i">+/* the {m,n} after a brace. in an ERE a brace that doesn&#39;t make an interval is only a brace, in a BRE it is an error */
+</a><a href="#h1-0-185" id="h1-0-185" class="i">+static int re_interval(struct rparse *ps, int *mn, int *mx)
+</a><a href="#h1-0-186" id="h1-0-186" class="i">+{
+</a><a href="#h1-0-187" id="h1-0-187" class="i">+    const char *p = ps-&gt;p;
+</a><a href="#h1-0-188" id="h1-0-188" class="i">+    long a = -1, b = -1;
+</a><a href="#h1-0-189" id="h1-0-189" class="i">+    int comma = 0;
+</a><a href="#h1-0-190" id="h1-0-190" class="i">+    while (p &lt; ps-&gt;e &amp;&amp; isdigit((unsigned char)*p)) { a = (a &lt; 0 ? 0 : a) * 10 + *p++ - &#39;0&#39;; if (a &gt; RE_DUP_MAX + 1) a = RE_DUP_MAX + 1; }
+</a><a href="#h1-0-191" id="h1-0-191" class="i">+    if (p &lt; ps-&gt;e &amp;&amp; *p == &#39;,&#39;) {
+</a><a href="#h1-0-192" id="h1-0-192" class="i">+        comma = 1; p++;
+</a><a href="#h1-0-193" id="h1-0-193" class="i">+        while (p &lt; ps-&gt;e &amp;&amp; isdigit((unsigned char)*p)) { b = (b &lt; 0 ? 0 : b) * 10 + *p++ - &#39;0&#39;; if (b &gt; RE_DUP_MAX + 1) b = RE_DUP_MAX + 1; }
+</a><a href="#h1-0-194" id="h1-0-194" class="i">+    }
+</a><a href="#h1-0-195" id="h1-0-195" class="i">+    if (ps-&gt;ere ? !(p &lt; ps-&gt;e &amp;&amp; *p == &#39;}&#39;) : !(p + 1 &lt; ps-&gt;e &amp;&amp; p[0] == &#39;\\&#39; &amp;&amp; p[1] == &#39;}&#39;)) {
+</a><a href="#h1-0-196" id="h1-0-196" class="i">+        if (ps-&gt;ere) return 0;
+</a><a href="#h1-0-197" id="h1-0-197" class="i">+        re_die(p &gt;= ps-&gt;e ? &quot;Unmatched \\{&quot; : &quot;Invalid content of \\{\\}&quot;);
+</a><a href="#h1-0-198" id="h1-0-198" class="i">+    }
+</a><a href="#h1-0-199" id="h1-0-199" class="i">+    if (a &lt; 0 &amp;&amp; !comma) { if (ps-&gt;ere) return 0; re_die(&quot;Invalid content of \\{\\}&quot;); }
+</a><a href="#h1-0-200" id="h1-0-200" class="i">+    p += ps-&gt;ere ? 1 : 2;
+</a><a href="#h1-0-201" id="h1-0-201" class="i">+    if (a &lt; 0) a = 0;
+</a><a href="#h1-0-202" id="h1-0-202" class="i">+    if (!comma) b = a;
+</a><a href="#h1-0-203" id="h1-0-203" class="i">+    if (b &gt;= 0 &amp;&amp; a &gt; b) re_die(&quot;Invalid content of \\{\\}&quot;);
+</a><a href="#h1-0-204" id="h1-0-204" class="i">+    if (a &gt; RE_DUP_MAX || b &gt; RE_DUP_MAX) re_die(&quot;Regular expression too big&quot;);
+</a><a href="#h1-0-205" id="h1-0-205" class="i">+    *mn = a; *mx = b;
+</a><a href="#h1-0-206" id="h1-0-206" class="i">+    ps-&gt;p = p;
+</a><a href="#h1-0-207" id="h1-0-207" class="i">+    return 1;
+</a><a href="#h1-0-208" id="h1-0-208" class="i">+}
+</a><a href="#h1-0-209" id="h1-0-209" class="i">+
+</a><a href="#h1-0-210" id="h1-0-210" class="i">+/* one atom, no repetition. *anchor says it was the ^ of a BRE, after which a * is still an ordinary character */
+</a><a href="#h1-0-211" id="h1-0-211" class="i">+static struct rnode *re_atom(struct rparse *ps, int start, int *anchor)
+</a><a href="#h1-0-212" id="h1-0-212" class="i">+{
+</a><a href="#h1-0-213" id="h1-0-213" class="i">+    const char *p = ps-&gt;p;
+</a><a href="#h1-0-214" id="h1-0-214" class="i">+    int c = (unsigned char)*p++, ere = ps-&gt;ere;
+</a><a href="#h1-0-215" id="h1-0-215" class="i">+    *anchor = 0;
+</a><a href="#h1-0-216" id="h1-0-216" class="i">+    if (c == &#39;\\&#39;) {
+</a><a href="#h1-0-217" id="h1-0-217" class="i">+        if (p &gt;= ps-&gt;e) re_die(&quot;Trailing backslash&quot;);
+</a><a href="#h1-0-218" id="h1-0-218" class="i">+        c = (unsigned char)*p++;
+</a><a href="#h1-0-219" id="h1-0-219" class="i">+        if (!ere &amp;&amp; c == &#39;(&#39;) goto group;
+</a><a href="#h1-0-220" id="h1-0-220" class="i">+        switch (c) {
+</a><a href="#h1-0-221" id="h1-0-221" class="i">+        case &#39;w&#39;: case &#39;W&#39;: case &#39;s&#39;: case &#39;S&#39;: ps-&gt;p = p; return re_shorthand(ps, c);
+</a><a href="#h1-0-222" id="h1-0-222" class="i">+        case &#39;b&#39;: ps-&gt;p = p; return re_assert(R_WB);
+</a><a href="#h1-0-223" id="h1-0-223" class="i">+        case &#39;B&#39;: ps-&gt;p = p; return re_assert(R_NWB);
+</a><a href="#h1-0-224" id="h1-0-224" class="i">+        case &#39;&lt;&#39;: ps-&gt;p = p; return re_assert(R_WBEG);
+</a><a href="#h1-0-225" id="h1-0-225" class="i">+        case &#39;&gt;&#39;: ps-&gt;p = p; return re_assert(R_WEND);
+</a><a href="#h1-0-226" id="h1-0-226" class="i">+        case &#39;`&#39;: ps-&gt;p = p; return re_assert(R_BOL);
+</a><a href="#h1-0-227" id="h1-0-227" class="i">+        case &#39;\&#39;&#39;: ps-&gt;p = p; return re_assert(R_EOL);
+</a><a href="#h1-0-228" id="h1-0-228" class="i">+        }
+</a><a href="#h1-0-229" id="h1-0-229" class="i">+        if (c &gt;= &#39;1&#39; &amp;&amp; c &lt;= &#39;9&#39;) {
+</a><a href="#h1-0-230" id="h1-0-230" class="i">+            struct rnode *n;
+</a><a href="#h1-0-231" id="h1-0-231" class="i">+            if (c - &#39;0&#39; &gt; ps-&gt;local) re_die(&quot;Invalid back reference&quot;);
+</a><a href="#h1-0-232" id="h1-0-232" class="i">+            n = rn(N_BREF, NULL, NULL);
+</a><a href="#h1-0-233" id="h1-0-233" class="i">+            n-&gt;c = ps-&gt;re-&gt;ngrp - ps-&gt;local + c - &#39;0&#39;;
+</a><a href="#h1-0-234" id="h1-0-234" class="i">+            ps-&gt;re-&gt;backref = 1;
+</a><a href="#h1-0-235" id="h1-0-235" class="i">+            ps-&gt;p = p;
+</a><a href="#h1-0-236" id="h1-0-236" class="i">+            return n;
+</a><a href="#h1-0-237" id="h1-0-237" class="i">+        }
+</a><a href="#h1-0-238" id="h1-0-238" class="i">+        if (ps-&gt;sed) {
+</a><a href="#h1-0-239" id="h1-0-239" class="i">+            int v = c == &#39;n&#39; ? &#39;\n&#39; : c == &#39;t&#39; ? &#39;\t&#39; : c == &#39;f&#39; ? &#39;\f&#39; : c == &#39;v&#39; ? &#39;\v&#39; : c == &#39;a&#39; ? 7 : c == &#39;r&#39; ? &#39;\r&#39; : -1;
+</a><a href="#h1-0-240" id="h1-0-240" class="i">+            if (c == &#39;x&#39; &amp;&amp; p + 1 &lt; ps-&gt;e &amp;&amp; isxdigit((unsigned char)p[0]) &amp;&amp; isxdigit((unsigned char)p[1])) {
+</a><a href="#h1-0-241" id="h1-0-241" class="i">+                v = (isdigit((unsigned char)p[0]) ? p[0] - &#39;0&#39; : (p[0] | 32) - &#39;a&#39; + 10) * 16 + (isdigit((unsigned char)p[1]) ? p[1] - &#39;0&#39; : (p[1] | 32) - &#39;a&#39; + 10);
+</a><a href="#h1-0-242" id="h1-0-242" class="i">+                p += 2;
+</a><a href="#h1-0-243" id="h1-0-243" class="i">+            }
+</a><a href="#h1-0-244" id="h1-0-244" class="i">+            if (v &gt;= 0) c = v;
+</a><a href="#h1-0-245" id="h1-0-245" class="i">+        }
+</a><a href="#h1-0-246" id="h1-0-246" class="i">+        ps-&gt;p = p;
+</a><a href="#h1-0-247" id="h1-0-247" class="i">+        return re_ch(ps, c);
+</a><a href="#h1-0-248" id="h1-0-248" class="i">+    }
+</a><a href="#h1-0-249" id="h1-0-249" class="i">+    if (ere &amp;&amp; c == &#39;(&#39;) {
+</a><a href="#h1-0-250" id="h1-0-250" class="i">+    group:
+</a><a href="#h1-0-251" id="h1-0-251" class="i">+        {
+</a><a href="#h1-0-252" id="h1-0-252" class="i">+            struct rnode *g = rn(N_GRP, NULL, NULL);
+</a><a href="#h1-0-253" id="h1-0-253" class="i">+            g-&gt;c = ++ps-&gt;re-&gt;ngrp; ps-&gt;local++;
+</a><a href="#h1-0-254" id="h1-0-254" class="i">+            ps-&gt;p = p; ps-&gt;depth++;
+</a><a href="#h1-0-255" id="h1-0-255" class="i">+            g-&gt;a = re_alt(ps);
+</a><a href="#h1-0-256" id="h1-0-256" class="i">+            ps-&gt;depth--;
+</a><a href="#h1-0-257" id="h1-0-257" class="i">+            if (ps-&gt;ere ? !(ps-&gt;p &lt; ps-&gt;e &amp;&amp; *ps-&gt;p == &#39;)&#39;) : !(ps-&gt;p + 1 &lt; ps-&gt;e &amp;&amp; ps-&gt;p[0] == &#39;\\&#39; &amp;&amp; ps-&gt;p[1] == &#39;)&#39;))
+</a><a href="#h1-0-258" id="h1-0-258" class="i">+                re_die(&quot;Unmatched ( or \\(&quot;);
+</a><a href="#h1-0-259" id="h1-0-259" class="i">+            ps-&gt;p += ps-&gt;ere ? 1 : 2;
+</a><a href="#h1-0-260" id="h1-0-260" class="i">+            return g;
+</a><a href="#h1-0-261" id="h1-0-261" class="i">+        }
+</a><a href="#h1-0-262" id="h1-0-262" class="i">+    }
+</a><a href="#h1-0-263" id="h1-0-263" class="i">+    ps-&gt;p = p;
+</a><a href="#h1-0-264" id="h1-0-264" class="i">+    switch (c) {
+</a><a href="#h1-0-265" id="h1-0-265" class="i">+    case &#39;.&#39;: return rn(N_ANY, NULL, NULL);
+</a><a href="#h1-0-266" id="h1-0-266" class="i">+    case &#39;[&#39;: return re_bracket(ps);
+</a><a href="#h1-0-267" id="h1-0-267" class="i">+    case &#39;^&#39;:
+</a><a href="#h1-0-268" id="h1-0-268" class="i">+        if (ere) return re_assert(R_BOL);
+</a><a href="#h1-0-269" id="h1-0-269" class="i">+        if (start) { *anchor = 1; return re_assert(R_BOL); }
+</a><a href="#h1-0-270" id="h1-0-270" class="i">+        break;
+</a><a href="#h1-0-271" id="h1-0-271" class="i">+    case &#39;$&#39;:
+</a><a href="#h1-0-272" id="h1-0-272" class="i">+        if (ere || p &gt;= ps-&gt;e || (p + 1 &lt; ps-&gt;e &amp;&amp; p[0] == &#39;\\&#39; &amp;&amp; (p[1] == &#39;)&#39; || p[1] == &#39;|&#39;))) return re_assert(R_EOL);
+</a><a href="#h1-0-273" id="h1-0-273" class="i">+        break;
+</a><a href="#h1-0-274" id="h1-0-274" class="i">+    }
+</a><a href="#h1-0-275" id="h1-0-275" class="i">+    return re_ch(ps, c);
+</a><a href="#h1-0-276" id="h1-0-276" class="i">+}
+</a><a href="#h1-0-277" id="h1-0-277" class="i">+
+</a><a href="#h1-0-278" id="h1-0-278" class="i">+/* is there a repetition operator next? */
+</a><a href="#h1-0-279" id="h1-0-279" class="i">+static int re_op(struct rparse *ps, int *mn, int *mx)
+</a><a href="#h1-0-280" id="h1-0-280" class="i">+{
+</a><a href="#h1-0-281" id="h1-0-281" class="i">+    const char *p = ps-&gt;p;
+</a><a href="#h1-0-282" id="h1-0-282" class="i">+    int bs = 0;
+</a><a href="#h1-0-283" id="h1-0-283" class="i">+    if (p &gt;= ps-&gt;e) return 0;
+</a><a href="#h1-0-284" id="h1-0-284" class="i">+    if (!ps-&gt;ere &amp;&amp; *p == &#39;\\&#39;) { if (p + 1 &gt;= ps-&gt;e) return 0; bs = 1; p++; }
+</a><a href="#h1-0-285" id="h1-0-285" class="i">+    if (!bs &amp;&amp; *p == &#39;*&#39;) { *mn = 0; *mx = -1; ps-&gt;p = p + 1; return 1; }
+</a><a href="#h1-0-286" id="h1-0-286" class="i">+    if (bs == ps-&gt;ere) return 0;
+</a><a href="#h1-0-287" id="h1-0-287" class="i">+    if (*p == &#39;+&#39;) { *mn = 1; *mx = -1; ps-&gt;p = p + 1; return 1; }
+</a><a href="#h1-0-288" id="h1-0-288" class="i">+    if (*p == &#39;?&#39;) { *mn = 0; *mx = 1; ps-&gt;p = p + 1; return 1; }
+</a><a href="#h1-0-289" id="h1-0-289" class="i">+    if (*p == &#39;{&#39;) { const char *save = ps-&gt;p; ps-&gt;p = p + 1; if (re_interval(ps, mn, mx)) return 1; ps-&gt;p = save; }
+</a><a href="#h1-0-290" id="h1-0-290" class="i">+    return 0;
+</a><a href="#h1-0-291" id="h1-0-291" class="i">+}
+</a><a href="#h1-0-292" id="h1-0-292" class="i">+
+</a><a href="#h1-0-293" id="h1-0-293" class="i">+static struct rnode *re_cat(struct rparse *ps)
+</a><a href="#h1-0-294" id="h1-0-294" class="i">+{
+</a><a href="#h1-0-295" id="h1-0-295" class="i">+    struct rnode *head = NULL;
+</a><a href="#h1-0-296" id="h1-0-296" class="i">+    int start = 1;
+</a><a href="#h1-0-297" id="h1-0-297" class="i">+    while (ps-&gt;p &lt; ps-&gt;e) {
+</a><a href="#h1-0-298" id="h1-0-298" class="i">+        struct rnode *n;
+</a><a href="#h1-0-299" id="h1-0-299" class="i">+        int anchor, mn, mx;
+</a><a href="#h1-0-300" id="h1-0-300" class="i">+        if (ps-&gt;ere) {
+</a><a href="#h1-0-301" id="h1-0-301" class="i">+            if (*ps-&gt;p == &#39;|&#39; || (*ps-&gt;p == &#39;)&#39; &amp;&amp; ps-&gt;depth)) break;
+</a><a href="#h1-0-302" id="h1-0-302" class="i">+        } else if (*ps-&gt;p == &#39;\\&#39; &amp;&amp; ps-&gt;p + 1 &lt; ps-&gt;e &amp;&amp; (ps-&gt;p[1] == &#39;|&#39; || ps-&gt;p[1] == &#39;)&#39;)) {
+</a><a href="#h1-0-303" id="h1-0-303" class="i">+            if (ps-&gt;p[1] == &#39;)&#39; &amp;&amp; !ps-&gt;depth) re_die(&quot;Unmatched ) or \\)&quot;);
+</a><a href="#h1-0-304" id="h1-0-304" class="i">+            break;
+</a><a href="#h1-0-305" id="h1-0-305" class="i">+        }
+</a><a href="#h1-0-306" id="h1-0-306" class="i">+        if (start &amp;&amp; ps-&gt;ere &amp;&amp; re_op(ps, &amp;mn, &amp;mx)) continue;
+</a><a href="#h1-0-307" id="h1-0-307" class="i">+        n = re_atom(ps, start, &amp;anchor);
+</a><a href="#h1-0-308" id="h1-0-308" class="i">+        start = anchor;
+</a><a href="#h1-0-309" id="h1-0-309" class="i">+        if (!anchor)
+</a><a href="#h1-0-310" id="h1-0-310" class="i">+            while (re_op(ps, &amp;mn, &amp;mx)) {
+</a><a href="#h1-0-311" id="h1-0-311" class="i">+                struct rnode *r = rn(N_REP, n, NULL);
+</a><a href="#h1-0-312" id="h1-0-312" class="i">+                r-&gt;min = mn; r-&gt;max = mx;
+</a><a href="#h1-0-313" id="h1-0-313" class="i">+                n = r;
+</a><a href="#h1-0-314" id="h1-0-314" class="i">+            }
+</a><a href="#h1-0-315" id="h1-0-315" class="i">+        head = head ? rn(N_CAT, head, n) : n;
+</a><a href="#h1-0-316" id="h1-0-316" class="i">+    }
+</a><a href="#h1-0-317" id="h1-0-317" class="i">+    return head ? head : rn(N_EMPTY, NULL, NULL);
+</a><a href="#h1-0-318" id="h1-0-318" class="i">+}
+</a><a href="#h1-0-319" id="h1-0-319" class="i">+
+</a><a href="#h1-0-320" id="h1-0-320" class="i">+static struct rnode *re_alt(struct rparse *ps)
+</a><a href="#h1-0-321" id="h1-0-321" class="i">+{
+</a><a href="#h1-0-322" id="h1-0-322" class="i">+    struct rnode *n = re_cat(ps);
+</a><a href="#h1-0-323" id="h1-0-323" class="i">+    while (ps-&gt;p &lt; ps-&gt;e &amp;&amp; (ps-&gt;ere ? *ps-&gt;p == &#39;|&#39; : (*ps-&gt;p == &#39;\\&#39; &amp;&amp; ps-&gt;p + 1 &lt; ps-&gt;e &amp;&amp; ps-&gt;p[1] == &#39;|&#39;))) {
+</a><a href="#h1-0-324" id="h1-0-324" class="i">+        ps-&gt;p += ps-&gt;ere ? 1 : 2;
+</a><a href="#h1-0-325" id="h1-0-325" class="i">+        n = rn(N_ALT, n, re_cat(ps));
+</a><a href="#h1-0-326" id="h1-0-326" class="i">+    }
+</a><a href="#h1-0-327" id="h1-0-327" class="i">+    return n;
+</a><a href="#h1-0-328" id="h1-0-328" class="i">+}
+</a><a href="#h1-0-329" id="h1-0-329" class="i">+
+</a><a href="#h1-0-330" id="h1-0-330" class="i">+static struct rnode *re_parse(struct regex *re, const char *pat, size_t len, int ere, int sed)
+</a><a href="#h1-0-331" id="h1-0-331" class="i">+{
+</a><a href="#h1-0-332" id="h1-0-332" class="i">+    struct rparse ps = { pat, pat + len, ere, sed, 0, 0, re };
+</a><a href="#h1-0-333" id="h1-0-333" class="i">+    return re_alt(&amp;ps);
+</a><a href="#h1-0-334" id="h1-0-334" class="i">+}
+</a><a href="#h1-0-335" id="h1-0-335" class="i">+
+</a><a href="#h1-0-336" id="h1-0-336" class="i">+static struct rnode *re_literal(struct regex *re, const char *pat, size_t len)
+</a><a href="#h1-0-337" id="h1-0-337" class="i">+{
+</a><a href="#h1-0-338" id="h1-0-338" class="i">+    struct rparse ps = { pat, pat + len, 0, 0, 0, 0, re };
+</a><a href="#h1-0-339" id="h1-0-339" class="i">+    struct rnode *n = NULL;
+</a><a href="#h1-0-340" id="h1-0-340" class="i">+    size_t i;
+</a><a href="#h1-0-341" id="h1-0-341" class="i">+    for (i = 0; i &lt; len; i++) n = rn_cat(n, re_ch(&amp;ps, (unsigned char)pat[i]));
+</a><a href="#h1-0-342" id="h1-0-342" class="i">+    return n ? n : rn(N_EMPTY, NULL, NULL);
+</a><a href="#h1-0-343" id="h1-0-343" class="i">+}
+</a><a href="#h1-0-344" id="h1-0-344" class="i">+
+</a><a href="#h1-0-345" id="h1-0-345" class="i">+static int re_put(struct regex *re, int op, int x, int y)
+</a><a href="#h1-0-346" id="h1-0-346" class="i">+{
+</a><a href="#h1-0-347" id="h1-0-347" class="i">+    if (re-&gt;n == re-&gt;cap) {
+</a><a href="#h1-0-348" id="h1-0-348" class="i">+        if (re-&gt;cap &gt; (1 &lt;&lt; 22)) re_die(&quot;Regular expression too big&quot;);
+</a><a href="#h1-0-349" id="h1-0-349" class="i">+        re-&gt;cap = re-&gt;cap ? re-&gt;cap * 2 : 64;
+</a><a href="#h1-0-350" id="h1-0-350" class="i">+        re-&gt;prog = xrealloc(re-&gt;prog, re-&gt;cap * sizeof *re-&gt;prog);
+</a><a href="#h1-0-351" id="h1-0-351" class="i">+    }
+</a><a href="#h1-0-352" id="h1-0-352" class="i">+    re-&gt;prog[re-&gt;n].op = op; re-&gt;prog[re-&gt;n].x = x; re-&gt;prog[re-&gt;n].y = y; re-&gt;prog[re-&gt;n].id = 0;
+</a><a href="#h1-0-353" id="h1-0-353" class="i">+    return re-&gt;n++;
+</a><a href="#h1-0-354" id="h1-0-354" class="i">+}
+</a><a href="#h1-0-355" id="h1-0-355" class="i">+static int re_split(struct regex *re)
+</a><a href="#h1-0-356" id="h1-0-356" class="i">+{
+</a><a href="#h1-0-357" id="h1-0-357" class="i">+    int j = re_put(re, R_SPLIT, 0, 0);
+</a><a href="#h1-0-358" id="h1-0-358" class="i">+    re-&gt;prog[j].x = re-&gt;n; re-&gt;prog[j].id = re-&gt;nsplit++;
+</a><a href="#h1-0-359" id="h1-0-359" class="i">+    return j;
+</a><a href="#h1-0-360" id="h1-0-360" class="i">+}
+</a><a href="#h1-0-361" id="h1-0-361" class="i">+
+</a><a href="#h1-0-362" id="h1-0-362" class="i">+static int re_nullable(const struct rnode *n)
+</a><a href="#h1-0-363" id="h1-0-363" class="i">+{
+</a><a href="#h1-0-364" id="h1-0-364" class="i">+    switch (n-&gt;t) {
+</a><a href="#h1-0-365" id="h1-0-365" class="i">+    case N_CHAR: case N_ANY: case N_SET: return 0;
+</a><a href="#h1-0-366" id="h1-0-366" class="i">+    case N_CAT: return re_nullable(n-&gt;a) &amp;&amp; re_nullable(n-&gt;b);
+</a><a href="#h1-0-367" id="h1-0-367" class="i">+    case N_ALT: return re_nullable(n-&gt;a) || re_nullable(n-&gt;b);
+</a><a href="#h1-0-368" id="h1-0-368" class="i">+    case N_REP: return !n-&gt;min || re_nullable(n-&gt;a);
+</a><a href="#h1-0-369" id="h1-0-369" class="i">+    case N_GRP: return re_nullable(n-&gt;a);
+</a><a href="#h1-0-370" id="h1-0-370" class="i">+    }
+</a><a href="#h1-0-371" id="h1-0-371" class="i">+    return 1;
+</a><a href="#h1-0-372" id="h1-0-372" class="i">+}
+</a><a href="#h1-0-373" id="h1-0-373" class="i">+
+</a><a href="#h1-0-374" id="h1-0-374" class="i">+static void re_emit(struct regex *re, const struct rnode *n)
+</a><a href="#h1-0-375" id="h1-0-375" class="i">+{
+</a><a href="#h1-0-376" id="h1-0-376" class="i">+    int i, j, k;
+</a><a href="#h1-0-377" id="h1-0-377" class="i">+    switch (n-&gt;t) {
+</a><a href="#h1-0-378" id="h1-0-378" class="i">+    case N_CHAR: re_put(re, R_CHAR, n-&gt;c, 0); break;
+</a><a href="#h1-0-379" id="h1-0-379" class="i">+    case N_ANY: re_put(re, R_ANY, 0, 0); break;
+</a><a href="#h1-0-380" id="h1-0-380" class="i">+    case N_SET: re_put(re, R_SET, n-&gt;c, 0); break;
+</a><a href="#h1-0-381" id="h1-0-381" class="i">+    case N_ASSERT: re_put(re, n-&gt;c, 0, 0); break;
+</a><a href="#h1-0-382" id="h1-0-382" class="i">+    case N_BREF: re_put(re, R_BREF, n-&gt;c, 0); break;
+</a><a href="#h1-0-383" id="h1-0-383" class="i">+    case N_CAT: re_emit(re, n-&gt;a); re_emit(re, n-&gt;b); break;
+</a><a href="#h1-0-384" id="h1-0-384" class="i">+    case N_GRP:
+</a><a href="#h1-0-385" id="h1-0-385" class="i">+        re_put(re, R_SAVE, 2 * n-&gt;c, 0);
+</a><a href="#h1-0-386" id="h1-0-386" class="i">+        re_emit(re, n-&gt;a);
+</a><a href="#h1-0-387" id="h1-0-387" class="i">+        re_put(re, R_SAVE, 2 * n-&gt;c + 1, 0);
+</a><a href="#h1-0-388" id="h1-0-388" class="i">+        break;
+</a><a href="#h1-0-389" id="h1-0-389" class="i">+    case N_ALT:
+</a><a href="#h1-0-390" id="h1-0-390" class="i">+        j = re_split(re);
+</a><a href="#h1-0-391" id="h1-0-391" class="i">+        re_emit(re, n-&gt;a);
+</a><a href="#h1-0-392" id="h1-0-392" class="i">+        k = re_put(re, R_JMP, 0, 0);
+</a><a href="#h1-0-393" id="h1-0-393" class="i">+        re-&gt;prog[j].y = re-&gt;n;
+</a><a href="#h1-0-394" id="h1-0-394" class="i">+        re_emit(re, n-&gt;b);
+</a><a href="#h1-0-395" id="h1-0-395" class="i">+        re-&gt;prog[k].x = re-&gt;n;
+</a><a href="#h1-0-396" id="h1-0-396" class="i">+        break;
+</a><a href="#h1-0-397" id="h1-0-397" class="i">+    case N_REP:
+</a><a href="#h1-0-398" id="h1-0-398" class="i">+        for (i = 0; i &lt; n-&gt;min; i++) re_emit(re, n-&gt;a);
+</a><a href="#h1-0-399" id="h1-0-399" class="i">+        if (n-&gt;max &lt; 0) {
+</a><a href="#h1-0-400" id="h1-0-400" class="i">+            int mk = re_nullable(n-&gt;a) ? re-&gt;nmark++ : -1;
+</a><a href="#h1-0-401" id="h1-0-401" class="i">+            j = re_split(re);
+</a><a href="#h1-0-402" id="h1-0-402" class="i">+            if (mk &gt;= 0) re_put(re, R_MARK, mk, 0);
+</a><a href="#h1-0-403" id="h1-0-403" class="i">+            re_emit(re, n-&gt;a);
+</a><a href="#h1-0-404" id="h1-0-404" class="i">+            if (mk &gt;= 0) re_put(re, R_PROG, mk, 0);
+</a><a href="#h1-0-405" id="h1-0-405" class="i">+            re_put(re, R_JMP, j, 0);
+</a><a href="#h1-0-406" id="h1-0-406" class="i">+            re-&gt;prog[j].y = re-&gt;n;
+</a><a href="#h1-0-407" id="h1-0-407" class="i">+        } else if (n-&gt;max &gt; n-&gt;min) {
+</a><a href="#h1-0-408" id="h1-0-408" class="i">+            int *js = xmalloc((n-&gt;max - n-&gt;min) * sizeof *js);
+</a><a href="#h1-0-409" id="h1-0-409" class="i">+            for (i = 0; i &lt; n-&gt;max - n-&gt;min; i++) { js[i] = re_split(re); re_emit(re, n-&gt;a); }
+</a><a href="#h1-0-410" id="h1-0-410" class="i">+            for (i = 0; i &lt; n-&gt;max - n-&gt;min; i++) re-&gt;prog[js[i]].y = re-&gt;n;
+</a><a href="#h1-0-411" id="h1-0-411" class="i">+            free(js);
+</a><a href="#h1-0-412" id="h1-0-412" class="i">+        }
+</a><a href="#h1-0-413" id="h1-0-413" class="i">+        break;
+</a><a href="#h1-0-414" id="h1-0-414" class="i">+    }
+</a><a href="#h1-0-415" id="h1-0-415" class="i">+}
+</a><a href="#h1-0-416" id="h1-0-416" class="i">+
+</a><a href="#h1-0-417" id="h1-0-417" class="i">+/* the program for a tree. the group slots come first, then one slot for each loop that could match nothing */
+</a><a href="#h1-0-418" id="h1-0-418" class="i">+static void re_finish(struct regex *re, struct rnode *n)
+</a><a href="#h1-0-419" id="h1-0-419" class="i">+{
+</a><a href="#h1-0-420" id="h1-0-420" class="i">+    int i;
+</a><a href="#h1-0-421" id="h1-0-421" class="i">+    re_emit(re, n);
+</a><a href="#h1-0-422" id="h1-0-422" class="i">+    re_put(re, R_MATCH, 0, 0);
+</a><a href="#h1-0-423" id="h1-0-423" class="i">+    for (i = 0; i &lt; re-&gt;n; i++) if (re-&gt;prog[i].op == R_MARK || re-&gt;prog[i].op == R_PROG) re-&gt;prog[i].x += 2 * (re-&gt;ngrp + 1);
+</a><a href="#h1-0-424" id="h1-0-424" class="i">+    re-&gt;nslot = 2 * (re-&gt;ngrp + 1) + re-&gt;nmark;
+</a><a href="#h1-0-425" id="h1-0-425" class="i">+    if (re-&gt;prog[0].op == R_CHAR) re-&gt;first = re-&gt;prog[0].x;
+</a><a href="#h1-0-426" id="h1-0-426" class="i">+}
+</a><a href="#h1-0-427" id="h1-0-427" class="i">+
+</a><a href="#h1-0-428" id="h1-0-428" class="i">+static int word_at(const char *s, size_t len, long i) { return i &gt;= 0 &amp;&amp; (size_t)i &lt; len &amp;&amp; (isalnum((unsigned char)s[i]) || s[i] == &#39;_&#39;); }
+</a><a href="#h1-0-429" id="h1-0-429" class="i">+
+</a><a href="#h1-0-430" id="h1-0-430" class="i">+struct rframe { int pc, slot; long v; };
+</a><a href="#h1-0-431" id="h1-0-431" class="i">+
+</a><a href="#h1-0-432" id="h1-0-432" class="i">+/* the leftmost match at or after start. caps gets 2 * (ngrp + 1) offsets, -1 for a group that didn&#39;t take part.
+</a><a href="#h1-0-433" id="h1-0-433" class="i">+ * longest 0 stops at the first way to match, which is all a yes-or-no question needs */
+</a><a href="#h1-0-434" id="h1-0-434" class="i">+static int re_exec(const struct regex *re, const char *s, size_t len, size_t start, int longest, long *caps)
+</a><a href="#h1-0-435" id="h1-0-435" class="i">+{
+</a><a href="#h1-0-436" id="h1-0-436" class="i">+    static struct rframe *stk;
+</a><a href="#h1-0-437" id="h1-0-437" class="i">+    static size_t stkcap;
+</a><a href="#h1-0-438" id="h1-0-438" class="i">+    static long *work;
+</a><a href="#h1-0-439" id="h1-0-439" class="i">+    static size_t workcap;
+</a><a href="#h1-0-440" id="h1-0-440" class="i">+    static uint32_t *seen, gen;
+</a><a href="#h1-0-441" id="h1-0-441" class="i">+    static size_t seencap;
+</a><a href="#h1-0-442" id="h1-0-442" class="i">+    size_t st, stride = len + 1, need = (size_t)re-&gt;nsplit * stride;
+</a><a href="#h1-0-443" id="h1-0-443" class="i">+    int memo = !re-&gt;backref &amp;&amp; need &amp;&amp; need &lt;= (1u &lt;&lt; 26), ncap = 2 * (re-&gt;ngrp + 1);
+</a><a href="#h1-0-444" id="h1-0-444" class="i">+    const struct rinst *prog = re-&gt;prog;
+</a><a href="#h1-0-445" id="h1-0-445" class="i">+    if (workcap &lt; (size_t)re-&gt;nslot) { workcap = re-&gt;nslot; work = xrealloc(work, workcap * sizeof *work); }
+</a><a href="#h1-0-446" id="h1-0-446" class="i">+    if (memo) {
+</a><a href="#h1-0-447" id="h1-0-447" class="i">+        if (seencap &lt; need) { seencap = need; seen = xrealloc(seen, seencap * sizeof *seen); memset(seen, 0, seencap * sizeof *seen); gen = 0; }
+</a><a href="#h1-0-448" id="h1-0-448" class="i">+        if (++gen == 0) { memset(seen, 0, seencap * sizeof *seen); gen = 1; }
+</a><a href="#h1-0-449" id="h1-0-449" class="i">+    }
+</a><a href="#h1-0-450" id="h1-0-450" class="i">+    for (st = start; st &lt;= len; st++) {
+</a><a href="#h1-0-451" id="h1-0-451" class="i">+        long best = -1;
+</a><a href="#h1-0-452" id="h1-0-452" class="i">+        size_t sp = 0;
+</a><a href="#h1-0-453" id="h1-0-453" class="i">+        int pc = 0, i;
+</a><a href="#h1-0-454" id="h1-0-454" class="i">+        long pos = st;
+</a><a href="#h1-0-455" id="h1-0-455" class="i">+        if (re-&gt;first &gt;= 0) {
+</a><a href="#h1-0-456" id="h1-0-456" class="i">+            const char *q = memchr(s + st, re-&gt;first, len - st);
+</a><a href="#h1-0-457" id="h1-0-457" class="i">+            if (!q) return 0;
+</a><a href="#h1-0-458" id="h1-0-458" class="i">+            st = pos = q - s;
+</a><a href="#h1-0-459" id="h1-0-459" class="i">+        }
+</a><a href="#h1-0-460" id="h1-0-460" class="i">+        for (i = 0; i &lt; re-&gt;nslot; i++) work[i] = -1;
+</a><a href="#h1-0-461" id="h1-0-461" class="i">+        for (;;) {
+</a><a href="#h1-0-462" id="h1-0-462" class="i">+            const struct rinst *in = &amp;prog[pc];
+</a><a href="#h1-0-463" id="h1-0-463" class="i">+            switch (in-&gt;op) {
+</a><a href="#h1-0-464" id="h1-0-464" class="i">+            case R_CHAR: if ((size_t)pos &lt; len &amp;&amp; (unsigned char)s[pos] == in-&gt;x) { pos++; pc++; continue; } goto fail;
+</a><a href="#h1-0-465" id="h1-0-465" class="i">+            case R_ANY: if ((size_t)pos &lt; len) { pos++; pc++; continue; } goto fail;
+</a><a href="#h1-0-466" id="h1-0-466" class="i">+            case R_SET: if ((size_t)pos &lt; len &amp;&amp; SET_HAS(re-&gt;sets[in-&gt;x], s[pos])) { pos++; pc++; continue; } goto fail;
+</a><a href="#h1-0-467" id="h1-0-467" class="i">+            case R_SPLIT:
+</a><a href="#h1-0-468" id="h1-0-468" class="i">+                if (memo) {
+</a><a href="#h1-0-469" id="h1-0-469" class="i">+                    uint32_t *m = &amp;seen[(size_t)in-&gt;id * stride + pos];
+</a><a href="#h1-0-470" id="h1-0-470" class="i">+                    if (*m == gen) goto fail;
+</a><a href="#h1-0-471" id="h1-0-471" class="i">+                    *m = gen;
+</a><a href="#h1-0-472" id="h1-0-472" class="i">+                }
+</a><a href="#h1-0-473" id="h1-0-473" class="i">+                if (sp == stkcap) { stkcap = stkcap ? stkcap * 2 : 256; stk = xrealloc(stk, stkcap * sizeof *stk); }
+</a><a href="#h1-0-474" id="h1-0-474" class="i">+                stk[sp].pc = in-&gt;y; stk[sp].v = pos; sp++;
+</a><a href="#h1-0-475" id="h1-0-475" class="i">+                pc = in-&gt;x;
+</a><a href="#h1-0-476" id="h1-0-476" class="i">+                continue;
+</a><a href="#h1-0-477" id="h1-0-477" class="i">+            case R_JMP: pc = in-&gt;x; continue;
+</a><a href="#h1-0-478" id="h1-0-478" class="i">+            case R_SAVE: case R_MARK:
+</a><a href="#h1-0-479" id="h1-0-479" class="i">+                if (sp == stkcap) { stkcap = stkcap ? stkcap * 2 : 256; stk = xrealloc(stk, stkcap * sizeof *stk); }
+</a><a href="#h1-0-480" id="h1-0-480" class="i">+                stk[sp].slot = in-&gt;x; stk[sp].pc = -1; stk[sp].v = work[in-&gt;x]; sp++;
+</a><a href="#h1-0-481" id="h1-0-481" class="i">+                work[in-&gt;x] = pos; pc++;
+</a><a href="#h1-0-482" id="h1-0-482" class="i">+                continue;
+</a><a href="#h1-0-483" id="h1-0-483" class="i">+            case R_PROG: if (work[in-&gt;x] == pos) goto fail; pc++; continue;
+</a><a href="#h1-0-484" id="h1-0-484" class="i">+            case R_BOL: if (pos == 0) { pc++; continue; } goto fail;
+</a><a href="#h1-0-485" id="h1-0-485" class="i">+            case R_EOL: if ((size_t)pos == len) { pc++; continue; } goto fail;
+</a><a href="#h1-0-486" id="h1-0-486" class="i">+            case R_WB: if (word_at(s, len, pos - 1) != word_at(s, len, pos)) { pc++; continue; } goto fail;
+</a><a href="#h1-0-487" id="h1-0-487" class="i">+            case R_NWB: if (word_at(s, len, pos - 1) == word_at(s, len, pos)) { pc++; continue; } goto fail;
+</a><a href="#h1-0-488" id="h1-0-488" class="i">+            case R_WBEG: if (!word_at(s, len, pos - 1) &amp;&amp; word_at(s, len, pos)) { pc++; continue; } goto fail;
+</a><a href="#h1-0-489" id="h1-0-489" class="i">+            case R_WEND: if (word_at(s, len, pos - 1) &amp;&amp; !word_at(s, len, pos)) { pc++; continue; } goto fail;
+</a><a href="#h1-0-490" id="h1-0-490" class="i">+            case R_BEFORE: if (!word_at(s, len, pos - 1)) { pc++; continue; } goto fail;
+</a><a href="#h1-0-491" id="h1-0-491" class="i">+            case R_AFTER: if (!word_at(s, len, pos)) { pc++; continue; } goto fail;
+</a><a href="#h1-0-492" id="h1-0-492" class="i">+            case R_BREF: {
+</a><a href="#h1-0-493" id="h1-0-493" class="i">+                long a = work[2 * in-&gt;x], b = work[2 * in-&gt;x + 1], n;
+</a><a href="#h1-0-494" id="h1-0-494" class="i">+                if (a &lt; 0 || b &lt; 0) goto fail;
+</a><a href="#h1-0-495" id="h1-0-495" class="i">+                n = b - a;
+</a><a href="#h1-0-496" id="h1-0-496" class="i">+                if ((size_t)(pos + n) &gt; len || (re-&gt;icase ? strncasecmp(s + a, s + pos, n) : memcmp(s + a, s + pos, n))) goto fail;
+</a><a href="#h1-0-497" id="h1-0-497" class="i">+                pos += n; pc++;
+</a><a href="#h1-0-498" id="h1-0-498" class="i">+                continue;
+</a><a href="#h1-0-499" id="h1-0-499" class="i">+            }
+</a><a href="#h1-0-500" id="h1-0-500" class="i">+            case R_MATCH:
+</a><a href="#h1-0-501" id="h1-0-501" class="i">+                if (pos &gt; best) {
+</a><a href="#h1-0-502" id="h1-0-502" class="i">+                    best = pos;
+</a><a href="#h1-0-503" id="h1-0-503" class="i">+                    if (caps) { memcpy(caps, work, ncap * sizeof *caps); caps[0] = st; caps[1] = pos; }
+</a><a href="#h1-0-504" id="h1-0-504" class="i">+                }
+</a><a href="#h1-0-505" id="h1-0-505" class="i">+                if (!longest || (size_t)pos == len) return 1;
+</a><a href="#h1-0-506" id="h1-0-506" class="i">+                goto fail;
+</a><a href="#h1-0-507" id="h1-0-507" class="i">+            }
+</a><a href="#h1-0-508" id="h1-0-508" class="i">+        fail:
+</a><a href="#h1-0-509" id="h1-0-509" class="i">+            for (;;) {
+</a><a href="#h1-0-510" id="h1-0-510" class="i">+                if (!sp) goto done;
+</a><a href="#h1-0-511" id="h1-0-511" class="i">+                sp--;
+</a><a href="#h1-0-512" id="h1-0-512" class="i">+                if (stk[sp].pc &lt; 0) work[stk[sp].slot] = stk[sp].v;
+</a><a href="#h1-0-513" id="h1-0-513" class="i">+                else { pc = stk[sp].pc; pos = stk[sp].v; break; }
+</a><a href="#h1-0-514" id="h1-0-514" class="i">+            }
+</a><a href="#h1-0-515" id="h1-0-515" class="i">+        }
+</a><a href="#h1-0-516" id="h1-0-516" class="i">+    done:
+</a><a href="#h1-0-517" id="h1-0-517" class="i">+        if (best &gt;= 0) return 1;
+</a><a href="#h1-0-518" id="h1-0-518" class="i">+    }
+</a><a href="#h1-0-519" id="h1-0-519" class="i">+    return 0;
+</a><a href="#h1-0-520" id="h1-0-520" class="i">+}
+</a><a href="#h1-0-521" id="h1-0-521" class="i">+
+</a><a href="#h1-0-522" id="h1-0-522" class="i">+/* ---- reading lines ----
+</a><a href="#h1-0-523" id="h1-0-523" class="i">+ * a chunk at a time, so grep and sed can start answering while a pipe is still filling. a line is good until the next call */
+</a><a href="#h1-0-524" id="h1-0-524" class="i">+
+</a><a href="#h1-0-525" id="h1-0-525" class="i">+struct lr { int fd, eof, err, binary; char *buf; size_t cap, pos, end, scan; };
+</a><a href="#h1-0-526" id="h1-0-526" class="i">+
+</a><a href="#h1-0-527" id="h1-0-527" class="i">+static void lr_init(struct lr *r, int fd) { memset(r, 0, sizeof *r); r-&gt;fd = fd; }
+</a><a href="#h1-0-528" id="h1-0-528" class="i">+
+</a><a href="#h1-0-529" id="h1-0-529" class="i">+static int lr_fill(struct lr *r)
+</a><a href="#h1-0-530" id="h1-0-530" class="i">+{
+</a><a href="#h1-0-531" id="h1-0-531" class="i">+    ssize_t n;
+</a><a href="#h1-0-532" id="h1-0-532" class="i">+    if (r-&gt;pos) {
+</a><a href="#h1-0-533" id="h1-0-533" class="i">+        memmove(r-&gt;buf, r-&gt;buf + r-&gt;pos, r-&gt;end - r-&gt;pos);
+</a><a href="#h1-0-534" id="h1-0-534" class="i">+        r-&gt;scan -= r-&gt;pos; r-&gt;end -= r-&gt;pos; r-&gt;pos = 0;
+</a><a href="#h1-0-535" id="h1-0-535" class="i">+    }
+</a><a href="#h1-0-536" id="h1-0-536" class="i">+    if (r-&gt;end == r-&gt;cap) { r-&gt;cap = r-&gt;cap ? r-&gt;cap * 2 : 65536; r-&gt;buf = xrealloc(r-&gt;buf, r-&gt;cap); }
+</a><a href="#h1-0-537" id="h1-0-537" class="i">+    do n = read(r-&gt;fd, r-&gt;buf + r-&gt;end, r-&gt;cap - r-&gt;end); while (n &lt; 0 &amp;&amp; errno == EINTR);
+</a><a href="#h1-0-538" id="h1-0-538" class="i">+    if (n &lt;= 0) { if (n &lt; 0) r-&gt;err = errno; r-&gt;eof = 1; return 0; }
+</a><a href="#h1-0-539" id="h1-0-539" class="i">+    if (memchr(r-&gt;buf + r-&gt;end, 0, n)) r-&gt;binary = 1;
+</a><a href="#h1-0-540" id="h1-0-540" class="i">+    r-&gt;end += n;
+</a><a href="#h1-0-541" id="h1-0-541" class="i">+    return 1;
+</a><a href="#h1-0-542" id="h1-0-542" class="i">+}
+</a><a href="#h1-0-543" id="h1-0-543" class="i">+
+</a><a href="#h1-0-544" id="h1-0-544" class="i">+static int lr_line(struct lr *r, char **s, size_t *len, int *nl)
+</a><a href="#h1-0-545" id="h1-0-545" class="i">+{
+</a><a href="#h1-0-546" id="h1-0-546" class="i">+    for (;;) {
+</a><a href="#h1-0-547" id="h1-0-547" class="i">+        char *e = r-&gt;end &gt; r-&gt;scan ? memchr(r-&gt;buf + r-&gt;scan, &#39;\n&#39;, r-&gt;end - r-&gt;scan) : NULL;
+</a><a href="#h1-0-548" id="h1-0-548" class="i">+        if (e) {
+</a><a href="#h1-0-549" id="h1-0-549" class="i">+            *s = r-&gt;buf + r-&gt;pos; *len = e - *s; *nl = 1;
+</a><a href="#h1-0-550" id="h1-0-550" class="i">+            r-&gt;pos = r-&gt;scan = e - r-&gt;buf + 1;
+</a><a href="#h1-0-551" id="h1-0-551" class="i">+            return 1;
+</a><a href="#h1-0-552" id="h1-0-552" class="i">+        }
+</a><a href="#h1-0-553" id="h1-0-553" class="i">+        r-&gt;scan = r-&gt;end;
+</a><a href="#h1-0-554" id="h1-0-554" class="i">+        if (r-&gt;eof) {
+</a><a href="#h1-0-555" id="h1-0-555" class="i">+            if (r-&gt;pos == r-&gt;end) return 0;
+</a><a href="#h1-0-556" id="h1-0-556" class="i">+            *s = r-&gt;buf + r-&gt;pos; *len = r-&gt;end - r-&gt;pos; *nl = 0;
+</a><a href="#h1-0-557" id="h1-0-557" class="i">+            r-&gt;pos = r-&gt;end;
+</a><a href="#h1-0-558" id="h1-0-558" class="i">+            return 1;
+</a><a href="#h1-0-559" id="h1-0-559" class="i">+        }
+</a><a href="#h1-0-560" id="h1-0-560" class="i">+        lr_fill(r);
+</a><a href="#h1-0-561" id="h1-0-561" class="i">+    }
+</a><a href="#h1-0-562" id="h1-0-562" class="i">+}
+</a><a href="#h1-0-563" id="h1-0-563" class="i">+
+</a><a href="#h1-0-564" id="h1-0-564" class="i">+/* is there more after the line just read? sed needs it for $. a line from before is gone once this reads */
+</a><a href="#h1-0-565" id="h1-0-565" class="i">+static int lr_more(struct lr *r) { return r-&gt;pos &lt; r-&gt;end || (!r-&gt;eof &amp;&amp; lr_fill(r)); }
+</a><a href="#h1-0-566" id="h1-0-566" class="i">+
+</a><a href="#h1-0-567" id="h1-0-567" class="i">+/* ---- grep ---- */
+</a><a href="#h1-0-568" id="h1-0-568" class="i">+
+</a><a href="#h1-0-569" id="h1-0-569" class="i">+static struct regex *g_re;
+</a><a href="#h1-0-570" id="h1-0-570" class="i">+static int g_invert, g_count, g_list, g_nolist, g_num, g_name, g_only, g_quiet, g_nomsg, g_byte, g_null, g_text, g_recurse,
+</a><a href="#h1-0-571" id="h1-0-571" class="i">+    g_dirs, g_ctx, g_lbuf, g_any, g_err, g_printed;
+</a><a href="#h1-0-572" id="h1-0-572" class="i">+static long g_after, g_before, g_max = -1, *g_caps;
+</a><a href="#h1-0-573" id="h1-0-573" class="i">+static char **g_inc, **g_exc, **g_excd;
+</a><a href="#h1-0-574" id="h1-0-574" class="i">+static int g_ninc, g_nexc, g_nexcd;
+</a><a href="#h1-0-575" id="h1-0-575" class="i">+static const char *g_label = &quot;(standard input)&quot;;
+</a><a href="#h1-0-576" id="h1-0-576" class="i">+static const char *gf_name;
+</a><a href="#h1-0-577" id="h1-0-577" class="i">+static int gf_show;
+</a><a href="#h1-0-578" id="h1-0-578" class="i">+static long gf_last;
+</a><a href="#h1-0-579" id="h1-0-579" class="i">+
+</a><a href="#h1-0-580" id="h1-0-580" class="i">+static void g_prefix(long no, long off, int sep)
+</a><a href="#h1-0-581" id="h1-0-581" class="i">+{
+</a><a href="#h1-0-582" id="h1-0-582" class="i">+    if (gf_show) { fputs(gf_name, stdout); putchar(g_null ? 0 : sep); }
+</a><a href="#h1-0-583" id="h1-0-583" class="i">+    if (g_num) printf(&quot;%ld%c&quot;, no, sep);
+</a><a href="#h1-0-584" id="h1-0-584" class="i">+    if (g_byte) printf(&quot;%ld%c&quot;, off, sep);
+</a><a href="#h1-0-585" id="h1-0-585" class="i">+}
+</a><a href="#h1-0-586" id="h1-0-586" class="i">+
+</a><a href="#h1-0-587" id="h1-0-587" class="i">+static void g_line(long no, long off, const char *s, size_t len, int sep)
+</a><a href="#h1-0-588" id="h1-0-588" class="i">+{
+</a><a href="#h1-0-589" id="h1-0-589" class="i">+    if (g_ctx &amp;&amp; g_printed &amp;&amp; !(gf_last &gt;= 0 &amp;&amp; no == gf_last + 1)) puts(&quot;--&quot;);
+</a><a href="#h1-0-590" id="h1-0-590" class="i">+    g_printed = 1; gf_last = no;
+</a><a href="#h1-0-591" id="h1-0-591" class="i">+    if (g_only) {
+</a><a href="#h1-0-592" id="h1-0-592" class="i">+        size_t st = 0;
+</a><a href="#h1-0-593" id="h1-0-593" class="i">+        if (sep != &#39;:&#39; || g_invert) return;
+</a><a href="#h1-0-594" id="h1-0-594" class="i">+        while (st &lt;= len &amp;&amp; re_exec(g_re, s, len, st, 1, g_caps)) {
+</a><a href="#h1-0-595" id="h1-0-595" class="i">+            if (g_caps[1] == g_caps[0]) { st = g_caps[1] + 1; continue; }
+</a><a href="#h1-0-596" id="h1-0-596" class="i">+            g_prefix(no, off + g_caps[0], sep);
+</a><a href="#h1-0-597" id="h1-0-597" class="i">+            fwrite(s + g_caps[0], 1, g_caps[1] - g_caps[0], stdout);
+</a><a href="#h1-0-598" id="h1-0-598" class="i">+            putchar(&#39;\n&#39;);
+</a><a href="#h1-0-599" id="h1-0-599" class="i">+            st = g_caps[1];
+</a><a href="#h1-0-600" id="h1-0-600" class="i">+        }
+</a><a href="#h1-0-601" id="h1-0-601" class="i">+    } else {
+</a><a href="#h1-0-602" id="h1-0-602" class="i">+        g_prefix(no, off, sep);
+</a><a href="#h1-0-603" id="h1-0-603" class="i">+        fwrite(s, 1, len, stdout);
+</a><a href="#h1-0-604" id="h1-0-604" class="i">+        putchar(&#39;\n&#39;);
+</a><a href="#h1-0-605" id="h1-0-605" class="i">+    }
+</a><a href="#h1-0-606" id="h1-0-606" class="i">+    if (g_lbuf) fflush(stdout);
+</a><a href="#h1-0-607" id="h1-0-607" class="i">+}
+</a><a href="#h1-0-608" id="h1-0-608" class="i">+
+</a><a href="#h1-0-609" id="h1-0-609" class="i">+struct held { char *s; size_t len, cap; long no, off; };
+</a><a href="#h1-0-610" id="h1-0-610" class="i">+
+</a><a href="#h1-0-611" id="h1-0-611" class="i">+static long grep_fd(int fd)
+</a><a href="#h1-0-612" id="h1-0-612" class="i">+{
+</a><a href="#h1-0-613" id="h1-0-613" class="i">+    struct lr r;
+</a><a href="#h1-0-614" id="h1-0-614" class="i">+    struct held *ring = NULL;
+</a><a href="#h1-0-615" id="h1-0-615" class="i">+    char *s;
+</a><a href="#h1-0-616" id="h1-0-616" class="i">+    size_t len;
+</a><a href="#h1-0-617" id="h1-0-617" class="i">+    int nl, done = 0;
+</a><a href="#h1-0-618" id="h1-0-618" class="i">+    long no = 0, off = 0, count = 0, left = 0, j;
+</a><a href="#h1-0-619" id="h1-0-619" class="i">+    lr_init(&amp;r, fd);
+</a><a href="#h1-0-620" id="h1-0-620" class="i">+    gf_last = -1;
+</a><a href="#h1-0-621" id="h1-0-621" class="i">+    if (g_before) { ring = xmalloc(g_before * sizeof *ring); memset(ring, 0, g_before * sizeof *ring); }
+</a><a href="#h1-0-622" id="h1-0-622" class="i">+    while (lr_line(&amp;r, &amp;s, &amp;len, &amp;nl)) {
+</a><a href="#h1-0-623" id="h1-0-623" class="i">+        int sel;
+</a><a href="#h1-0-624" id="h1-0-624" class="i">+        no++;
+</a><a href="#h1-0-625" id="h1-0-625" class="i">+        if (r.binary &amp;&amp; g_text == 2) { count = 0; break; }
+</a><a href="#h1-0-626" id="h1-0-626" class="i">+        if (done) {
+</a><a href="#h1-0-627" id="h1-0-627" class="i">+            if (left-- &lt;= 0) break;
+</a><a href="#h1-0-628" id="h1-0-628" class="i">+            g_line(no, off, s, len, &#39;-&#39;);
+</a><a href="#h1-0-629" id="h1-0-629" class="i">+        } else if ((sel = re_exec(g_re, s, len, 0, 0, NULL) != g_invert)) {
+</a><a href="#h1-0-630" id="h1-0-630" class="i">+            count++; g_any = 1;
+</a><a href="#h1-0-631" id="h1-0-631" class="i">+            if (g_quiet) exit(0);
+</a><a href="#h1-0-632" id="h1-0-632" class="i">+            if (g_list || g_nolist) break;
+</a><a href="#h1-0-633" id="h1-0-633" class="i">+            if (!g_count) {
+</a><a href="#h1-0-634" id="h1-0-634" class="i">+                if (r.binary &amp;&amp; !g_text) { say(&quot;%s: binary file matches&quot;, gf_name); break; }
+</a><a href="#h1-0-635" id="h1-0-635" class="i">+                for (j = no - g_before; j &lt; no; j++)
+</a><a href="#h1-0-636" id="h1-0-636" class="i">+                    if (j &gt;= 1 &amp;&amp; j &gt; gf_last &amp;&amp; ring[j % g_before].no == j) g_line(j, ring[j % g_before].off, ring[j % g_before].s, ring[j % g_before].len, &#39;-&#39;);
+</a><a href="#h1-0-637" id="h1-0-637" class="i">+                g_line(no, off, s, len, &#39;:&#39;);
+</a><a href="#h1-0-638" id="h1-0-638" class="i">+                left = g_after;
+</a><a href="#h1-0-639" id="h1-0-639" class="i">+            }
+</a><a href="#h1-0-640" id="h1-0-640" class="i">+            if (g_max &gt;= 0 &amp;&amp; count &gt;= g_max) { done = 1; if (g_count || !left) break; }
+</a><a href="#h1-0-641" id="h1-0-641" class="i">+        } else if (!g_count &amp;&amp; !g_list &amp;&amp; !g_nolist) {
+</a><a href="#h1-0-642" id="h1-0-642" class="i">+            if (left &gt; 0) { left--; g_line(no, off, s, len, &#39;-&#39;); }
+</a><a href="#h1-0-643" id="h1-0-643" class="i">+            else if (g_before) {
+</a><a href="#h1-0-644" id="h1-0-644" class="i">+                struct held *h = &amp;ring[no % g_before];
+</a><a href="#h1-0-645" id="h1-0-645" class="i">+                if (h-&gt;cap &lt; len) { h-&gt;cap = len + 64; h-&gt;s = xrealloc(h-&gt;s, h-&gt;cap); }
+</a><a href="#h1-0-646" id="h1-0-646" class="i">+                memcpy(h-&gt;s, s, len); h-&gt;len = len; h-&gt;no = no; h-&gt;off = off;
+</a><a href="#h1-0-647" id="h1-0-647" class="i">+            }
+</a><a href="#h1-0-648" id="h1-0-648" class="i">+        }
+</a><a href="#h1-0-649" id="h1-0-649" class="i">+        off += len + nl;
+</a><a href="#h1-0-650" id="h1-0-650" class="i">+    }
+</a><a href="#h1-0-651" id="h1-0-651" class="i">+    if (r.err) { if (!g_nomsg) { errno = r.err; perr(&quot;%s&quot;, gf_name); } g_err = 1; }
+</a><a href="#h1-0-652" id="h1-0-652" class="i">+    free(r.buf);
+</a><a href="#h1-0-653" id="h1-0-653" class="i">+    if (ring) { for (j = 0; j &lt; g_before; j++) free(ring[j].s); free(ring); }
+</a><a href="#h1-0-654" id="h1-0-654" class="i">+    return count;
+</a><a href="#h1-0-655" id="h1-0-655" class="i">+}
+</a><a href="#h1-0-656" id="h1-0-656" class="i">+
+</a><a href="#h1-0-657" id="h1-0-657" class="i">+static int name_listed(char **v, int n, const char *path)
+</a><a href="#h1-0-658" id="h1-0-658" class="i">+{
+</a><a href="#h1-0-659" id="h1-0-659" class="i">+    const char *b = base_of(path);
+</a><a href="#h1-0-660" id="h1-0-660" class="i">+    int i;
+</a><a href="#h1-0-661" id="h1-0-661" class="i">+    for (i = 0; i &lt; n; i++) if (glob_match(v[i], b) || glob_match(v[i], path)) return 1;
+</a><a href="#h1-0-662" id="h1-0-662" class="i">+    return 0;
+</a><a href="#h1-0-663" id="h1-0-663" class="i">+}
+</a><a href="#h1-0-664" id="h1-0-664" class="i">+
+</a><a href="#h1-0-665" id="h1-0-665" class="i">+static int cmp_names(const void *a, const void *b) { return strcmp(*(char *const *)a, *(char *const *)b); }
+</a><a href="#h1-0-666" id="h1-0-666" class="i">+
+</a><a href="#h1-0-667" id="h1-0-667" class="i">+static const char g_dot[] = &quot;.&quot;;
+</a><a href="#h1-0-668" id="h1-0-668" class="i">+
+</a><a href="#h1-0-669" id="h1-0-669" class="i">+static void grep_path(const char *path, int top)
+</a><a href="#h1-0-670" id="h1-0-670" class="i">+{
+</a><a href="#h1-0-671" id="h1-0-671" class="i">+    struct stat st;
+</a><a href="#h1-0-672" id="h1-0-672" class="i">+    int fd;
+</a><a href="#h1-0-673" id="h1-0-673" class="i">+    long count;
+</a><a href="#h1-0-674" id="h1-0-674" class="i">+    const char *shown = path;
+</a><a href="#h1-0-675" id="h1-0-675" class="i">+    if (top &amp;&amp; !strcmp(path, &quot;-&quot;)) { fd = 0; shown = g_label; goto go; }
+</a><a href="#h1-0-676" id="h1-0-676" class="i">+    if (g_recurse || g_dirs) {
+</a><a href="#h1-0-677" id="h1-0-677" class="i">+        if ((top || g_recurse == 2 ? stat(path, &amp;st) : lstat(path, &amp;st)) &lt; 0) {
+</a><a href="#h1-0-678" id="h1-0-678" class="i">+            if (!g_nomsg) perr(&quot;%s&quot;, path);
+</a><a href="#h1-0-679" id="h1-0-679" class="i">+            g_err = 1;
+</a><a href="#h1-0-680" id="h1-0-680" class="i">+            return;
+</a><a href="#h1-0-681" id="h1-0-681" class="i">+        }
+</a><a href="#h1-0-682" id="h1-0-682" class="i">+        if (S_ISLNK(st.st_mode)) return;
+</a><a href="#h1-0-683" id="h1-0-683" class="i">+        if (S_ISDIR(st.st_mode)) {
+</a><a href="#h1-0-684" id="h1-0-684" class="i">+            if (g_dirs == 1 || (g_nexcd &amp;&amp; strcmp(path, &quot;.&quot;) &amp;&amp; name_listed(g_excd, g_nexcd, path))) return;
+</a><a href="#h1-0-685" id="h1-0-685" class="i">+            if (g_recurse) {
+</a><a href="#h1-0-686" id="h1-0-686" class="i">+                DIR *d = opendir(path);
+</a><a href="#h1-0-687" id="h1-0-687" class="i">+                struct dirent *e;
+</a><a href="#h1-0-688" id="h1-0-688" class="i">+                char **v = NULL;
+</a><a href="#h1-0-689" id="h1-0-689" class="i">+                int n = 0, cap = 0, i;
+</a><a href="#h1-0-690" id="h1-0-690" class="i">+                if (!d) { if (!g_nomsg) perr(&quot;%s&quot;, path); g_err = 1; return; }
+</a><a href="#h1-0-691" id="h1-0-691" class="i">+                while ((e = readdir(d))) {
+</a><a href="#h1-0-692" id="h1-0-692" class="i">+                    if (!strcmp(e-&gt;d_name, &quot;.&quot;) || !strcmp(e-&gt;d_name, &quot;..&quot;)) continue;
+</a><a href="#h1-0-693" id="h1-0-693" class="i">+                    if (n == cap) { cap = cap ? cap * 2 : 32; v = xrealloc(v, cap * sizeof *v); }
+</a><a href="#h1-0-694" id="h1-0-694" class="i">+                    v[n++] = xstrdup(e-&gt;d_name);
+</a><a href="#h1-0-695" id="h1-0-695" class="i">+                }
+</a><a href="#h1-0-696" id="h1-0-696" class="i">+                closedir(d);
+</a><a href="#h1-0-697" id="h1-0-697" class="i">+                qsort(v, n, sizeof *v, cmp_names);
+</a><a href="#h1-0-698" id="h1-0-698" class="i">+                for (i = 0; i &lt; n; i++) {
+</a><a href="#h1-0-699" id="h1-0-699" class="i">+                    size_t pl = path == g_dot ? 0 : strlen(path);
+</a><a href="#h1-0-700" id="h1-0-700" class="i">+                    char *child = xmalloc(pl + strlen(v[i]) + 2);
+</a><a href="#h1-0-701" id="h1-0-701" class="i">+                    memcpy(child, path, pl);
+</a><a href="#h1-0-702" id="h1-0-702" class="i">+                    if (pl &amp;&amp; path[pl - 1] != &#39;/&#39;) child[pl++] = &#39;/&#39;;
+</a><a href="#h1-0-703" id="h1-0-703" class="i">+                    strcpy(child + pl, v[i]);
+</a><a href="#h1-0-704" id="h1-0-704" class="i">+                    grep_path(child, 0);
+</a><a href="#h1-0-705" id="h1-0-705" class="i">+                    free(child); free(v[i]);
+</a><a href="#h1-0-706" id="h1-0-706" class="i">+                }
+</a><a href="#h1-0-707" id="h1-0-707" class="i">+                free(v);
+</a><a href="#h1-0-708" id="h1-0-708" class="i">+                return;
+</a><a href="#h1-0-709" id="h1-0-709" class="i">+            }
+</a><a href="#h1-0-710" id="h1-0-710" class="i">+        } else if (!top &amp;&amp; !S_ISREG(st.st_mode)) return;
+</a><a href="#h1-0-711" id="h1-0-711" class="i">+    }
+</a><a href="#h1-0-712" id="h1-0-712" class="i">+    if ((g_ninc &amp;&amp; !name_listed(g_inc, g_ninc, path)) || (g_nexc &amp;&amp; name_listed(g_exc, g_nexc, path))) return;
+</a><a href="#h1-0-713" id="h1-0-713" class="i">+    fd = open(path, O_RDONLY);
+</a><a href="#h1-0-714" id="h1-0-714" class="i">+    if (fd &lt; 0) { if (!g_nomsg) perr(&quot;%s&quot;, path); g_err = 1; return; }
+</a><a href="#h1-0-715" id="h1-0-715" class="i">+go:
+</a><a href="#h1-0-716" id="h1-0-716" class="i">+    gf_name = shown;
+</a><a href="#h1-0-717" id="h1-0-717" class="i">+    gf_show = g_name &gt; 0 || (g_name &lt; 0 &amp;&amp; !top);
+</a><a href="#h1-0-718" id="h1-0-718" class="i">+    count = grep_fd(fd);
+</a><a href="#h1-0-719" id="h1-0-719" class="i">+    if (fd) close(fd);
+</a><a href="#h1-0-720" id="h1-0-720" class="i">+    if (g_count) {
+</a><a href="#h1-0-721" id="h1-0-721" class="i">+        if (gf_show) { fputs(shown, stdout); putchar(g_null ? 0 : &#39;:&#39;); }
+</a><a href="#h1-0-722" id="h1-0-722" class="i">+        printf(&quot;%ld\n&quot;, count);
+</a><a href="#h1-0-723" id="h1-0-723" class="i">+    }
+</a><a href="#h1-0-724" id="h1-0-724" class="i">+    if ((g_list &amp;&amp; count) || (g_nolist &amp;&amp; !count)) { fputs(shown, stdout); putchar(g_null ? 0 : &#39;\n&#39;); }
+</a><a href="#h1-0-725" id="h1-0-725" class="i">+}
+</a><a href="#h1-0-726" id="h1-0-726" class="i">+
+</a><a href="#h1-0-727" id="h1-0-727" class="i">+static int t_grep(int argc, char **argv)
+</a><a href="#h1-0-728" id="h1-0-728" class="i">+{
+</a><a href="#h1-0-729" id="h1-0-729" class="i">+    static const struct opt lo[] = {
+</a><a href="#h1-0-730" id="h1-0-730" class="i">+        { &quot;extended-regexp&quot;, 0, &#39;E&#39; }, { &quot;fixed-strings&quot;, 0, &#39;F&#39; }, { &quot;basic-regexp&quot;, 0, &#39;G&#39; }, { &quot;perl-regexp&quot;, 0, &#39;P&#39; },
+</a><a href="#h1-0-731" id="h1-0-731" class="i">+        { &quot;regexp&quot;, 1, &#39;e&#39; }, { &quot;file&quot;, 1, &#39;f&#39; }, { &quot;ignore-case&quot;, 0, &#39;i&#39; }, { &quot;no-ignore-case&quot;, 0, &#39;j&#39; }, { &quot;invert-match&quot;, 0, &#39;v&#39; },
+</a><a href="#h1-0-732" id="h1-0-732" class="i">+        { &quot;word-regexp&quot;, 0, &#39;w&#39; }, { &quot;line-regexp&quot;, 0, &#39;x&#39; }, { &quot;count&quot;, 0, &#39;c&#39; }, { &quot;color&quot;, 2, &#39;k&#39; }, { &quot;colour&quot;, 2, &#39;k&#39; },
+</a><a href="#h1-0-733" id="h1-0-733" class="i">+        { &quot;files-without-match&quot;, 0, &#39;L&#39; }, { &quot;files-with-matches&quot;, 0, &#39;l&#39; }, { &quot;max-count&quot;, 1, &#39;m&#39; }, { &quot;only-matching&quot;, 0, &#39;o&#39; },
+</a><a href="#h1-0-734" id="h1-0-734" class="i">+        { &quot;quiet&quot;, 0, &#39;q&#39; }, { &quot;silent&quot;, 0, &#39;q&#39; }, { &quot;no-messages&quot;, 0, &#39;s&#39; }, { &quot;byte-offset&quot;, 0, &#39;b&#39; }, { &quot;with-filename&quot;, 0, &#39;H&#39; },
+</a><a href="#h1-0-735" id="h1-0-735" class="i">+        { &quot;no-filename&quot;, 0, &#39;h&#39; }, { &quot;label&quot;, 1, 300 }, { &quot;line-number&quot;, 0, &#39;n&#39; }, { &quot;null&quot;, 0, &#39;Z&#39; }, { &quot;text&quot;, 0, &#39;a&#39; },
+</a><a href="#h1-0-736" id="h1-0-736" class="i">+        { &quot;binary-files&quot;, 1, 301 }, { &quot;directories&quot;, 1, &#39;d&#39; }, { &quot;devices&quot;, 1, &#39;D&#39; }, { &quot;recursive&quot;, 0, &#39;r&#39; },
+</a><a href="#h1-0-737" id="h1-0-737" class="i">+        { &quot;dereference-recursive&quot;, 0, &#39;R&#39; }, { &quot;include&quot;, 1, &#39;N&#39; }, { &quot;exclude&quot;, 1, &#39;X&#39; }, { &quot;exclude-dir&quot;, 1, &#39;Y&#39; },
+</a><a href="#h1-0-738" id="h1-0-738" class="i">+        { &quot;after-context&quot;, 1, &#39;A&#39; }, { &quot;before-context&quot;, 1, &#39;B&#39; }, { &quot;context&quot;, 1, &#39;C&#39; }, { &quot;line-buffered&quot;, 0, &#39;u&#39; },
+</a><a href="#h1-0-739" id="h1-0-739" class="i">+        { &quot;binary&quot;, 0, &#39;U&#39; }, { &quot;initial-tab&quot;, 0, &#39;T&#39; }, { NULL, 0, 0 } };
+</a><a href="#h1-0-740" id="h1-0-740" class="i">+    int c, ere = 0, fixed = 0, icase = 0, w = 0, x = 0, havepat = 0, digits = 0, mode = 0;
+</a><a href="#h1-0-741" id="h1-0-741" class="i">+    char *pbuf = NULL;
+</a><a href="#h1-0-742" id="h1-0-742" class="i">+    size_t plen = 0;
+</a><a href="#h1-0-743" id="h1-0-743" class="i">+    struct rnode *all = NULL;
+</a><a href="#h1-0-744" id="h1-0-744" class="i">+    const char *p, *e;
+</a><a href="#h1-0-745" id="h1-0-745" class="i">+    usage_status = 2;
+</a><a href="#h1-0-746" id="h1-0-746" class="i">+    if (!strcmp(prog, &quot;egrep&quot;)) ere = 1;
+</a><a href="#h1-0-747" id="h1-0-747" class="i">+    if (!strcmp(prog, &quot;fgrep&quot;)) fixed = 1;
+</a><a href="#h1-0-748" id="h1-0-748" class="i">+    g_name = -2;
+</a><a href="#h1-0-749" id="h1-0-749" class="i">+    opts_reset();
+</a><a href="#h1-0-750" id="h1-0-750" class="i">+    while ((c = getopts(argc, argv, &quot;EFGPe:f:iyvwxcLlm:oqsbHhnZaIUTd:D:rRA:B:C:V0123456789&quot;, lo))) {
+</a><a href="#h1-0-751" id="h1-0-751" class="i">+        if (c &gt;= &#39;0&#39; &amp;&amp; c &lt;= &#39;9&#39;) {
+</a><a href="#h1-0-752" id="h1-0-752" class="i">+            g_after = g_before = (digits ? g_after * 10 : 0) + c - &#39;0&#39;;
+</a><a href="#h1-0-753" id="h1-0-753" class="i">+            g_ctx = digits = 1;
+</a><a href="#h1-0-754" id="h1-0-754" class="i">+            continue;
+</a><a href="#h1-0-755" id="h1-0-755" class="i">+        }
+</a><a href="#h1-0-756" id="h1-0-756" class="i">+        digits = 0;
+</a><a href="#h1-0-757" id="h1-0-757" class="i">+        switch (c) {
+</a><a href="#h1-0-758" id="h1-0-758" class="i">+        case &#39;E&#39;: case &#39;F&#39;: case &#39;G&#39;:
+</a><a href="#h1-0-759" id="h1-0-759" class="i">+            if (mode &amp;&amp; mode != c) die(2, &quot;conflicting matchers specified&quot;);
+</a><a href="#h1-0-760" id="h1-0-760" class="i">+            mode = c; ere = c == &#39;E&#39;; fixed = c == &#39;F&#39;;
+</a><a href="#h1-0-761" id="h1-0-761" class="i">+            break;
+</a><a href="#h1-0-762" id="h1-0-762" class="i">+        case &#39;P&#39;: die(2, &quot;Perl matching not supported in a --disable-perl-regexp build&quot;);
+</a><a href="#h1-0-763" id="h1-0-763" class="i">+        case &#39;e&#39;: case &#39;f&#39;: {
+</a><a href="#h1-0-764" id="h1-0-764" class="i">+            const char *add = optarg;
+</a><a href="#h1-0-765" id="h1-0-765" class="i">+            size_t al = strlen(optarg);
+</a><a href="#h1-0-766" id="h1-0-766" class="i">+            char *fb = NULL;
+</a><a href="#h1-0-767" id="h1-0-767" class="i">+            havepat = 1;
+</a><a href="#h1-0-768" id="h1-0-768" class="i">+            if (c == &#39;f&#39;) {
+</a><a href="#h1-0-769" id="h1-0-769" class="i">+                int fd = open_input(optarg);
+</a><a href="#h1-0-770" id="h1-0-770" class="i">+                if (fd &lt; 0 || read_all(fd, &amp;fb, &amp;al) &lt; 0) die(2, &quot;%s: %s&quot;, optarg, strerror(errno));
+</a><a href="#h1-0-771" id="h1-0-771" class="i">+                if (fd) close(fd);
+</a><a href="#h1-0-772" id="h1-0-772" class="i">+                add = fb;
+</a><a href="#h1-0-773" id="h1-0-773" class="i">+            }
+</a><a href="#h1-0-774" id="h1-0-774" class="i">+            pbuf = xrealloc(pbuf, plen + al + 2);
+</a><a href="#h1-0-775" id="h1-0-775" class="i">+            memcpy(pbuf + plen, add, al); plen += al;
+</a><a href="#h1-0-776" id="h1-0-776" class="i">+            if (c == &#39;e&#39; || (al &amp;&amp; add[al - 1] != &#39;\n&#39;)) pbuf[plen++] = &#39;\n&#39;;
+</a><a href="#h1-0-777" id="h1-0-777" class="i">+            free(fb);
+</a><a href="#h1-0-778" id="h1-0-778" class="i">+            break;
+</a><a href="#h1-0-779" id="h1-0-779" class="i">+        }
+</a><a href="#h1-0-780" id="h1-0-780" class="i">+        case &#39;i&#39;: case &#39;y&#39;: icase = 1; break;
+</a><a href="#h1-0-781" id="h1-0-781" class="i">+        case &#39;j&#39;: icase = 0; break;
+</a><a href="#h1-0-782" id="h1-0-782" class="i">+        case &#39;v&#39;: g_invert = 1; break;
+</a><a href="#h1-0-783" id="h1-0-783" class="i">+        case &#39;w&#39;: w = 1; break;
+</a><a href="#h1-0-784" id="h1-0-784" class="i">+        case &#39;x&#39;: x = 1; break;
+</a><a href="#h1-0-785" id="h1-0-785" class="i">+        case &#39;c&#39;: g_count = 1; break;
+</a><a href="#h1-0-786" id="h1-0-786" class="i">+        case &#39;L&#39;: g_nolist = 1; g_list = 0; break;
+</a><a href="#h1-0-787" id="h1-0-787" class="i">+        case &#39;l&#39;: g_list = 1; g_nolist = 0; break;
+</a><a href="#h1-0-788" id="h1-0-788" class="i">+        case &#39;m&#39;: { unsigned long m; if (!parse_ulong(optarg, &amp;m)) die(2, &quot;invalid max count&quot;); g_max = m; break; }
+</a><a href="#h1-0-789" id="h1-0-789" class="i">+        case &#39;o&#39;: g_only = 1; break;
+</a><a href="#h1-0-790" id="h1-0-790" class="i">+        case &#39;q&#39;: g_quiet = 1; break;
+</a><a href="#h1-0-791" id="h1-0-791" class="i">+        case &#39;s&#39;: g_nomsg = 1; break;
+</a><a href="#h1-0-792" id="h1-0-792" class="i">+        case &#39;b&#39;: g_byte = 1; break;
+</a><a href="#h1-0-793" id="h1-0-793" class="i">+        case &#39;H&#39;: g_name = 1; break;
+</a><a href="#h1-0-794" id="h1-0-794" class="i">+        case &#39;h&#39;: g_name = 0; break;
+</a><a href="#h1-0-795" id="h1-0-795" class="i">+        case &#39;n&#39;: g_num = 1; break;
+</a><a href="#h1-0-796" id="h1-0-796" class="i">+        case &#39;Z&#39;: g_null = 1; break;
+</a><a href="#h1-0-797" id="h1-0-797" class="i">+        case &#39;a&#39;: g_text = 1; break;
+</a><a href="#h1-0-798" id="h1-0-798" class="i">+        case &#39;I&#39;: g_text = 2; break;
+</a><a href="#h1-0-799" id="h1-0-799" class="i">+        case 300: g_label = optarg; break;
+</a><a href="#h1-0-800" id="h1-0-800" class="i">+        case 301: g_text = !strcmp(optarg, &quot;text&quot;) ? 1 : !strcmp(optarg, &quot;without-match&quot;) ? 2 : !strcmp(optarg, &quot;binary&quot;) ? 0 : (die(2, &quot;unknown binary-files type&quot;), 0); break;
+</a><a href="#h1-0-801" id="h1-0-801" class="i">+        case &#39;d&#39;:
+</a><a href="#h1-0-802" id="h1-0-802" class="i">+            if (!strcmp(optarg, &quot;recurse&quot;)) g_recurse = 1;
+</a><a href="#h1-0-803" id="h1-0-803" class="i">+            else if (strcmp(optarg, &quot;read&quot;) &amp;&amp; !(g_dirs = !strcmp(optarg, &quot;skip&quot;))) die(2, &quot;invalid argument &#39;%s&#39; for &#39;--directories&#39;&quot;, optarg);
+</a><a href="#h1-0-804" id="h1-0-804" class="i">+            break;
+</a><a href="#h1-0-805" id="h1-0-805" class="i">+        case &#39;r&#39;: g_recurse = 1; break;
+</a><a href="#h1-0-806" id="h1-0-806" class="i">+        case &#39;R&#39;: g_recurse = 2; break;
+</a><a href="#h1-0-807" id="h1-0-807" class="i">+        case &#39;N&#39;: g_inc = xrealloc(g_inc, (g_ninc + 1) * sizeof *g_inc); g_inc[g_ninc++] = optarg; break;
+</a><a href="#h1-0-808" id="h1-0-808" class="i">+        case &#39;X&#39;: g_exc = xrealloc(g_exc, (g_nexc + 1) * sizeof *g_exc); g_exc[g_nexc++] = optarg; break;
+</a><a href="#h1-0-809" id="h1-0-809" class="i">+        case &#39;Y&#39;: g_excd = xrealloc(g_excd, (g_nexcd + 1) * sizeof *g_excd); g_excd[g_nexcd++] = optarg; break;
+</a><a href="#h1-0-810" id="h1-0-810" class="i">+        case &#39;A&#39;: case &#39;B&#39;: case &#39;C&#39;: {
+</a><a href="#h1-0-811" id="h1-0-811" class="i">+            unsigned long n;
+</a><a href="#h1-0-812" id="h1-0-812" class="i">+            if (!parse_ulong(optarg, &amp;n)) die(2, &quot;%s: invalid context length argument&quot;, optarg);
+</a><a href="#h1-0-813" id="h1-0-813" class="i">+            if (c != &#39;B&#39;) g_after = n;
+</a><a href="#h1-0-814" id="h1-0-814" class="i">+            if (c != &#39;A&#39;) g_before = n;
+</a><a href="#h1-0-815" id="h1-0-815" class="i">+            g_ctx = 1;
+</a><a href="#h1-0-816" id="h1-0-816" class="i">+            break;
+</a><a href="#h1-0-817" id="h1-0-817" class="i">+        }
+</a><a href="#h1-0-818" id="h1-0-818" class="i">+        case &#39;u&#39;: g_lbuf = 1; break;
+</a><a href="#h1-0-819" id="h1-0-819" class="i">+        case &#39;V&#39;: printf(&quot;grep (rifle) &quot; VERSION &quot;\n&quot;); return 0;
+</a><a href="#h1-0-820" id="h1-0-820" class="i">+        }
+</a><a href="#h1-0-821" id="h1-0-821" class="i">+    }
+</a><a href="#h1-0-822" id="h1-0-822" class="i">+    if (!havepat) {
+</a><a href="#h1-0-823" id="h1-0-823" class="i">+        if (!nops) { say(&quot;no pattern given&quot;); usage_error(); }
+</a><a href="#h1-0-824" id="h1-0-824" class="i">+        p = ops[0];
+</a><a href="#h1-0-825" id="h1-0-825" class="i">+        pbuf = xmalloc(strlen(p) + 2);
+</a><a href="#h1-0-826" id="h1-0-826" class="i">+        plen = strlen(p);
+</a><a href="#h1-0-827" id="h1-0-827" class="i">+        memcpy(pbuf, p, plen); pbuf[plen++] = &#39;\n&#39;;
+</a><a href="#h1-0-828" id="h1-0-828" class="i">+        ops++; nops--;
+</a><a href="#h1-0-829" id="h1-0-829" class="i">+    }
+</a><a href="#h1-0-830" id="h1-0-830" class="i">+    g_re = re_new(icase);
+</a><a href="#h1-0-831" id="h1-0-831" class="i">+    for (p = pbuf; p &lt; pbuf + plen; p = e + 1) {
+</a><a href="#h1-0-832" id="h1-0-832" class="i">+        struct rnode *n;
+</a><a href="#h1-0-833" id="h1-0-833" class="i">+        e = memchr(p, &#39;\n&#39;, pbuf + plen - p);
+</a><a href="#h1-0-834" id="h1-0-834" class="i">+        n = fixed ? re_literal(g_re, p, e - p) : re_parse(g_re, p, e - p, ere, 0);
+</a><a href="#h1-0-835" id="h1-0-835" class="i">+        all = all ? rn(N_ALT, all, n) : n;
+</a><a href="#h1-0-836" id="h1-0-836" class="i">+    }
+</a><a href="#h1-0-837" id="h1-0-837" class="i">+    if (!all) { all = rn(N_SET, NULL, NULL); all-&gt;c = re_newset(g_re); }
+</a><a href="#h1-0-838" id="h1-0-838" class="i">+    if (x) all = rn(N_CAT, re_assert(R_BOL), rn(N_CAT, all, re_assert(R_EOL)));
+</a><a href="#h1-0-839" id="h1-0-839" class="i">+    else if (w) all = rn(N_CAT, re_assert(R_BEFORE), rn(N_CAT, all, re_assert(R_AFTER)));
+</a><a href="#h1-0-840" id="h1-0-840" class="i">+    re_finish(g_re, all);
+</a><a href="#h1-0-841" id="h1-0-841" class="i">+    g_caps = xmalloc(2 * (g_re-&gt;ngrp + 1) * sizeof *g_caps);
+</a><a href="#h1-0-842" id="h1-0-842" class="i">+    if (g_name == -2) g_name = nops &gt; 1 ? 1 : g_recurse ? -1 : 0;
+</a><a href="#h1-0-843" id="h1-0-843" class="i">+    if (g_max == 0) return 1;
+</a><a href="#h1-0-844" id="h1-0-844" class="i">+    if (!nops) {
+</a><a href="#h1-0-845" id="h1-0-845" class="i">+        grep_path(g_recurse ? g_dot : &quot;-&quot;, 1);
+</a><a href="#h1-0-846" id="h1-0-846" class="i">+    } else {
+</a><a href="#h1-0-847" id="h1-0-847" class="i">+        int i;
+</a><a href="#h1-0-848" id="h1-0-848" class="i">+        for (i = 0; i &lt; nops; i++) grep_path(ops[i], 1);
+</a><a href="#h1-0-849" id="h1-0-849" class="i">+    }
+</a><a href="#h1-0-850" id="h1-0-850" class="i">+    if (finish_stdout()) return 2;
+</a><a href="#h1-0-851" id="h1-0-851" class="i">+    return g_err ? 2 : g_any ? 0 : 1;
+</a><a href="#h1-0-852" id="h1-0-852" class="i">+}
+</a><a href="#h1-0-853" id="h1-0-853" class="i">+
+</a> /* ---- the table and main ---- */
+ 
+ struct applet { const char *name; int (*fn)(int, char **); const char *usage; const char *about; };
+<a href="#h1-1" id="h1-1" class="h">@@ -7040,6 +7891,9 @@ static const struct applet applets[] = {
+</a>     { &quot;expand&quot;, t_expand, &quot;[OPTION]... [FILE]...&quot;, &quot;Convert tabs in each FILE to spaces.&quot; },
+     { &quot;expr&quot;, t_expr, &quot;EXPRESSION&quot;, &quot;Print the value of EXPRESSION to standard output.&quot; },
+     { &quot;factor&quot;, t_factor, &quot;[NUMBER]...&quot;, &quot;Print the prime factors of each NUMBER.&quot; },
+<a href="#h1-1-3" id="h1-1-3" class="i">+    { &quot;egrep&quot;, t_grep, &quot;[OPTION]... PATTERNS [FILE]...&quot;, &quot;Search for PATTERNS in each FILE.&quot; },
+</a><a href="#h1-1-4" id="h1-1-4" class="i">+    { &quot;fgrep&quot;, t_grep, &quot;[OPTION]... PATTERNS [FILE]...&quot;, &quot;Search for PATTERNS in each FILE.&quot; },
+</a><a href="#h1-1-5" id="h1-1-5" class="i">+    { &quot;grep&quot;, t_grep, &quot;[OPTION]... PATTERNS [FILE]...&quot;, &quot;Search for PATTERNS in each FILE.&quot; },
+</a>     { &quot;groups&quot;, t_id, &quot;[OPTION]... [USERNAME]...&quot;, &quot;Print the groups a user is in.&quot; },
+     { &quot;id&quot;, t_id, &quot;[OPTION]... [USER]&quot;, &quot;Print user and group information for the specified USER, or for the current user.&quot; },
+     { &quot;install&quot;, t_install, &quot;[OPTION]... SOURCE... DIRECTORY&quot;, &quot;Copy files and set attributes.&quot; },
+<b>diff --git a/<a id="h2" href="../file/tests/cases.html">tests/cases</a> b/<a href="../file/tests/cases.html">tests/cases</a></b>
+<a href="#h2-0" id="h2-0" class="h">@@ -846,3 +846,258 @@ $X factor abc; echo $?
+</a> $X factor -5; echo $?
+ echo 30 | $X factor
+ $X factor 0
+<a href="#h2-0-3" id="h2-0-3" class="i">+# grep
+</a><a href="#h2-0-4" id="h2-0-4" class="i">+printf &#39;apple\nbanana\ncherry\napple pie\n&#39; &gt; f; $X grep apple f
+</a><a href="#h2-0-5" id="h2-0-5" class="i">+printf &#39;apple\nbanana\ncherry\napple pie\n&#39; &gt; f; $X grep -n an f
+</a><a href="#h2-0-6" id="h2-0-6" class="i">+printf &#39;apple\nbanana\ncherry\napple pie\n&#39; &gt; f; $X grep -v apple f
+</a><a href="#h2-0-7" id="h2-0-7" class="i">+printf &#39;apple\nbanana\ncherry\napple pie\n&#39; &gt; f; $X grep -c apple f
+</a><a href="#h2-0-8" id="h2-0-8" class="i">+printf &#39;apple\nbanana\ncherry\napple pie\n&#39; &gt; f; $X grep -vc apple f
+</a><a href="#h2-0-9" id="h2-0-9" class="i">+printf &#39;apple\nbanana\ncherry\napple pie\n&#39; &gt; f; $X grep -i APPLE f
+</a><a href="#h2-0-10" id="h2-0-10" class="i">+printf &#39;apple\nbanana\ncherry\napple pie\n&#39; &gt; f; $X grep -y APPLE f
+</a><a href="#h2-0-11" id="h2-0-11" class="i">+printf &#39;apple\nbanana\ncherry\napple pie\n&#39; &gt; f; $X grep -o &#39;an&#39; f
+</a><a href="#h2-0-12" id="h2-0-12" class="i">+printf &#39;apple\nbanana\ncherry\napple pie\n&#39; &gt; f; $X grep -on &#39;a.&#39; f
+</a><a href="#h2-0-13" id="h2-0-13" class="i">+printf &#39;apple\nbanana\ncherry\napple pie\n&#39; &gt; f; $X grep -ob &#39;an&#39; f
+</a><a href="#h2-0-14" id="h2-0-14" class="i">+printf &#39;apple\nbanana\ncherry\napple pie\n&#39; &gt; f; $X grep -x apple f
+</a><a href="#h2-0-15" id="h2-0-15" class="i">+printf &#39;apple\nbanana\ncherry\napple pie\n&#39; &gt; f; $X grep -w pie f
+</a><a href="#h2-0-16" id="h2-0-16" class="i">+printf &#39;apple\nbanana\ncherry\napple pie\n&#39; &gt; f; $X grep -w app f
+</a><a href="#h2-0-17" id="h2-0-17" class="i">+printf &#39;apple\nbanana\ncherry\napple pie\n&#39; &gt; f; $X grep -e cherry -e banana f
+</a><a href="#h2-0-18" id="h2-0-18" class="i">+printf &#39;apple\nbanana\ncherry\napple pie\n&#39; &gt; f; $X grep -e cherry -e banana -n f
+</a><a href="#h2-0-19" id="h2-0-19" class="i">+printf &#39;apple\nbanana\ncherry\napple pie\n&#39; &gt; f; printf &#39;cherry\npie\n&#39; &gt; p; $X grep -f p f
+</a><a href="#h2-0-20" id="h2-0-20" class="i">+printf &#39;apple\nbanana\n&#39; &gt; f; : &gt; p; $X grep -f p f
+</a><a href="#h2-0-21" id="h2-0-21" class="i">+printf &#39;apple\nbanana\n&#39; &gt; f; : &gt; p; $X grep -vf p f
+</a><a href="#h2-0-22" id="h2-0-22" class="i">+printf &#39;apple\nbanana\n&#39; &gt; f; $X grep -e &#39;&#39; -c f
+</a><a href="#h2-0-23" id="h2-0-23" class="i">+printf &#39;apple\nbanana\n&#39; &gt; f; $X grep &#39;&#39; f
+</a><a href="#h2-0-24" id="h2-0-24" class="i">+printf &#39;apple\nbanana\n&#39; &gt; f; $X grep &#39;a
+</a><a href="#h2-0-25" id="h2-0-25" class="i">+b&#39; f
+</a><a href="#h2-0-26" id="h2-0-26" class="i">+printf &#39;apple\nbanana\n&#39; &gt; f; $X grep -m1 a f
+</a><a href="#h2-0-27" id="h2-0-27" class="i">+printf &#39;apple\nbanana\n&#39; &gt; f; $X grep -m0 a f
+</a><a href="#h2-0-28" id="h2-0-28" class="i">+printf &#39;apple\nbanana\napple\n&#39; &gt; f; $X grep -c -m2 a f
+</a><a href="#h2-0-29" id="h2-0-29" class="i">+printf &#39;apple\nbanana\n&#39; &gt; f; $X grep -q apple f
+</a><a href="#h2-0-30" id="h2-0-30" class="i">+printf &#39;apple\nbanana\n&#39; &gt; f; $X grep -q zzz f
+</a><a href="#h2-0-31" id="h2-0-31" class="i">+printf &#39;apple\nbanana\n&#39; &gt; f; $X grep -q apple nope f
+</a><a href="#h2-0-32" id="h2-0-32" class="i">+printf &#39;apple\nbanana\n&#39; &gt; f; $X grep apple nope f
+</a><a href="#h2-0-33" id="h2-0-33" class="i">+printf &#39;apple\nbanana\n&#39; &gt; f; $X grep -s apple nope f
+</a><a href="#h2-0-34" id="h2-0-34" class="i">+printf &#39;apple\nbanana\n&#39; &gt; f; $X grep -s apple nope
+</a><a href="#h2-0-35" id="h2-0-35" class="i">+printf &#39;apple\nbanana\n&#39; &gt; f; $X grep zzz f
+</a><a href="#h2-0-36" id="h2-0-36" class="i">+printf &#39;apple\nbanana\n&#39; &gt; f; $X grep
+</a><a href="#h2-0-37" id="h2-0-37" class="i">+printf &#39;apple\nbanana\n&#39; &gt; f; $X grep --bogus x f
+</a><a href="#h2-0-38" id="h2-0-38" class="i">+printf &#39;apple\nbanana\n&#39; &gt; f; $X grep -E &#39;a(&#39; f
+</a><a href="#h2-0-39" id="h2-0-39" class="i">+printf &#39;apple\nbanana\n&#39; &gt; f; $X grep &#39;a\(&#39; f
+</a><a href="#h2-0-40" id="h2-0-40" class="i">+printf &#39;apple\nbanana\n&#39; &gt; f; $X grep &#39;[a&#39; f
+</a><a href="#h2-0-41" id="h2-0-41" class="i">+printf &#39;apple\nbanana\n&#39; &gt; f; $X grep &#39;[[:foo:]]&#39; f
+</a><a href="#h2-0-42" id="h2-0-42" class="i">+printf &#39;apple\nbanana\n&#39; &gt; f; $X grep &#39;[:alpha:]&#39; f
+</a><a href="#h2-0-43" id="h2-0-43" class="i">+printf &#39;apple\nbanana\n&#39; &gt; f; $X grep &#39;a\{1&#39; f
+</a><a href="#h2-0-44" id="h2-0-44" class="i">+printf &#39;apple\nbanana\n&#39; &gt; f; $X grep &#39;\(a\)\2&#39; f
+</a><a href="#h2-0-45" id="h2-0-45" class="i">+printf &#39;apple\nbanana\n&#39; &gt; f; $X grep &#39;a\&#39; f
+</a><a href="#h2-0-46" id="h2-0-46" class="i">+printf &#39;apple\nbanana\n&#39; &gt; f; $X grep &#39;[z-a]&#39; f
+</a><a href="#h2-0-47" id="h2-0-47" class="i">+printf &#39;apple\nbanana\n&#39; &gt; f; cp f g; $X grep a f g
+</a><a href="#h2-0-48" id="h2-0-48" class="i">+printf &#39;apple\nbanana\n&#39; &gt; f; cp f g; $X grep -h a f g
+</a><a href="#h2-0-49" id="h2-0-49" class="i">+printf &#39;apple\nbanana\n&#39; &gt; f; cp f g; $X grep -H a f
+</a><a href="#h2-0-50" id="h2-0-50" class="i">+printf &#39;apple\nbanana\n&#39; &gt; f; cp f g; $X grep -c a f g
+</a><a href="#h2-0-51" id="h2-0-51" class="i">+printf &#39;apple\nbanana\n&#39; &gt; f; cp f g; $X grep -l apple f g nope
+</a><a href="#h2-0-52" id="h2-0-52" class="i">+printf &#39;apple\nbanana\n&#39; &gt; f; printf &#39;x\n&#39; &gt; g; $X grep -l a f g
+</a><a href="#h2-0-53" id="h2-0-53" class="i">+printf &#39;apple\nbanana\n&#39; &gt; f; printf &#39;x\n&#39; &gt; g; $X grep -L a f g
+</a><a href="#h2-0-54" id="h2-0-54" class="i">+printf &#39;apple\nbanana\n&#39; &gt; f; printf &#39;x\n&#39; &gt; g; $X grep -lZ a f g | tr &#39;\0&#39; &#39;@&#39;
+</a><a href="#h2-0-55" id="h2-0-55" class="i">+printf &#39;apple\nbanana\n&#39; &gt; f; printf &#39;x\n&#39; &gt; g; $X grep -cZ a f g | tr &#39;\0&#39; &#39;@&#39;
+</a><a href="#h2-0-56" id="h2-0-56" class="i">+printf &#39;apple\nbanana\n&#39; &gt; f; printf &#39;x\n&#39; &gt; g; $X grep -nHZ a f | tr &#39;\0&#39; &#39;@&#39;
+</a><a href="#h2-0-57" id="h2-0-57" class="i">+printf &#39;apple\nbanana&#39; &gt; f; $X grep an f
+</a><a href="#h2-0-58" id="h2-0-58" class="i">+printf &#39;apple\nbanana&#39; &gt; f; $X grep -c &#39;&#39; f
+</a><a href="#h2-0-59" id="h2-0-59" class="i">+printf &#39;apple\nbanana\n&#39; &gt; f; $X grep -n a &lt; f
+</a><a href="#h2-0-60" id="h2-0-60" class="i">+printf &#39;apple\nbanana\n&#39; &gt; f; $X grep -H a &lt; f
+</a><a href="#h2-0-61" id="h2-0-61" class="i">+printf &#39;apple\nbanana\n&#39; &gt; f; $X grep -H a - &lt; f
+</a><a href="#h2-0-62" id="h2-0-62" class="i">+printf &#39;apple\nbanana\n&#39; &gt; f; $X grep --label=in -H a &lt; f
+</a><a href="#h2-0-63" id="h2-0-63" class="i">+printf &#39;apple\nbanana\n&#39; &gt; f; $X grep --label=in -c a - f &lt; f
+</a><a href="#h2-0-64" id="h2-0-64" class="i">+printf &#39;apple\nbanana\n&#39; &gt; f; cat f | $X grep -c a
+</a><a href="#h2-0-65" id="h2-0-65" class="i">+printf &#39;a\nb\nc\nd\ne\nf\ng\nh\n&#39; &gt; f; $X grep -A1 c f
+</a><a href="#h2-0-66" id="h2-0-66" class="i">+printf &#39;a\nb\nc\nd\ne\nf\ng\nh\n&#39; &gt; f; $X grep -B1 c f
+</a><a href="#h2-0-67" id="h2-0-67" class="i">+printf &#39;a\nb\nc\nd\ne\nf\ng\nh\n&#39; &gt; f; $X grep -C1 -n c f
+</a><a href="#h2-0-68" id="h2-0-68" class="i">+printf &#39;a\nb\nc\nd\ne\nf\ng\nh\n&#39; &gt; f; $X grep -2 d f
+</a><a href="#h2-0-69" id="h2-0-69" class="i">+printf &#39;a\nb\nc\nd\ne\nf\ng\nh\n&#39; &gt; f; $X grep -n -C1 -e b -e g f
+</a><a href="#h2-0-70" id="h2-0-70" class="i">+printf &#39;a\nb\nc\nd\ne\nf\ng\nh\n&#39; &gt; f; $X grep -n -A1 -e b -e d f
+</a><a href="#h2-0-71" id="h2-0-71" class="i">+printf &#39;a\nb\nc\nd\ne\nf\ng\nh\n&#39; &gt; f; $X grep -n -B2 -e c -e d f
+</a><a href="#h2-0-72" id="h2-0-72" class="i">+printf &#39;a\nb\nc\nd\ne\nf\ng\nh\n&#39; &gt; f; $X grep -A0 -e b -e g f
+</a><a href="#h2-0-73" id="h2-0-73" class="i">+printf &#39;a\nb\nc\nd\ne\nf\ng\nh\n&#39; &gt; f; $X grep -A1 -m1 -e b -e c f
+</a><a href="#h2-0-74" id="h2-0-74" class="i">+printf &#39;a\nb\nc\nd\ne\nf\ng\nh\n&#39; &gt; f; $X grep -vn -A1 &#39;[a-f]&#39; f
+</a><a href="#h2-0-75" id="h2-0-75" class="i">+printf &#39;a\nb\nc\nd\ne\nf\ng\nh\n&#39; &gt; f; cp f g; $X grep -A1 -e a -e h f g
+</a><a href="#h2-0-76" id="h2-0-76" class="i">+printf &#39;a\nb\nc\nd\ne\nf\ng\nh\n&#39; &gt; f; $X grep -oA1 -e b -e g f
+</a><a href="#h2-0-77" id="h2-0-77" class="i">+printf &#39;a\nb\nc\nd\ne\nf\ng\nh\n&#39; &gt; f; $X grep -A x b f
+</a><a href="#h2-0-78" id="h2-0-78" class="i">+printf &#39;a\nb\nc\nd\ne\nf\ng\nh\n&#39; &gt; f; $X grep -vc -e a -e b f
+</a><a href="#h2-0-79" id="h2-0-79" class="i">+printf &#39;foo.bar\nfooXbar\n&#39; &gt; f; $X grep &#39;foo.bar&#39; f
+</a><a href="#h2-0-80" id="h2-0-80" class="i">+printf &#39;foo.bar\nfooXbar\n&#39; &gt; f; $X grep -F &#39;foo.bar&#39; f
+</a><a href="#h2-0-81" id="h2-0-81" class="i">+printf &#39;foo.bar\nfooXbar\n&#39; &gt; f; $X grep -Fx &#39;foo.bar&#39; f
+</a><a href="#h2-0-82" id="h2-0-82" class="i">+printf &#39;foo.bar\nfooXbar\n&#39; &gt; f; $X grep -Fi &#39;FOO.BAR&#39; f
+</a><a href="#h2-0-83" id="h2-0-83" class="i">+printf &#39;foo.bar\nfooXbar\n&#39; &gt; f; $X grep -Fw &#39;foo&#39; f
+</a><a href="#h2-0-84" id="h2-0-84" class="i">+printf &#39;foo.bar\nfooXbar\n&#39; &gt; f; $X grep -F -e &#39;foo.&#39; -e Xb f
+</a><a href="#h2-0-85" id="h2-0-85" class="i">+printf &#39;foo.bar\nfooXbar\n&#39; &gt; f; $X grep -F &#39;a
+</a><a href="#h2-0-86" id="h2-0-86" class="i">+X&#39; f
+</a><a href="#h2-0-87" id="h2-0-87" class="i">+printf &#39;foo.bar\nfooXbar\n&#39; &gt; f; $X fgrep &#39;o.b&#39; f
+</a><a href="#h2-0-88" id="h2-0-88" class="i">+printf &#39;foo.bar\nfooXbar\n&#39; &gt; f; $X egrep &#39;o.b|X&#39; f
+</a><a href="#h2-0-89" id="h2-0-89" class="i">+printf &#39;foo.bar\nfooXbar\n&#39; &gt; f; $X grep -E &#39;o\.b|X&#39; -o f
+</a><a href="#h2-0-90" id="h2-0-90" class="i">+printf &#39;ab\naab\nb\nabab\n&#39; &gt; f; $X grep -E &#39;^(ab)+$&#39; f
+</a><a href="#h2-0-91" id="h2-0-91" class="i">+printf &#39;ab\naab\nb\nabab\n&#39; &gt; f; $X grep -E &#39;a+b&#39; -o f
+</a><a href="#h2-0-92" id="h2-0-92" class="i">+printf &#39;ab\naab\nb\nabab\n&#39; &gt; f; $X grep -E &#39;a?b&#39; -o f
+</a><a href="#h2-0-93" id="h2-0-93" class="i">+printf &#39;ab\naab\nb\nabab\n&#39; &gt; f; $X grep -E &#39;a{2}&#39; f
+</a><a href="#h2-0-94" id="h2-0-94" class="i">+printf &#39;ab\naab\nb\nabab\n&#39; &gt; f; $X grep -E &#39;a{1,}b&#39; -c f
+</a><a href="#h2-0-95" id="h2-0-95" class="i">+printf &#39;ab\naab\nb\nabab\n&#39; &gt; f; $X grep -E &#39;a{,1}b&#39; -o f
+</a><a href="#h2-0-96" id="h2-0-96" class="i">+printf &#39;ab\naab\nb\nabab\n&#39; &gt; f; $X grep -E &#39;(ab){2}&#39; f
+</a><a href="#h2-0-97" id="h2-0-97" class="i">+printf &#39;ab\naab\nb\nabab\n&#39; &gt; f; $X grep &#39;a\{2\}&#39; f
+</a><a href="#h2-0-98" id="h2-0-98" class="i">+printf &#39;ab\naab\nb\nabab\n&#39; &gt; f; $X grep &#39;a\+b&#39; f
+</a><a href="#h2-0-99" id="h2-0-99" class="i">+printf &#39;ab\naab\nb\nabab\n&#39; &gt; f; $X grep &#39;a\?b&#39; -o f
+</a><a href="#h2-0-100" id="h2-0-100" class="i">+printf &#39;ab\naab\nb\nabab\n&#39; &gt; f; $X grep &#39;ab\|^b&#39; f
+</a><a href="#h2-0-101" id="h2-0-101" class="i">+printf &#39;ab\naab\nb\nabab\n&#39; &gt; f; $X grep -E &#39;a|b&#39; -c f
+</a><a href="#h2-0-102" id="h2-0-102" class="i">+printf &#39;ab\naab\nb\nabab\n&#39; &gt; f; $X grep &#39;\(ab\)\1&#39; f
+</a><a href="#h2-0-103" id="h2-0-103" class="i">+printf &#39;ab\naab\nb\nabab\n&#39; &gt; f; $X grep -E &#39;(a)(b)\2&#39; f
+</a><a href="#h2-0-104" id="h2-0-104" class="i">+printf &#39;ab\naab\nb\nabab\n&#39; &gt; f; $X grep -E &#39;(a|b)\1&#39; f
+</a><a href="#h2-0-105" id="h2-0-105" class="i">+printf &#39;ab\naab\nb\nabab\n&#39; &gt; f; $X grep &#39;^a*b$&#39; f
+</a><a href="#h2-0-106" id="h2-0-106" class="i">+printf &#39;ab\naab\nb\nabab\n&#39; &gt; f; $X grep -E &#39;^(a|b)*$&#39; f
+</a><a href="#h2-0-107" id="h2-0-107" class="i">+printf &#39;ab\naab\nb\nabab\n&#39; &gt; f; $X grep -E &#39;(a*)*b&#39; f
+</a><a href="#h2-0-108" id="h2-0-108" class="i">+printf &#39;ab\naab\nb\nabab\n&#39; &gt; f; $X grep -E &#39;(a*)+c&#39; f
+</a><a href="#h2-0-109" id="h2-0-109" class="i">+printf &#39;ab\naab\nb\nabab\n&#39; &gt; f; $X grep -oE &#39;(a|ab)(b|)&#39; f
+</a><a href="#h2-0-110" id="h2-0-110" class="i">+printf &#39;ab\naab\nb\nabab\n&#39; &gt; f; $X grep -oE &#39;a*|b&#39; f
+</a><a href="#h2-0-111" id="h2-0-111" class="i">+printf &#39;ab\naab\nb\nabab\n&#39; &gt; f; $X grep -E &#39;&#39; -c f
+</a><a href="#h2-0-112" id="h2-0-112" class="i">+printf &#39;ab\naab\nb\nabab\n&#39; &gt; f; $X grep -E &#39;a||b&#39; -c f
+</a><a href="#h2-0-113" id="h2-0-113" class="i">+printf &#39;ab\naab\nb\nabab\n&#39; &gt; f; $X grep -E &#39;()&#39; -c f
+</a><a href="#h2-0-114" id="h2-0-114" class="i">+printf &#39;a*b\n*b\nab\n&#39; &gt; f; $X grep &#39;*b&#39; f
+</a><a href="#h2-0-115" id="h2-0-115" class="i">+printf &#39;a*b\n*b\nab\n&#39; &gt; f; $X grep &#39;^*b&#39; f
+</a><a href="#h2-0-116" id="h2-0-116" class="i">+printf &#39;a*b\n*b\nab\n&#39; &gt; f; $X grep &#39;\(*b\)&#39; f
+</a><a href="#h2-0-117" id="h2-0-117" class="i">+printf &#39;a*b\n*b\nab\n&#39; &gt; f; $X grep -E &#39;*b&#39; -o f
+</a><a href="#h2-0-118" id="h2-0-118" class="i">+printf &#39;a*b\n*b\nab\n&#39; &gt; f; $X grep -E &#39;a\*b&#39; f
+</a><a href="#h2-0-119" id="h2-0-119" class="i">+printf &#39;a*b\n*b\nab\n&#39; &gt; f; $X grep &#39;a\*b&#39; f
+</a><a href="#h2-0-120" id="h2-0-120" class="i">+printf &#39;a*b\n*b\nab\n&#39; &gt; f; $X grep -E &#39;+b&#39; -o f
+</a><a href="#h2-0-121" id="h2-0-121" class="i">+printf &#39;a^b\na$b\n$b\n&#39; &gt; f; $X grep &#39;a^b&#39; f
+</a><a href="#h2-0-122" id="h2-0-122" class="i">+printf &#39;a^b\na$b\n$b\n&#39; &gt; f; $X grep &#39;a$b&#39; f
+</a><a href="#h2-0-123" id="h2-0-123" class="i">+printf &#39;a^b\na$b\n$b\n&#39; &gt; f; $X grep -E &#39;a\^b&#39; f
+</a><a href="#h2-0-124" id="h2-0-124" class="i">+printf &#39;a^b\na$b\n$b\n&#39; &gt; f; $X grep -E &#39;a$b&#39; f
+</a><a href="#h2-0-125" id="h2-0-125" class="i">+printf &#39;a^b\na$b\n$b\n&#39; &gt; f; $X grep &#39;^\$b&#39; f
+</a><a href="#h2-0-126" id="h2-0-126" class="i">+printf &#39;a^b\na$b\n$b\n&#39; &gt; f; $X grep &#39;b$&#39; -c f
+</a><a href="#h2-0-127" id="h2-0-127" class="i">+printf &#39;a^b\na$b\n$b\n&#39; &gt; f; $X grep &#39;\(a$\)\|b&#39; -c f
+</a><a href="#h2-0-128" id="h2-0-128" class="i">+printf &#39;a{b\na{1}\na)\n(a\n&#39; &gt; f; $X grep -E &#39;a{&#39; f
+</a><a href="#h2-0-129" id="h2-0-129" class="i">+printf &#39;a{b\na{1}\na)\n(a\n&#39; &gt; f; $X grep -E &#39;a{1&#39; f
+</a><a href="#h2-0-130" id="h2-0-130" class="i">+printf &#39;a{b\na{1}\na)\n(a\n&#39; &gt; f; $X grep -E &#39;a{1}&#39; f
+</a><a href="#h2-0-131" id="h2-0-131" class="i">+printf &#39;a{b\na{1}\na)\n(a\n&#39; &gt; f; $X grep &#39;a{1}&#39; f
+</a><a href="#h2-0-132" id="h2-0-132" class="i">+printf &#39;a{b\na{1}\na)\n(a\n&#39; &gt; f; $X grep -E &#39;a)&#39; f
+</a><a href="#h2-0-133" id="h2-0-133" class="i">+printf &#39;a{b\na{1}\na)\n(a\n&#39; &gt; f; $X grep -E &#39;\(a&#39; f
+</a><a href="#h2-0-134" id="h2-0-134" class="i">+printf &#39;a{b\na{1}\na)\n(a\n&#39; &gt; f; $X grep &#39;(a&#39; f
+</a><a href="#h2-0-135" id="h2-0-135" class="i">+printf &#39;a{b\na{1}\na)\n(a\n&#39; &gt; f; $X grep -E &#39;a{2,1}&#39; f
+</a><a href="#h2-0-136" id="h2-0-136" class="i">+printf &#39;a{b\na{1}\na)\n(a\n&#39; &gt; f; $X grep -E &#39;a{99999}&#39; f
+</a><a href="#h2-0-137" id="h2-0-137" class="i">+printf &#39;The quick fox\nthe slow dog\nTHEFT\nbreathe\n&#39; &gt; f; $X grep -i &#39;the&#39; f
+</a><a href="#h2-0-138" id="h2-0-138" class="i">+printf &#39;The quick fox\nthe slow dog\nTHEFT\nbreathe\n&#39; &gt; f; $X grep -iw &#39;the&#39; f
+</a><a href="#h2-0-139" id="h2-0-139" class="i">+printf &#39;The quick fox\nthe slow dog\nTHEFT\nbreathe\n&#39; &gt; f; $X grep &#39;\bthe\b&#39; f
+</a><a href="#h2-0-140" id="h2-0-140" class="i">+printf &#39;The quick fox\nthe slow dog\nTHEFT\nbreathe\n&#39; &gt; f; $X grep -i &#39;\&lt;the&#39; f
+</a><a href="#h2-0-141" id="h2-0-141" class="i">+printf &#39;The quick fox\nthe slow dog\nTHEFT\nbreathe\n&#39; &gt; f; $X grep -i &#39;the\&gt;&#39; f
+</a><a href="#h2-0-142" id="h2-0-142" class="i">+printf &#39;The quick fox\nthe slow dog\nTHEFT\nbreathe\n&#39; &gt; f; $X grep -i &#39;the\B&#39; f
+</a><a href="#h2-0-143" id="h2-0-143" class="i">+printf &#39;The quick fox\nthe slow dog\nTHEFT\nbreathe\n&#39; &gt; f; $X grep -io &#39;\w*e\w*&#39; f
+</a><a href="#h2-0-144" id="h2-0-144" class="i">+printf &#39;The quick fox\nthe slow dog\nTHEFT\nbreathe\n&#39; &gt; f; $X grep -o &#39;\W\w&#39; f
+</a><a href="#h2-0-145" id="h2-0-145" class="i">+printf &#39;The quick fox\nthe slow dog\nTHEFT\nbreathe\n&#39; &gt; f; $X grep -o &#39;\s\S&#39; f
+</a><a href="#h2-0-146" id="h2-0-146" class="i">+printf &#39;The quick fox\nthe slow dog\nTHEFT\nbreathe\n&#39; &gt; f; $X grep -o &#39;[[:upper:]]\+&#39; f
+</a><a href="#h2-0-147" id="h2-0-147" class="i">+printf &#39;The quick fox\nthe slow dog\nTHEFT\nbreathe\n&#39; &gt; f; $X grep -io &#39;[[:upper:]]\+&#39; f
+</a><a href="#h2-0-148" id="h2-0-148" class="i">+printf &#39;The quick fox\nthe slow dog\nTHEFT\nbreathe\n&#39; &gt; f; $X grep -o &#39;[^[:space:]]*o[^[:space:]]*&#39; f
+</a><a href="#h2-0-149" id="h2-0-149" class="i">+printf &#39;The quick fox\nthe slow dog\nTHEFT\nbreathe\n&#39; &gt; f; $X grep -o &#39;[a-c]*&#39; f
+</a><a href="#h2-0-150" id="h2-0-150" class="i">+printf &#39;The quick fox\nthe slow dog\nTHEFT\nbreathe\n&#39; &gt; f; $X grep -c &#39;[[:alpha:][:digit:]]&#39; f
+</a><a href="#h2-0-151" id="h2-0-151" class="i">+printf &#39;a]b\na-b\na\\b\n&#39; &gt; f; $X grep &#39;a[]]b&#39; f
+</a><a href="#h2-0-152" id="h2-0-152" class="i">+printf &#39;a]b\na-b\na\\b\n&#39; &gt; f; $X grep &#39;a[^]]b&#39; f
+</a><a href="#h2-0-153" id="h2-0-153" class="i">+printf &#39;a]b\na-b\na\\b\n&#39; &gt; f; $X grep &#39;a[a-]b&#39; f
+</a><a href="#h2-0-154" id="h2-0-154" class="i">+printf &#39;a]b\na-b\na\\b\n&#39; &gt; f; $X grep &#39;a[\]b&#39; f
+</a><a href="#h2-0-155" id="h2-0-155" class="i">+printf &#39;a]b\na-b\na\\b\n&#39; &gt; f; $X grep &#39;a\\b&#39; f
+</a><a href="#h2-0-156" id="h2-0-156" class="i">+printf &#39;a]b\na-b\na\\b\n&#39; &gt; f; $X grep &#39;a[[.-.]]b&#39; f
+</a><a href="#h2-0-157" id="h2-0-157" class="i">+printf &#39;a]b\na-b\na\\b\n&#39; &gt; f; $X grep &#39;a[[=-=]]b&#39; f
+</a><a href="#h2-0-158" id="h2-0-158" class="i">+printf &#39;a]b\na-b\na\\b\n&#39; &gt; f; $X grep &#39;a[--/]b&#39; f
+</a><a href="#h2-0-159" id="h2-0-159" class="i">+printf &#39;one\ntwo\nthree\n&#39; &gt; f; $X grep -e one -e two -o f
+</a><a href="#h2-0-160" id="h2-0-160" class="i">+printf &#39;one\ntwo\nthree\n&#39; &gt; f; $X grep -ow &#39;o.e\|t..&#39; f
+</a><a href="#h2-0-161" id="h2-0-161" class="i">+printf &#39;one\ntwo\nthree\n&#39; &gt; f; $X grep -e t -v f
+</a><a href="#h2-0-162" id="h2-0-162" class="i">+printf &#39;one\ntwo\nthree\n&#39; &gt; f; $X grep -ov t f
+</a><a href="#h2-0-163" id="h2-0-163" class="i">+printf &#39;one\ntwo\nthree\n&#39; &gt; f; $X grep -n &#39;&#39; f
+</a><a href="#h2-0-164" id="h2-0-164" class="i">+printf &#39;one\ntwo\nthree\n&#39; &gt; f; $X grep -nb &#39;e&#39; f
+</a><a href="#h2-0-165" id="h2-0-165" class="i">+printf &#39;one\ntwo\nthree\n&#39; &gt; f; $X grep -o &#39;e*&#39; f
+</a><a href="#h2-0-166" id="h2-0-166" class="i">+printf &#39;one\ntwo\nthree\n&#39; &gt; f; $X grep -c &#39;e*&#39; f
+</a><a href="#h2-0-167" id="h2-0-167" class="i">+printf &#39;one\ntwo\nthree\n&#39; &gt; f; $X grep -x &#39;one\|two&#39; f
+</a><a href="#h2-0-168" id="h2-0-168" class="i">+printf &#39;one\ntwo\nthree\n&#39; &gt; f; $X grep -xE &#39;on|one|tw&#39; f
+</a><a href="#h2-0-169" id="h2-0-169" class="i">+printf &#39;one\ntwo\nthree\n&#39; &gt; f; $X grep -wE &#39;o|on|one&#39; -o f
+</a><a href="#h2-0-170" id="h2-0-170" class="i">+printf &#39;foo\n\nbar\n&#39; &gt; f; $X grep -c &#39;^$&#39; f
+</a><a href="#h2-0-171" id="h2-0-171" class="i">+printf &#39;foo\n\nbar\n&#39; &gt; f; $X grep -n &#39;^&#39; f
+</a><a href="#h2-0-172" id="h2-0-172" class="i">+printf &#39;foo\n\nbar\n&#39; &gt; f; $X grep -x &#39;&#39; f
+</a><a href="#h2-0-173" id="h2-0-173" class="i">+printf &#39;foo\n\nbar\n&#39; &gt; f; $X grep -w &#39;&#39; f
+</a><a href="#h2-0-174" id="h2-0-174" class="i">+printf &#39;foo\n\nbar\n&#39; &gt; f; $X grep -vn . f
+</a><a href="#h2-0-175" id="h2-0-175" class="i">+printf &#39;x\0y\nfoo\n&#39; &gt; f; $X grep foo f
+</a><a href="#h2-0-176" id="h2-0-176" class="i">+printf &#39;x\0y\nfoo\n&#39; &gt; f; $X grep -c foo f
+</a><a href="#h2-0-177" id="h2-0-177" class="i">+printf &#39;x\0y\nfoo\n&#39; &gt; f; $X grep -a foo f
+</a><a href="#h2-0-178" id="h2-0-178" class="i">+printf &#39;x\0y\nfoo\n&#39; &gt; f; $X grep -I foo f
+</a><a href="#h2-0-179" id="h2-0-179" class="i">+printf &#39;x\0y\nfoo\n&#39; &gt; f; $X grep -l foo f
+</a><a href="#h2-0-180" id="h2-0-180" class="i">+printf &#39;x\0y\nfoo\n&#39; &gt; f; $X grep --binary-files=text -n foo f
+</a><a href="#h2-0-181" id="h2-0-181" class="i">+printf &#39;x\0y\nfoo\n&#39; &gt; f; $X grep --binary-files=without-match foo f
+</a><a href="#h2-0-182" id="h2-0-182" class="i">+printf &#39;x\0y\nfoo\n&#39; &gt; f; $X grep -q foo f
+</a><a href="#h2-0-183" id="h2-0-183" class="i">+printf &#39;x\0y\nfoo\n&#39; &gt; f; $X grep -v zzz f
+</a><a href="#h2-0-184" id="h2-0-184" class="i">+printf &#39;\200\300x\nA\377B\n&#39; &gt; f; $X grep -a x f
+</a><a href="#h2-0-185" id="h2-0-185" class="i">+printf &#39;\200\300x\nA\377B\n&#39; &gt; f; $X grep -c . f
+</a><a href="#h2-0-186" id="h2-0-186" class="i">+printf &#39;\200\300x\nA\377B\n&#39; &gt; f; $X grep -ao &#39;A.B&#39; f
+</a><a href="#h2-0-187" id="h2-0-187" class="i">+mkdir d; $X grep a d
+</a><a href="#h2-0-188" id="h2-0-188" class="i">+mkdir d; $X grep -s a d
+</a><a href="#h2-0-189" id="h2-0-189" class="i">+mkdir d; $X grep -d skip a d
+</a><a href="#h2-0-190" id="h2-0-190" class="i">+mkdir d; echo a &gt; d/x; $X grep -r a d
+</a><a href="#h2-0-191" id="h2-0-191" class="i">+mkdir d; echo a &gt; d/x; $X grep -r a d/
+</a><a href="#h2-0-192" id="h2-0-192" class="i">+mkdir d; echo a &gt; d/x; $X grep -r a d d
+</a><a href="#h2-0-193" id="h2-0-193" class="i">+mkdir d; echo a &gt; d/x; $X grep -r a d/x
+</a><a href="#h2-0-194" id="h2-0-194" class="i">+mkdir d; echo a &gt; d/x; $X grep -r a .
+</a><a href="#h2-0-195" id="h2-0-195" class="i">+mkdir d; echo a &gt; d/x; $X grep -r a
+</a><a href="#h2-0-196" id="h2-0-196" class="i">+mkdir d; echo a &gt; d/x; $X grep -rh a
+</a><a href="#h2-0-197" id="h2-0-197" class="i">+mkdir d; echo a &gt; d/x; $X grep -rc a
+</a><a href="#h2-0-198" id="h2-0-198" class="i">+mkdir d; echo a &gt; d/x; $X grep -rl a
+</a><a href="#h2-0-199" id="h2-0-199" class="i">+mkdir d; echo a &gt; d/x; $X grep -rL a
+</a><a href="#h2-0-200" id="h2-0-200" class="i">+mkdir d; echo a &gt; d/x; $X grep -d recurse a d
+</a><a href="#h2-0-201" id="h2-0-201" class="i">+mkdir -p d/e/f; echo a &gt; d/e/f/x; echo a &gt; d/y; echo b &gt; d/z; $X grep -r a d | sort
+</a><a href="#h2-0-202" id="h2-0-202" class="i">+mkdir -p d/e/f; echo a &gt; d/e/f/x; echo a &gt; d/y; echo b &gt; d/z; $X grep -rn . d | sort
+</a><a href="#h2-0-203" id="h2-0-203" class="i">+mkdir -p d/e/f; echo a &gt; d/e/f/x; echo a &gt; d/y.c; echo a &gt; d/z.h; $X grep -r --include=&#39;*.c&#39; a d | sort
+</a><a href="#h2-0-204" id="h2-0-204" class="i">+mkdir -p d/e/f; echo a &gt; d/e/f/x; echo a &gt; d/y.c; echo a &gt; d/z.h; $X grep -r --exclude=&#39;*.c&#39; a d | sort
+</a><a href="#h2-0-205" id="h2-0-205" class="i">+mkdir -p d/e/f; echo a &gt; d/e/f/x; echo a &gt; d/y.c; echo a &gt; d/z.h; $X grep -r --exclude-dir=e a d | sort
+</a><a href="#h2-0-206" id="h2-0-206" class="i">+mkdir -p d/e/f; echo a &gt; d/e/f/x; echo a &gt; d/y.c; echo a &gt; d/z.h; $X grep -r --include=&#39;*.c&#39; --include=&#39;*.h&#39; a d | sort
+</a><a href="#h2-0-207" id="h2-0-207" class="i">+mkdir -p d/e; echo a &gt; d/e/x; ln -s e d/l; ln -s e/x d/m; $X grep -r a d | sort
+</a><a href="#h2-0-208" id="h2-0-208" class="i">+mkdir -p d/e; echo a &gt; d/e/x; ln -s e d/l; ln -s e/x d/m; $X grep -R a d | sort
+</a><a href="#h2-0-209" id="h2-0-209" class="i">+mkdir -p d/e; echo a &gt; d/e/x; ln -s e d/l; $X grep -r a d/l
+</a><a href="#h2-0-210" id="h2-0-210" class="i">+mkdir -p d/e; echo a &gt; d/e/x; ln -s e d/l; $X grep -rl a d/l/x nope; echo $?
+</a><a href="#h2-0-211" id="h2-0-211" class="i">+echo a &gt; f; echo a &gt; g; $X grep -r a f g | sort
+</a><a href="#h2-0-212" id="h2-0-212" class="i">+echo a &gt; f; $X grep -r a - &lt; f
+</a><a href="#h2-0-213" id="h2-0-213" class="i">+echo a &gt; f; $X grep -e a --regexp=b --file=/dev/null --count f
+</a><a href="#h2-0-214" id="h2-0-214" class="i">+echo a &gt; f; $X grep --count --ignore-case --invert-match --line-number --with-filename A f
+</a><a href="#h2-0-215" id="h2-0-215" class="i">+echo a &gt; f; $X grep --max-count=1 --only-matching --no-filename --null a f | od -c
+</a><a href="#h2-0-216" id="h2-0-216" class="i">+echo a &gt; f; $X grep --colour=never a f
+</a><a href="#h2-0-217" id="h2-0-217" class="i">+echo a &gt; f; $X grep --color a f
+</a><a href="#h2-0-218" id="h2-0-218" class="i">+echo a &gt; f; $X grep --line-buffered a f
+</a><a href="#h2-0-219" id="h2-0-219" class="i">+echo a &gt; f; $X grep --no-messages a nope
+</a><a href="#h2-0-220" id="h2-0-220" class="i">+echo a &gt; f; $X grep --files-with-matches a f
+</a><a href="#h2-0-221" id="h2-0-221" class="i">+echo a &gt; f; $X grep --files-without-match b f
+</a><a href="#h2-0-222" id="h2-0-222" class="i">+echo abc &gt; f; $X grep --after-context=1 --before-context=1 b f
+</a><a href="#h2-0-223" id="h2-0-223" class="i">+echo abc &gt; f; $X grep --context=1 b f
+</a><a href="#h2-0-224" id="h2-0-224" class="i">+echo abc &gt; f; $X grep --fixed-strings --line-regexp abc f
+</a><a href="#h2-0-225" id="h2-0-225" class="i">+echo abc &gt; f; $X grep --extended-regexp --word-regexp &#39;a|abc&#39; f
+</a><a href="#h2-0-226" id="h2-0-226" class="i">+echo abc &gt; f; $X grep --basic-regexp &#39;a\|abc&#39; f
+</a><a href="#h2-0-227" id="h2-0-227" class="i">+echo abc &gt; f; $X grep -EF &#39;a|b&#39; f
+</a><a href="#h2-0-228" id="h2-0-228" class="i">+echo abc &gt; f; $X grep -FE &#39;a|b&#39; f
+</a><a href="#h2-0-229" id="h2-0-229" class="i">+echo abc &gt; f; $X grep -FG &#39;a|b&#39; f
+</a><a href="#h2-0-230" id="h2-0-230" class="i">+echo abc &gt; f; $X grep -ci -e A -e B f
+</a><a href="#h2-0-231" id="h2-0-231" class="i">+echo abc &gt; f; $X grep -e a -f /dev/null -c f
+</a><a href="#h2-0-232" id="h2-0-232" class="i">+echo abc &gt; f; $X grep -hn b f f
+</a><a href="#h2-0-233" id="h2-0-233" class="i">+echo &#39;a.b&#39; &gt; f; $X grep -F -e . f
+</a><a href="#h2-0-234" id="h2-0-234" class="i">+echo &#39;a.b&#39; &gt; f; $X grep -F &#39;&#39; -c f
+</a><a href="#h2-0-235" id="h2-0-235" class="i">+echo &#39;a.b&#39; &gt; f; $X grep -F -x &#39;&#39; -c f
+</a><a href="#h2-0-236" id="h2-0-236" class="i">+echo &#39;a.b&#39; &gt; f; $X grep -Fo &#39;.&#39; f
+</a><a href="#h2-0-237" id="h2-0-237" class="i">+echo aaa &gt; f; $X grep -o &#39;a&#39; f
+</a><a href="#h2-0-238" id="h2-0-238" class="i">+echo aaa &gt; f; $X grep -o &#39;a*&#39; f
+</a><a href="#h2-0-239" id="h2-0-239" class="i">+echo aaa &gt; f; $X grep -o &#39;a\{2\}&#39; f
+</a><a href="#h2-0-240" id="h2-0-240" class="i">+echo aaa &gt; f; $X grep -ob &#39;a\{2\}&#39; f
+</a><a href="#h2-0-241" id="h2-0-241" class="i">+echo abcabc &gt; f; $X grep -o &#39;b&#39; f
+</a><a href="#h2-0-242" id="h2-0-242" class="i">+echo abcabc &gt; f; $X grep -o &#39;^a&#39; f
+</a><a href="#h2-0-243" id="h2-0-243" class="i">+echo abcabc &gt; f; $X grep -o &#39;c$&#39; f
+</a><a href="#h2-0-244" id="h2-0-244" class="i">+echo abcabc &gt; f; $X grep -ow &#39;abc&#39; f
+</a><a href="#h2-0-245" id="h2-0-245" class="i">+echo &#39;abc abc&#39; &gt; f; $X grep -ow &#39;abc&#39; f
+</a><a href="#h2-0-246" id="h2-0-246" class="i">+echo &#39;abc abcd&#39; &gt; f; $X grep -ow &#39;abc&#39; f
+</a><a href="#h2-0-247" id="h2-0-247" class="i">+echo &#39;foo-bar foo_bar&#39; &gt; f; $X grep -ow &#39;foo&#39; f
+</a><a href="#h2-0-248" id="h2-0-248" class="i">+echo &#39;foo-bar foo_bar&#39; &gt; f; $X grep -ow &#39;bar&#39; f
+</a><a href="#h2-0-249" id="h2-0-249" class="i">+echo &#39;aXbxc&#39; &gt; f; $X grep -io &#39;x&#39; f
+</a><a href="#h2-0-250" id="h2-0-250" class="i">+echo &#39;aXbxc&#39; &gt; f; $X grep -o &#39;[x]&#39; f
+</a><a href="#h2-0-251" id="h2-0-251" class="i">+echo &#39;aXbxc&#39; &gt; f; $X grep -io &#39;[x]&#39; f
+</a><a href="#h2-0-252" id="h2-0-252" class="i">+echo &#39;aXbxc&#39; &gt; f; $X grep -io &#39;[^x]&#39; f
+</a><a href="#h2-0-253" id="h2-0-253" class="i">+echo &#39;ABab&#39; &gt; f; $X grep -io &#39;\(a\)\(b\)\1\2&#39; f
+</a><a href="#h2-0-254" id="h2-0-254" class="i">+echo &#39;ABab&#39; &gt; f; $X grep -iE &#39;(a)(b)\1\2&#39; f
+</a><a href="#h2-0-255" id="h2-0-255" class="i">+echo &#39;ABab&#39; &gt; f; $X grep -iw &#39;abab&#39; f
+</a><a href="#h2-0-256" id="h2-0-256" class="i">+echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaac &gt; f; $X grep -E &#39;(a*)*b&#39; f
+</a><a href="#h2-0-257" id="h2-0-257" class="i">+echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaac &gt; f; $X grep -cE &#39;(a|aa)+$&#39; f
+</a><b>diff --git a/<a id="h3" href="../file/tests/run.sh.html">tests/run.sh</a> b/<a href="../file/tests/run.sh.html">tests/run.sh</a></b>
+<a href="#h3-0" id="h3-0" class="h">@@ -20,8 +20,8 @@ while IFS= read -r c; do
+</a> 		c=${c#@ro }; ro=&quot;bwrap --ro-bind / / --dev /dev --proc /proc&quot;;;
+ 	esac
+ 	rm -rf &quot;$T/g&quot; &quot;$T/r&quot;; mkdir &quot;$T/g&quot; &quot;$T/r&quot;
+<a href="#h3-0-3" id="h3-0-3" class="d">-	(cd &quot;$T/g&quot; &amp;&amp; X=&quot;/usr/bin/env --&quot; PATH=/usr/bin:/bin $ro sh -c &quot;$c&quot; &gt;&quot;$T/g.out&quot; 2&gt;&quot;$T/g.err&quot;; echo &quot;exit $?&quot; &gt;&gt;&quot;$T/g.out&quot;)
+</a><a href="#h3-0-4" id="h3-0-4" class="d">-	(cd &quot;$T/r&quot; &amp;&amp; X=&quot;/usr/bin/env PATH=$BIN&quot; PATH=/usr/bin:/bin $ro sh -c &quot;$c&quot; &gt;&quot;$T/r.out&quot; 2&gt;&quot;$T/r.err&quot;; echo &quot;exit $?&quot; &gt;&gt;&quot;$T/r.out&quot;)
+</a><a href="#h3-0-5" id="h3-0-5" class="i">+	(cd &quot;$T/g&quot; &amp;&amp; X=&quot;/usr/bin/env --&quot; PATH=/usr/bin:/bin $ro sh -c &quot;$c&quot; &lt;/dev/null &gt;&quot;$T/g.out&quot; 2&gt;&quot;$T/g.err&quot;; echo &quot;exit $?&quot; &gt;&gt;&quot;$T/g.out&quot;)
+</a><a href="#h3-0-6" id="h3-0-6" class="i">+	(cd &quot;$T/r&quot; &amp;&amp; X=&quot;/usr/bin/env PATH=$BIN&quot; PATH=/usr/bin:/bin $ro sh -c &quot;$c&quot; &lt;/dev/null &gt;&quot;$T/r.out&quot; 2&gt;&quot;$T/r.err&quot;; echo &quot;exit $?&quot; &gt;&gt;&quot;$T/r.out&quot;)
+</a> 	if cmp -s &quot;$T/g.out&quot; &quot;$T/r.out&quot;; then
+ 		pass=$((pass+1))
+ 	else
+</pre>
+</div>
+</body>
+</html>

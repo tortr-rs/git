@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>play.js - chamesle - Chamesle Linux: a Void-based desktop for people switching from Windows. Latest: 0.7 &quot;Be Kool&quot;
+</title>
+<link rel="icon" type="image/png" href="../../../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="chamesle.git Atom Feed" href="../../../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="chamesle.git Atom Feed (tags)" href="../../../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../../../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../../../"><img src="../../../logo.png" alt="" width="32" height="32" /></a></td><td><h1>chamesle</h1><span class="desc">Chamesle Linux: a Void-based desktop for people switching from Windows. Latest: 0.7 &quot;Be Kool&quot;
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/chamesle">https://github.com/tortr-rs/chamesle</a></td></tr><tr><td></td><td>
+<a href="../../../log.html">Log</a> | <a href="../../../files.html">Files</a> | <a href="../../../refs.html">Refs</a> | <a href="../../../file/README.md.html">README</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> play.js (7199B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> // the board on chess.html. chess.js knows the rules, stockfish picks its moves, this draws the board
+<a href="#l2" class="line" id="l2">      2</a> // and passes moves between them. click a piece, then where it goes.
+<a href="#l3" class="line" id="l3">      3</a> import { Chess } from &#39;./chess.js&#39;;
+<a href="#l4" class="line" id="l4">      4</a> 
+<a href="#l5" class="line" id="l5">      5</a> const $ = (id) =&gt; document.getElementById(id);
+<a href="#l6" class="line" id="l6">      6</a> const boardEl = $(&#39;board&#39;), statusEl = $(&#39;status&#39;), movesEl = $(&#39;moves&#39;);
+<a href="#l7" class="line" id="l7">      7</a> 
+<a href="#l8" class="line" id="l8">      8</a> // how hard stockfish tries, easiest first. skill is stockfish&#39;s own 0 to 20 setting
+<a href="#l9" class="line" id="l9">      9</a> const LEVELS = [
+<a href="#l10" class="line" id="l10">     10</a> 	{ skill: 0, depth: 1, time: 100 },
+<a href="#l11" class="line" id="l11">     11</a> 	{ skill: 4, depth: 4, time: 250 },
+<a href="#l12" class="line" id="l12">     12</a> 	{ skill: 9, depth: 8, time: 500 },
+<a href="#l13" class="line" id="l13">     13</a> 	{ skill: 15, depth: 14, time: 900 },
+<a href="#l14" class="line" id="l14">     14</a> 	{ skill: 20, depth: 22, time: 1500 },
+<a href="#l15" class="line" id="l15">     15</a> ];
+<a href="#l16" class="line" id="l16">     16</a> // the pieces are Cburnett&#39;s drawings, the ones on wikipedia: pieces/wk.svg is the white king and so on
+<a href="#l17" class="line" id="l17">     17</a> const NAME = { k: &#39;king&#39;, q: &#39;queen&#39;, r: &#39;rook&#39;, b: &#39;bishop&#39;, n: &#39;knight&#39;, p: &#39;pawn&#39; };
+<a href="#l18" class="line" id="l18">     18</a> 
+<a href="#l19" class="line" id="l19">     19</a> let game = new Chess();
+<a href="#l20" class="line" id="l20">     20</a> let you = &#39;w&#39;;          // which side you play
+<a href="#l21" class="line" id="l21">     21</a> let flipped = false;    // board drawn from black&#39;s side
+<a href="#l22" class="line" id="l22">     22</a> let picked = null;      // the square you clicked first
+<a href="#l23" class="line" id="l23">     23</a> let thinking = false;   // stockfish is choosing a move
+<a href="#l24" class="line" id="l24">     24</a> let ask = 0;            // the request that counts right now
+<a href="#l25" class="line" id="l25">     25</a> const sent = [];        // every request still waiting for its bestmove, oldest first
+<a href="#l26" class="line" id="l26">     26</a> let ready = false;
+<a href="#l27" class="line" id="l27">     27</a> 
+<a href="#l28" class="line" id="l28">     28</a> function remember(k, v) { try { localStorage.setItem(&#39;chess-&#39; + k, v); } catch (e) { /* private window, fine */ } }
+<a href="#l29" class="line" id="l29">     29</a> function recall(k) { try { return localStorage.getItem(&#39;chess-&#39; + k); } catch (e) { return null; } }
+<a href="#l30" class="line" id="l30">     30</a> 
+<a href="#l31" class="line" id="l31">     31</a> // the engine runs in a worker so the page doesn&#39;t freeze while it thinks
+<a href="#l32" class="line" id="l32">     32</a> const engine = new Worker(new URL(&#39;./stockfish-19-lite-single.js&#39;, import.meta.url));
+<a href="#l33" class="line" id="l33">     33</a> engine.onmessage = (ev) =&gt; {
+<a href="#l34" class="line" id="l34">     34</a> 	const line = typeof ev.data === &#39;string&#39; ? ev.data : &#39;&#39;;
+<a href="#l35" class="line" id="l35">     35</a> 	if (line === &#39;uciok&#39;) engine.postMessage(&#39;isready&#39;);
+<a href="#l36" class="line" id="l36">     36</a> 	else if (line === &#39;readyok&#39; &amp;&amp; !ready) { ready = true; update(); maybeEngine(); }
+<a href="#l37" class="line" id="l37">     37</a> 	// stockfish answers every go exactly once and in order, even the stopped ones
+<a href="#l38" class="line" id="l38">     38</a> 	else if (line.startsWith(&#39;bestmove&#39;)) answer(line.split(&#39; &#39;)[1], sent.shift());
+<a href="#l39" class="line" id="l39">     39</a> };
+<a href="#l40" class="line" id="l40">     40</a> engine.onerror = () =&gt; { statusEl.textContent = &quot;Stockfish didn&#39;t load. Try reloading the page.&quot;; };
+<a href="#l41" class="line" id="l41">     41</a> engine.postMessage(&#39;uci&#39;);
+<a href="#l42" class="line" id="l42">     42</a> 
+<a href="#l43" class="line" id="l43">     43</a> function maybeEngine() {
+<a href="#l44" class="line" id="l44">     44</a> 	if (!ready || thinking || game.isGameOver() || game.turn() === you) return;
+<a href="#l45" class="line" id="l45">     45</a> 	const lv = LEVELS[Number($(&#39;level&#39;).value)];
+<a href="#l46" class="line" id="l46">     46</a> 	thinking = true;
+<a href="#l47" class="line" id="l47">     47</a> 	sent.push(++ask);
+<a href="#l48" class="line" id="l48">     48</a> 	engine.postMessage(&#39;setoption name Skill Level value &#39; + lv.skill);
+<a href="#l49" class="line" id="l49">     49</a> 	engine.postMessage(&#39;position fen &#39; + game.fen());
+<a href="#l50" class="line" id="l50">     50</a> 	engine.postMessage(&#39;go depth &#39; + lv.depth + &#39; movetime &#39; + lv.time);
+<a href="#l51" class="line" id="l51">     51</a> 	update();
+<a href="#l52" class="line" id="l52">     52</a> }
+<a href="#l53" class="line" id="l53">     53</a> 
+<a href="#l54" class="line" id="l54">     54</a> function answer(uci, id) {
+<a href="#l55" class="line" id="l55">     55</a> 	if (id !== ask || !thinking) return;   // a move for a game that&#39;s gone
+<a href="#l56" class="line" id="l56">     56</a> 	thinking = false;
+<a href="#l57" class="line" id="l57">     57</a> 	if (uci &amp;&amp; uci !== &#39;(none)&#39;) {
+<a href="#l58" class="line" id="l58">     58</a> 		try { game.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] || &#39;q&#39; }); } catch (e) { /* can&#39;t happen, but don&#39;t die */ }
+<a href="#l59" class="line" id="l59">     59</a> 	}
+<a href="#l60" class="line" id="l60">     60</a> 	update();
+<a href="#l61" class="line" id="l61">     61</a> }
+<a href="#l62" class="line" id="l62">     62</a> 
+<a href="#l63" class="line" id="l63">     63</a> function stopEngine() {
+<a href="#l64" class="line" id="l64">     64</a> 	ask++;
+<a href="#l65" class="line" id="l65">     65</a> 	if (thinking) engine.postMessage(&#39;stop&#39;);
+<a href="#l66" class="line" id="l66">     66</a> 	thinking = false;
+<a href="#l67" class="line" id="l67">     67</a> }
+<a href="#l68" class="line" id="l68">     68</a> 
+<a href="#l69" class="line" id="l69">     69</a> function click(sq) {
+<a href="#l70" class="line" id="l70">     70</a> 	if (!ready || thinking || game.isGameOver() || game.turn() !== you) return;
+<a href="#l71" class="line" id="l71">     71</a> 	const piece = game.get(sq);
+<a href="#l72" class="line" id="l72">     72</a> 	if (picked &amp;&amp; picked !== sq) {
+<a href="#l73" class="line" id="l73">     73</a> 		const legal = game.moves({ square: picked, verbose: true }).filter((m) =&gt; m.to === sq);
+<a href="#l74" class="line" id="l74">     74</a> 		if (legal.length) {
+<a href="#l75" class="line" id="l75">     75</a> 			game.move({ from: picked, to: sq, promotion: legal[0].promotion ? $(&#39;promo&#39;).value : undefined });
+<a href="#l76" class="line" id="l76">     76</a> 			picked = null;
+<a href="#l77" class="line" id="l77">     77</a> 			update();
+<a href="#l78" class="line" id="l78">     78</a> 			setTimeout(maybeEngine, 150);
+<a href="#l79" class="line" id="l79">     79</a> 			return;
+<a href="#l80" class="line" id="l80">     80</a> 		}
+<a href="#l81" class="line" id="l81">     81</a> 	}
+<a href="#l82" class="line" id="l82">     82</a> 	// pick up one of your own pieces, or put it back down
+<a href="#l83" class="line" id="l83">     83</a> 	picked = piece &amp;&amp; piece.color === you &amp;&amp; picked !== sq ? sq : null;
+<a href="#l84" class="line" id="l84">     84</a> 	update();
+<a href="#l85" class="line" id="l85">     85</a> }
+<a href="#l86" class="line" id="l86">     86</a> 
+<a href="#l87" class="line" id="l87">     87</a> function draw() {
+<a href="#l88" class="line" id="l88">     88</a> 	const last = game.history({ verbose: true }).slice(-1)[0];
+<a href="#l89" class="line" id="l89">     89</a> 	const targets = picked ? game.moves({ square: picked, verbose: true }).map((m) =&gt; m.to) : [];
+<a href="#l90" class="line" id="l90">     90</a> 	const checked = game.inCheck() ? findKing(game.turn()) : null;
+<a href="#l91" class="line" id="l91">     91</a> 	const files = &#39;abcdefgh&#39;;
+<a href="#l92" class="line" id="l92">     92</a> 	boardEl.textContent = &#39;&#39;;
+<a href="#l93" class="line" id="l93">     93</a> 	for (let row = 0; row &lt; 8; row++) {
+<a href="#l94" class="line" id="l94">     94</a> 		for (let col = 0; col &lt; 8; col++) {
+<a href="#l95" class="line" id="l95">     95</a> 			const f = flipped ? 7 - col : col, r = flipped ? row : 7 - row;
+<a href="#l96" class="line" id="l96">     96</a> 			const sq = files[f] + (r + 1);
+<a href="#l97" class="line" id="l97">     97</a> 			const p = game.get(sq);
+<a href="#l98" class="line" id="l98">     98</a> 			const b = document.createElement(&#39;button&#39;);
+<a href="#l99" class="line" id="l99">     99</a> 			b.type = &#39;button&#39;;
+<a href="#l100" class="line" id="l100">    100</a> 			b.className = &#39;sq &#39; + ((f + r) % 2 ? &#39;light&#39; : &#39;dark&#39;);
+<a href="#l101" class="line" id="l101">    101</a> 			if (sq === picked) b.classList.add(&#39;picked&#39;);
+<a href="#l102" class="line" id="l102">    102</a> 			if (last &amp;&amp; (sq === last.from || sq === last.to)) b.classList.add(&#39;last&#39;);
+<a href="#l103" class="line" id="l103">    103</a> 			if (targets.includes(sq)) b.classList.add(p ? &#39;take&#39; : &#39;to&#39;);
+<a href="#l104" class="line" id="l104">    104</a> 			if (sq === checked) b.classList.add(&#39;check&#39;);
+<a href="#l105" class="line" id="l105">    105</a> 			if (p) {
+<a href="#l106" class="line" id="l106">    106</a> 				const img = document.createElement(&#39;img&#39;);
+<a href="#l107" class="line" id="l107">    107</a> 				img.src = new URL(&#39;./pieces/&#39; + p.color + p.type + &#39;.svg&#39;, import.meta.url);
+<a href="#l108" class="line" id="l108">    108</a> 				img.alt = &#39;&#39;;
+<a href="#l109" class="line" id="l109">    109</a> 				img.draggable = false;
+<a href="#l110" class="line" id="l110">    110</a> 				b.appendChild(img);
+<a href="#l111" class="line" id="l111">    111</a> 			}
+<a href="#l112" class="line" id="l112">    112</a> 			b.setAttribute(&#39;aria-label&#39;, sq + (p ? &#39;, &#39; + (p.color === &#39;w&#39; ? &#39;white &#39; : &#39;black &#39;) + NAME[p.type] : &#39;&#39;));
+<a href="#l113" class="line" id="l113">    113</a> 			// the letters and numbers along the edges
+<a href="#l114" class="line" id="l114">    114</a> 			if (row === 7) b.appendChild(label(&#39;file&#39;, files[f]));
+<a href="#l115" class="line" id="l115">    115</a> 			if (col === 0) b.appendChild(label(&#39;rank&#39;, r + 1));
+<a href="#l116" class="line" id="l116">    116</a> 			b.onclick = () =&gt; click(sq);
+<a href="#l117" class="line" id="l117">    117</a> 			boardEl.appendChild(b);
+<a href="#l118" class="line" id="l118">    118</a> 		}
+<a href="#l119" class="line" id="l119">    119</a> 	}
+<a href="#l120" class="line" id="l120">    120</a> }
+<a href="#l121" class="line" id="l121">    121</a> 
+<a href="#l122" class="line" id="l122">    122</a> function label(kind, text) {
+<a href="#l123" class="line" id="l123">    123</a> 	const e = document.createElement(&#39;span&#39;);
+<a href="#l124" class="line" id="l124">    124</a> 	e.className = kind;
+<a href="#l125" class="line" id="l125">    125</a> 	e.setAttribute(&#39;aria-hidden&#39;, &#39;true&#39;);
+<a href="#l126" class="line" id="l126">    126</a> 	e.textContent = text;
+<a href="#l127" class="line" id="l127">    127</a> 	return e;
+<a href="#l128" class="line" id="l128">    128</a> }
+<a href="#l129" class="line" id="l129">    129</a> 
+<a href="#l130" class="line" id="l130">    130</a> function findKing(color) {
+<a href="#l131" class="line" id="l131">    131</a> 	for (const row of game.board()) for (const p of row) if (p &amp;&amp; p.type === &#39;k&#39; &amp;&amp; p.color === color) return p.square;
+<a href="#l132" class="line" id="l132">    132</a> 	return null;
+<a href="#l133" class="line" id="l133">    133</a> }
+<a href="#l134" class="line" id="l134">    134</a> 
+<a href="#l135" class="line" id="l135">    135</a> function moves() {
+<a href="#l136" class="line" id="l136">    136</a> 	const h = game.history();
+<a href="#l137" class="line" id="l137">    137</a> 	movesEl.textContent = &#39;&#39;;
+<a href="#l138" class="line" id="l138">    138</a> 	for (let i = 0; i &lt; h.length; i += 2) {
+<a href="#l139" class="line" id="l139">    139</a> 		const li = document.createElement(&#39;li&#39;);
+<a href="#l140" class="line" id="l140">    140</a> 		li.textContent = h[i] + (h[i + 1] ? &#39; &#39; + h[i + 1] : &#39;&#39;);
+<a href="#l141" class="line" id="l141">    141</a> 		movesEl.appendChild(li);
+<a href="#l142" class="line" id="l142">    142</a> 	}
+<a href="#l143" class="line" id="l143">    143</a> 	movesEl.parentElement.scrollTop = movesEl.parentElement.scrollHeight;
+<a href="#l144" class="line" id="l144">    144</a> }
+<a href="#l145" class="line" id="l145">    145</a> 
+<a href="#l146" class="line" id="l146">    146</a> function status() {
+<a href="#l147" class="line" id="l147">    147</a> 	if (!ready) return &#39;Loading Stockfish...&#39;;
+<a href="#l148" class="line" id="l148">    148</a> 	if (game.isCheckmate()) return game.turn() === you ? &#39;Checkmate. Stockfish wins.&#39; : &#39;Checkmate! You win!&#39;;
+<a href="#l149" class="line" id="l149">    149</a> 	if (game.isStalemate()) return &#39;Stalemate, a draw. No legal moves and not in check.&#39;;
+<a href="#l150" class="line" id="l150">    150</a> 	if (game.isThreefoldRepetition()) return &#39;A draw: the same position three times.&#39;;
+<a href="#l151" class="line" id="l151">    151</a> 	if (game.isInsufficientMaterial()) return &quot;A draw: nobody has enough left to checkmate.&quot;;
+<a href="#l152" class="line" id="l152">    152</a> 	if (game.isDraw()) return &#39;A draw: fifty moves without a capture or a pawn move.&#39;;
+<a href="#l153" class="line" id="l153">    153</a> 	if (thinking) return &#39;Stockfish is thinking...&#39;;
+<a href="#l154" class="line" id="l154">    154</a> 	return game.inCheck() ? &#39;Check! Your move.&#39; : &#39;Your move.&#39;;
+<a href="#l155" class="line" id="l155">    155</a> }
+<a href="#l156" class="line" id="l156">    156</a> 
+<a href="#l157" class="line" id="l157">    157</a> function update() {
+<a href="#l158" class="line" id="l158">    158</a> 	draw();
+<a href="#l159" class="line" id="l159">    159</a> 	moves();
+<a href="#l160" class="line" id="l160">    160</a> 	statusEl.textContent = status();
+<a href="#l161" class="line" id="l161">    161</a> 	statusEl.className = &#39;status&#39; + (game.isGameOver() ? &#39; over&#39; : &#39;&#39;);
+<a href="#l162" class="line" id="l162">    162</a> }
+<a href="#l163" class="line" id="l163">    163</a> 
+<a href="#l164" class="line" id="l164">    164</a> function newGame() {
+<a href="#l165" class="line" id="l165">    165</a> 	stopEngine();
+<a href="#l166" class="line" id="l166">    166</a> 	game = new Chess();
+<a href="#l167" class="line" id="l167">    167</a> 	you = $(&#39;side&#39;).value;
+<a href="#l168" class="line" id="l168">    168</a> 	flipped = you === &#39;b&#39;;
+<a href="#l169" class="line" id="l169">    169</a> 	picked = null;
+<a href="#l170" class="line" id="l170">    170</a> 	engine.postMessage(&#39;ucinewgame&#39;);
+<a href="#l171" class="line" id="l171">    171</a> 	update();
+<a href="#l172" class="line" id="l172">    172</a> 	maybeEngine();
+<a href="#l173" class="line" id="l173">    173</a> }
+<a href="#l174" class="line" id="l174">    174</a> 
+<a href="#l175" class="line" id="l175">    175</a> $(&#39;new&#39;).onclick = newGame;
+<a href="#l176" class="line" id="l176">    176</a> $(&#39;side&#39;).onchange = () =&gt; { remember(&#39;side&#39;, $(&#39;side&#39;).value); newGame(); };
+<a href="#l177" class="line" id="l177">    177</a> $(&#39;level&#39;).onchange = () =&gt; remember(&#39;level&#39;, $(&#39;level&#39;).value);
+<a href="#l178" class="line" id="l178">    178</a> $(&#39;flip&#39;).onclick = () =&gt; { flipped = !flipped; update(); };
+<a href="#l179" class="line" id="l179">    179</a> $(&#39;undo&#39;).onclick = () =&gt; {
+<a href="#l180" class="line" id="l180">    180</a> 	// back to your last turn: take back stockfish&#39;s move and yours
+<a href="#l181" class="line" id="l181">    181</a> 	stopEngine();
+<a href="#l182" class="line" id="l182">    182</a> 	picked = null;
+<a href="#l183" class="line" id="l183">    183</a> 	game.undo();
+<a href="#l184" class="line" id="l184">    184</a> 	if (game.turn() !== you) game.undo();
+<a href="#l185" class="line" id="l185">    185</a> 	update();
+<a href="#l186" class="line" id="l186">    186</a> 	maybeEngine();
+<a href="#l187" class="line" id="l187">    187</a> };
+<a href="#l188" class="line" id="l188">    188</a> 
+<a href="#l189" class="line" id="l189">    189</a> const lv = recall(&#39;level&#39;), sd = recall(&#39;side&#39;);
+<a href="#l190" class="line" id="l190">    190</a> if (lv !== null &amp;&amp; LEVELS[Number(lv)]) $(&#39;level&#39;).value = lv;
+<a href="#l191" class="line" id="l191">    191</a> if (sd === &#39;w&#39; || sd === &#39;b&#39;) $(&#39;side&#39;).value = sd;
+<a href="#l192" class="line" id="l192">    192</a> you = $(&#39;side&#39;).value;
+<a href="#l193" class="line" id="l193">    193</a> flipped = you === &#39;b&#39;;
+<a href="#l194" class="line" id="l194">    194</a> update();
+</pre>
+</div>
+</body>
+</html>

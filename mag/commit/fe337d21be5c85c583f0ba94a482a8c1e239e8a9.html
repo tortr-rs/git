@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>a package that gives the same versioned name as an installed one replaces it, as apk does (lld23 over lld22) - mag - a package manager in one C file that reads NetBSD pkgsrc
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="mag.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="mag.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>mag</h1><span class="desc">a package manager in one C file that reads NetBSD pkgsrc
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/mag">https://github.com/tortr-rs/mag</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<pre><b>commit</b> <a href="../commit/fe337d21be5c85c583f0ba94a482a8c1e239e8a9.html">fe337d21be5c85c583f0ba94a482a8c1e239e8a9</a>
+<b>parent</b> <a href="../commit/dfae3451a74def2dac97173b14c6f8cc273cf97b.html">dfae3451a74def2dac97173b14c6f8cc273cf97b</a>
+<b>Author:</b> torter &lt;<a href="mailto:koubbamohamedrayan@gmail.com">koubbamohamedrayan@gmail.com</a>&gt;
+<b>Date:</b>   Tue, 24 Nov 2026 21:06:43 +0000
+
+a package that gives the same versioned name as an installed one replaces it, as apk does (lld23 over lld22)
+
+<b>Diffstat:</b>
+<table><tr><td class="M">M</td><td><a href="#h0">mag.c</a></td><td> | </td><td class="num">33</td><td><span class="i">++++++++++++++++++++++++++++++</span><span class="d">---</span></td></tr>
+</table></pre><pre>1 file changed, 30 insertions(+), 3 deletions(-)
+<hr/><b>diff --git a/<a id="h0" href="../file/mag.c.html">mag.c</a> b/<a href="../file/mag.c.html">mag.c</a></b>
+<a href="#h0-0" id="h0-0" class="h">@@ -22,7 +22,7 @@
+</a> #include &lt;sys/wait.h&gt;
+ #endif
+ 
+<a href="#h0-0-3" id="h0-0-3" class="d">-#define VERSION &quot;0.7.2&quot;
+</a><a href="#h0-0-4" id="h0-0-4" class="i">+#define VERSION &quot;0.7.3&quot;
+</a> 
+ static const char *prog = &quot;mag&quot;;
+ static const char *root = &quot;&quot;;                   /* MAG_ROOT without the trailing slash, &quot;&quot; is / */
+<a href="#h0-1" id="h0-1" class="h">@@ -4166,11 +4166,26 @@ static int owner_here(const char *rel, struct stat *st)
+</a>     return 0;
+ }
+ 
+<a href="#h0-1-3" id="h0-1-3" class="i">+/* apk: two packages giving the same versioned name (cmd:ld.lld=..) can&#39;t both be there, the new one replaces the old, as lld23 does lld22 */
+</a><a href="#h0-1-4" id="h0-1-4" class="i">+static int replaces(const struct pkg *p, const char *other)
+</a><a href="#h0-1-5" id="h0-1-5" class="i">+{
+</a><a href="#h0-1-6" id="h0-1-6" class="i">+    char *t = db_get(other, &quot;provides&quot;);
+</a><a href="#h0-1-7" id="h0-1-7" class="i">+    struct list a = words(p-&gt;prov ? p-&gt;prov : &quot;&quot;), b = words(t ? t : &quot;&quot;);
+</a><a href="#h0-1-8" id="h0-1-8" class="i">+    int i, j, hit = 0;
+</a><a href="#h0-1-9" id="h0-1-9" class="i">+    for (i = 0; i &lt; a.n &amp;&amp; !hit; i++) {
+</a><a href="#h0-1-10" id="h0-1-10" class="i">+        size_t n = strcspn(a.v[i], &quot;=&quot;);
+</a><a href="#h0-1-11" id="h0-1-11" class="i">+        if (!a.v[i][n]) continue;
+</a><a href="#h0-1-12" id="h0-1-12" class="i">+        for (j = 0; j &lt; b.n &amp;&amp; !hit; j++) hit = !strncmp(a.v[i], b.v[j], n + 1);
+</a><a href="#h0-1-13" id="h0-1-13" class="i">+    }
+</a><a href="#h0-1-14" id="h0-1-14" class="i">+    list_free(&amp;a); list_free(&amp;b); free(t);
+</a><a href="#h0-1-15" id="h0-1-15" class="i">+    return hit;
+</a><a href="#h0-1-16" id="h0-1-16" class="i">+}
+</a><a href="#h0-1-17" id="h0-1-17" class="i">+
+</a> static void install_one(struct pkg *p, int explicit, const struct list *planned)
+ {
+     static const char *const scripts[] = { &quot;pre-install&quot;, &quot;post-install&quot;, &quot;pre-upgrade&quot;, &quot;post-upgrade&quot;, &quot;pre-deinstall&quot;, &quot;post-deinstall&quot;, &quot;trigger&quot; };
+     char *file = pkg_file(p), *stage = fmt(&quot;%s/var/tmp/mag/%s&quot;, root, p-&gt;name), *oldver = db_get(p-&gt;name, &quot;version&quot;), *trig;
+<a href="#h0-1-22" id="h0-1-22" class="d">-    struct list files = { 0 }, dirs = { 0 }, old, gone = { 0 }, deps = { 0 }, w, v = { 0 }, pr = { 0 }, sums, newsums = { 0 };
+</a><a href="#h0-1-23" id="h0-1-23" class="i">+    struct list files = { 0 }, dirs = { 0 }, old, gone = { 0 }, deps = { 0 }, w, v = { 0 }, pr = { 0 }, sums, newsums = { 0 }, takes = { 0 };
+</a>     struct tar ctl;
+     int i, bad = 0, port = BUILT(kinds[p-&gt;repo]);
+     int (*un)(const struct pkg *, const char *, const char *, struct tar *) = kinds[p-&gt;repo] == PACMAN ? pac_unpack : unpack;
+<a href="#h0-2" id="h0-2" class="h">@@ -4197,7 +4212,8 @@ static void install_one(struct pkg *p, int explicit, const struct list *planned)
+</a>         const char *o = owner_of(files.v[i]);
+         char *full = fmt(&quot;%s/%s&quot;, root, files.v[i]);
+         /* a package upgraded in the same run may be letting go of the file, as chamesle-base did of /sbin/service */
+<a href="#h0-2-3" id="h0-2-3" class="d">-        if (o &amp;&amp; strcmp(o, p-&gt;name) &amp;&amp; !has(planned, o)) { if (bad &lt; 5) say(&quot;%s wants /%s, which %s has&quot;, p-&gt;name, files.v[i], o); bad++; }
+</a><a href="#h0-2-4" id="h0-2-4" class="i">+        if (o &amp;&amp; strcmp(o, p-&gt;name) &amp;&amp; !has(planned, o) &amp;&amp; (has(&amp;takes, o) || (kinds[p-&gt;repo] == APK &amp;&amp; replaces(p, o)))) { if (!has(&amp;takes, o)) push(&amp;takes, xstrdup(o)); }
+</a><a href="#h0-2-5" id="h0-2-5" class="i">+        else if (o &amp;&amp; strcmp(o, p-&gt;name) &amp;&amp; !has(planned, o)) { if (bad &lt; 5) say(&quot;%s wants /%s, which %s has&quot;, p-&gt;name, files.v[i], o); bad++; }
+</a>         else if (!o &amp;&amp; exists(full) &amp;&amp; strncmp(files.v[i], &quot;etc/&quot;, 4) &amp;&amp; !(lstat(full, &amp;st) == 0 &amp;&amp; S_ISLNK(st.st_mode))) {
+             char *from = fmt(&quot;%s/%s&quot;, stage, files.v[i]);
+             if (!same_file(from, full)) { if (bad &lt; 5) say(&quot;%s wants /%s, which is there already and is different&quot;, p-&gt;name, files.v[i]); bad++; }
+<a href="#h0-3" id="h0-3" class="h">@@ -4308,6 +4324,17 @@ static void install_one(struct pkg *p, int explicit, const struct list *planned)
+</a>     else { char *d = dbdir(p-&gt;name), *f = fmt(&quot;%s/port&quot;, d); unlink(f); free(d); free(f); }
+     free(trig);
+     tar_free(&amp;ctl);
+<a href="#h0-3-3" id="h0-3-3" class="i">+    for (i = 0; i &lt; takes.n; i++) {
+</a><a href="#h0-3-4" id="h0-3-4" class="i">+        struct list qf = db_read(takes.v[i], &quot;files&quot;), left = { 0 };
+</a><a href="#h0-3-5" id="h0-3-5" class="i">+        char *d = dbdir(takes.v[i]);
+</a><a href="#h0-3-6" id="h0-3-6" class="i">+        int k;
+</a><a href="#h0-3-7" id="h0-3-7" class="i">+        for (k = 0; k &lt; qf.n; k++) if (!has(&amp;files, qf.v[k])) push(&amp;left, xstrdup(qf.v[k]));
+</a><a href="#h0-3-8" id="h0-3-8" class="i">+        delete_files(&amp;left);
+</a><a href="#h0-3-9" id="h0-3-9" class="i">+        rmtree(d);
+</a><a href="#h0-3-10" id="h0-3-10" class="i">+        printf(&quot;==&gt; %s replaced %s\n&quot;, p-&gt;name, takes.v[i]);
+</a><a href="#h0-3-11" id="h0-3-11" class="i">+        list_free(&amp;qf); list_free(&amp;left); free(d);
+</a><a href="#h0-3-12" id="h0-3-12" class="i">+    }
+</a><a href="#h0-3-13" id="h0-3-13" class="i">+    list_free(&amp;takes);
+</a>     if (oldver) script_or_later(p-&gt;name, &quot;post-upgrade&quot;, p-&gt;ver, oldver);
+     else script_or_later(p-&gt;name, &quot;post-install&quot;, p-&gt;ver, NULL);
+     printf(&quot;==&gt; installed %s %s%s%s\n&quot;, p-&gt;name, p-&gt;ver, oldver ? &quot;, was &quot; : &quot;&quot;, oldver ? oldver : &quot;&quot;);
+</pre>
+</div>
+</body>
+</html>

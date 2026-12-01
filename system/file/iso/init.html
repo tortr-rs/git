@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>init - system - the Chamesle handbook, init, live ISO and install helpers
+</title>
+<link rel="icon" type="image/png" href="../../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="system.git Atom Feed" href="../../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="system.git Atom Feed (tags)" href="../../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../../"><img src="../../logo.png" alt="" width="32" height="32" /></a></td><td><h1>system</h1><span class="desc">the Chamesle handbook, init, live ISO and install helpers
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/system">https://github.com/tortr-rs/system</a></td></tr><tr><td></td><td>
+<a href="../../log.html">Log</a> | <a href="../../files.html">Files</a> | <a href="../../refs.html">Refs</a> | <a href="../../file/README.md.html">README</a> | <a href="../../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> init (2138B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> #!/bin/sh
+<a href="#l2" class="line" id="l2">      2</a> # the first process in the initramfs. mounts the medium or the root named on the command line and hands over.
+<a href="#l3" class="line" id="l3">      3</a> export PATH=/bin
+<a href="#l4" class="line" id="l4">      4</a> mount -t proc proc /proc
+<a href="#l5" class="line" id="l5">      5</a> mount -t sysfs sysfs /sys
+<a href="#l6" class="line" id="l6">      6</a> mount -t devtmpfs devtmpfs /dev
+<a href="#l7" class="line" id="l7">      7</a> 
+<a href="#l8" class="line" id="l8">      8</a> while read -r ko; do insmod &quot;$ko&quot; 2&gt;/dev/null; done &lt; /modules
+<a href="#l9" class="line" id="l9">      9</a> 
+<a href="#l10" class="line" id="l10">     10</a> read -r cmdline &lt; /proc/cmdline
+<a href="#l11" class="line" id="l11">     11</a> for w in $cmdline; do
+<a href="#l12" class="line" id="l12">     12</a> 	case $w in
+<a href="#l13" class="line" id="l13">     13</a> 	root=UUID=*) uuid=${w#root=UUID=};;
+<a href="#l14" class="line" id="l14">     14</a> 	root=ZFS=*) zfs=${w#root=ZFS=};;
+<a href="#l15" class="line" id="l15">     15</a> 	root=*) dev=${w#root=};;
+<a href="#l16" class="line" id="l16">     16</a> 	esac
+<a href="#l17" class="line" id="l17">     17</a> done
+<a href="#l18" class="line" id="l18">     18</a> 
+<a href="#l19" class="line" id="l19">     19</a> fail() { echo &quot;init: $*&quot;; echo &quot;init: dropping to a shell&quot;; exec sh; }
+<a href="#l20" class="line" id="l20">     20</a> 
+<a href="#l21" class="line" id="l21">     21</a> mkdir -p /mnt/root
+<a href="#l22" class="line" id="l22">     22</a> 
+<a href="#l23" class="line" id="l23">     23</a> if [ -n &quot;$zfs&quot; ]; then
+<a href="#l24" class="line" id="l24">     24</a> 	while read -r ko; do insmod &quot;$ko&quot; || fail &quot;cannot load $ko&quot;; done &lt; /modules.zfs
+<a href="#l25" class="line" id="l25">     25</a> 	n=0
+<a href="#l26" class="line" id="l26">     26</a> 	until zpool import -N -f -d /dev &quot;${zfs%%/*}&quot; 2&gt;/dev/null; do
+<a href="#l27" class="line" id="l27">     27</a> 		n=$((n + 1))
+<a href="#l28" class="line" id="l28">     28</a> 		[ $n -lt 15 ] || fail &quot;cannot import the pool ${zfs%%/*}&quot;
+<a href="#l29" class="line" id="l29">     29</a> 		sleep 1
+<a href="#l30" class="line" id="l30">     30</a> 	done
+<a href="#l31" class="line" id="l31">     31</a> 	mount -o zfsutil -t zfs &quot;$zfs&quot; /mnt/root || fail &quot;cannot mount $zfs&quot;
+<a href="#l32" class="line" id="l32">     32</a> elif [ -n &quot;$uuid$dev&quot; ]; then
+<a href="#l33" class="line" id="l33">     33</a> 	n=0
+<a href="#l34" class="line" id="l34">     34</a> 	while [ $n -lt 15 ]; do
+<a href="#l35" class="line" id="l35">     35</a> 		[ -n &quot;$uuid&quot; ] &amp;&amp; dev=$(blkid -U &quot;$uuid&quot; 2&gt;/dev/null)
+<a href="#l36" class="line" id="l36">     36</a> 		[ -b &quot;$dev&quot; ] &amp;&amp; break
+<a href="#l37" class="line" id="l37">     37</a> 		sleep 1; n=$((n + 1))
+<a href="#l38" class="line" id="l38">     38</a> 	done
+<a href="#l39" class="line" id="l39">     39</a> 	[ -b &quot;$dev&quot; ] || fail &quot;root device not found&quot;
+<a href="#l40" class="line" id="l40">     40</a> 	mount -o ro &quot;$dev&quot; /mnt/root || fail &quot;cannot mount $dev&quot;
+<a href="#l41" class="line" id="l41">     41</a> else
+<a href="#l42" class="line" id="l42">     42</a> 	mkdir -p /mnt/medium /mnt/lower /mnt/rw
+<a href="#l43" class="line" id="l43">     43</a> 	n=0
+<a href="#l44" class="line" id="l44">     44</a> 	found=
+<a href="#l45" class="line" id="l45">     45</a> 	while [ -z &quot;$found&quot; ] &amp;&amp; [ $n -lt 20 ]; do
+<a href="#l46" class="line" id="l46">     46</a> 		for d in /dev/sr* /dev/sd* /dev/nvme*n*p* /dev/vd* /dev/mmcblk*; do
+<a href="#l47" class="line" id="l47">     47</a> 			[ -b &quot;$d&quot; ] || continue
+<a href="#l48" class="line" id="l48">     48</a> 			mount -o ro &quot;$d&quot; /mnt/medium 2&gt;/dev/null || continue
+<a href="#l49" class="line" id="l49">     49</a> 			[ -f /mnt/medium/LiveOS/rootfs.sfs ] &amp;&amp; { found=$d; break; }
+<a href="#l50" class="line" id="l50">     50</a> 			umount /mnt/medium
+<a href="#l51" class="line" id="l51">     51</a> 		done
+<a href="#l52" class="line" id="l52">     52</a> 		[ -n &quot;$found&quot; ] || { sleep 1; n=$((n + 1)); }
+<a href="#l53" class="line" id="l53">     53</a> 	done
+<a href="#l54" class="line" id="l54">     54</a> 	[ -n &quot;$found&quot; ] || fail &quot;no medium with LiveOS/rootfs.sfs&quot;
+<a href="#l55" class="line" id="l55">     55</a> 	mount -t squashfs -o loop,ro /mnt/medium/LiveOS/rootfs.sfs /mnt/lower || fail &quot;cannot mount the squashfs&quot;
+<a href="#l56" class="line" id="l56">     56</a> 	mount -t tmpfs tmpfs /mnt/rw
+<a href="#l57" class="line" id="l57">     57</a> 	mkdir -p /mnt/rw/up /mnt/rw/work
+<a href="#l58" class="line" id="l58">     58</a> 	mount -t overlay overlay -o lowerdir=/mnt/lower,upperdir=/mnt/rw/up,workdir=/mnt/rw/work /mnt/root || fail &quot;cannot mount the overlay&quot;
+<a href="#l59" class="line" id="l59">     59</a> 	mkdir -p /mnt/root/run/live/medium /mnt/root/run/live/rootfs
+<a href="#l60" class="line" id="l60">     60</a> 	mount --move /mnt/medium /mnt/root/run/live/medium
+<a href="#l61" class="line" id="l61">     61</a> 	mount --move /mnt/lower /mnt/root/run/live/rootfs
+<a href="#l62" class="line" id="l62">     62</a> fi
+<a href="#l63" class="line" id="l63">     63</a> 
+<a href="#l64" class="line" id="l64">     64</a> exec switch_root /mnt/root /sbin/init
+</pre>
+</div>
+</body>
+</html>

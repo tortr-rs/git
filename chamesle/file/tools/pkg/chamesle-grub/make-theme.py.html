@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>make-theme.py - chamesle - Chamesle Linux: a Void-based desktop for people switching from Windows. Latest: 0.7 &quot;Be Kool&quot;
+</title>
+<link rel="icon" type="image/png" href="../../../../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="chamesle.git Atom Feed" href="../../../../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="chamesle.git Atom Feed (tags)" href="../../../../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../../../../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../../../../"><img src="../../../../logo.png" alt="" width="32" height="32" /></a></td><td><h1>chamesle</h1><span class="desc">Chamesle Linux: a Void-based desktop for people switching from Windows. Latest: 0.7 &quot;Be Kool&quot;
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/chamesle">https://github.com/tortr-rs/chamesle</a></td></tr><tr><td></td><td>
+<a href="../../../../log.html">Log</a> | <a href="../../../../files.html">Files</a> | <a href="../../../../refs.html">Refs</a> | <a href="../../../../file/README.md.html">README</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> make-theme.py (5280B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> #!/usr/bin/env python3
+<a href="#l2" class="line" id="l2">      2</a> # makes the chamesle boot menu theme in files/usr/share/grub/themes/chamesle: the pictures, and the fonts as grub&#39;s
+<a href="#l3" class="line" id="l3">      3</a> # pf2 (void&#39;s grub comes without grub-mkfont, so they&#39;re drawn here with pillow)
+<a href="#l4" class="line" id="l4">      4</a> #   make-theme.py INTER_DIR      the folder with Inter-Regular.ttf and Inter-Bold.ttf
+<a href="#l5" class="line" id="l5">      5</a> import os
+<a href="#l6" class="line" id="l6">      6</a> import struct
+<a href="#l7" class="line" id="l7">      7</a> import sys
+<a href="#l8" class="line" id="l8">      8</a> 
+<a href="#l9" class="line" id="l9">      9</a> from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
+<a href="#l10" class="line" id="l10">     10</a> 
+<a href="#l11" class="line" id="l11">     11</a> HERE = os.path.dirname(os.path.abspath(__file__))
+<a href="#l12" class="line" id="l12">     12</a> OUT = os.path.join(HERE, &#39;files/usr/share/grub/themes/chamesle&#39;)
+<a href="#l13" class="line" id="l13">     13</a> ART = os.path.join(HERE, &#39;../chamesle-artwork/files/usr/share/backgrounds/chamesle/grub.png&#39;)
+<a href="#l14" class="line" id="l14">     14</a> # ascii, latin-1 for names in other languages, and the arrows and dot of the hints. grub wants them in order
+<a href="#l15" class="line" id="l15">     15</a> CHARS = sorted([c for c in range(0x20, 0x7f)] + [c for c in range(0xa0, 0x100)] + [0x2191, 0x2193, 0x2022, 0x2026, 0x2013, 0x2014])
+<a href="#l16" class="line" id="l16">     16</a> 
+<a href="#l17" class="line" id="l17">     17</a> 
+<a href="#l18" class="line" id="l18">     18</a> def pf2(ttf, size, family, weight, path):
+<a href="#l19" class="line" id="l19">     19</a>     font = ImageFont.truetype(ttf, size)
+<a href="#l20" class="line" id="l20">     20</a>     ascent, descent = font.getmetrics()
+<a href="#l21" class="line" id="l21">     21</a>     glyphs = []
+<a href="#l22" class="line" id="l22">     22</a>     for cp in CHARS:
+<a href="#l23" class="line" id="l23">     23</a>         ch = chr(cp)
+<a href="#l24" class="line" id="l24">     24</a>         if font.getmask(ch).getbbox() is None and cp != 0x20 and cp != 0xa0:
+<a href="#l25" class="line" id="l25">     25</a>             continue
+<a href="#l26" class="line" id="l26">     26</a>         adv = round(font.getlength(ch))
+<a href="#l27" class="line" id="l27">     27</a>         l, t, r, b = font.getbbox(ch, anchor=&#39;ls&#39;)
+<a href="#l28" class="line" id="l28">     28</a>         w, h = max(r - l, 0), max(b - t, 0)
+<a href="#l29" class="line" id="l29">     29</a>         bits = b&#39;&#39;
+<a href="#l30" class="line" id="l30">     30</a>         if w and h:
+<a href="#l31" class="line" id="l31">     31</a>             img = Image.new(&#39;L&#39;, (w, h), 0)
+<a href="#l32" class="line" id="l32">     32</a>             d = ImageDraw.Draw(img)
+<a href="#l33" class="line" id="l33">     33</a>             d.fontmode = &#39;1&#39;
+<a href="#l34" class="line" id="l34">     34</a>             d.text((-l, -t), ch, font=font, fill=255, anchor=&#39;ls&#39;)
+<a href="#l35" class="line" id="l35">     35</a>             px = img.load()
+<a href="#l36" class="line" id="l36">     36</a>             # the rows one after another, no padding between them, most significant bit first
+<a href="#l37" class="line" id="l37">     37</a>             acc, n, out = 0, 0, bytearray()
+<a href="#l38" class="line" id="l38">     38</a>             for y in range(h):
+<a href="#l39" class="line" id="l39">     39</a>                 for x in range(w):
+<a href="#l40" class="line" id="l40">     40</a>                     acc = acc &lt;&lt; 1 | (px[x, y] &gt; 127)
+<a href="#l41" class="line" id="l41">     41</a>                     n += 1
+<a href="#l42" class="line" id="l42">     42</a>                     if n == 8:
+<a href="#l43" class="line" id="l43">     43</a>                         out.append(acc); acc, n = 0, 0
+<a href="#l44" class="line" id="l44">     44</a>             if n:
+<a href="#l45" class="line" id="l45">     45</a>                 out.append(acc &lt;&lt; (8 - n))
+<a href="#l46" class="line" id="l46">     46</a>             bits = bytes(out)
+<a href="#l47" class="line" id="l47">     47</a>         # yoffset: from the baseline up to the bitmap&#39;s bottom row
+<a href="#l48" class="line" id="l48">     48</a>         glyphs.append((cp, struct.pack(&#39;&gt;HHhhh&#39;, w, h, l, -b, adv) + bits))
+<a href="#l49" class="line" id="l49">     49</a>     name = &#39;%s %s %d&#39; % (family, weight.capitalize(), size)
+<a href="#l50" class="line" id="l50">     50</a> 
+<a href="#l51" class="line" id="l51">     51</a>     def sec(tag, data):
+<a href="#l52" class="line" id="l52">     52</a>         return tag + struct.pack(&#39;&gt;I&#39;, len(data)) + data
+<a href="#l53" class="line" id="l53">     53</a> 
+<a href="#l54" class="line" id="l54">     54</a>     head = (sec(b&#39;FILE&#39;, b&#39;PFF2&#39;) + sec(b&#39;NAME&#39;, name.encode() + b&#39;\0&#39;) + sec(b&#39;FAMI&#39;, family.encode() + b&#39;\0&#39;) +
+<a href="#l55" class="line" id="l55">     55</a>             sec(b&#39;WEIG&#39;, weight.encode() + b&#39;\0&#39;) + sec(b&#39;SLAN&#39;, b&#39;normal\0&#39;) + sec(b&#39;PTSZ&#39;, struct.pack(&#39;&gt;H&#39;, size)) +
+<a href="#l56" class="line" id="l56">     56</a>             sec(b&#39;MAXW&#39;, struct.pack(&#39;&gt;H&#39;, max(struct.unpack(&#39;&gt;H&#39;, g[1][:2])[0] for g in glyphs))) +
+<a href="#l57" class="line" id="l57">     57</a>             sec(b&#39;MAXH&#39;, struct.pack(&#39;&gt;H&#39;, max(struct.unpack(&#39;&gt;H&#39;, g[1][2:4])[0] for g in glyphs))) +
+<a href="#l58" class="line" id="l58">     58</a>             sec(b&#39;ASCE&#39;, struct.pack(&#39;&gt;H&#39;, ascent)) + sec(b&#39;DESC&#39;, struct.pack(&#39;&gt;H&#39;, descent)))
+<a href="#l59" class="line" id="l59">     59</a>     # the index points at each glyph by its place in the file
+<a href="#l60" class="line" id="l60">     60</a>     pos = len(head) + 8 + 9 * len(glyphs) + 8
+<a href="#l61" class="line" id="l61">     61</a>     index, data = b&#39;&#39;, b&#39;&#39;
+<a href="#l62" class="line" id="l62">     62</a>     for cp, g in glyphs:
+<a href="#l63" class="line" id="l63">     63</a>         index += struct.pack(&#39;&gt;IBI&#39;, cp, 0, pos + len(data))
+<a href="#l64" class="line" id="l64">     64</a>         data += g
+<a href="#l65" class="line" id="l65">     65</a>     with open(path, &#39;wb&#39;) as f:
+<a href="#l66" class="line" id="l66">     66</a>         f.write(head + b&#39;CHIX&#39; + struct.pack(&#39;&gt;I&#39;, len(index)) + index + b&#39;DATA&#39; + b&#39;\xff\xff\xff\xff&#39; + data)
+<a href="#l67" class="line" id="l67">     67</a>     return name
+<a href="#l68" class="line" id="l68">     68</a> 
+<a href="#l69" class="line" id="l69">     69</a> 
+<a href="#l70" class="line" id="l70">     70</a> def box(prefix, fill, radius, border=None):
+<a href="#l71" class="line" id="l71">     71</a>     # a rounded box in grub&#39;s nine pieces: corners, edges and the middle, which grub stretches
+<a href="#l72" class="line" id="l72">     72</a>     s = radius * 2 + 1
+<a href="#l73" class="line" id="l73">     73</a>     big = Image.new(&#39;RGBA&#39;, (s * 4, s * 4), (0, 0, 0, 0))
+<a href="#l74" class="line" id="l74">     74</a>     ImageDraw.Draw(big).rounded_rectangle((0, 0, s * 4 - 1, s * 4 - 1), radius * 4, fill=fill,
+<a href="#l75" class="line" id="l75">     75</a>                                           outline=border, width=4 if border else 0)
+<a href="#l76" class="line" id="l76">     76</a>     img = big.resize((s, s), Image.LANCZOS)
+<a href="#l77" class="line" id="l77">     77</a>     r = radius
+<a href="#l78" class="line" id="l78">     78</a>     parts = {&#39;nw&#39;: (0, 0, r, r), &#39;n&#39;: (r, 0, r + 1, r), &#39;ne&#39;: (r + 1, 0, s, r),
+<a href="#l79" class="line" id="l79">     79</a>              &#39;w&#39;: (0, r, r, r + 1), &#39;c&#39;: (r, r, r + 1, r + 1), &#39;e&#39;: (r + 1, r, s, r + 1),
+<a href="#l80" class="line" id="l80">     80</a>              &#39;sw&#39;: (0, r + 1, r, s), &#39;s&#39;: (r, r + 1, r + 1, s), &#39;se&#39;: (r + 1, r + 1, s, s)}
+<a href="#l81" class="line" id="l81">     81</a>     for k, b in parts.items():
+<a href="#l82" class="line" id="l82">     82</a>         img.crop(b).save(os.path.join(OUT, &#39;%s_%s.png&#39; % (prefix, k)))
+<a href="#l83" class="line" id="l83">     83</a> 
+<a href="#l84" class="line" id="l84">     84</a> 
+<a href="#l85" class="line" id="l85">     85</a> def main():
+<a href="#l86" class="line" id="l86">     86</a>     inter = sys.argv[1]
+<a href="#l87" class="line" id="l87">     87</a>     os.makedirs(OUT, exist_ok=True)
+<a href="#l88" class="line" id="l88">     88</a>     # what this makes, theme.txt is written by hand
+<a href="#l89" class="line" id="l89">     89</a>     for f in os.listdir(OUT):
+<a href="#l90" class="line" id="l90">     90</a>         if f.endswith((&#39;.png&#39;, &#39;.pf2&#39;)):
+<a href="#l91" class="line" id="l91">     91</a>             os.remove(os.path.join(OUT, f))
+<a href="#l92" class="line" id="l92">     92</a>     names = [pf2(os.path.join(inter, &#39;Inter-Regular.ttf&#39;), 16, &#39;Inter&#39;, &#39;regular&#39;, os.path.join(OUT, &#39;inter-16.pf2&#39;)),
+<a href="#l93" class="line" id="l93">     93</a>              pf2(os.path.join(inter, &#39;Inter-Regular.ttf&#39;), 20, &#39;Inter&#39;, &#39;regular&#39;, os.path.join(OUT, &#39;inter-20.pf2&#39;)),
+<a href="#l94" class="line" id="l94">     94</a>              pf2(os.path.join(inter, &#39;Inter-Bold.ttf&#39;), 32, &#39;Inter&#39;, &#39;bold&#39;, os.path.join(OUT, &#39;inter-bold-32.pf2&#39;))]
+<a href="#l95" class="line" id="l95">     95</a>     # the wallpaper a little darker and softer, so the menu reads well on it. small: grub decodes it slowly, blurred
+<a href="#l96" class="line" id="l96">     96</a>     # it loses nothing when stretched
+<a href="#l97" class="line" id="l97">     97</a>     bg = Image.open(ART).convert(&#39;RGB&#39;).resize((1280, 720), Image.LANCZOS).filter(ImageFilter.GaussianBlur(2))
+<a href="#l98" class="line" id="l98">     98</a>     ImageEnhance.Brightness(bg).enhance(0.8).save(os.path.join(OUT, &#39;background.png&#39;), optimize=True)
+<a href="#l99" class="line" id="l99">     99</a>     box(&#39;menu&#39;, (12, 20, 40, 170), 14, border=(255, 255, 255, 40))
+<a href="#l100" class="line" id="l100">    100</a>     box(&#39;select&#39;, (255, 255, 255, 235), 10)
+<a href="#l101" class="line" id="l101">    101</a>     # the same size, invisible: grub moves an item by its box&#39;s border, this way every item moves the same
+<a href="#l102" class="line" id="l102">    102</a>     box(&#39;item&#39;, (0, 0, 0, 0), 10)
+<a href="#l103" class="line" id="l103">    103</a>     print(&#39;\n&#39;.join(names))
+<a href="#l104" class="line" id="l104">    104</a> 
+<a href="#l105" class="line" id="l105">    105</a> 
+<a href="#l106" class="line" id="l106">    106</a> main()
+</pre>
+</div>
+</body>
+</html>

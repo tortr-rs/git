@@ -1,0 +1,1009 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>mag 0.4: builds from void&#39;s srcpkgs and exherbo&#39;s exheres too - mag - a package manager in one C file that reads NetBSD pkgsrc
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="mag.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="mag.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>mag</h1><span class="desc">a package manager in one C file that reads NetBSD pkgsrc
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/mag">https://github.com/tortr-rs/mag</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<pre><b>commit</b> <a href="../commit/b78dd101e1d88bea9a21bf8151cd0252c9437b03.html">b78dd101e1d88bea9a21bf8151cd0252c9437b03</a>
+<b>parent</b> <a href="../commit/83266e554f79268e4ddab3285bce0b9df330e8dd.html">83266e554f79268e4ddab3285bce0b9df330e8dd</a>
+<b>Author:</b> torter &lt;<a href="mailto:koubbamohamedrayan@gmail.com">koubbamohamedrayan@gmail.com</a>&gt;
+<b>Date:</b>   Sat, 21 Nov 2026 21:45:14 +0000
+
+mag 0.4: builds from void&#39;s srcpkgs and exherbo&#39;s exheres too
+
+<b>Diffstat:</b>
+<table><tr><td class="M">M</td><td><a href="#h0">README.md</a></td><td> | </td><td class="num">6</td><td><span class="i">++++++</span><span class="d"></span></td></tr>
+<tr><td class="M">M</td><td><a href="#h1">mag.c</a></td><td> | </td><td class="num">857</td><td><span class="i">+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++</span><span class="d">--</span></td></tr>
+</table></pre><pre>2 files changed, 852 insertions(+), 11 deletions(-)
+<hr/><b>diff --git a/<a id="h0" href="../file/README.md.html">README.md</a> b/<a href="../file/README.md.html">README.md</a></b>
+<a href="#h0-0" id="h0-0" class="h">@@ -24,6 +24,12 @@ the sources against it, and `build()` runs with bash. What a repo has built wins
+</a> `mag install` takes a port only when no repo has it. A port gets build-base, pkgconf and bash, and the `-dev`
+ package of every dependency that comes built.
+ 
+<a href="#h0-0-3" id="h0-0-3" class="i">+Void and Exherbo work as well: `void https://github.com/void-linux/void-packages` and `exherbo
+</a><a href="#h0-0-4" id="h0-0-4" class="i">+https://gitlab.exherbo.org/exherbo/arbor`. `mag update` gets the tree as a tarball. A Void template is run with
+</a><a href="#h0-0-5" id="h0-0-5" class="i">+the helpers in the tree&#39;s `common/`, as xbps-src runs it, and its sources are checked against the template&#39;s sha256.
+</a><a href="#h0-0-6" id="h0-0-6" class="i">+An exheres is run on a small exheres-0 in mag, with the tree&#39;s exlibs. Neither tree is signed, and exheres have no
+</a><a href="#h0-0-7" id="h0-0-7" class="i">+checksums for their sources.
+</a><a href="#h0-0-8" id="h0-0-8" class="i">+
+</a> What it does on the way: files are checked against what other packages own before anything is touched, they
+ are put in place with a rename so a running program is never half written, and a changed file under /etc is
+ left alone (the new one comes as `.new`). A package&#39;s scripts run inside the root; one whose interpreter is not
+<b>diff --git a/<a id="h1" href="../file/mag.c.html">mag.c</a> b/<a href="../file/mag.c.html">mag.c</a></b>
+<a href="#h1-0" id="h1-0" class="h">@@ -22,7 +22,7 @@
+</a> #include &lt;sys/wait.h&gt;
+ #endif
+ 
+<a href="#h1-0-3" id="h1-0-3" class="d">-#define VERSION &quot;0.3&quot;
+</a><a href="#h1-0-4" id="h1-0-4" class="i">+#define VERSION &quot;0.4&quot;
+</a> 
+ static const char *prog = &quot;mag&quot;;
+ static const char *root = &quot;&quot;;                   /* MAG_ROOT without the trailing slash, &quot;&quot; is / */
+<a href="#h1-1" id="h1-1" class="h">@@ -1049,7 +1049,8 @@ static struct prov *provs;
+</a> static int nprovs;
+ static struct list repo_urls;
+ static int *kinds;
+<a href="#h1-1-3" id="h1-1-3" class="d">-enum { APK, CRUX };
+</a><a href="#h1-1-4" id="h1-1-4" class="i">+enum { APK, CRUX, VOID, EXHERBO };
+</a><a href="#h1-1-5" id="h1-1-5" class="i">+static const char *const kind_name[] = { &quot;&quot;, &quot;crux&quot;, &quot;void&quot;, &quot;exherbo&quot; };
+</a> 
+ static char *confdir(void)
+ {
+<a href="#h1-2" id="h1-2" class="h">@@ -1082,6 +1083,7 @@ static void load_repos(void)
+</a>     if (!t) die(&quot;%s is missing: it lists the repos, one url a line&quot;, f);
+     for (line = t; line &amp;&amp; *line; line = next) {
+         char *s;
+<a href="#h1-2-3" id="h1-2-3" class="i">+        int k;
+</a>         next = strchr(line, &#39;\n&#39;);
+         if (next) *next++ = 0;
+         while (*line == &#39; &#39; || *line == &#39;\t&#39;) line++;
+<a href="#h1-3" id="h1-3" class="h">@@ -1089,7 +1091,13 @@ static void load_repos(void)
+</a>         if (!*line || *line == &#39;#&#39;) continue;
+         kinds = xrealloc(kinds, (repo_urls.n + 1) * sizeof *kinds);
+         kinds[repo_urls.n] = APK;
+<a href="#h1-3-3" id="h1-3-3" class="d">-        if (!strncmp(line, &quot;crux&quot;, 4) &amp;&amp; (line[4] == &#39; &#39; || line[4] == &#39;\t&#39;)) for (kinds[repo_urls.n] = CRUX, line += 4; *line == &#39; &#39; || *line == &#39;\t&#39;; line++) {}
+</a><a href="#h1-3-4" id="h1-3-4" class="i">+        for (k = CRUX; k &lt;= EXHERBO; k++) {
+</a><a href="#h1-3-5" id="h1-3-5" class="i">+            size_t n = strlen(kind_name[k]);
+</a><a href="#h1-3-6" id="h1-3-6" class="i">+            if (!strncmp(line, kind_name[k], n) &amp;&amp; (line[n] == &#39; &#39; || line[n] == &#39;\t&#39;)) {
+</a><a href="#h1-3-7" id="h1-3-7" class="i">+                for (kinds[repo_urls.n] = k, line += n; *line == &#39; &#39; || *line == &#39;\t&#39;; line++) {}
+</a><a href="#h1-3-8" id="h1-3-8" class="i">+                break;
+</a><a href="#h1-3-9" id="h1-3-9" class="i">+            }
+</a><a href="#h1-3-10" id="h1-3-10" class="i">+        }
+</a>         push(&amp;repo_urls, xstrdup(line));
+     }
+     free(t); free(f); free(d);
+<a href="#h1-4" id="h1-4" class="h">@@ -2024,6 +2032,793 @@ static void build_port(const struct pkg *p, const char *stage)
+</a>     free(tree); free(dir); free(sigf); free(msg); free(work); free(src); free(list); free(cache);
+ }
+ 
+<a href="#h1-4-3" id="h1-4-3" class="i">+/* ---- Void&#39;s srcpkgs and Exherbo&#39;s exheres: a git tree, fetched whole, built with the tree&#39;s own helpers ---- */
+</a><a href="#h1-4-4" id="h1-4-4" class="i">+
+</a><a href="#h1-4-5" id="h1-4-5" class="i">+static int match(const char *p, const char *s)
+</a><a href="#h1-4-6" id="h1-4-6" class="i">+{
+</a><a href="#h1-4-7" id="h1-4-7" class="i">+    if (*p == &#39;*&#39;) return match(p + 1, s) || (*s &amp;&amp; match(p, s + 1));
+</a><a href="#h1-4-8" id="h1-4-8" class="i">+    if (!*p) return !*s;
+</a><a href="#h1-4-9" id="h1-4-9" class="i">+    return *s &amp;&amp; (*p == &#39;?&#39; || *p == *s) &amp;&amp; match(p + 1, s + 1);
+</a><a href="#h1-4-10" id="h1-4-10" class="i">+}
+</a><a href="#h1-4-11" id="h1-4-11" class="i">+
+</a><a href="#h1-4-12" id="h1-4-12" class="i">+struct var { char *k, *v; };
+</a><a href="#h1-4-13" id="h1-4-13" class="i">+
+</a><a href="#h1-4-14" id="h1-4-14" class="i">+static const char *var_get(const struct var *vs, int n, const char *k)
+</a><a href="#h1-4-15" id="h1-4-15" class="i">+{
+</a><a href="#h1-4-16" id="h1-4-16" class="i">+    while (n--) if (!strcmp(vs[n].k, k)) return vs[n].v;
+</a><a href="#h1-4-17" id="h1-4-17" class="i">+    return NULL;
+</a><a href="#h1-4-18" id="h1-4-18" class="i">+}
+</a><a href="#h1-4-19" id="h1-4-19" class="i">+
+</a><a href="#h1-4-20" id="h1-4-20" class="i">+/* $x and ${x} of the variables set above it; anything harder stays as it is */
+</a><a href="#h1-4-21" id="h1-4-21" class="i">+static char *expand(const char *v, const struct var *vs, int n)
+</a><a href="#h1-4-22" id="h1-4-22" class="i">+{
+</a><a href="#h1-4-23" id="h1-4-23" class="i">+    struct buf b = { 0 };
+</a><a href="#h1-4-24" id="h1-4-24" class="i">+    buf_add(&amp;b, &quot;&quot;, 0);
+</a><a href="#h1-4-25" id="h1-4-25" class="i">+    while (*v) {
+</a><a href="#h1-4-26" id="h1-4-26" class="i">+        if (*v == &#39;$&#39;) {
+</a><a href="#h1-4-27" id="h1-4-27" class="i">+            const char *s = v + 1 + (v[1] == &#39;{&#39;), *e, *val;
+</a><a href="#h1-4-28" id="h1-4-28" class="i">+            char *k;
+</a><a href="#h1-4-29" id="h1-4-29" class="i">+            for (e = s; isalnum((unsigned char)*e) || *e == &#39;_&#39;; e++) {}
+</a><a href="#h1-4-30" id="h1-4-30" class="i">+            if (e &gt; s &amp;&amp; (v[1] != &#39;{&#39; || *e == &#39;}&#39;)) {
+</a><a href="#h1-4-31" id="h1-4-31" class="i">+                k = xstrndup(s, e - s);
+</a><a href="#h1-4-32" id="h1-4-32" class="i">+                val = var_get(vs, n, k);
+</a><a href="#h1-4-33" id="h1-4-33" class="i">+                free(k);
+</a><a href="#h1-4-34" id="h1-4-34" class="i">+                if (val) { buf_add(&amp;b, val, strlen(val)); v = e + (v[1] == &#39;{&#39;); continue; }
+</a><a href="#h1-4-35" id="h1-4-35" class="i">+            }
+</a><a href="#h1-4-36" id="h1-4-36" class="i">+        }
+</a><a href="#h1-4-37" id="h1-4-37" class="i">+        buf_add(&amp;b, v++, 1);
+</a><a href="#h1-4-38" id="h1-4-38" class="i">+    }
+</a><a href="#h1-4-39" id="h1-4-39" class="i">+    return (char *)b.p;
+</a><a href="#h1-4-40" id="h1-4-40" class="i">+}
+</a><a href="#h1-4-41" id="h1-4-41" class="i">+
+</a><a href="#h1-4-42" id="h1-4-42" class="i">+/* the variables a recipe sets at the top level, outside its functions, ifs and cases */
+</a><a href="#h1-4-43" id="h1-4-43" class="i">+static int top_vars(char *t, struct var **out)
+</a><a href="#h1-4-44" id="h1-4-44" class="i">+{
+</a><a href="#h1-4-45" id="h1-4-45" class="i">+    struct var *vs = NULL;
+</a><a href="#h1-4-46" id="h1-4-46" class="i">+    int n = 0, infn = 0, j;
+</a><a href="#h1-4-47" id="h1-4-47" class="i">+    char *line, *next, *s;
+</a><a href="#h1-4-48" id="h1-4-48" class="i">+    for (s = t; (s = strstr(s, &quot;\\\n&quot;)); ) s[0] = s[1] = &#39; &#39;;
+</a><a href="#h1-4-49" id="h1-4-49" class="i">+    for (line = t; line &amp;&amp; *line; line = next) {
+</a><a href="#h1-4-50" id="h1-4-50" class="i">+        char *k, *v, *val;
+</a><a href="#h1-4-51" id="h1-4-51" class="i">+        int add;
+</a><a href="#h1-4-52" id="h1-4-52" class="i">+        size_t l;
+</a><a href="#h1-4-53" id="h1-4-53" class="i">+        next = strchr(line, &#39;\n&#39;);
+</a><a href="#h1-4-54" id="h1-4-54" class="i">+        if (next) *next++ = 0;
+</a><a href="#h1-4-55" id="h1-4-55" class="i">+        l = strlen(line);
+</a><a href="#h1-4-56" id="h1-4-56" class="i">+        if (infn) { infn = *line != &#39;}&#39;; continue; }
+</a><a href="#h1-4-57" id="h1-4-57" class="i">+        if (!isspace((unsigned char)*line) &amp;&amp; strstr(line, &quot;()&quot;) &amp;&amp; l &amp;&amp; line[l - 1] == &#39;{&#39;) { infn = 1; continue; }
+</a><a href="#h1-4-58" id="h1-4-58" class="i">+        if (!strncmp(line, &quot;require &quot;, 8)) { vs = xrealloc(vs, (n + 1) * sizeof *vs); vs[n].k = xstrdup(&quot;require&quot;); vs[n++].v = xstrdup(line + 8); continue; }
+</a><a href="#h1-4-59" id="h1-4-59" class="i">+        for (k = line; isalnum((unsigned char)*k) || *k == &#39;_&#39;; k++) {}
+</a><a href="#h1-4-60" id="h1-4-60" class="i">+        if (k == line || (*k != &#39;=&#39; &amp;&amp; (k[0] != &#39;+&#39; || k[1] != &#39;=&#39;))) continue;
+</a><a href="#h1-4-61" id="h1-4-61" class="i">+        add = *k == &#39;+&#39;;
+</a><a href="#h1-4-62" id="h1-4-62" class="i">+        *k = 0;
+</a><a href="#h1-4-63" id="h1-4-63" class="i">+        v = k + 1 + add;
+</a><a href="#h1-4-64" id="h1-4-64" class="i">+        if (*v == &#39;&quot;&#39; || *v == &#39;\&#39;&#39;) {
+</a><a href="#h1-4-65" id="h1-4-65" class="i">+            char q = *v++, *e;
+</a><a href="#h1-4-66" id="h1-4-66" class="i">+            for (;;) {
+</a><a href="#h1-4-67" id="h1-4-67" class="i">+                for (e = v; *e &amp;&amp; (*e != q || (q == &#39;&quot;&#39; &amp;&amp; e &gt; v &amp;&amp; e[-1] == &#39;\\&#39;)); e++) {}
+</a><a href="#h1-4-68" id="h1-4-68" class="i">+                if (*e || !next) { *e = 0; break; }
+</a><a href="#h1-4-69" id="h1-4-69" class="i">+                next[-1] = &#39;\n&#39;;
+</a><a href="#h1-4-70" id="h1-4-70" class="i">+                e = strchr(next, &#39;\n&#39;);
+</a><a href="#h1-4-71" id="h1-4-71" class="i">+                next = e ? (*e = 0, e + 1) : NULL;
+</a><a href="#h1-4-72" id="h1-4-72" class="i">+            }
+</a><a href="#h1-4-73" id="h1-4-73" class="i">+        } else v[strcspn(v, &quot; \t#;&quot;)] = 0;
+</a><a href="#h1-4-74" id="h1-4-74" class="i">+        val = expand(v, vs, n);
+</a><a href="#h1-4-75" id="h1-4-75" class="i">+        for (j = n - 1; j &gt;= 0 &amp;&amp; strcmp(vs[j].k, line); j--) {}
+</a><a href="#h1-4-76" id="h1-4-76" class="i">+        if (j &gt;= 0 &amp;&amp; add) { char *s = fmt(&quot;%s%s&quot;, vs[j].v, val); free(vs[j].v); free(val); vs[j].v = s; }
+</a><a href="#h1-4-77" id="h1-4-77" class="i">+        else if (j &gt;= 0) { free(vs[j].v); vs[j].v = val; }
+</a><a href="#h1-4-78" id="h1-4-78" class="i">+        else { vs = xrealloc(vs, (n + 1) * sizeof *vs); vs[n].k = xstrdup(line); vs[n++].v = val; }
+</a><a href="#h1-4-79" id="h1-4-79" class="i">+    }
+</a><a href="#h1-4-80" id="h1-4-80" class="i">+    *out = vs;
+</a><a href="#h1-4-81" id="h1-4-81" class="i">+    return n;
+</a><a href="#h1-4-82" id="h1-4-82" class="i">+}
+</a><a href="#h1-4-83" id="h1-4-83" class="i">+
+</a><a href="#h1-4-84" id="h1-4-84" class="i">+static void vars_free(struct var *vs, int n)
+</a><a href="#h1-4-85" id="h1-4-85" class="i">+{
+</a><a href="#h1-4-86" id="h1-4-86" class="i">+    while (n--) { free(vs[n].k); free(vs[n].v); }
+</a><a href="#h1-4-87" id="h1-4-87" class="i">+    free(vs);
+</a><a href="#h1-4-88" id="h1-4-88" class="i">+}
+</a><a href="#h1-4-89" id="h1-4-89" class="i">+
+</a><a href="#h1-4-90" id="h1-4-90" class="i">+static void entry(struct buf *b, const char *name, const char *ver, const char *desc, const char *deps, const char *prov, const char *path)
+</a><a href="#h1-4-91" id="h1-4-91" class="i">+{
+</a><a href="#h1-4-92" id="h1-4-92" class="i">+    char *s = fmt(&quot;P:%s\nV:%s\nT:%s\nD:%s\np:%s\nC:%s\nk:-1\n\n&quot;, name, ver, desc ? desc : &quot;&quot;, deps, prov ? prov : &quot;&quot;, path ? path : &quot;&quot;);
+</a><a href="#h1-4-93" id="h1-4-93" class="i">+    char *c;
+</a><a href="#h1-4-94" id="h1-4-94" class="i">+    for (c = s; *c; c++) if (*c == &#39;\t&#39;) *c = &#39; &#39;;
+</a><a href="#h1-4-95" id="h1-4-95" class="i">+    buf_add(b, s, strlen(s));
+</a><a href="#h1-4-96" id="h1-4-96" class="i">+    free(s);
+</a><a href="#h1-4-97" id="h1-4-97" class="i">+}
+</a><a href="#h1-4-98" id="h1-4-98" class="i">+
+</a><a href="#h1-4-99" id="h1-4-99" class="i">+static void void_deps(struct buf *d, const char *s)
+</a><a href="#h1-4-100" id="h1-4-100" class="i">+{
+</a><a href="#h1-4-101" id="h1-4-101" class="i">+    struct list w = words(s);
+</a><a href="#h1-4-102" id="h1-4-102" class="i">+    int i;
+</a><a href="#h1-4-103" id="h1-4-103" class="i">+    for (i = 0; i &lt; w.n; i++) {
+</a><a href="#h1-4-104" id="h1-4-104" class="i">+        char *n = w.v[i], *dash;
+</a><a href="#h1-4-105" id="h1-4-105" class="i">+        if (!strncmp(n, &quot;virtual?&quot;, 8)) n += 8;
+</a><a href="#h1-4-106" id="h1-4-106" class="i">+        n[strcspn(n, &quot;&lt;&gt;=&quot;)] = 0;
+</a><a href="#h1-4-107" id="h1-4-107" class="i">+        if ((dash = strrchr(n, &#39;-&#39;)) &amp;&amp; strchr(dash, &#39;_&#39;) &amp;&amp; isdigit((unsigned char)dash[1])) *dash = 0;
+</a><a href="#h1-4-108" id="h1-4-108" class="i">+        if (*n &amp;&amp; !strchr(n, &#39;$&#39;)) { buf_add(d, &quot; &quot;, 1); buf_add(d, n, strlen(n)); }
+</a><a href="#h1-4-109" id="h1-4-109" class="i">+        if (!strcmp(n, &quot;automake&quot;) || !strcmp(n, &quot;libtool&quot;)) buf_add(d, &quot; autoconf&quot;, 9);
+</a><a href="#h1-4-110" id="h1-4-110" class="i">+    }
+</a><a href="#h1-4-111" id="h1-4-111" class="i">+    list_free(&amp;w);
+</a><a href="#h1-4-112" id="h1-4-112" class="i">+}
+</a><a href="#h1-4-113" id="h1-4-113" class="i">+
+</a><a href="#h1-4-114" id="h1-4-114" class="i">+static int void_arch_ok(const char *archs)
+</a><a href="#h1-4-115" id="h1-4-115" class="i">+{
+</a><a href="#h1-4-116" id="h1-4-116" class="i">+    const char *m = !strcmp(arch, &quot;x86&quot;) ? &quot;i686-musl&quot; : !strcmp(arch, &quot;x86_64&quot;) ? &quot;x86_64-musl&quot; : arch;
+</a><a href="#h1-4-117" id="h1-4-117" class="i">+    struct list w = words(archs);
+</a><a href="#h1-4-118" id="h1-4-118" class="i">+    int i, pos = 0, in = 0, out = 0;
+</a><a href="#h1-4-119" id="h1-4-119" class="i">+    for (i = 0; i &lt; w.n; i++) {
+</a><a href="#h1-4-120" id="h1-4-120" class="i">+        if (*w.v[i] == &#39;~&#39;) out |= match(w.v[i] + 1, m);
+</a><a href="#h1-4-121" id="h1-4-121" class="i">+        else { pos = 1; in |= match(w.v[i], m); }
+</a><a href="#h1-4-122" id="h1-4-122" class="i">+    }
+</a><a href="#h1-4-123" id="h1-4-123" class="i">+    list_free(&amp;w);
+</a><a href="#h1-4-124" id="h1-4-124" class="i">+    return !out &amp;&amp; (!pos || in);
+</a><a href="#h1-4-125" id="h1-4-125" class="i">+}
+</a><a href="#h1-4-126" id="h1-4-126" class="i">+
+</a><a href="#h1-4-127" id="h1-4-127" class="i">+static void void_entry(struct buf *b, const char *dir, const char *name, const char *prov)
+</a><a href="#h1-4-128" id="h1-4-128" class="i">+{
+</a><a href="#h1-4-129" id="h1-4-129" class="i">+    static const char *const tools[][2] = { { &quot;cmake&quot;, &quot;cmake&quot; }, { &quot;meson&quot;, &quot;meson&quot; }, { &quot;perl-module&quot;, &quot;perl&quot; }, { &quot;cargo&quot;, &quot;cargo&quot; }, { &quot;go&quot;, &quot;go&quot; },
+</a><a href="#h1-4-130" id="h1-4-130" class="i">+                                            { &quot;python3-module&quot;, &quot;python3 py3-setuptools&quot; }, { &quot;python3-pep517&quot;, &quot;python3 py3-build py3-installer&quot; } };
+</a><a href="#h1-4-131" id="h1-4-131" class="i">+    char *f = fmt(&quot;%s/srcpkgs/%s/template&quot;, dir, name), *t = slurp(f, NULL), *ver;
+</a><a href="#h1-4-132" id="h1-4-132" class="i">+    const char *v, *r, *a, *bs;
+</a><a href="#h1-4-133" id="h1-4-133" class="i">+    struct var *vs;
+</a><a href="#h1-4-134" id="h1-4-134" class="i">+    struct buf d = { 0 };
+</a><a href="#h1-4-135" id="h1-4-135" class="i">+    int n, i;
+</a><a href="#h1-4-136" id="h1-4-136" class="i">+    free(f);
+</a><a href="#h1-4-137" id="h1-4-137" class="i">+    if (!t) return;
+</a><a href="#h1-4-138" id="h1-4-138" class="i">+    n = top_vars(t, &amp;vs);
+</a><a href="#h1-4-139" id="h1-4-139" class="i">+    v = var_get(vs, n, &quot;version&quot;);
+</a><a href="#h1-4-140" id="h1-4-140" class="i">+    r = var_get(vs, n, &quot;revision&quot;);
+</a><a href="#h1-4-141" id="h1-4-141" class="i">+    a = var_get(vs, n, &quot;archs&quot;);
+</a><a href="#h1-4-142" id="h1-4-142" class="i">+    if (v &amp;&amp; !strchr(v, &#39;$&#39;) &amp;&amp; !var_get(vs, n, &quot;broken&quot;) &amp;&amp; !(a &amp;&amp; strcmp(a, &quot;noarch&quot;) &amp;&amp; !void_arch_ok(a))) {
+</a><a href="#h1-4-143" id="h1-4-143" class="i">+        buf_add(&amp;d, &quot;&quot;, 0);
+</a><a href="#h1-4-144" id="h1-4-144" class="i">+        void_deps(&amp;d, var_get(vs, n, &quot;hostmakedepends&quot;) ? var_get(vs, n, &quot;hostmakedepends&quot;) : &quot;&quot;);
+</a><a href="#h1-4-145" id="h1-4-145" class="i">+        void_deps(&amp;d, var_get(vs, n, &quot;makedepends&quot;) ? var_get(vs, n, &quot;makedepends&quot;) : &quot;&quot;);
+</a><a href="#h1-4-146" id="h1-4-146" class="i">+        void_deps(&amp;d, var_get(vs, n, &quot;depends&quot;) ? var_get(vs, n, &quot;depends&quot;) : &quot;&quot;);
+</a><a href="#h1-4-147" id="h1-4-147" class="i">+        if ((bs = var_get(vs, n, &quot;build_style&quot;)))
+</a><a href="#h1-4-148" id="h1-4-148" class="i">+            for (i = 0; i &lt; 7; i++) if (!strcmp(bs, tools[i][0])) { buf_add(&amp;d, &quot; &quot;, 1); buf_add(&amp;d, tools[i][1], strlen(tools[i][1])); }
+</a><a href="#h1-4-149" id="h1-4-149" class="i">+        ver = fmt(&quot;%s-r%s&quot;, v, r ? r : &quot;1&quot;);
+</a><a href="#h1-4-150" id="h1-4-150" class="i">+        entry(b, name, ver, var_get(vs, n, &quot;short_desc&quot;), (char *)d.p + (d.n &gt; 0), prov, NULL);
+</a><a href="#h1-4-151" id="h1-4-151" class="i">+        free(ver);
+</a><a href="#h1-4-152" id="h1-4-152" class="i">+        free(d.p);
+</a><a href="#h1-4-153" id="h1-4-153" class="i">+    }
+</a><a href="#h1-4-154" id="h1-4-154" class="i">+    vars_free(vs, n);
+</a><a href="#h1-4-155" id="h1-4-155" class="i">+    free(t);
+</a><a href="#h1-4-156" id="h1-4-156" class="i">+}
+</a><a href="#h1-4-157" id="h1-4-157" class="i">+
+</a><a href="#h1-4-158" id="h1-4-158" class="i">+static void void_index(struct buf *b, const char *dir)
+</a><a href="#h1-4-159" id="h1-4-159" class="i">+{
+</a><a href="#h1-4-160" id="h1-4-160" class="i">+    char *sp = fmt(&quot;%s/srcpkgs&quot;, dir);
+</a><a href="#h1-4-161" id="h1-4-161" class="i">+    struct list names = { 0 }, subs = { 0 }, mains = { 0 };
+</a><a href="#h1-4-162" id="h1-4-162" class="i">+    DIR *d = opendir(sp);
+</a><a href="#h1-4-163" id="h1-4-163" class="i">+    struct dirent *e;
+</a><a href="#h1-4-164" id="h1-4-164" class="i">+    int i, j;
+</a><a href="#h1-4-165" id="h1-4-165" class="i">+    while (d &amp;&amp; (e = readdir(d))) if (e-&gt;d_name[0] != &#39;.&#39;) push(&amp;names, xstrdup(e-&gt;d_name));
+</a><a href="#h1-4-166" id="h1-4-166" class="i">+    if (d) closedir(d);
+</a><a href="#h1-4-167" id="h1-4-167" class="i">+    if (names.n) qsort(names.v, names.n, sizeof *names.v, cmp_str);
+</a><a href="#h1-4-168" id="h1-4-168" class="i">+    for (i = 0; i &lt; names.n; i++) {
+</a><a href="#h1-4-169" id="h1-4-169" class="i">+        char *f = fmt(&quot;%s/%s&quot;, sp, names.v[i]), to[256];
+</a><a href="#h1-4-170" id="h1-4-170" class="i">+        ssize_t k = readlink(f, to, sizeof to - 1);
+</a><a href="#h1-4-171" id="h1-4-171" class="i">+        if (k &gt; 0) { to[k] = 0; push(&amp;subs, xstrdup(names.v[i])); push(&amp;mains, xstrdup(to)); }
+</a><a href="#h1-4-172" id="h1-4-172" class="i">+        free(f);
+</a><a href="#h1-4-173" id="h1-4-173" class="i">+    }
+</a><a href="#h1-4-174" id="h1-4-174" class="i">+    for (i = 0; i &lt; names.n; i++) {
+</a><a href="#h1-4-175" id="h1-4-175" class="i">+        struct buf p = { 0 };
+</a><a href="#h1-4-176" id="h1-4-176" class="i">+        if (has(&amp;subs, names.v[i])) continue;
+</a><a href="#h1-4-177" id="h1-4-177" class="i">+        buf_add(&amp;p, &quot;&quot;, 0);
+</a><a href="#h1-4-178" id="h1-4-178" class="i">+        for (j = 0; j &lt; subs.n; j++) if (!strcmp(mains.v[j], names.v[i])) { if (p.n) buf_add(&amp;p, &quot; &quot;, 1); buf_add(&amp;p, subs.v[j], strlen(subs.v[j])); }
+</a><a href="#h1-4-179" id="h1-4-179" class="i">+        void_entry(b, dir, names.v[i], (char *)p.p);
+</a><a href="#h1-4-180" id="h1-4-180" class="i">+        free(p.p);
+</a><a href="#h1-4-181" id="h1-4-181" class="i">+    }
+</a><a href="#h1-4-182" id="h1-4-182" class="i">+    list_free(&amp;names); list_free(&amp;subs); list_free(&amp;mains);
+</a><a href="#h1-4-183" id="h1-4-183" class="i">+    free(sp);
+</a><a href="#h1-4-184" id="h1-4-184" class="i">+}
+</a><a href="#h1-4-185" id="h1-4-185" class="i">+
+</a><a href="#h1-4-186" id="h1-4-186" class="i">+/* the build and run dependencies of an exheres, without what an option turns on: those are off here */
+</a><a href="#h1-4-187" id="h1-4-187" class="i">+static void exherbo_deps(struct buf *d, const char *s)
+</a><a href="#h1-4-188" id="h1-4-188" class="i">+{
+</a><a href="#h1-4-189" id="h1-4-189" class="i">+    struct list w = words(s);
+</a><a href="#h1-4-190" id="h1-4-190" class="i">+    int i, ann = 0, use = 1, off = 0, depth = 0, offat = 0;
+</a><a href="#h1-4-191" id="h1-4-191" class="i">+    for (i = 0; i &lt; w.n; i++) {
+</a><a href="#h1-4-192" id="h1-4-192" class="i">+        char *t = w.v[i], *n;
+</a><a href="#h1-4-193" id="h1-4-193" class="i">+        size_t l = strlen(t);
+</a><a href="#h1-4-194" id="h1-4-194" class="i">+        if (!strncmp(t, &quot;[[&quot;, 2)) { ann++; continue; }
+</a><a href="#h1-4-195" id="h1-4-195" class="i">+        if (ann) { if (!strcmp(t, &quot;]]&quot;)) ann--; continue; }
+</a><a href="#h1-4-196" id="h1-4-196" class="i">+        if (!strcmp(t, &quot;(&quot;)) { depth++; continue; }
+</a><a href="#h1-4-197" id="h1-4-197" class="i">+        if (!strcmp(t, &quot;)&quot;)) { if (off &amp;&amp; depth == offat) off = 0; depth--; continue; }
+</a><a href="#h1-4-198" id="h1-4-198" class="i">+        if (l &gt; 1 &amp;&amp; t[l - 1] == &#39;?&#39;) { if (!off) { off = 1; offat = depth + 1; } continue; }
+</a><a href="#h1-4-199" id="h1-4-199" class="i">+        if (l &gt; 1 &amp;&amp; t[l - 1] == &#39;:&#39; &amp;&amp; !strchr(t, &#39;/&#39;)) { t[l - 1] = 0; use = !strcmp(t, &quot;build&quot;) || !strcmp(t, &quot;run&quot;) || !strcmp(t, &quot;build+run&quot;); continue; }
+</a><a href="#h1-4-200" id="h1-4-200" class="i">+        if (!use || off || *t == &#39;!&#39; || !(n = strrchr(t, &#39;/&#39;))) continue;
+</a><a href="#h1-4-201" id="h1-4-201" class="i">+        n++;
+</a><a href="#h1-4-202" id="h1-4-202" class="i">+        n[strcspn(n, &quot;[:&quot;)] = 0;
+</a><a href="#h1-4-203" id="h1-4-203" class="i">+        if (*n &amp;&amp; !strchr(n, &#39;$&#39;)) { buf_add(d, &quot; &quot;, 1); buf_add(d, n, strlen(n)); }
+</a><a href="#h1-4-204" id="h1-4-204" class="i">+    }
+</a><a href="#h1-4-205" id="h1-4-205" class="i">+    list_free(&amp;w);
+</a><a href="#h1-4-206" id="h1-4-206" class="i">+}
+</a><a href="#h1-4-207" id="h1-4-207" class="i">+
+</a><a href="#h1-4-208" id="h1-4-208" class="i">+static void exherbo_entry(struct buf *b, const char *dir, const char *rel, const char *pn, const char *file)
+</a><a href="#h1-4-209" id="h1-4-209" class="i">+{
+</a><a href="#h1-4-210" id="h1-4-210" class="i">+    char *f = fmt(&quot;%s/%s&quot;, dir, rel), *t = slurp(f, NULL), *ver = xstrndup(file + strlen(pn) + 1, strlen(file) - strlen(pn) - 1 - 10);
+</a><a href="#h1-4-211" id="h1-4-211" class="i">+    const char *pl, *rq, *plat = !strcmp(arch, &quot;x86&quot;) ? &quot;x86&quot; : &quot;amd64&quot;;
+</a><a href="#h1-4-212" id="h1-4-212" class="i">+    struct var *vs;
+</a><a href="#h1-4-213" id="h1-4-213" class="i">+    struct buf d = { 0 };
+</a><a href="#h1-4-214" id="h1-4-214" class="i">+    int n, ok = 1;
+</a><a href="#h1-4-215" id="h1-4-215" class="i">+    free(f);
+</a><a href="#h1-4-216" id="h1-4-216" class="i">+    if (!t || strstr(ver, &quot;scm&quot;)) { free(t); free(ver); return; }
+</a><a href="#h1-4-217" id="h1-4-217" class="i">+    n = top_vars(t, &amp;vs);
+</a><a href="#h1-4-218" id="h1-4-218" class="i">+    if ((pl = var_get(vs, n, &quot;PLATFORMS&quot;))) {
+</a><a href="#h1-4-219" id="h1-4-219" class="i">+        struct list w = words(pl);
+</a><a href="#h1-4-220" id="h1-4-220" class="i">+        int i;
+</a><a href="#h1-4-221" id="h1-4-221" class="i">+        for (i = 0, ok = 0; i &lt; w.n; i++) ok |= !strcmp(w.v[i] + (*w.v[i] == &#39;~&#39;), plat);
+</a><a href="#h1-4-222" id="h1-4-222" class="i">+        list_free(&amp;w);
+</a><a href="#h1-4-223" id="h1-4-223" class="i">+    }
+</a><a href="#h1-4-224" id="h1-4-224" class="i">+    if (ok) {
+</a><a href="#h1-4-225" id="h1-4-225" class="i">+        buf_add(&amp;d, &quot;&quot;, 0);
+</a><a href="#h1-4-226" id="h1-4-226" class="i">+        exherbo_deps(&amp;d, var_get(vs, n, &quot;DEPENDENCIES&quot;) ? var_get(vs, n, &quot;DEPENDENCIES&quot;) : &quot;&quot;);
+</a><a href="#h1-4-227" id="h1-4-227" class="i">+        if ((rq = var_get(vs, n, &quot;require&quot;))) {
+</a><a href="#h1-4-228" id="h1-4-228" class="i">+            if (strstr(rq, &quot;autotools&quot;)) buf_add(&amp;d, &quot; autoconf automake libtool&quot;, 26);
+</a><a href="#h1-4-229" id="h1-4-229" class="i">+            if (strstr(rq, &quot;cmake&quot;)) buf_add(&amp;d, &quot; cmake&quot;, 6);
+</a><a href="#h1-4-230" id="h1-4-230" class="i">+            if (strstr(rq, &quot;meson&quot;)) buf_add(&amp;d, &quot; meson&quot;, 6);
+</a><a href="#h1-4-231" id="h1-4-231" class="i">+        }
+</a><a href="#h1-4-232" id="h1-4-232" class="i">+        entry(b, pn, ver, var_get(vs, n, &quot;SUMMARY&quot;), (char *)d.p + (d.n &gt; 0), NULL, rel);
+</a><a href="#h1-4-233" id="h1-4-233" class="i">+        free(d.p);
+</a><a href="#h1-4-234" id="h1-4-234" class="i">+    }
+</a><a href="#h1-4-235" id="h1-4-235" class="i">+    vars_free(vs, n);
+</a><a href="#h1-4-236" id="h1-4-236" class="i">+    free(t);
+</a><a href="#h1-4-237" id="h1-4-237" class="i">+    free(ver);
+</a><a href="#h1-4-238" id="h1-4-238" class="i">+}
+</a><a href="#h1-4-239" id="h1-4-239" class="i">+
+</a><a href="#h1-4-240" id="h1-4-240" class="i">+static void exherbo_index(struct buf *b, const char *dir)
+</a><a href="#h1-4-241" id="h1-4-241" class="i">+{
+</a><a href="#h1-4-242" id="h1-4-242" class="i">+    char *pd = fmt(&quot;%s/packages&quot;, dir);
+</a><a href="#h1-4-243" id="h1-4-243" class="i">+    struct list cats = { 0 };
+</a><a href="#h1-4-244" id="h1-4-244" class="i">+    DIR *d = opendir(pd), *d2, *d3;
+</a><a href="#h1-4-245" id="h1-4-245" class="i">+    struct dirent *e;
+</a><a href="#h1-4-246" id="h1-4-246" class="i">+    int i;
+</a><a href="#h1-4-247" id="h1-4-247" class="i">+    while (d &amp;&amp; (e = readdir(d))) if (e-&gt;d_name[0] != &#39;.&#39;) push(&amp;cats, xstrdup(e-&gt;d_name));
+</a><a href="#h1-4-248" id="h1-4-248" class="i">+    if (d) closedir(d);
+</a><a href="#h1-4-249" id="h1-4-249" class="i">+    for (i = 0; i &lt; cats.n; i++) {
+</a><a href="#h1-4-250" id="h1-4-250" class="i">+        char *cd = fmt(&quot;%s/%s&quot;, pd, cats.v[i]);
+</a><a href="#h1-4-251" id="h1-4-251" class="i">+        if ((d2 = opendir(cd))) {
+</a><a href="#h1-4-252" id="h1-4-252" class="i">+            while ((e = readdir(d2))) {
+</a><a href="#h1-4-253" id="h1-4-253" class="i">+                char *pn = xstrdup(e-&gt;d_name), *dd = fmt(&quot;%s/%s&quot;, cd, pn);
+</a><a href="#h1-4-254" id="h1-4-254" class="i">+                struct dirent *e3;
+</a><a href="#h1-4-255" id="h1-4-255" class="i">+                if (*pn != &#39;.&#39; &amp;&amp; (d3 = opendir(dd))) {
+</a><a href="#h1-4-256" id="h1-4-256" class="i">+                    while ((e3 = readdir(d3))) {
+</a><a href="#h1-4-257" id="h1-4-257" class="i">+                        size_t l = strlen(e3-&gt;d_name);
+</a><a href="#h1-4-258" id="h1-4-258" class="i">+                        if (l &gt; strlen(pn) + 11 &amp;&amp; !strncmp(e3-&gt;d_name, pn, strlen(pn)) &amp;&amp; e3-&gt;d_name[strlen(pn)] == &#39;-&#39; &amp;&amp; !strcmp(e3-&gt;d_name + l - 10, &quot;.exheres-0&quot;)) {
+</a><a href="#h1-4-259" id="h1-4-259" class="i">+                            char *rel = fmt(&quot;packages/%s/%s/%s&quot;, cats.v[i], pn, e3-&gt;d_name);
+</a><a href="#h1-4-260" id="h1-4-260" class="i">+                            exherbo_entry(b, dir, rel, pn, e3-&gt;d_name);
+</a><a href="#h1-4-261" id="h1-4-261" class="i">+                            free(rel);
+</a><a href="#h1-4-262" id="h1-4-262" class="i">+                        }
+</a><a href="#h1-4-263" id="h1-4-263" class="i">+                    }
+</a><a href="#h1-4-264" id="h1-4-264" class="i">+                    closedir(d3);
+</a><a href="#h1-4-265" id="h1-4-265" class="i">+                }
+</a><a href="#h1-4-266" id="h1-4-266" class="i">+                free(pn); free(dd);
+</a><a href="#h1-4-267" id="h1-4-267" class="i">+            }
+</a><a href="#h1-4-268" id="h1-4-268" class="i">+            closedir(d2);
+</a><a href="#h1-4-269" id="h1-4-269" class="i">+        }
+</a><a href="#h1-4-270" id="h1-4-270" class="i">+        free(cd);
+</a><a href="#h1-4-271" id="h1-4-271" class="i">+    }
+</a><a href="#h1-4-272" id="h1-4-272" class="i">+    list_free(&amp;cats);
+</a><a href="#h1-4-273" id="h1-4-273" class="i">+    free(pd);
+</a><a href="#h1-4-274" id="h1-4-274" class="i">+}
+</a><a href="#h1-4-275" id="h1-4-275" class="i">+
+</a><a href="#h1-4-276" id="h1-4-276" class="i">+/* github and gitlab give a tarball of a branch; a line can also be the tarball itself */
+</a><a href="#h1-4-277" id="h1-4-277" class="i">+static char *archive_url(const char *u)
+</a><a href="#h1-4-278" id="h1-4-278" class="i">+{
+</a><a href="#h1-4-279" id="h1-4-279" class="i">+    size_t n = strlen(u);
+</a><a href="#h1-4-280" id="h1-4-280" class="i">+    const char *b = strrchr(u, &#39;/&#39;);
+</a><a href="#h1-4-281" id="h1-4-281" class="i">+    if ((n &gt; 7 &amp;&amp; !strcmp(u + n - 7, &quot;.tar.gz&quot;)) || (n &gt; 4 &amp;&amp; !strcmp(u + n - 4, &quot;.tgz&quot;))) return xstrdup(u);
+</a><a href="#h1-4-282" id="h1-4-282" class="i">+    if (strstr(u, &quot;://github.com/&quot;)) return fmt(&quot;%s/archive/refs/heads/master.tar.gz&quot;, u);
+</a><a href="#h1-4-283" id="h1-4-283" class="i">+    return fmt(&quot;%s/-/archive/master/%s-master.tar.gz&quot;, u, b ? b + 1 : u);
+</a><a href="#h1-4-284" id="h1-4-284" class="i">+}
+</a><a href="#h1-4-285" id="h1-4-285" class="i">+
+</a><a href="#h1-4-286" id="h1-4-286" class="i">+static int sync_archive(int i)
+</a><a href="#h1-4-287" id="h1-4-287" class="i">+{
+</a><a href="#h1-4-288" id="h1-4-288" class="i">+    char *dir = tree_dir(i), *url = archive_url(repo_urls.v[i]), *tgz = fmt(&quot;%s/tree.tar.gz&quot;, dir), *tmp = fmt(&quot;%s/new&quot;, dir), *tree = fmt(&quot;%s/tree&quot;, dir), *idx = fmt(&quot;%s/INDEX&quot;, dir), *top = NULL;
+</a><a href="#h1-4-289" id="h1-4-289" class="i">+    struct in *r = xmalloc(sizeof *r);
+</a><a href="#h1-4-290" id="h1-4-290" class="i">+    struct tar t;
+</a><a href="#h1-4-291" id="h1-4-291" class="i">+    struct buf b = { 0 };
+</a><a href="#h1-4-292" id="h1-4-292" class="i">+    DIR *d;
+</a><a href="#h1-4-293" id="h1-4-293" class="i">+    struct dirent *e;
+</a><a href="#h1-4-294" id="h1-4-294" class="i">+    int fd, bad = 0;
+</a><a href="#h1-4-295" id="h1-4-295" class="i">+    printf(&quot;==&gt; %s\n&quot;, url);
+</a><a href="#h1-4-296" id="h1-4-296" class="i">+    mkpath(dir, 0755);
+</a><a href="#h1-4-297" id="h1-4-297" class="i">+    if (download(url, tgz)) { say(&quot;could not fetch %s&quot;, url); bad = 1; goto out; }
+</a><a href="#h1-4-298" id="h1-4-298" class="i">+    rmtree(tmp);
+</a><a href="#h1-4-299" id="h1-4-299" class="i">+    mkpath(tmp, 0755);
+</a><a href="#h1-4-300" id="h1-4-300" class="i">+    memset(&amp;t, 0, sizeof t);
+</a><a href="#h1-4-301" id="h1-4-301" class="i">+    t.dir = tmp;
+</a><a href="#h1-4-302" id="h1-4-302" class="i">+    if ((fd = open(tgz, O_RDONLY)) &lt; 0) die(&quot;cannot read %s&quot;, tgz);
+</a><a href="#h1-4-303" id="h1-4-303" class="i">+    in_open(r, fd, 0);
+</a><a href="#h1-4-304" id="h1-4-304" class="i">+    do {
+</a><a href="#h1-4-305" id="h1-4-305" class="i">+        if (gunzip(r, tar_out, &amp;t) || t.bad) { bad = 1; break; }
+</a><a href="#h1-4-306" id="h1-4-306" class="i">+    } while (!in_eof(r));
+</a><a href="#h1-4-307" id="h1-4-307" class="i">+    tar_free(&amp;t);
+</a><a href="#h1-4-308" id="h1-4-308" class="i">+    close(fd);
+</a><a href="#h1-4-309" id="h1-4-309" class="i">+    unlink(tgz);
+</a><a href="#h1-4-310" id="h1-4-310" class="i">+    if (!bad &amp;&amp; (d = opendir(tmp))) {
+</a><a href="#h1-4-311" id="h1-4-311" class="i">+        while ((e = readdir(d))) if (e-&gt;d_name[0] != &#39;.&#39;) { if (top) bad = 1; else top = fmt(&quot;%s/%s&quot;, tmp, e-&gt;d_name); }
+</a><a href="#h1-4-312" id="h1-4-312" class="i">+        closedir(d);
+</a><a href="#h1-4-313" id="h1-4-313" class="i">+    }
+</a><a href="#h1-4-314" id="h1-4-314" class="i">+    if (bad || !top) { say(&quot;%s did not unpack into one directory&quot;, url); bad = 1; goto out; }
+</a><a href="#h1-4-315" id="h1-4-315" class="i">+    rmtree(tree);
+</a><a href="#h1-4-316" id="h1-4-316" class="i">+    if (rename(top, tree) &lt; 0) die(&quot;cannot rename %s: %s&quot;, top, strerror(errno));
+</a><a href="#h1-4-317" id="h1-4-317" class="i">+    buf_add(&amp;b, &quot;&quot;, 0);
+</a><a href="#h1-4-318" id="h1-4-318" class="i">+    if (kinds[i] == VOID) void_index(&amp;b, tree); else exherbo_index(&amp;b, tree);
+</a><a href="#h1-4-319" id="h1-4-319" class="i">+    db_put_file(idx, (char *)b.p);
+</a><a href="#h1-4-320" id="h1-4-320" class="i">+out:
+</a><a href="#h1-4-321" id="h1-4-321" class="i">+    rmtree(tmp);
+</a><a href="#h1-4-322" id="h1-4-322" class="i">+    free(r); free(b.p); free(dir); free(url); free(tgz); free(tmp); free(tree); free(idx); free(top);
+</a><a href="#h1-4-323" id="h1-4-323" class="i">+    return bad;
+</a><a href="#h1-4-324" id="h1-4-324" class="i">+}
+</a><a href="#h1-4-325" id="h1-4-325" class="i">+
+</a><a href="#h1-4-326" id="h1-4-326" class="i">+static const char void_sh[] =
+</a><a href="#h1-4-327" id="h1-4-327" class="i">+    &quot;export XBPS_COMMONDIR=$MAG_TREE/common XBPS_SRCPKGDIR=$MAG_TREE/srcpkgs XBPS_BUILDSTYLEDIR=$MAG_TREE/common/build-style\n&quot;
+</a><a href="#h1-4-328" id="h1-4-328" class="i">+    &quot;case $MAG_ARCH in x86) XBPS_MACHINE=i686-musl XBPS_WORDSIZE=32 ;; *) XBPS_MACHINE=$MAG_ARCH-musl XBPS_WORDSIZE=64 ;; esac\n&quot;
+</a><a href="#h1-4-329" id="h1-4-329" class="i">+    &quot;export XBPS_MACHINE XBPS_TARGET_MACHINE=$XBPS_MACHINE XBPS_TARGET_LIBC=musl XBPS_WORDSIZE XBPS_TARGET_WORDSIZE=\n&quot;
+</a><a href="#h1-4-330" id="h1-4-330" class="i">+    &quot;export XBPS_BUILDDIR=$MAG_WORK XBPS_SRCDISTDIR=$MAG_SRC XBPS_STATEDIR=$MAG_WORK/.xbps XBPS_MAKEJOBS=$(nproc)\n&quot;
+</a><a href="#h1-4-331" id="h1-4-331" class="i">+    &quot;. $XBPS_COMMONDIR/build-profiles/$XBPS_MACHINE.sh\n&quot;
+</a><a href="#h1-4-332" id="h1-4-332" class="i">+    &quot;export XBPS_TRIPLET XBPS_CROSS_TRIPLET= CROSS_BUILD=\n&quot;
+</a><a href="#h1-4-333" id="h1-4-333" class="i">+    &quot;msg_normal() { printf &#39;==&gt; %b&#39; \&quot;$*\&quot;; }\n&quot;
+</a><a href="#h1-4-334" id="h1-4-334" class="i">+    &quot;msg_warn() { printf &#39;warning: %b&#39; \&quot;$*\&quot; &gt;&amp;2; }\n&quot;
+</a><a href="#h1-4-335" id="h1-4-335" class="i">+    &quot;msg_red() { msg_warn \&quot;$@\&quot;; }\n&quot;
+</a><a href="#h1-4-336" id="h1-4-336" class="i">+    &quot;msg_verbose() { :; }\n&quot;
+</a><a href="#h1-4-337" id="h1-4-337" class="i">+    &quot;msg_error() { printf &#39;%b&#39; \&quot;$*\&quot; &gt;&amp;2; exit 1; }\n&quot;
+</a><a href="#h1-4-338" id="h1-4-338" class="i">+    &quot;for f in archive install misc options python replace-interpreter vsed; do . $XBPS_COMMONDIR/environment/setup/$f.sh; done\n&quot;
+</a><a href="#h1-4-339" id="h1-4-339" class="i">+    &quot;. $XBPS_SRCPKGDIR/$MAG_PORT/template\n&quot;
+</a><a href="#h1-4-340" id="h1-4-340" class="i">+    &quot;for f in $build_options_default; do eval \&quot;build_option_$f=1\&quot;; done\n&quot;
+</a><a href="#h1-4-341" id="h1-4-341" class="i">+    &quot;if [ -n \&quot;$build_style\&quot; ]; then\n&quot;
+</a><a href="#h1-4-342" id="h1-4-342" class="i">+    &quot;    [ ! -r $XBPS_COMMONDIR/environment/build-style/$build_style.sh ] || . $XBPS_COMMONDIR/environment/build-style/$build_style.sh\n&quot;
+</a><a href="#h1-4-343" id="h1-4-343" class="i">+    &quot;    . $XBPS_BUILDSTYLEDIR/$build_style.sh\n&quot;
+</a><a href="#h1-4-344" id="h1-4-344" class="i">+    &quot;fi\n&quot;
+</a><a href="#h1-4-345" id="h1-4-345" class="i">+    &quot;. $XBPS_SRCPKGDIR/$MAG_PORT/template\n&quot;
+</a><a href="#h1-4-346" id="h1-4-346" class="i">+    &quot;sourcepkg=$pkgname pkgver=$pkgname-${version}_$revision\n&quot;
+</a><a href="#h1-4-347" id="h1-4-347" class="i">+    &quot;wrksrc=$XBPS_BUILDDIR/$pkgname-$version\n&quot;
+</a><a href="#h1-4-348" id="h1-4-348" class="i">+    &quot;FILESDIR=$XBPS_SRCPKGDIR/$pkgname/files PATCHESDIR=$XBPS_SRCPKGDIR/$pkgname/patches\n&quot;
+</a><a href="#h1-4-349" id="h1-4-349" class="i">+    &quot;export XBPS_WRAPPERDIR=$XBPS_STATEDIR/wrappers XBPS_BUILDHELPERDIR=$XBPS_COMMONDIR/build-helper\n&quot;
+</a><a href="#h1-4-350" id="h1-4-350" class="i">+    &quot;if [ \&quot;$MAG_STEP\&quot; = list ]; then\n&quot;
+</a><a href="#h1-4-351" id="h1-4-351" class="i">+    &quot;    exec &gt; \&quot;$MAG_OUT\&quot;\n&quot;
+</a><a href="#h1-4-352" id="h1-4-352" class="i">+    &quot;    set -- $checksum\n&quot;
+</a><a href="#h1-4-353" id="h1-4-353" class="i">+    &quot;    for f in $distfiles; do\n&quot;
+</a><a href="#h1-4-354" id="h1-4-354" class="i">+    &quot;        c=${f#*&gt;} c=${c##*/}\n&quot;
+</a><a href="#h1-4-355" id="h1-4-355" class="i">+    &quot;        printf &#39;%s\\t%s/%s\\t%s\\n&#39; \&quot;${f%&gt;*}\&quot; \&quot;$pkgname-$version\&quot; \&quot;$c\&quot; \&quot;$1\&quot;\n&quot;
+</a><a href="#h1-4-356" id="h1-4-356" class="i">+    &quot;        shift\n&quot;
+</a><a href="#h1-4-357" id="h1-4-357" class="i">+    &quot;    done\n&quot;
+</a><a href="#h1-4-358" id="h1-4-358" class="i">+    &quot;    exit 0\n&quot;
+</a><a href="#h1-4-359" id="h1-4-359" class="i">+    &quot;fi\n&quot;
+</a><a href="#h1-4-360" id="h1-4-360" class="i">+    &quot;[ -z \&quot;$broken\&quot; ] || msg_error \&quot;$pkgver is broken in Void: $broken\\n\&quot;\n&quot;
+</a><a href="#h1-4-361" id="h1-4-361" class="i">+    &quot;[ -f /etc/mag/build.conf ] &amp;&amp; . /etc/mag/build.conf\n&quot;
+</a><a href="#h1-4-362" id="h1-4-362" class="i">+    &quot;export CFLAGS=\&quot;${CFLAGS:--O2 -pipe}\&quot; CXXFLAGS=\&quot;${CXXFLAGS:-${CFLAGS:--O2 -pipe}}\&quot; LDFLAGS\n&quot;
+</a><a href="#h1-4-363" id="h1-4-363" class="i">+    &quot;export CC=cc CXX=c++ CPP=cpp LD=ld AR=ar AS=as RANLIB=ranlib STRIP=strip NM=nm OBJDUMP=objdump OBJCOPY=objcopy READELF=readelf PKG_CONFIG=pkg-config\n&quot;
+</a><a href="#h1-4-364" id="h1-4-364" class="i">+    &quot;[ -z \&quot;$disable_parallel_build\&quot; ] || XBPS_MAKEJOBS=1\n&quot;
+</a><a href="#h1-4-365" id="h1-4-365" class="i">+    &quot;makejobs=-j$XBPS_MAKEJOBS DESTDIR=$MAG_DEST PKGDESTDIR=$MAG_DEST\n&quot;
+</a><a href="#h1-4-366" id="h1-4-366" class="i">+    &quot;mkdir -p \&quot;$XBPS_STATEDIR\&quot; \&quot;$XBPS_WRAPPERDIR\&quot; \&quot;$DESTDIR\&quot; || exit 1\n&quot;
+</a><a href="#h1-4-367" id="h1-4-367" class="i">+    &quot;for f in $build_helper; do . $XBPS_BUILDHELPERDIR/$f.sh || exit 1; done\n&quot;
+</a><a href="#h1-4-368" id="h1-4-368" class="i">+    &quot;cd_wrksrc() { if [ -d \&quot;$wrksrc/$build_wrksrc\&quot; ]; then cd \&quot;$wrksrc/$build_wrksrc\&quot;; elif [ -d \&quot;$wrksrc\&quot; ]; then cd \&quot;$wrksrc\&quot;; fi; }\n&quot;
+</a><a href="#h1-4-369" id="h1-4-369" class="i">+    &quot;run() { (set -E -x; trap &#39;exit 1&#39; ERR; \&quot;$@\&quot;) || msg_error \&quot;$pkgver: $1 failed\\n\&quot;; }\n&quot;
+</a><a href="#h1-4-370" id="h1-4-370" class="i">+    &quot;hooks() { local f; for f in \&quot;$@\&quot;; do [ -r $XBPS_COMMONDIR/hooks/$f.sh ] || continue; unset -f hook; . $XBPS_COMMONDIR/hooks/$f.sh; cd_wrksrc; run hook; done; }\n&quot;
+</a><a href="#h1-4-371" id="h1-4-371" class="i">+    &quot;step() {\n&quot;
+</a><a href="#h1-4-372" id="h1-4-372" class="i">+    &quot;    local s=$1\n&quot;
+</a><a href="#h1-4-373" id="h1-4-373" class="i">+    &quot;    shift\n&quot;
+</a><a href="#h1-4-374" id="h1-4-374" class="i">+    &quot;    cd_wrksrc\n&quot;
+</a><a href="#h1-4-375" id="h1-4-375" class="i">+    &quot;    hooks $(for h in \&quot;$@\&quot;; do echo pre-$s/$h; done)\n&quot;
+</a><a href="#h1-4-376" id="h1-4-376" class="i">+    &quot;    if declare -f pre_$s &gt;/dev/null; then cd_wrksrc; run pre_$s; fi\n&quot;
+</a><a href="#h1-4-377" id="h1-4-377" class="i">+    &quot;    cd_wrksrc\n&quot;
+</a><a href="#h1-4-378" id="h1-4-378" class="i">+    &quot;    if declare -f do_$s &gt;/dev/null; then run do_$s\n&quot;
+</a><a href="#h1-4-379" id="h1-4-379" class="i">+    &quot;    else hooks do-$s/00-distfiles do-$s/00-patches\n&quot;
+</a><a href="#h1-4-380" id="h1-4-380" class="i">+    &quot;    fi\n&quot;
+</a><a href="#h1-4-381" id="h1-4-381" class="i">+    &quot;    if declare -f post_$s &gt;/dev/null; then cd_wrksrc; run post_$s; fi\n&quot;
+</a><a href="#h1-4-382" id="h1-4-382" class="i">+    &quot;}\n&quot;
+</a><a href="#h1-4-383" id="h1-4-383" class="i">+    &quot;mkdir -p \&quot;$wrksrc\&quot;\n&quot;
+</a><a href="#h1-4-384" id="h1-4-384" class="i">+    &quot;step extract\n&quot;
+</a><a href="#h1-4-385" id="h1-4-385" class="i">+    &quot;step patch\n&quot;
+</a><a href="#h1-4-386" id="h1-4-386" class="i">+    &quot;. $XBPS_COMMONDIR/environment/configure/gnu-configure-args.sh\n&quot;
+</a><a href="#h1-4-387" id="h1-4-387" class="i">+    &quot;step configure 01-override-config\n&quot;
+</a><a href="#h1-4-388" id="h1-4-388" class="i">+    &quot;step build\n&quot;
+</a><a href="#h1-4-389" id="h1-4-389" class="i">+    &quot;step install\n&quot;
+</a><a href="#h1-4-390" id="h1-4-390" class="i">+    &quot;cd \&quot;$DESTDIR\&quot; || exit 1\n&quot;
+</a><a href="#h1-4-391" id="h1-4-391" class="i">+    &quot;if [ -d usr/lib64 ] &amp;&amp; [ ! -L usr/lib64 ]; then mkdir -p usr/lib; cp -a usr/lib64/. usr/lib/; rm -rf usr/lib64; fi\n&quot;
+</a><a href="#h1-4-392" id="h1-4-392" class="i">+    &quot;find . -name &#39;*.la&#39; -delete\n&quot;
+</a><a href="#h1-4-393" id="h1-4-393" class="i">+    &quot;rm -f usr/share/info/dir\n&quot;
+</a><a href="#h1-4-394" id="h1-4-394" class="i">+    &quot;if command -v strip &gt;/dev/null; then\n&quot;
+</a><a href="#h1-4-395" id="h1-4-395" class="i">+    &quot;    find . -type f \\( -perm -100 -o -name &#39;*.so&#39; -o -name &#39;*.so.*&#39; \\) -exec strip --strip-unneeded {} + 2&gt;/dev/null || :\n&quot;
+</a><a href="#h1-4-396" id="h1-4-396" class="i">+    &quot;fi\n&quot;
+</a><a href="#h1-4-397" id="h1-4-397" class="i">+    &quot;find . -depth -type d -empty -delete\n&quot;;
+</a><a href="#h1-4-398" id="h1-4-398" class="i">+
+</a><a href="#h1-4-399" id="h1-4-399" class="i">+
+</a><a href="#h1-4-400" id="h1-4-400" class="i">+static const char exherbo_sh[] =
+</a><a href="#h1-4-401" id="h1-4-401" class="i">+    &quot;shopt -s extglob\n&quot;
+</a><a href="#h1-4-402" id="h1-4-402" class="i">+    &quot;die() { echo \&quot;${PNV:-mag}: $*\&quot; &gt;&amp;2; exit 1; }\n&quot;
+</a><a href="#h1-4-403" id="h1-4-403" class="i">+    &quot;nonfatal() { \&quot;$@\&quot;; }\n&quot;
+</a><a href="#h1-4-404" id="h1-4-404" class="i">+    &quot;edo() { echo \&quot;$*\&quot; &gt;&amp;2; \&quot;$@\&quot; || die \&quot;$* failed\&quot;; }\n&quot;
+</a><a href="#h1-4-405" id="h1-4-405" class="i">+    &quot;einfo() { echo \&quot; * $*\&quot;; }\n&quot;
+</a><a href="#h1-4-406" id="h1-4-406" class="i">+    &quot;elog() { einfo \&quot;$@\&quot;; }\n&quot;
+</a><a href="#h1-4-407" id="h1-4-407" class="i">+    &quot;ewarn() { echo \&quot; * $*\&quot; &gt;&amp;2; }\n&quot;
+</a><a href="#h1-4-408" id="h1-4-408" class="i">+    &quot;eerror() { ewarn \&quot;$@\&quot;; }\n&quot;
+</a><a href="#h1-4-409" id="h1-4-409" class="i">+    &quot;ebegin() { einfo \&quot;$@\&quot;; }\n&quot;
+</a><a href="#h1-4-410" id="h1-4-410" class="i">+    &quot;eend() { return ${1:-0}; }\n&quot;
+</a><a href="#h1-4-411" id="h1-4-411" class="i">+    &quot;has() { local x=$1 i; shift; for i in \&quot;$@\&quot;; do [[ $i == \&quot;$x\&quot; ]] &amp;&amp; return 0; done; return 1; }\n&quot;
+</a><a href="#h1-4-412" id="h1-4-412" class="i">+    &quot;hasq() { has \&quot;$@\&quot;; }\n&quot;
+</a><a href="#h1-4-413" id="h1-4-413" class="i">+    &quot;illegal_in_global_scope() { :; }\n&quot;
+</a><a href="#h1-4-414" id="h1-4-414" class="i">+    &quot;esandbox() { :; }\n&quot;
+</a><a href="#h1-4-415" id="h1-4-415" class="i">+    &quot;expecting_tests() { false; }\n&quot;
+</a><a href="#h1-4-416" id="h1-4-416" class="i">+    &quot;CHOST=$(cc -dumpmachine)\n&quot;
+</a><a href="#h1-4-417" id="h1-4-417" class="i">+    &quot;exhost() {\n&quot;
+</a><a href="#h1-4-418" id="h1-4-418" class="i">+    &quot;    case $1 in\n&quot;
+</a><a href="#h1-4-419" id="h1-4-419" class="i">+    &quot;    --target|--host|--build) echo \&quot;$CHOST\&quot; ;;\n&quot;
+</a><a href="#h1-4-420" id="h1-4-420" class="i">+    &quot;    --tool-prefix) echo ;;\n&quot;
+</a><a href="#h1-4-421" id="h1-4-421" class="i">+    &quot;    --is-native) return 0 ;;\n&quot;
+</a><a href="#h1-4-422" id="h1-4-422" class="i">+    &quot;    *) echo \&quot;$CHOST\&quot; ;;\n&quot;
+</a><a href="#h1-4-423" id="h1-4-423" class="i">+    &quot;    esac\n&quot;
+</a><a href="#h1-4-424" id="h1-4-424" class="i">+    &quot;}\n&quot;
+</a><a href="#h1-4-425" id="h1-4-425" class="i">+    &quot;has_version() { local p=${1##*/}; p=${p%%[:\\[]*}; [[ -d /var/lib/mag/$p ]]; }\n&quot;
+</a><a href="#h1-4-426" id="h1-4-426" class="i">+    &quot;best_version() { local p=${1##*/}; p=${p%%[:\\[]*}; [[ -f /var/lib/mag/$p/version ]] &amp;&amp; echo \&quot;$1-$(cat /var/lib/mag/$p/version)\&quot;; }\n&quot;
+</a><a href="#h1-4-427" id="h1-4-427" class="i">+    &quot;\n&quot;
+</a><a href="#h1-4-428" id="h1-4-428" class="i">+    &quot;vcmp() {\n&quot;
+</a><a href="#h1-4-429" id="h1-4-429" class="i">+    &quot;    local IFS=._- a b i x y\n&quot;
+</a><a href="#h1-4-430" id="h1-4-430" class="i">+    &quot;    a=($1) b=($2)\n&quot;
+</a><a href="#h1-4-431" id="h1-4-431" class="i">+    &quot;    for ((i = 0; i &lt; ${#a[@]} || i &lt; ${#b[@]}; i++)); do\n&quot;
+</a><a href="#h1-4-432" id="h1-4-432" class="i">+    &quot;        x=${a[i]:-0} y=${b[i]:-0}\n&quot;
+</a><a href="#h1-4-433" id="h1-4-433" class="i">+    &quot;        [[ $x == \&quot;$y\&quot; ]] &amp;&amp; continue\n&quot;
+</a><a href="#h1-4-434" id="h1-4-434" class="i">+    &quot;        if [[ $x =~ ^[0-9]+$ &amp;&amp; $y =~ ^[0-9]+$ ]]; then (( 10#$x &gt; 10#$y )); return; fi\n&quot;
+</a><a href="#h1-4-435" id="h1-4-435" class="i">+    &quot;        [[ $x &gt; $y ]]; return\n&quot;
+</a><a href="#h1-4-436" id="h1-4-436" class="i">+    &quot;    done\n&quot;
+</a><a href="#h1-4-437" id="h1-4-437" class="i">+    &quot;    return 1\n&quot;
+</a><a href="#h1-4-438" id="h1-4-438" class="i">+    &quot;}\n&quot;
+</a><a href="#h1-4-439" id="h1-4-439" class="i">+    &quot;ever() {\n&quot;
+</a><a href="#h1-4-440" id="h1-4-440" class="i">+    &quot;    local c=$1 v\n&quot;
+</a><a href="#h1-4-441" id="h1-4-441" class="i">+    &quot;    shift\n&quot;
+</a><a href="#h1-4-442" id="h1-4-442" class="i">+    &quot;    case $c in\n&quot;
+</a><a href="#h1-4-443" id="h1-4-443" class="i">+    &quot;    is_scm) v=${1:-$PV}; [[ $v == scm || $v == *-scm ]] ;;\n&quot;
+</a><a href="#h1-4-444" id="h1-4-444" class="i">+    &quot;    major) v=${1:-$PV}; echo \&quot;${v%%[._-]*}\&quot; ;;\n&quot;
+</a><a href="#h1-4-445" id="h1-4-445" class="i">+    &quot;    range)\n&quot;
+</a><a href="#h1-4-446" id="h1-4-446" class="i">+    &quot;        local a=${1%-*} b=${1#*-} i=1 out= p\n&quot;
+</a><a href="#h1-4-447" id="h1-4-447" class="i">+    &quot;        [[ $1 == *-* ]] || b=$a\n&quot;
+</a><a href="#h1-4-448" id="h1-4-448" class="i">+    &quot;        [[ -z $b ]] &amp;&amp; b=99\n&quot;
+</a><a href="#h1-4-449" id="h1-4-449" class="i">+    &quot;        v=${2:-$PV}\n&quot;
+</a><a href="#h1-4-450" id="h1-4-450" class="i">+    &quot;        for p in ${v//[._-]/ }; do\n&quot;
+</a><a href="#h1-4-451" id="h1-4-451" class="i">+    &quot;            if (( i &gt;= a &amp;&amp; i &lt;= b )); then out+=${out:+.}$p; fi\n&quot;
+</a><a href="#h1-4-452" id="h1-4-452" class="i">+    &quot;            ((i++))\n&quot;
+</a><a href="#h1-4-453" id="h1-4-453" class="i">+    &quot;        done\n&quot;
+</a><a href="#h1-4-454" id="h1-4-454" class="i">+    &quot;        echo \&quot;$out\&quot; ;;\n&quot;
+</a><a href="#h1-4-455" id="h1-4-455" class="i">+    &quot;    at_least) v=${2:-$PV}; [[ $v == \&quot;$1\&quot; ]] || vcmp \&quot;$v\&quot; \&quot;$1\&quot; ;;\n&quot;
+</a><a href="#h1-4-456" id="h1-4-456" class="i">+    &quot;    replace) v=${3:-$PV}; local n=$1 r=$2 i=0 out= ch; for ((k=0; k&lt;${#v}; k++)); do ch=${v:k:1}; if [[ $ch == [._-] ]]; then ((++i)); [[ $i == \&quot;$n\&quot; ]] &amp;&amp; ch=$r; fi; out+=$ch; done; echo \&quot;$out\&quot; ;;\n&quot;
+</a><a href="#h1-4-457" id="h1-4-457" class="i">+    &quot;    replace_all) v=${2:-$PV}; echo \&quot;${v//[._-]/$1}\&quot; ;;\n&quot;
+</a><a href="#h1-4-458" id="h1-4-458" class="i">+    &quot;    delete) ever replace \&quot;$1\&quot; &#39;&#39; \&quot;${2:-$PV}\&quot; ;;\n&quot;
+</a><a href="#h1-4-459" id="h1-4-459" class="i">+    &quot;    delete_all) v=${1:-$PV}; echo \&quot;${v//[._-]/}\&quot; ;;\n&quot;
+</a><a href="#h1-4-460" id="h1-4-460" class="i">+    &quot;    split) v=${1:-$PV}; echo \&quot;${v//[._-]/ }\&quot; ;;\n&quot;
+</a><a href="#h1-4-461" id="h1-4-461" class="i">+    &quot;    split_all) v=${1:-$PV}; echo \&quot;${v//[._-]/ }\&quot; ;;\n&quot;
+</a><a href="#h1-4-462" id="h1-4-462" class="i">+    &quot;    remainder) v=${1:-$PV}; echo \&quot;${v#*[._-]}\&quot; ;;\n&quot;
+</a><a href="#h1-4-463" id="h1-4-463" class="i">+    &quot;    *) die \&quot;ever $c is not known here\&quot; ;;\n&quot;
+</a><a href="#h1-4-464" id="h1-4-464" class="i">+    &quot;    esac\n&quot;
+</a><a href="#h1-4-465" id="h1-4-465" class="i">+    &quot;}\n&quot;
+</a><a href="#h1-4-466" id="h1-4-466" class="i">+    &quot;\n&quot;
+</a><a href="#h1-4-467" id="h1-4-467" class="i">+    &quot;declare -A EXP\n&quot;
+</a><a href="#h1-4-468" id="h1-4-468" class="i">+    &quot;exlib_of() { local f=${BASH_SOURCE[2]##*/}; echo \&quot;${f%.exlib}\&quot;; }\n&quot;
+</a><a href="#h1-4-469" id="h1-4-469" class="i">+    &quot;myexparam() {\n&quot;
+</a><a href="#h1-4-470" id="h1-4-470" class="i">+    &quot;    local b= x=$(exlib_of) k v\n&quot;
+</a><a href="#h1-4-471" id="h1-4-471" class="i">+    &quot;    [[ $1 == -b ]] &amp;&amp; shift\n&quot;
+</a><a href="#h1-4-472" id="h1-4-472" class="i">+    &quot;    k=${1%%=*} v=${1#*=}\n&quot;
+</a><a href="#h1-4-473" id="h1-4-473" class="i">+    &quot;    [[ $1 == *=* ]] || v=\n&quot;
+</a><a href="#h1-4-474" id="h1-4-474" class="i">+    &quot;    if [[ $v == &#39;[&#39; ]]; then\n&quot;
+</a><a href="#h1-4-475" id="h1-4-475" class="i">+    &quot;        shift; v=\n&quot;
+</a><a href="#h1-4-476" id="h1-4-476" class="i">+    &quot;        while [[ $# -gt 0 &amp;&amp; $1 != &#39;]&#39; ]]; do v+=${v:+ }$1; shift; done\n&quot;
+</a><a href="#h1-4-477" id="h1-4-477" class="i">+    &quot;    fi\n&quot;
+</a><a href="#h1-4-478" id="h1-4-478" class="i">+    &quot;    k=${k%\\[\\]}\n&quot;
+</a><a href="#h1-4-479" id="h1-4-479" class="i">+    &quot;    [[ -v EXP[$x:$k] ]] || EXP[$x:$k]=$v\n&quot;
+</a><a href="#h1-4-480" id="h1-4-480" class="i">+    &quot;}\n&quot;
+</a><a href="#h1-4-481" id="h1-4-481" class="i">+    &quot;exparam() {\n&quot;
+</a><a href="#h1-4-482" id="h1-4-482" class="i">+    &quot;    local b= var= x=$(exlib_of) k\n&quot;
+</a><a href="#h1-4-483" id="h1-4-483" class="i">+    &quot;    [[ $1 == -b ]] &amp;&amp; { b=1; shift; }\n&quot;
+</a><a href="#h1-4-484" id="h1-4-484" class="i">+    &quot;    [[ $1 == -v ]] &amp;&amp; { var=$2; shift 2; }\n&quot;
+</a><a href="#h1-4-485" id="h1-4-485" class="i">+    &quot;    k=${1%\\[@\\]}\n&quot;
+</a><a href="#h1-4-486" id="h1-4-486" class="i">+    &quot;    if [[ -n $b ]]; then [[ ${EXP[$x:$k]} == true ]]; return; fi\n&quot;
+</a><a href="#h1-4-487" id="h1-4-487" class="i">+    &quot;    if [[ -n $var ]]; then\n&quot;
+</a><a href="#h1-4-488" id="h1-4-488" class="i">+    &quot;        if [[ $1 == *&#39;[@]&#39; ]]; then eval \&quot;$var=(${EXP[$x:$k]})\&quot;; else printf -v \&quot;$var\&quot; &#39;%s&#39; \&quot;${EXP[$x:$k]}\&quot;; fi\n&quot;
+</a><a href="#h1-4-489" id="h1-4-489" class="i">+    &quot;    else echo \&quot;${EXP[$x:$k]}\&quot;\n&quot;
+</a><a href="#h1-4-490" id="h1-4-490" class="i">+    &quot;    fi\n&quot;
+</a><a href="#h1-4-491" id="h1-4-491" class="i">+    &quot;}\n&quot;
+</a><a href="#h1-4-492" id="h1-4-492" class="i">+    &quot;declare -A LOADED\n&quot;
+</a><a href="#h1-4-493" id="h1-4-493" class="i">+    &quot;require() {\n&quot;
+</a><a href="#h1-4-494" id="h1-4-494" class="i">+    &quot;    local name f d k v\n&quot;
+</a><a href="#h1-4-495" id="h1-4-495" class="i">+    &quot;    while [[ $# -gt 0 ]]; do\n&quot;
+</a><a href="#h1-4-496" id="h1-4-496" class="i">+    &quot;        name=$1; shift\n&quot;
+</a><a href="#h1-4-497" id="h1-4-497" class="i">+    &quot;        if [[ $1 == &#39;[&#39; ]]; then\n&quot;
+</a><a href="#h1-4-498" id="h1-4-498" class="i">+    &quot;            shift\n&quot;
+</a><a href="#h1-4-499" id="h1-4-499" class="i">+    &quot;            while [[ $# -gt 0 &amp;&amp; $1 != &#39;]&#39; ]]; do\n&quot;
+</a><a href="#h1-4-500" id="h1-4-500" class="i">+    &quot;                k=${1%%=*} v=${1#*=}\n&quot;
+</a><a href="#h1-4-501" id="h1-4-501" class="i">+    &quot;                shift\n&quot;
+</a><a href="#h1-4-502" id="h1-4-502" class="i">+    &quot;                if [[ $v == &#39;[&#39; ]]; then\n&quot;
+</a><a href="#h1-4-503" id="h1-4-503" class="i">+    &quot;                    v=\n&quot;
+</a><a href="#h1-4-504" id="h1-4-504" class="i">+    &quot;                    while [[ $1 != &#39;]&#39; ]]; do v+=${v:+ }$1; shift; done\n&quot;
+</a><a href="#h1-4-505" id="h1-4-505" class="i">+    &quot;                    shift\n&quot;
+</a><a href="#h1-4-506" id="h1-4-506" class="i">+    &quot;                fi\n&quot;
+</a><a href="#h1-4-507" id="h1-4-507" class="i">+    &quot;                EXP[$name:$k]=$v\n&quot;
+</a><a href="#h1-4-508" id="h1-4-508" class="i">+    &quot;            done\n&quot;
+</a><a href="#h1-4-509" id="h1-4-509" class="i">+    &quot;            shift\n&quot;
+</a><a href="#h1-4-510" id="h1-4-510" class="i">+    &quot;        fi\n&quot;
+</a><a href="#h1-4-511" id="h1-4-511" class="i">+    &quot;        [[ -n ${LOADED[$name]} ]] &amp;&amp; continue\n&quot;
+</a><a href="#h1-4-512" id="h1-4-512" class="i">+    &quot;        LOADED[$name]=1\n&quot;
+</a><a href="#h1-4-513" id="h1-4-513" class="i">+    &quot;        f=\n&quot;
+</a><a href="#h1-4-514" id="h1-4-514" class="i">+    &quot;        for d in \&quot;$PKGDIR\&quot; \&quot;$MAG_TREE/packages/$CATEGORY\&quot; \&quot;$MAG_TREE/exlibs\&quot;; do\n&quot;
+</a><a href="#h1-4-515" id="h1-4-515" class="i">+    &quot;            [[ -f $d/$name.exlib ]] &amp;&amp; { f=$d/$name.exlib; break; }\n&quot;
+</a><a href="#h1-4-516" id="h1-4-516" class="i">+    &quot;        done\n&quot;
+</a><a href="#h1-4-517" id="h1-4-517" class="i">+    &quot;        [[ -n $f ]] || die \&quot;no exlib $name\&quot;\n&quot;
+</a><a href="#h1-4-518" id="h1-4-518" class="i">+    &quot;        source \&quot;$f\&quot;\n&quot;
+</a><a href="#h1-4-519" id="h1-4-519" class="i">+    &quot;    done\n&quot;
+</a><a href="#h1-4-520" id="h1-4-520" class="i">+    &quot;}\n&quot;
+</a><a href="#h1-4-521" id="h1-4-521" class="i">+    &quot;export_exlib_phases() {\n&quot;
+</a><a href="#h1-4-522" id="h1-4-522" class="i">+    &quot;    local x=$(exlib_of) p\n&quot;
+</a><a href="#h1-4-523" id="h1-4-523" class="i">+    &quot;    for p in \&quot;$@\&quot;; do eval \&quot;$p() { ${x}_$p \\\&quot;\\$@\\\&quot;; }\&quot;; done\n&quot;
+</a><a href="#h1-4-524" id="h1-4-524" class="i">+    &quot;}\n&quot;
+</a><a href="#h1-4-525" id="h1-4-525" class="i">+    &quot;\n&quot;
+</a><a href="#h1-4-526" id="h1-4-526" class="i">+    &quot;declare -A OPT\n&quot;
+</a><a href="#h1-4-527" id="h1-4-527" class="i">+    &quot;for o in ncurses truetype crypt openssl ssl bash-completion vim-syntax parts:binaries parts:configuration parts:data parts:development parts:documentation parts:libraries libc:musl providers:eudev providers:openssl providers:libressl providers:elfutils providers:ijg-jpeg providers:jpeg-turbo providers:gtk3 providers:qt5 providers:pkgconf; do OPT[$o]=1; done\n&quot;
+</a><a href="#h1-4-528" id="h1-4-528" class="i">+    &quot;case $MAG_ARCH in x86) OPT[platform:x86]=1 ;; *) OPT[platform:amd64]=1 ;; esac\n&quot;
+</a><a href="#h1-4-529" id="h1-4-529" class="i">+    &quot;option() { local o=$1; [[ $o == &#39;!&#39;* ]] &amp;&amp; { ! option \&quot;${o#!}\&quot;; return; }; [[ -n ${OPT[$o]} ]]; }\n&quot;
+</a><a href="#h1-4-530" id="h1-4-530" class="i">+    &quot;optionq() { option \&quot;$@\&quot;; }\n&quot;
+</a><a href="#h1-4-531" id="h1-4-531" class="i">+    &quot;optionv() { option \&quot;$1\&quot; &amp;&amp; echo \&quot;${1##*:}\&quot;; }\n&quot;
+</a><a href="#h1-4-532" id="h1-4-532" class="i">+    &quot;option_enable() {\n&quot;
+</a><a href="#h1-4-533" id="h1-4-533" class="i">+    &quot;    set -- $*\n&quot;
+</a><a href="#h1-4-534" id="h1-4-534" class="i">+    &quot;    local o=$1 f=${2:-${1##*:}} v=$3\n&quot;
+</a><a href="#h1-4-535" id="h1-4-535" class="i">+    &quot;    if option \&quot;$o\&quot;; then echo \&quot;--enable-$f${v:+=$v}\&quot;; else echo \&quot;--disable-$f\&quot;; fi\n&quot;
+</a><a href="#h1-4-536" id="h1-4-536" class="i">+    &quot;}\n&quot;
+</a><a href="#h1-4-537" id="h1-4-537" class="i">+    &quot;option_with() {\n&quot;
+</a><a href="#h1-4-538" id="h1-4-538" class="i">+    &quot;    set -- $*\n&quot;
+</a><a href="#h1-4-539" id="h1-4-539" class="i">+    &quot;    local o=$1 f=${2:-${1##*:}} v=$3\n&quot;
+</a><a href="#h1-4-540" id="h1-4-540" class="i">+    &quot;    if option \&quot;$o\&quot;; then echo \&quot;--with-$f${v:+=$v}\&quot;; else echo \&quot;--without-$f\&quot;; fi\n&quot;
+</a><a href="#h1-4-541" id="h1-4-541" class="i">+    &quot;}\n&quot;
+</a><a href="#h1-4-542" id="h1-4-542" class="i">+    &quot;\n&quot;
+</a><a href="#h1-4-543" id="h1-4-543" class="i">+    &quot;into() { DESTTREE=$1; }\n&quot;
+</a><a href="#h1-4-544" id="h1-4-544" class="i">+    &quot;insinto() { INSDESTTREE=$1; }\n&quot;
+</a><a href="#h1-4-545" id="h1-4-545" class="i">+    &quot;exeinto() { EXEDESTTREE=$1; }\n&quot;
+</a><a href="#h1-4-546" id="h1-4-546" class="i">+    &quot;docinto() { DOCDESTTREE=$1; }\n&quot;
+</a><a href="#h1-4-547" id="h1-4-547" class="i">+    &quot;insopts() { :; }\n&quot;
+</a><a href="#h1-4-548" id="h1-4-548" class="i">+    &quot;exeopts() { :; }\n&quot;
+</a><a href="#h1-4-549" id="h1-4-549" class="i">+    &quot;dodir() { local d; for d; do mkdir -p \&quot;$IMAGE/$d\&quot;; done; }\n&quot;
+</a><a href="#h1-4-550" id="h1-4-550" class="i">+    &quot;keepdir() { dodir \&quot;$@\&quot;; local d; for d; do touch \&quot;$IMAGE/$d/.keep\&quot;; done; }\n&quot;
+</a><a href="#h1-4-551" id="h1-4-551" class="i">+    &quot;doins() {\n&quot;
+</a><a href="#h1-4-552" id="h1-4-552" class="i">+    &quot;    local r= f\n&quot;
+</a><a href="#h1-4-553" id="h1-4-553" class="i">+    &quot;    [[ $1 == -r ]] &amp;&amp; { r=-r; shift; }\n&quot;
+</a><a href="#h1-4-554" id="h1-4-554" class="i">+    &quot;    mkdir -p \&quot;$IMAGE/$INSDESTTREE\&quot;\n&quot;
+</a><a href="#h1-4-555" id="h1-4-555" class="i">+    &quot;    for f; do cp -pP $r \&quot;$f\&quot; \&quot;$IMAGE/$INSDESTTREE/\&quot; || die \&quot;doins $f\&quot;; done\n&quot;
+</a><a href="#h1-4-556" id="h1-4-556" class="i">+    &quot;}\n&quot;
+</a><a href="#h1-4-557" id="h1-4-557" class="i">+    &quot;newins() { mkdir -p \&quot;$IMAGE/$INSDESTTREE\&quot;; cp -p \&quot;$1\&quot; \&quot;$IMAGE/$INSDESTTREE/$2\&quot; || die \&quot;newins $1\&quot;; }\n&quot;
+</a><a href="#h1-4-558" id="h1-4-558" class="i">+    &quot;doexe() { local f; mkdir -p \&quot;$IMAGE/$EXEDESTTREE\&quot;; for f; do install -m755 \&quot;$f\&quot; \&quot;$IMAGE/$EXEDESTTREE/\&quot; || die \&quot;doexe $f\&quot;; done; }\n&quot;
+</a><a href="#h1-4-559" id="h1-4-559" class="i">+    &quot;newexe() { mkdir -p \&quot;$IMAGE/$EXEDESTTREE\&quot;; install -m755 \&quot;$1\&quot; \&quot;$IMAGE/$EXEDESTTREE/$2\&quot; || die \&quot;newexe $1\&quot;; }\n&quot;
+</a><a href="#h1-4-560" id="h1-4-560" class="i">+    &quot;dobin() { local f; mkdir -p \&quot;$IMAGE/usr/$CHOST/bin\&quot;; for f; do install -m755 \&quot;$f\&quot; \&quot;$IMAGE/usr/$CHOST/bin/\&quot; || die \&quot;dobin $f\&quot;; done; }\n&quot;
+</a><a href="#h1-4-561" id="h1-4-561" class="i">+    &quot;newbin() { mkdir -p \&quot;$IMAGE/usr/$CHOST/bin\&quot;; install -m755 \&quot;$1\&quot; \&quot;$IMAGE/usr/$CHOST/bin/$2\&quot; || die \&quot;newbin $1\&quot;; }\n&quot;
+</a><a href="#h1-4-562" id="h1-4-562" class="i">+    &quot;dosbin() { dobin \&quot;$@\&quot;; }\n&quot;
+</a><a href="#h1-4-563" id="h1-4-563" class="i">+    &quot;newsbin() { newbin \&quot;$@\&quot;; }\n&quot;
+</a><a href="#h1-4-564" id="h1-4-564" class="i">+    &quot;dolib() { local f; mkdir -p \&quot;$IMAGE/usr/$CHOST/lib\&quot;; for f; do cp -pP \&quot;$f\&quot; \&quot;$IMAGE/usr/$CHOST/lib/\&quot; || die \&quot;dolib $f\&quot;; done; }\n&quot;
+</a><a href="#h1-4-565" id="h1-4-565" class="i">+    &quot;dolib.so() { dolib \&quot;$@\&quot;; }\n&quot;
+</a><a href="#h1-4-566" id="h1-4-566" class="i">+    &quot;dolib.a() { dolib \&quot;$@\&quot;; }\n&quot;
+</a><a href="#h1-4-567" id="h1-4-567" class="i">+    &quot;doheader() { local f; mkdir -p \&quot;$IMAGE/usr/$CHOST/include\&quot;; for f; do cp -p \&quot;$f\&quot; \&quot;$IMAGE/usr/$CHOST/include/\&quot; || die \&quot;doheader $f\&quot;; done; }\n&quot;
+</a><a href="#h1-4-568" id="h1-4-568" class="i">+    &quot;dodoc() {\n&quot;
+</a><a href="#h1-4-569" id="h1-4-569" class="i">+    &quot;    local r= f\n&quot;
+</a><a href="#h1-4-570" id="h1-4-570" class="i">+    &quot;    [[ $1 == -r ]] &amp;&amp; { r=-r; shift; }\n&quot;
+</a><a href="#h1-4-571" id="h1-4-571" class="i">+    &quot;    mkdir -p \&quot;$IMAGE/usr/share/doc/$PNVR/$DOCDESTTREE\&quot;\n&quot;
+</a><a href="#h1-4-572" id="h1-4-572" class="i">+    &quot;    for f; do [[ -e $f ]] &amp;&amp; cp -p $r \&quot;$f\&quot; \&quot;$IMAGE/usr/share/doc/$PNVR/$DOCDESTTREE/\&quot;; done\n&quot;
+</a><a href="#h1-4-573" id="h1-4-573" class="i">+    &quot;    return 0\n&quot;
+</a><a href="#h1-4-574" id="h1-4-574" class="i">+    &quot;}\n&quot;
+</a><a href="#h1-4-575" id="h1-4-575" class="i">+    &quot;newdoc() { mkdir -p \&quot;$IMAGE/usr/share/doc/$PNVR\&quot;; cp -p \&quot;$1\&quot; \&quot;$IMAGE/usr/share/doc/$PNVR/$2\&quot;; }\n&quot;
+</a><a href="#h1-4-576" id="h1-4-576" class="i">+    &quot;doman() {\n&quot;
+</a><a href="#h1-4-577" id="h1-4-577" class="i">+    &quot;    local f s\n&quot;
+</a><a href="#h1-4-578" id="h1-4-578" class="i">+    &quot;    for f; do\n&quot;
+</a><a href="#h1-4-579" id="h1-4-579" class="i">+    &quot;        s=${f##*.}\n&quot;
+</a><a href="#h1-4-580" id="h1-4-580" class="i">+    &quot;        [[ $s == [0-9n]* ]] || continue\n&quot;
+</a><a href="#h1-4-581" id="h1-4-581" class="i">+    &quot;        mkdir -p \&quot;$IMAGE/usr/share/man/man${s:0:1}\&quot;\n&quot;
+</a><a href="#h1-4-582" id="h1-4-582" class="i">+    &quot;        cp -p \&quot;$f\&quot; \&quot;$IMAGE/usr/share/man/man${s:0:1}/\&quot; || die \&quot;doman $f\&quot;\n&quot;
+</a><a href="#h1-4-583" id="h1-4-583" class="i">+    &quot;    done\n&quot;
+</a><a href="#h1-4-584" id="h1-4-584" class="i">+    &quot;}\n&quot;
+</a><a href="#h1-4-585" id="h1-4-585" class="i">+    &quot;newman() { local s=${2##*.}; mkdir -p \&quot;$IMAGE/usr/share/man/man${s:0:1}\&quot;; cp -p \&quot;$1\&quot; \&quot;$IMAGE/usr/share/man/man${s:0:1}/$2\&quot;; }\n&quot;
+</a><a href="#h1-4-586" id="h1-4-586" class="i">+    &quot;dosym() { mkdir -p \&quot;$IMAGE/$(dirname \&quot;$2\&quot;)\&quot;; ln -sfn \&quot;$1\&quot; \&quot;$IMAGE/$2\&quot;; }\n&quot;
+</a><a href="#h1-4-587" id="h1-4-587" class="i">+    &quot;emagicdocs() {\n&quot;
+</a><a href="#h1-4-588" id="h1-4-588" class="i">+    &quot;    local f\n&quot;
+</a><a href="#h1-4-589" id="h1-4-589" class="i">+    &quot;    for f in README* AUTHORS ChangeLog NEWS THANKS TODO BUGS FAQ CHANGES* \&quot;${DEFAULT_SRC_INSTALL_EXTRA_DOCS[@]}\&quot;; do\n&quot;
+</a><a href="#h1-4-590" id="h1-4-590" class="i">+    &quot;        [[ -f $f &amp;&amp; -s $f ]] &amp;&amp; dodoc \&quot;$f\&quot;\n&quot;
+</a><a href="#h1-4-591" id="h1-4-591" class="i">+    &quot;    done\n&quot;
+</a><a href="#h1-4-592" id="h1-4-592" class="i">+    &quot;    return 0\n&quot;
+</a><a href="#h1-4-593" id="h1-4-593" class="i">+    &quot;}\n&quot;
+</a><a href="#h1-4-594" id="h1-4-594" class="i">+    &quot;alternatives_for() { :; }\n&quot;
+</a><a href="#h1-4-595" id="h1-4-595" class="i">+    &quot;expart() { :; }\n&quot;
+</a><a href="#h1-4-596" id="h1-4-596" class="i">+    &quot;here_to() { mkdir -p \&quot;$IMAGE/$1\&quot;; cat &gt; \&quot;$IMAGE/$1/$2\&quot;; chmod \&quot;$3\&quot; \&quot;$IMAGE/$1/$2\&quot;; }\n&quot;
+</a><a href="#h1-4-597" id="h1-4-597" class="i">+    &quot;hereins() { here_to \&quot;$INSDESTTREE\&quot; \&quot;$1\&quot; 644; }\n&quot;
+</a><a href="#h1-4-598" id="h1-4-598" class="i">+    &quot;hereexe() { here_to \&quot;$EXEDESTTREE\&quot; \&quot;$1\&quot; 755; }\n&quot;
+</a><a href="#h1-4-599" id="h1-4-599" class="i">+    &quot;herebin() { here_to \&quot;usr/$CHOST/bin\&quot; \&quot;$1\&quot; 755; }\n&quot;
+</a><a href="#h1-4-600" id="h1-4-600" class="i">+    &quot;hereenvd() { here_to etc/env.d \&quot;$1\&quot; 644; }\n&quot;
+</a><a href="#h1-4-601" id="h1-4-601" class="i">+    &quot;hereconfd() { here_to etc/conf.d \&quot;$1\&quot; 644; }\n&quot;
+</a><a href="#h1-4-602" id="h1-4-602" class="i">+    &quot;hereinitd() { here_to etc/init.d \&quot;$1\&quot; 755; }\n&quot;
+</a><a href="#h1-4-603" id="h1-4-603" class="i">+    &quot;heredoc() { here_to \&quot;usr/share/doc/$PNVR\&quot; \&quot;$1\&quot; 644; }\n&quot;
+</a><a href="#h1-4-604" id="h1-4-604" class="i">+    &quot;\n&quot;
+</a><a href="#h1-4-605" id="h1-4-605" class="i">+    &quot;expatch() {\n&quot;
+</a><a href="#h1-4-606" id="h1-4-606" class="i">+    &quot;    local p f o=\n&quot;
+</a><a href="#h1-4-607" id="h1-4-607" class="i">+    &quot;    [[ $1 == -p* ]] &amp;&amp; { o=$1; shift; }\n&quot;
+</a><a href="#h1-4-608" id="h1-4-608" class="i">+    &quot;    for p; do\n&quot;
+</a><a href="#h1-4-609" id="h1-4-609" class="i">+    &quot;        if [[ -d $p ]]; then for f in \&quot;$p\&quot;/*; do expatch $o \&quot;$f\&quot;; done; continue; fi\n&quot;
+</a><a href="#h1-4-610" id="h1-4-610" class="i">+    &quot;        [[ -f $p ]] || continue\n&quot;
+</a><a href="#h1-4-611" id="h1-4-611" class="i">+    &quot;        echo \&quot;patching with ${p##*/}\&quot;\n&quot;
+</a><a href="#h1-4-612" id="h1-4-612" class="i">+    &quot;        if [[ -n $o ]]; then patch $o -s -N &lt; \&quot;$p\&quot; || die \&quot;patch ${p##*/}\&quot;\n&quot;
+</a><a href="#h1-4-613" id="h1-4-613" class="i">+    &quot;        else patch -p1 -s -N &lt; \&quot;$p\&quot; || patch -p0 -s -N &lt; \&quot;$p\&quot; || die \&quot;patch ${p##*/}\&quot;; fi\n&quot;
+</a><a href="#h1-4-614" id="h1-4-614" class="i">+    &quot;    done\n&quot;
+</a><a href="#h1-4-615" id="h1-4-615" class="i">+    &quot;}\n&quot;
+</a><a href="#h1-4-616" id="h1-4-616" class="i">+    &quot;emake() { edo make ${MAKEFLAGS:+-j$JOBS} \&quot;$@\&quot;; }\n&quot;
+</a><a href="#h1-4-617" id="h1-4-617" class="i">+    &quot;econf() {\n&quot;
+</a><a href="#h1-4-618" id="h1-4-618" class="i">+    &quot;    local src=${ECONF_SOURCE:-.}\n&quot;
+</a><a href="#h1-4-619" id="h1-4-619" class="i">+    &quot;    edo \&quot;$src/configure\&quot; --prefix=/usr/$CHOST --bindir=/usr/$CHOST/bin --sbindir=/usr/$CHOST/bin --libdir=/usr/$CHOST/lib \\\n&quot;
+</a><a href="#h1-4-620" id="h1-4-620" class="i">+    &quot;        --libexecdir=/usr/$CHOST/libexec --includedir=/usr/$CHOST/include --datarootdir=/usr/share --datadir=/usr/share \\\n&quot;
+</a><a href="#h1-4-621" id="h1-4-621" class="i">+    &quot;        --mandir=/usr/share/man --infodir=/usr/share/info --docdir=/usr/share/doc/$PNVR --sysconfdir=/etc --localstatedir=/var \\\n&quot;
+</a><a href="#h1-4-622" id="h1-4-622" class="i">+    &quot;        --build=$CHOST --host=$CHOST --disable-dependency-tracking \&quot;$@\&quot;\n&quot;
+</a><a href="#h1-4-623" id="h1-4-623" class="i">+    &quot;}\n&quot;
+</a><a href="#h1-4-624" id="h1-4-624" class="i">+    &quot;unpack() {\n&quot;
+</a><a href="#h1-4-625" id="h1-4-625" class="i">+    &quot;    local f\n&quot;
+</a><a href="#h1-4-626" id="h1-4-626" class="i">+    &quot;    for f; do\n&quot;
+</a><a href="#h1-4-627" id="h1-4-627" class="i">+    &quot;        [[ $f == */* ]] || f=$FETCHEDDIR/$f\n&quot;
+</a><a href="#h1-4-628" id="h1-4-628" class="i">+    &quot;        case $f in\n&quot;
+</a><a href="#h1-4-629" id="h1-4-629" class="i">+    &quot;        *.tar|*.tar.*|*.tgz|*.tbz2|*.txz) edo tar -xf \&quot;$f\&quot; ;;\n&quot;
+</a><a href="#h1-4-630" id="h1-4-630" class="i">+    &quot;        *.zip) edo unzip -qo \&quot;$f\&quot; ;;\n&quot;
+</a><a href="#h1-4-631" id="h1-4-631" class="i">+    &quot;        *.gz) gunzip -c \&quot;$f\&quot; &gt; \&quot;$(basename \&quot;${f%.gz}\&quot;)\&quot; ;;\n&quot;
+</a><a href="#h1-4-632" id="h1-4-632" class="i">+    &quot;        *.xz) xz -dc \&quot;$f\&quot; &gt; \&quot;$(basename \&quot;${f%.xz}\&quot;)\&quot; ;;\n&quot;
+</a><a href="#h1-4-633" id="h1-4-633" class="i">+    &quot;        *.bz2) bzip2 -dc \&quot;$f\&quot; &gt; \&quot;$(basename \&quot;${f%.bz2}\&quot;)\&quot; ;;\n&quot;
+</a><a href="#h1-4-634" id="h1-4-634" class="i">+    &quot;        *) cp \&quot;$f\&quot; . ;;\n&quot;
+</a><a href="#h1-4-635" id="h1-4-635" class="i">+    &quot;        esac\n&quot;
+</a><a href="#h1-4-636" id="h1-4-636" class="i">+    &quot;    done\n&quot;
+</a><a href="#h1-4-637" id="h1-4-637" class="i">+    &quot;}\n&quot;
+</a><a href="#h1-4-638" id="h1-4-638" class="i">+    &quot;\n&quot;
+</a><a href="#h1-4-639" id="h1-4-639" class="i">+    &quot;default_pkg_setup() { :; }\n&quot;
+</a><a href="#h1-4-640" id="h1-4-640" class="i">+    &quot;default_src_unpack() { cd \&quot;$WORKBASE\&quot;; [[ -z $A ]] || unpack $A; }\n&quot;
+</a><a href="#h1-4-641" id="h1-4-641" class="i">+    &quot;default_src_prepare() { expatch \&quot;${DEFAULT_SRC_PREPARE_PATCHES[@]}\&quot;; }\n&quot;
+</a><a href="#h1-4-642" id="h1-4-642" class="i">+    &quot;default_src_configure() {\n&quot;
+</a><a href="#h1-4-643" id="h1-4-643" class="i">+    &quot;    local a=() s\n&quot;
+</a><a href="#h1-4-644" id="h1-4-644" class="i">+    &quot;    [[ -x ${ECONF_SOURCE:-.}/configure ]] || return 0\n&quot;
+</a><a href="#h1-4-645" id="h1-4-645" class="i">+    &quot;    for s in \&quot;${DEFAULT_SRC_CONFIGURE_OPTION_ENABLES[@]}\&quot;; do a+=($(option_enable \&quot;$s\&quot;)); done\n&quot;
+</a><a href="#h1-4-646" id="h1-4-646" class="i">+    &quot;    for s in \&quot;${DEFAULT_SRC_CONFIGURE_OPTION_WITHS[@]}\&quot;; do a+=($(option_with \&quot;$s\&quot;)); done\n&quot;
+</a><a href="#h1-4-647" id="h1-4-647" class="i">+    &quot;    for s in \&quot;${DEFAULT_SRC_CONFIGURE_OPTIONS[@]}\&quot;; do set -- $s; option \&quot;$1\&quot; &amp;&amp; shift &amp;&amp; a+=(\&quot;$@\&quot;); done\n&quot;
+</a><a href="#h1-4-648" id="h1-4-648" class="i">+    &quot;    for s in \&quot;${DEFAULT_SRC_CONFIGURE_TESTS[@]}\&quot;; do set -- $s; [[ -n $2 ]] &amp;&amp; a+=(\&quot;$2\&quot;); done\n&quot;
+</a><a href="#h1-4-649" id="h1-4-649" class="i">+    &quot;    econf \&quot;${DEFAULT_SRC_CONFIGURE_PARAMS[@]}\&quot; \&quot;${a[@]}\&quot;\n&quot;
+</a><a href="#h1-4-650" id="h1-4-650" class="i">+    &quot;}\n&quot;
+</a><a href="#h1-4-651" id="h1-4-651" class="i">+    &quot;default_src_compile() { [[ -f Makefile || -f GNUmakefile || -f makefile ]] &amp;&amp; emake \&quot;${DEFAULT_SRC_COMPILE_PARAMS[@]}\&quot;; return 0; }\n&quot;
+</a><a href="#h1-4-652" id="h1-4-652" class="i">+    &quot;default_src_install() {\n&quot;
+</a><a href="#h1-4-653" id="h1-4-653" class="i">+    &quot;    if [[ -f Makefile || -f GNUmakefile || -f makefile ]]; then emake -j1 DESTDIR=\&quot;$IMAGE\&quot; \&quot;${DEFAULT_SRC_INSTALL_PARAMS[@]}\&quot; install; fi\n&quot;
+</a><a href="#h1-4-654" id="h1-4-654" class="i">+    &quot;    emagicdocs\n&quot;
+</a><a href="#h1-4-655" id="h1-4-655" class="i">+    &quot;}\n&quot;
+</a><a href="#h1-4-656" id="h1-4-656" class="i">+    &quot;for p in pkg_setup src_unpack src_prepare src_configure src_compile src_install; do eval \&quot;$p() { default_$p \\\&quot;\\$@\\\&quot;; }\&quot;; done\n&quot;
+</a><a href="#h1-4-657" id="h1-4-657" class="i">+    &quot;default() { default_$PHASE \&quot;$@\&quot;; }\n&quot;
+</a><a href="#h1-4-658" id="h1-4-658" class="i">+    &quot;\n&quot;
+</a><a href="#h1-4-659" id="h1-4-659" class="i">+    &quot;PKGDIR=$(dirname \&quot;$MAG_FILE\&quot;)\n&quot;
+</a><a href="#h1-4-660" id="h1-4-660" class="i">+    &quot;CATEGORY=$(basename \&quot;$(dirname \&quot;$PKGDIR\&quot;)\&quot;)\n&quot;
+</a><a href="#h1-4-661" id="h1-4-661" class="i">+    &quot;PN=$(basename \&quot;$PKGDIR\&quot;)\n&quot;
+</a><a href="#h1-4-662" id="h1-4-662" class="i">+    &quot;f=$(basename \&quot;$MAG_FILE\&quot; .exheres-0)\n&quot;
+</a><a href="#h1-4-663" id="h1-4-663" class="i">+    &quot;PVR=${f#$PN-} PV=${PVR%-r+([0-9])} PR=r0\n&quot;
+</a><a href="#h1-4-664" id="h1-4-664" class="i">+    &quot;[[ $PVR == *-r+([0-9]) ]] &amp;&amp; PR=${PVR##*-}\n&quot;
+</a><a href="#h1-4-665" id="h1-4-665" class="i">+    &quot;PNV=$PN-$PV PNVR=$PN-$PVR\n&quot;
+</a><a href="#h1-4-666" id="h1-4-666" class="i">+    &quot;FILES=$PKGDIR/files WORKBASE=$MAG_WORK/work WORK=$WORKBASE/$PNV IMAGE=$MAG_DEST TEMP=$MAG_WORK/temp FETCHEDDIR=$MAG_SRC/$PN ROOT=/\n&quot;
+</a><a href="#h1-4-667" id="h1-4-667" class="i">+    &quot;export PN PV PR PVR PNV PNVR CATEGORY FILES WORKBASE IMAGE TEMP FETCHEDDIR ROOT CHOST\n&quot;
+</a><a href="#h1-4-668" id="h1-4-668" class="i">+    &quot;mkdir -p \&quot;$WORKBASE\&quot; \&quot;$TEMP\&quot; \&quot;$IMAGE\&quot;\n&quot;
+</a><a href="#h1-4-669" id="h1-4-669" class="i">+    &quot;mkdir -p \&quot;$TEMP/bin\&quot;\n&quot;
+</a><a href="#h1-4-670" id="h1-4-670" class="i">+    &quot;for t in cc c++ cpp gcc g++ ar as ld nm strip objcopy objdump readelf ranlib pkg-config; do\n&quot;
+</a><a href="#h1-4-671" id="h1-4-671" class="i">+    &quot;    command -v $t &gt;/dev/null &amp;&amp; ln -sf \&quot;$(command -v $t)\&quot; \&quot;$TEMP/bin/$CHOST-$t\&quot;\n&quot;
+</a><a href="#h1-4-672" id="h1-4-672" class="i">+    &quot;done\n&quot;
+</a><a href="#h1-4-673" id="h1-4-673" class="i">+    &quot;PATH=$TEMP/bin:$PATH\n&quot;
+</a><a href="#h1-4-674" id="h1-4-674" class="i">+    &quot;source \&quot;$MAG_FILE\&quot;\n&quot;
+</a><a href="#h1-4-675" id="h1-4-675" class="i">+    &quot;\n&quot;
+</a><a href="#h1-4-676" id="h1-4-676" class="i">+    &quot;ex_downloads() {\n&quot;
+</a><a href="#h1-4-677" id="h1-4-677" class="i">+    &quot;    local skip=0 w out=() d=() mirrors\n&quot;
+</a><a href="#h1-4-678" id="h1-4-678" class="i">+    &quot;    set -- $DOWNLOADS\n&quot;
+</a><a href="#h1-4-679" id="h1-4-679" class="i">+    &quot;    while [[ $# -gt 0 ]]; do\n&quot;
+</a><a href="#h1-4-680" id="h1-4-680" class="i">+    &quot;        w=$1; shift\n&quot;
+</a><a href="#h1-4-681" id="h1-4-681" class="i">+    &quot;        case $w in\n&quot;
+</a><a href="#h1-4-682" id="h1-4-682" class="i">+    &quot;        *&#39;?&#39;) if option \&quot;${w%\\?}\&quot;; then d+=(0); else d+=(1); fi; shift ;;\n&quot;
+</a><a href="#h1-4-683" id="h1-4-683" class="i">+    &quot;        &#39;(&#39;) d+=(0) ;;\n&quot;
+</a><a href="#h1-4-684" id="h1-4-684" class="i">+    &quot;        &#39;)&#39;) unset &#39;d[${#d[@]}-1]&#39; ;;\n&quot;
+</a><a href="#h1-4-685" id="h1-4-685" class="i">+    &quot;        &#39;-&gt;&#39;) [[ \&quot; ${d[*]} \&quot; == *&#39; 1 &#39;* ]] || out[${#out[@]}-1]=\&quot;${out[${#out[@]}-1]} $1\&quot;; shift ;;\n&quot;
+</a><a href="#h1-4-686" id="h1-4-686" class="i">+    &quot;        *) [[ \&quot; ${d[*]} \&quot; == *&#39; 1 &#39;* ]] || out+=(\&quot;$w\&quot;) ;;\n&quot;
+</a><a href="#h1-4-687" id="h1-4-687" class="i">+    &quot;        esac\n&quot;
+</a><a href="#h1-4-688" id="h1-4-688" class="i">+    &quot;    done\n&quot;
+</a><a href="#h1-4-689" id="h1-4-689" class="i">+    &quot;    for w in \&quot;${out[@]}\&quot;; do\n&quot;
+</a><a href="#h1-4-690" id="h1-4-690" class="i">+    &quot;        set -- $w\n&quot;
+</a><a href="#h1-4-691" id="h1-4-691" class="i">+    &quot;        local u=$1 n=${2:-${1##*/}}\n&quot;
+</a><a href="#h1-4-692" id="h1-4-692" class="i">+    &quot;        if [[ $u == mirror://* ]]; then\n&quot;
+</a><a href="#h1-4-693" id="h1-4-693" class="i">+    &quot;            local m=${u#mirror://} rest\n&quot;
+</a><a href="#h1-4-694" id="h1-4-694" class="i">+    &quot;            rest=${m#*/} m=${m%%/*}\n&quot;
+</a><a href="#h1-4-695" id="h1-4-695" class="i">+    &quot;            u=$(awk -v m=\&quot;$m\&quot; &#39;$1 == m { print $2; exit }&#39; \&quot;$MAG_TREE/metadata/mirrors.conf\&quot;)${rest}\n&quot;
+</a><a href="#h1-4-696" id="h1-4-696" class="i">+    &quot;        fi\n&quot;
+</a><a href="#h1-4-697" id="h1-4-697" class="i">+    &quot;        printf &#39;%s\\t%s/%s\\t\\n&#39; \&quot;$u\&quot; \&quot;$PN\&quot; \&quot;$n\&quot;\n&quot;
+</a><a href="#h1-4-698" id="h1-4-698" class="i">+    &quot;    done\n&quot;
+</a><a href="#h1-4-699" id="h1-4-699" class="i">+    &quot;}\n&quot;
+</a><a href="#h1-4-700" id="h1-4-700" class="i">+    &quot;if [[ $MAG_STEP == list ]]; then ex_downloads &gt; \&quot;$MAG_OUT\&quot;; exit 0; fi\n&quot;
+</a><a href="#h1-4-701" id="h1-4-701" class="i">+    &quot;A=$(ex_downloads | cut -f2 | sed &#39;s|.*/||&#39; | tr &#39;\\n&#39; &#39; &#39;)\n&quot;
+</a><a href="#h1-4-702" id="h1-4-702" class="i">+    &quot;[ -f /etc/mag/build.conf ] &amp;&amp; . /etc/mag/build.conf\n&quot;
+</a><a href="#h1-4-703" id="h1-4-703" class="i">+    &quot;export CFLAGS=\&quot;${CFLAGS:--O2 -pipe}\&quot; CXXFLAGS=\&quot;${CXXFLAGS:-${CFLAGS:--O2 -pipe}}\&quot; LDFLAGS JOBS=${MAKEFLAGS#-j}\n&quot;
+</a><a href="#h1-4-704" id="h1-4-704" class="i">+    &quot;JOBS=${JOBS:-$(nproc)}\n&quot;
+</a><a href="#h1-4-705" id="h1-4-705" class="i">+    &quot;export CC=cc CXX=c++ CPP=cpp LD=ld AR=ar AS=as RANLIB=ranlib STRIP=strip NM=nm PKG_CONFIG=pkg-config\n&quot;
+</a><a href="#h1-4-706" id="h1-4-706" class="i">+    &quot;for PHASE in pkg_setup src_unpack src_prepare src_configure src_compile src_install; do\n&quot;
+</a><a href="#h1-4-707" id="h1-4-707" class="i">+    &quot;    if [[ $PHASE == src_unpack ]]; then cd \&quot;$WORKBASE\&quot;; else cd \&quot;$WORK\&quot; 2&gt;/dev/null || cd \&quot;$WORKBASE\&quot;; fi\n&quot;
+</a><a href="#h1-4-708" id="h1-4-708" class="i">+    &quot;    echo \&quot;==&gt; $PHASE\&quot;\n&quot;
+</a><a href="#h1-4-709" id="h1-4-709" class="i">+    &quot;    $PHASE\n&quot;
+</a><a href="#h1-4-710" id="h1-4-710" class="i">+    &quot;done\n&quot;
+</a><a href="#h1-4-711" id="h1-4-711" class="i">+    &quot;cd \&quot;$IMAGE\&quot; || exit 1\n&quot;
+</a><a href="#h1-4-712" id="h1-4-712" class="i">+    &quot;if [[ -d usr/$CHOST ]]; then\n&quot;
+</a><a href="#h1-4-713" id="h1-4-713" class="i">+    &quot;    cp -a \&quot;usr/$CHOST/.\&quot; usr/\n&quot;
+</a><a href="#h1-4-714" id="h1-4-714" class="i">+    &quot;    rm -rf \&quot;usr/$CHOST\&quot;\n&quot;
+</a><a href="#h1-4-715" id="h1-4-715" class="i">+    &quot;    grep -rlI \&quot;/$CHOST\&quot; usr/lib usr/share 2&gt;/dev/null | while read -r f; do sed -i -e \&quot;s|/usr/$CHOST|/usr|g\&quot; -e \&quot;s|}/$CHOST|}|g\&quot; \&quot;$f\&quot;; done\n&quot;
+</a><a href="#h1-4-716" id="h1-4-716" class="i">+    &quot;fi\n&quot;
+</a><a href="#h1-4-717" id="h1-4-717" class="i">+    &quot;find . -name &#39;*.la&#39; -delete\n&quot;
+</a><a href="#h1-4-718" id="h1-4-718" class="i">+    &quot;rm -f usr/share/info/dir\n&quot;
+</a><a href="#h1-4-719" id="h1-4-719" class="i">+    &quot;if command -v strip &gt;/dev/null; then\n&quot;
+</a><a href="#h1-4-720" id="h1-4-720" class="i">+    &quot;    find . -type f \\( -perm -100 -o -name &#39;*.so&#39; -o -name &#39;*.so.*&#39; \\) -exec strip --strip-unneeded {} + 2&gt;/dev/null || :\n&quot;
+</a><a href="#h1-4-721" id="h1-4-721" class="i">+    &quot;fi\n&quot;
+</a><a href="#h1-4-722" id="h1-4-722" class="i">+    &quot;find . -depth -type d -empty -delete\n&quot;;
+</a><a href="#h1-4-723" id="h1-4-723" class="i">+
+</a><a href="#h1-4-724" id="h1-4-724" class="i">+
+</a><a href="#h1-4-725" id="h1-4-725" class="i">+/* what xbps-src or paludis would do: the sources, checked against the checksums Void has (Exherbo has none), then the
+</a><a href="#h1-4-726" id="h1-4-726" class="i">+ * phases, with the helpers of the tree */
+</a><a href="#h1-4-727" id="h1-4-727" class="i">+static void build_tree(const struct pkg *p, const char *stage)
+</a><a href="#h1-4-728" id="h1-4-728" class="i">+{
+</a><a href="#h1-4-729" id="h1-4-729" class="i">+    int k = kinds[p-&gt;repo], told = 0;
+</a><a href="#h1-4-730" id="h1-4-730" class="i">+    char *dir = tree_dir(p-&gt;repo), *tree = fmt(&quot;%s/tree&quot;, dir), *work = fmt(&quot;%s/var/tmp/mag/build/%s&quot;, root, p-&gt;name);
+</a><a href="#h1-4-731" id="h1-4-731" class="i">+    char *cache = fmt(&quot;%s/var/cache/mag/src&quot;, root), *list = fmt(&quot;%s/sources&quot;, work), *file = fmt(&quot;%s/%s&quot;, tree, p-&gt;csum ? p-&gt;csum : &quot;&quot;);
+</a><a href="#h1-4-732" id="h1-4-732" class="i">+    const char *sh = k == VOID ? void_sh : exherbo_sh;
+</a><a href="#h1-4-733" id="h1-4-733" class="i">+    const char *vars[] = { &quot;MAG_TREE&quot;, &quot;MAG_PORT&quot;, &quot;MAG_FILE&quot;, &quot;MAG_ARCH&quot;, &quot;MAG_WORK&quot;, &quot;MAG_DEST&quot;, &quot;MAG_SRC&quot;, &quot;MAG_OUT&quot;, &quot;MAG_STEP&quot; };
+</a><a href="#h1-4-734" id="h1-4-734" class="i">+    char *t, *line, *next;
+</a><a href="#h1-4-735" id="h1-4-735" class="i">+    struct list files = { 0 }, dirs = { 0 };
+</a><a href="#h1-4-736" id="h1-4-736" class="i">+    int i;
+</a><a href="#h1-4-737" id="h1-4-737" class="i">+    printf(&quot;==&gt; building %s %s\n&quot;, p-&gt;name, p-&gt;ver);
+</a><a href="#h1-4-738" id="h1-4-738" class="i">+    rmtree(work);
+</a><a href="#h1-4-739" id="h1-4-739" class="i">+    rmtree(stage);
+</a><a href="#h1-4-740" id="h1-4-740" class="i">+    mkpath(work, 0755);
+</a><a href="#h1-4-741" id="h1-4-741" class="i">+    mkpath(stage, 0755);
+</a><a href="#h1-4-742" id="h1-4-742" class="i">+    mkpath(cache, 0755);
+</a><a href="#h1-4-743" id="h1-4-743" class="i">+    setenv(&quot;MAG_TREE&quot;, in_root(tree), 1);
+</a><a href="#h1-4-744" id="h1-4-744" class="i">+    setenv(&quot;MAG_PORT&quot;, p-&gt;name, 1);
+</a><a href="#h1-4-745" id="h1-4-745" class="i">+    setenv(&quot;MAG_FILE&quot;, in_root(file), 1);
+</a><a href="#h1-4-746" id="h1-4-746" class="i">+    setenv(&quot;MAG_ARCH&quot;, arch, 1);
+</a><a href="#h1-4-747" id="h1-4-747" class="i">+    setenv(&quot;MAG_WORK&quot;, in_root(work), 1);
+</a><a href="#h1-4-748" id="h1-4-748" class="i">+    setenv(&quot;MAG_DEST&quot;, in_root(stage), 1);
+</a><a href="#h1-4-749" id="h1-4-749" class="i">+    setenv(&quot;MAG_SRC&quot;, in_root(cache), 1);
+</a><a href="#h1-4-750" id="h1-4-750" class="i">+    setenv(&quot;MAG_OUT&quot;, in_root(list), 1);
+</a><a href="#h1-4-751" id="h1-4-751" class="i">+    setenv(&quot;MAG_STEP&quot;, &quot;list&quot;, 1);
+</a><a href="#h1-4-752" id="h1-4-752" class="i">+    if (shell(sh)) die(&quot;%s: cannot read what it is built from&quot;, p-&gt;name);
+</a><a href="#h1-4-753" id="h1-4-753" class="i">+    unsetenv(&quot;MAG_STEP&quot;);
+</a><a href="#h1-4-754" id="h1-4-754" class="i">+    t = slurp(list, NULL);
+</a><a href="#h1-4-755" id="h1-4-755" class="i">+    for (line = t; line &amp;&amp; *line; line = next) {
+</a><a href="#h1-4-756" id="h1-4-756" class="i">+        char *rel, *sum, *c, *f, *have, *base;
+</a><a href="#h1-4-757" id="h1-4-757" class="i">+        next = strchr(line, &#39;\n&#39;);
+</a><a href="#h1-4-758" id="h1-4-758" class="i">+        if (next) *next++ = 0;
+</a><a href="#h1-4-759" id="h1-4-759" class="i">+        if (!(rel = strchr(line, &#39;\t&#39;))) continue;
+</a><a href="#h1-4-760" id="h1-4-760" class="i">+        *rel++ = 0;
+</a><a href="#h1-4-761" id="h1-4-761" class="i">+        if ((sum = strchr(rel, &#39;\t&#39;))) *sum++ = 0; else sum = &quot;&quot;;
+</a><a href="#h1-4-762" id="h1-4-762" class="i">+        c = clean(rel);
+</a><a href="#h1-4-763" id="h1-4-763" class="i">+        if (!c || strcmp(c, rel) || strpbrk(rel, &quot;&#39;\\&quot;)) die(&quot;%s: a source with a bad name, %s&quot;, p-&gt;name, rel);
+</a><a href="#h1-4-764" id="h1-4-764" class="i">+        free(c);
+</a><a href="#h1-4-765" id="h1-4-765" class="i">+        base = strrchr(rel, &#39;/&#39;) ? strrchr(rel, &#39;/&#39;) + 1 : rel;
+</a><a href="#h1-4-766" id="h1-4-766" class="i">+        if (*sum == &#39;@&#39;) die(&quot;%s: the checksum of %s is of what is in it, which mag cannot check&quot;, p-&gt;name, base);
+</a><a href="#h1-4-767" id="h1-4-767" class="i">+        f = fmt(&quot;%s/%s&quot;, cache, rel);
+</a><a href="#h1-4-768" id="h1-4-768" class="i">+        have = exists(f) ? sha256_file(f) : NULL;
+</a><a href="#h1-4-769" id="h1-4-769" class="i">+        if (!have || (*sum &amp;&amp; strcmp(have, sum))) {
+</a><a href="#h1-4-770" id="h1-4-770" class="i">+            printf(&quot;==&gt; fetching %s\n&quot;, line);
+</a><a href="#h1-4-771" id="h1-4-771" class="i">+            free(have);
+</a><a href="#h1-4-772" id="h1-4-772" class="i">+            mkparent(f);
+</a><a href="#h1-4-773" id="h1-4-773" class="i">+            if (download(line, f)) die(&quot;could not fetch %s&quot;, line);
+</a><a href="#h1-4-774" id="h1-4-774" class="i">+            have = sha256_file(f);
+</a><a href="#h1-4-775" id="h1-4-775" class="i">+        }
+</a><a href="#h1-4-776" id="h1-4-776" class="i">+        if (*sum &amp;&amp; (!have || strcmp(have, sum))) { unlink(f); die(&quot;%s: %s does not match the checksum in its template&quot;, p-&gt;name, base); }
+</a><a href="#h1-4-777" id="h1-4-777" class="i">+        if (!*sum &amp;&amp; !told++) printf(&quot;==&gt; Exherbo has no checksums: the sources of %s are as good as the connection they came over\n&quot;, p-&gt;name);
+</a><a href="#h1-4-778" id="h1-4-778" class="i">+        free(f); free(have);
+</a><a href="#h1-4-779" id="h1-4-779" class="i">+    }
+</a><a href="#h1-4-780" id="h1-4-780" class="i">+    free(t);
+</a><a href="#h1-4-781" id="h1-4-781" class="i">+    if (shell(sh)) die(&quot;%s did not build, what it left is in %s&quot;, p-&gt;name, work);
+</a><a href="#h1-4-782" id="h1-4-782" class="i">+    for (i = 0; i &lt; 9; i++) unsetenv(vars[i]);
+</a><a href="#h1-4-783" id="h1-4-783" class="i">+    walk(stage, &quot;&quot;, &amp;files, &amp;dirs);
+</a><a href="#h1-4-784" id="h1-4-784" class="i">+    if (!files.n) die(&quot;%s built nothing&quot;, p-&gt;name);
+</a><a href="#h1-4-785" id="h1-4-785" class="i">+    list_free(&amp;files); list_free(&amp;dirs);
+</a><a href="#h1-4-786" id="h1-4-786" class="i">+    rmtree(work);
+</a><a href="#h1-4-787" id="h1-4-787" class="i">+    free(dir); free(tree); free(work); free(cache); free(list); free(file);
+</a><a href="#h1-4-788" id="h1-4-788" class="i">+}
+</a><a href="#h1-4-789" id="h1-4-789" class="i">+
+</a> /* ---- installing a package ---- */
+ 
+ static char *pkg_file(const struct pkg *p) { return fmt(&quot;%s/var/cache/mag/pkg/%s-%s.apk&quot;, root, p-&gt;name, p-&gt;ver); }
+<a href="#h1-5" id="h1-5" class="h">@@ -2104,7 +2899,7 @@ static void install_one(struct pkg *p, int explicit, const struct list *planned)
+</a>     int i, bad = 0, port = kinds[p-&gt;repo] != APK;
+     if (port) {
+         memset(&amp;ctl, 0, sizeof ctl);
+<a href="#h1-5-3" id="h1-5-3" class="d">-        build_port(p, stage);
+</a><a href="#h1-5-4" id="h1-5-4" class="i">+        if (kinds[p-&gt;repo] == CRUX) build_port(p, stage); else build_tree(p, stage);
+</a>     } else {
+         int fresh = !exists(file);
+         if (fresh) fetch_pkg(p, file);
+<a href="#h1-6" id="h1-6" class="h">@@ -2237,6 +3032,26 @@ static void plan_tool(const char *name, struct list *order, struct list *stack)
+</a>     if (q &amp;&amp; !installed(name) &amp;&amp; !has(order, name)) plan(q, order, stack);
+ }
+ 
+<a href="#h1-6-3" id="h1-6-3" class="i">+/* the name a Void or Exherbo dependency goes by in the repos: Void&#39;s -devel is their -dev, and what comes built wins */
+</a><a href="#h1-6-4" id="h1-6-4" class="i">+static char *port_dep(int kind, const char *w)
+</a><a href="#h1-6-5" id="h1-6-5" class="i">+{
+</a><a href="#h1-6-6" id="h1-6-6" class="i">+    static const char *const alias[][2] = { { &quot;pkg-config&quot;, &quot;pkgconf&quot; }, { &quot;liblzma&quot;, &quot;xz&quot; }, { &quot;libuuid&quot;, &quot;util-linux&quot; }, { &quot;gettext-tiny&quot;, &quot;gettext&quot; } };
+</a><a href="#h1-6-7" id="h1-6-7" class="i">+    char *n = xstrdup(w), *c[3] = { 0 }, *best = NULL;
+</a><a href="#h1-6-8" id="h1-6-8" class="i">+    size_t l = strlen(n);
+</a><a href="#h1-6-9" id="h1-6-9" class="i">+    int i, dev = kind == VOID &amp;&amp; l &gt; 6 &amp;&amp; !strcmp(n + l - 6, &quot;-devel&quot;);
+</a><a href="#h1-6-10" id="h1-6-10" class="i">+    struct pkg *q;
+</a><a href="#h1-6-11" id="h1-6-11" class="i">+    if (dev) n[l - 6] = 0;
+</a><a href="#h1-6-12" id="h1-6-12" class="i">+    for (i = 0; i &lt; 4; i++) if (!strcmp(n, alias[i][0])) { free(n); n = xstrdup(alias[i][1]); break; }
+</a><a href="#h1-6-13" id="h1-6-13" class="i">+    if (dev) { c[0] = fmt(&quot;%s-dev&quot;, n); if (!strncmp(n, &quot;lib&quot;, 3)) c[1] = fmt(&quot;%s-dev&quot;, n + 3); }
+</a><a href="#h1-6-14" id="h1-6-14" class="i">+    c[2] = xstrdup(n);
+</a><a href="#h1-6-15" id="h1-6-15" class="i">+    for (i = 0; i &lt; 3 &amp;&amp; !best; i++) if (c[i] &amp;&amp; (q = newest(c[i])) &amp;&amp; kinds[q-&gt;repo] == APK) best = c[i];
+</a><a href="#h1-6-16" id="h1-6-16" class="i">+    for (i = 0; i &lt; 3 &amp;&amp; !best; i++) if (c[i] &amp;&amp; newest(c[i])) best = c[i];
+</a><a href="#h1-6-17" id="h1-6-17" class="i">+    best = xstrdup(best ? best : n);
+</a><a href="#h1-6-18" id="h1-6-18" class="i">+    for (i = 0; i &lt; 3; i++) free(c[i]);
+</a><a href="#h1-6-19" id="h1-6-19" class="i">+    free(n);
+</a><a href="#h1-6-20" id="h1-6-20" class="i">+    return best;
+</a><a href="#h1-6-21" id="h1-6-21" class="i">+}
+</a><a href="#h1-6-22" id="h1-6-22" class="i">+
+</a> static void plan(struct pkg *p, struct list *order, struct list *stack)
+ {
+     struct list w;
+<a href="#h1-7" id="h1-7" class="h">@@ -2244,13 +3059,15 @@ static void plan(struct pkg *p, struct list *order, struct list *stack)
+</a>     if (has(order, p-&gt;name) || has(stack, p-&gt;name)) return;
+     push(stack, p-&gt;name);
+     if (port) { plan_tool(&quot;build-base&quot;, order, stack); plan_tool(&quot;pkgconf&quot;, order, stack); plan_tool(&quot;bash&quot;, order, stack); }
+<a href="#h1-7-3" id="h1-7-3" class="i">+    if (port &amp;&amp; kinds[p-&gt;repo] != CRUX) { plan_tool(&quot;tar&quot;, order, stack); plan_tool(&quot;xz&quot;, order, stack); }
+</a>     w = words(p-&gt;deps);
+     for (i = 0; i &lt; w.n; i++) {
+         struct dep d;
+         struct pkg *c;
+         int done = 0;
+<a href="#h1-7-9" id="h1-7-9" class="d">-        dep_parse(w.v[i], &amp;d);
+</a><a href="#h1-7-10" id="h1-7-10" class="d">-        if (d.neg) continue;
+</a><a href="#h1-7-11" id="h1-7-11" class="i">+        if (port &amp;&amp; kinds[p-&gt;repo] != CRUX) { char *m = port_dep(kinds[p-&gt;repo], w.v[i]); dep_parse(m, &amp;d); free(m); }
+</a><a href="#h1-7-12" id="h1-7-12" class="i">+        else dep_parse(w.v[i], &amp;d);
+</a><a href="#h1-7-13" id="h1-7-13" class="i">+        if (d.neg || !strcmp(d.key, p-&gt;name)) continue;
+</a>         for (j = 0; j &lt; order-&gt;n &amp;&amp; !done; j++) {
+             struct pkg *q = newest(order-&gt;v[j]);
+             done = q &amp;&amp; meets(&amp;d, q-&gt;name, q-&gt;ver, q-&gt;prov);
+<a href="#h1-8" id="h1-8" class="h">@@ -2260,7 +3077,11 @@ static void plan(struct pkg *p, struct list *order, struct list *stack)
+</a>                 struct pkg *q = newest(wanted.v[j]);
+                 if (q &amp;&amp; meets(&amp;d, q-&gt;name, q-&gt;ver, q-&gt;prov)) c = q;
+             }
+<a href="#h1-8-3" id="h1-8-3" class="d">-            if (!c &amp;&amp; !(c = pick(&amp;d))) die(&quot;%s needs %s, which no repo has&quot;, p-&gt;name, w.v[i]);
+</a><a href="#h1-8-4" id="h1-8-4" class="i">+            if (!c &amp;&amp; !(c = pick(&amp;d))) {
+</a><a href="#h1-8-5" id="h1-8-5" class="i">+                if (!port || kinds[p-&gt;repo] == CRUX) die(&quot;%s needs %s, which no repo has&quot;, p-&gt;name, w.v[i]);
+</a><a href="#h1-8-6" id="h1-8-6" class="i">+                say(&quot;%s wants %s, which no repo has, building without it&quot;, p-&gt;name, w.v[i]);
+</a><a href="#h1-8-7" id="h1-8-7" class="i">+                continue;
+</a><a href="#h1-8-8" id="h1-8-8" class="i">+            }
+</a>             plan(c, order, stack);
+         }
+         if (port) {
+<a href="#h1-9" id="h1-9" class="h">@@ -2349,7 +3170,7 @@ static int cmd_update(void)
+</a>     int i, bad = 0;
+     for (i = 0; i &lt; repo_urls.n; i++) {
+         char *base, *url, *f, *tmp;
+<a href="#h1-9-3" id="h1-9-3" class="d">-        if (kinds[i] != APK) { bad |= sync_tree(i); continue; }
+</a><a href="#h1-9-4" id="h1-9-4" class="i">+        if (kinds[i] != APK) { bad |= kinds[i] == CRUX ? sync_tree(i) : sync_archive(i); continue; }
+</a>         base = repo_base(i); url = fmt(&quot;%s/APKINDEX.tar.gz&quot;, base); f = index_file(i); tmp = fmt(&quot;%s.new&quot;, f);
+         printf(&quot;==&gt; %s\n&quot;, url);
+         if (download(url, tmp)) { say(&quot;could not fetch %s&quot;, url); bad = 1; }
+<a href="#h1-10" id="h1-10" class="h">@@ -2367,6 +3188,16 @@ static int cmd_build(int n, char **names)
+</a>     int i;
+     load_index();
+     for (i = 0; i &lt; n; i++) {
+<a href="#h1-10-3" id="h1-10-3" class="i">+        if (!port_of(names[i])) {
+</a><a href="#h1-10-4" id="h1-10-4" class="i">+            int j;
+</a><a href="#h1-10-5" id="h1-10-5" class="i">+            for (j = 0; j &lt; npkgs; j++) {
+</a><a href="#h1-10-6" id="h1-10-6" class="i">+                struct list pv;
+</a><a href="#h1-10-7" id="h1-10-7" class="i">+                if (kinds[pkgs[j].repo] == APK || !pkgs[j].prov) continue;
+</a><a href="#h1-10-8" id="h1-10-8" class="i">+                pv = words(pkgs[j].prov);
+</a><a href="#h1-10-9" id="h1-10-9" class="i">+                if (has(&amp;pv, names[i])) names[i] = pkgs[j].name;
+</a><a href="#h1-10-10" id="h1-10-10" class="i">+                list_free(&amp;pv);
+</a><a href="#h1-10-11" id="h1-10-11" class="i">+            }
+</a><a href="#h1-10-12" id="h1-10-12" class="i">+        }
+</a>         if (!port_of(names[i])) die(&quot;%s is in no port tree&quot;, names[i]);
+         push(&amp;from_ports, names[i]);
+     }
+<a href="#h1-11" id="h1-11" class="h">@@ -2445,8 +3276,10 @@ static int cmd_list(void)
+</a> static int cmd_info(const char *name)
+ {
+     struct pkg *p;
+<a href="#h1-11-3" id="h1-11-3" class="d">-    char *v = db_get(name, &quot;version&quot;);
+</a><a href="#h1-11-4" id="h1-11-4" class="i">+    char *v = db_get(name, &quot;version&quot;), *port = db_get(name, &quot;port&quot;);
+</a>     load_index();
+<a href="#h1-11-6" id="h1-11-6" class="i">+    if (port) push(&amp;from_ports, xstrdup(name));
+</a><a href="#h1-11-7" id="h1-11-7" class="i">+    free(port);
+</a>     p = newest(name);
+     if (!p &amp;&amp; !v) die(&quot;%s is in no repo and not installed&quot;, name);
+     if (p) {
+<a href="#h1-12" id="h1-12" class="h">@@ -2454,7 +3287,7 @@ static int cmd_info(const char *name)
+</a>         if (p-&gt;desc) printf(&quot;  %s\n&quot;, p-&gt;desc);
+         if (p-&gt;deps) printf(&quot;  needs: %s\n&quot;, p-&gt;deps);
+         if (p-&gt;size) printf(&quot;  size: %s bytes\n&quot;, p-&gt;size);
+<a href="#h1-12-3" id="h1-12-3" class="d">-        printf(&quot;  from: %s%s\n&quot;, kinds[p-&gt;repo] == CRUX ? &quot;crux &quot; : &quot;&quot;, repo_urls.v[p-&gt;repo]);
+</a><a href="#h1-12-4" id="h1-12-4" class="i">+        printf(&quot;  from: %s%s%s\n&quot;, kind_name[kinds[p-&gt;repo]], kinds[p-&gt;repo] != APK ? &quot; &quot; : &quot;&quot;, repo_urls.v[p-&gt;repo]);
+</a>     } else printf(&quot;%s\n&quot;, name);
+     if (v) printf(&quot;  installed: %s\n&quot;, v); else puts(&quot;  not installed&quot;);
+     free(v);
+<a href="#h1-13" id="h1-13" class="h">@@ -2553,7 +3386,9 @@ static void usage(void)
+</a>          &quot;\n&quot;
+          &quot;/etc/mag/repos has one repo url a line, /etc/mag/keys the public keys they are signed with, /etc/mag/arch\n&quot;
+          &quot;which builds to get (written on the first install, the machine&#39;s own if it is not there). A line \&quot;crux URL\&quot; is a\n&quot;
+<a href="#h1-13-3" id="h1-13-3" class="d">-         &quot;CRUX port tree, like crux https://crux.nu/ports/crux-3.8/opt; its key, opt.pub, goes in /etc/mag/keys too. What a\n&quot;
+</a><a href="#h1-13-4" id="h1-13-4" class="i">+         &quot;CRUX port tree, like crux https://crux.nu/ports/crux-3.8/opt; its key, opt.pub, goes in /etc/mag/keys too.\n&quot;
+</a><a href="#h1-13-5" id="h1-13-5" class="i">+         &quot;\&quot;void https://github.com/void-linux/void-packages\&quot; builds Void&#39;s templates, \&quot;exherbo https://gitlab.exherbo.org/exherbo/arbor\&quot;\n&quot;
+</a><a href="#h1-13-6" id="h1-13-6" class="i">+         &quot;Exherbo&#39;s exheres; those two come whole as a tarball on mag update and are not signed. What a\n&quot;
+</a>          &quot;repo has built wins over a port, mag build takes the port. Ports build with bash and the CFLAGS, CXXFLAGS and\n&quot;
+          &quot;MAKEFLAGS of /etc/mag/build.conf, if it is there.\n&quot;
+          &quot;MAG_ROOT installs somewhere else than /, MAG_ARCH overrides the arch, MAG_FETCH is the download command, which gets a file and an url (curl, else wget, else ftp)&quot;);
+</pre>
+</div>
+</body>
+</html>

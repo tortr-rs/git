@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>cutout.py - chamesle - Chamesle Linux: a Void-based desktop for people switching from Windows. Latest: 0.7 &quot;Be Kool&quot;
+</title>
+<link rel="icon" type="image/png" href="../../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="chamesle.git Atom Feed" href="../../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="chamesle.git Atom Feed (tags)" href="../../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../../"><img src="../../logo.png" alt="" width="32" height="32" /></a></td><td><h1>chamesle</h1><span class="desc">Chamesle Linux: a Void-based desktop for people switching from Windows. Latest: 0.7 &quot;Be Kool&quot;
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/chamesle">https://github.com/tortr-rs/chamesle</a></td></tr><tr><td></td><td>
+<a href="../../log.html">Log</a> | <a href="../../files.html">Files</a> | <a href="../../refs.html">Refs</a> | <a href="../../file/README.md.html">README</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> cutout.py (3729B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> #!/usr/bin/env python3
+<a href="#l2" class="line" id="l2">      2</a> # makes the white around the logo transparent, then crops it square
+<a href="#l3" class="line" id="l3">      3</a> # usage: cutout.py in.png out.png  (8-bit rgb/rgba png)
+<a href="#l4" class="line" id="l4">      4</a> import struct, sys, zlib
+<a href="#l5" class="line" id="l5">      5</a> from collections import deque
+<a href="#l6" class="line" id="l6">      6</a> 
+<a href="#l7" class="line" id="l7">      7</a> 
+<a href="#l8" class="line" id="l8">      8</a> def read_png(path):
+<a href="#l9" class="line" id="l9">      9</a>     data = open(path, &#39;rb&#39;).read()
+<a href="#l10" class="line" id="l10">     10</a>     pos, idat = 8, b&#39;&#39;
+<a href="#l11" class="line" id="l11">     11</a>     while pos &lt; len(data):
+<a href="#l12" class="line" id="l12">     12</a>         n, kind = struct.unpack(&#39;&gt;I4s&#39;, data[pos:pos + 8])
+<a href="#l13" class="line" id="l13">     13</a>         body = data[pos + 8:pos + 8 + n]
+<a href="#l14" class="line" id="l14">     14</a>         if kind == b&#39;IHDR&#39;:
+<a href="#l15" class="line" id="l15">     15</a>             w, h, depth, ctype = struct.unpack(&#39;&gt;IIBB&#39;, body[:10])
+<a href="#l16" class="line" id="l16">     16</a>         elif kind == b&#39;IDAT&#39;:
+<a href="#l17" class="line" id="l17">     17</a>             idat += body
+<a href="#l18" class="line" id="l18">     18</a>         pos += 12 + n
+<a href="#l19" class="line" id="l19">     19</a>     bpp = 4 if ctype == 6 else 3
+<a href="#l20" class="line" id="l20">     20</a>     raw, stride, prev, px = zlib.decompress(idat), w * bpp, bytearray(w * bpp), []
+<a href="#l21" class="line" id="l21">     21</a>     for y in range(h):
+<a href="#l22" class="line" id="l22">     22</a>         f = raw[y * (stride + 1)]
+<a href="#l23" class="line" id="l23">     23</a>         line = bytearray(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
+<a href="#l24" class="line" id="l24">     24</a>         for i in range(stride):
+<a href="#l25" class="line" id="l25">     25</a>             a = line[i - bpp] if i &gt;= bpp else 0
+<a href="#l26" class="line" id="l26">     26</a>             b = prev[i]
+<a href="#l27" class="line" id="l27">     27</a>             c = prev[i - bpp] if i &gt;= bpp else 0
+<a href="#l28" class="line" id="l28">     28</a>             if f == 1:
+<a href="#l29" class="line" id="l29">     29</a>                 line[i] = (line[i] + a) &amp; 255
+<a href="#l30" class="line" id="l30">     30</a>             elif f == 2:
+<a href="#l31" class="line" id="l31">     31</a>                 line[i] = (line[i] + b) &amp; 255
+<a href="#l32" class="line" id="l32">     32</a>             elif f == 3:
+<a href="#l33" class="line" id="l33">     33</a>                 line[i] = (line[i] + (a + b) // 2) &amp; 255
+<a href="#l34" class="line" id="l34">     34</a>             elif f == 4:
+<a href="#l35" class="line" id="l35">     35</a>                 p = a + b - c
+<a href="#l36" class="line" id="l36">     36</a>                 pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+<a href="#l37" class="line" id="l37">     37</a>                 line[i] = (line[i] + (a if pa &lt;= pb and pa &lt;= pc else b if pb &lt;= pc else c)) &amp; 255
+<a href="#l38" class="line" id="l38">     38</a>         prev = line
+<a href="#l39" class="line" id="l39">     39</a>         for x in range(w):
+<a href="#l40" class="line" id="l40">     40</a>             r, g, bl = line[x * bpp:x * bpp + 3]
+<a href="#l41" class="line" id="l41">     41</a>             px.append([r, g, bl, line[x * bpp + 3] if bpp == 4 else 255])
+<a href="#l42" class="line" id="l42">     42</a>     return w, h, px
+<a href="#l43" class="line" id="l43">     43</a> 
+<a href="#l44" class="line" id="l44">     44</a> 
+<a href="#l45" class="line" id="l45">     45</a> def write_png(path, w, h, px):
+<a href="#l46" class="line" id="l46">     46</a>     raw = b&#39;&#39;.join(b&#39;\0&#39; + bytes(v for p in px[y * w:(y + 1) * w] for v in p) for y in range(h))
+<a href="#l47" class="line" id="l47">     47</a>     def chunk(t, b):
+<a href="#l48" class="line" id="l48">     48</a>         return struct.pack(&#39;&gt;I&#39;, len(b)) + t + b + struct.pack(&#39;&gt;I&#39;, zlib.crc32(t + b) &amp; 0xffffffff)
+<a href="#l49" class="line" id="l49">     49</a>     with open(path, &#39;wb&#39;) as f:
+<a href="#l50" class="line" id="l50">     50</a>         f.write(b&#39;\x89PNG\r\n\x1a\n&#39;)
+<a href="#l51" class="line" id="l51">     51</a>         f.write(chunk(b&#39;IHDR&#39;, struct.pack(&#39;&gt;IIBBBBB&#39;, w, h, 8, 6, 0, 0, 0)))
+<a href="#l52" class="line" id="l52">     52</a>         f.write(chunk(b&#39;IDAT&#39;, zlib.compress(raw, 9)))
+<a href="#l53" class="line" id="l53">     53</a>         f.write(chunk(b&#39;IEND&#39;, b&#39;&#39;))
+<a href="#l54" class="line" id="l54">     54</a> 
+<a href="#l55" class="line" id="l55">     55</a> 
+<a href="#l56" class="line" id="l56">     56</a> if __name__ == &#39;__main__&#39;:
+<a href="#l57" class="line" id="l57">     57</a>     w, h, px = read_png(sys.argv[1])
+<a href="#l58" class="line" id="l58">     58</a>     white = lambda p: min(p[:3]) &gt;= 232
+<a href="#l59" class="line" id="l59">     59</a> 
+<a href="#l60" class="line" id="l60">     60</a>     # flood fill from the edges, the hole and the gaps are connected to it
+<a href="#l61" class="line" id="l61">     61</a>     bg = bytearray(w * h)
+<a href="#l62" class="line" id="l62">     62</a>     q = deque(i for i in range(w * h) if (i &lt; w or i &gt;= w * (h - 1) or i % w in (0, w - 1)) and white(px[i]))
+<a href="#l63" class="line" id="l63">     63</a>     for i in q:
+<a href="#l64" class="line" id="l64">     64</a>         bg[i] = 1
+<a href="#l65" class="line" id="l65">     65</a>     while q:
+<a href="#l66" class="line" id="l66">     66</a>         i = q.popleft()
+<a href="#l67" class="line" id="l67">     67</a>         x = i % w
+<a href="#l68" class="line" id="l68">     68</a>         for j in (i - 1 if x else -1, i + 1 if x &lt; w - 1 else -1, i - w, i + w):
+<a href="#l69" class="line" id="l69">     69</a>             if 0 &lt;= j &lt; w * h and not bg[j] and white(px[j]):
+<a href="#l70" class="line" id="l70">     70</a>                 bg[j] = 1
+<a href="#l71" class="line" id="l71">     71</a>                 q.append(j)
+<a href="#l72" class="line" id="l72">     72</a> 
+<a href="#l73" class="line" id="l73">     73</a>     for i, p in enumerate(px):
+<a href="#l74" class="line" id="l74">     74</a>         if bg[i]:
+<a href="#l75" class="line" id="l75">     75</a>             p[3] = 0
+<a href="#l76" class="line" id="l76">     76</a>             continue
+<a href="#l77" class="line" id="l77">     77</a>         # soft edge: take the white back out of the blended pixels
+<a href="#l78" class="line" id="l78">     78</a>         if min(p[:3]) &gt; 150 and any(0 &lt;= j &lt; w * h and bg[j] for j in (i - 1, i + 1, i - w, i + w)):
+<a href="#l79" class="line" id="l79">     79</a>             a = max(255 - c for c in p[:3]) / 255
+<a href="#l80" class="line" id="l80">     80</a>             if a &lt; 0.02:
+<a href="#l81" class="line" id="l81">     81</a>                 p[3] = 0
+<a href="#l82" class="line" id="l82">     82</a>             else:
+<a href="#l83" class="line" id="l83">     83</a>                 p[:3] = [max(0, min(255, round((c - 255 * (1 - a)) / a))) for c in p[:3]]
+<a href="#l84" class="line" id="l84">     84</a>                 p[3] = round(255 * a)
+<a href="#l85" class="line" id="l85">     85</a> 
+<a href="#l86" class="line" id="l86">     86</a>     xs = [i % w for i, p in enumerate(px) if p[3]]
+<a href="#l87" class="line" id="l87">     87</a>     ys = [i // w for i, p in enumerate(px) if p[3]]
+<a href="#l88" class="line" id="l88">     88</a>     x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
+<a href="#l89" class="line" id="l89">     89</a>     side = int(max(x1 - x0, y1 - y0) * 1.04) + 1
+<a href="#l90" class="line" id="l90">     90</a>     ox, oy = (side - (x1 - x0 + 1)) // 2, (side - (y1 - y0 + 1)) // 2
+<a href="#l91" class="line" id="l91">     91</a>     out = [[0, 0, 0, 0] for _ in range(side * side)]
+<a href="#l92" class="line" id="l92">     92</a>     for y in range(y0, y1 + 1):
+<a href="#l93" class="line" id="l93">     93</a>         for x in range(x0, x1 + 1):
+<a href="#l94" class="line" id="l94">     94</a>             out[(y - y0 + oy) * side + (x - x0 + ox)] = px[y * w + x]
+<a href="#l95" class="line" id="l95">     95</a>     write_png(sys.argv[2], side, side, out)
+</pre>
+</div>
+</body>
+</html>

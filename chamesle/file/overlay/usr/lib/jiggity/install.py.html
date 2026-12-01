@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>install.py - chamesle - Chamesle Linux: a Void-based desktop for people switching from Windows. Latest: 0.7 &quot;Be Kool&quot;
+</title>
+<link rel="icon" type="image/png" href="../../../../../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="chamesle.git Atom Feed" href="../../../../../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="chamesle.git Atom Feed (tags)" href="../../../../../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../../../../../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../../../../../"><img src="../../../../../logo.png" alt="" width="32" height="32" /></a></td><td><h1>chamesle</h1><span class="desc">Chamesle Linux: a Void-based desktop for people switching from Windows. Latest: 0.7 &quot;Be Kool&quot;
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/chamesle">https://github.com/tortr-rs/chamesle</a></td></tr><tr><td></td><td>
+<a href="../../../../../log.html">Log</a> | <a href="../../../../../files.html">Files</a> | <a href="../../../../../refs.html">Refs</a> | <a href="../../../../../file/README.md.html">README</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> install.py (11274B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> # progress(step, percent): 0 partition, 1 copy, 2 configure, 3 bootloader, 4 cleanup.
+<a href="#l2" class="line" id="l2">      2</a> # the netinst puts the desktop in after the copy: 2 desktop, and the rest one later
+<a href="#l3" class="line" id="l3">      3</a> import glob
+<a href="#l4" class="line" id="l4">      4</a> import os
+<a href="#l5" class="line" id="l5">      5</a> import shutil
+<a href="#l6" class="line" id="l6">      6</a> import subprocess
+<a href="#l7" class="line" id="l7">      7</a> import sys
+<a href="#l8" class="line" id="l8">      8</a> import time
+<a href="#l9" class="line" id="l9">      9</a> 
+<a href="#l10" class="line" id="l10">     10</a> import account
+<a href="#l11" class="line" id="l11">     11</a> import disks
+<a href="#l12" class="line" id="l12">     12</a> from choices import console_keymap
+<a href="#l13" class="line" id="l13">     13</a> from disks import run
+<a href="#l14" class="line" id="l14">     14</a> 
+<a href="#l15" class="line" id="l15">     15</a> SOURCE = &quot;/run/chamesle/rootfs/&quot;
+<a href="#l16" class="line" id="l16">     16</a> T = &quot;/target&quot;
+<a href="#l17" class="line" id="l17">     17</a> # live session only
+<a href="#l18" class="line" id="l18">     18</a> LIVE_ONLY = [&quot;/etc/sudoers.d/live&quot;, &quot;/etc/polkit-1/rules.d/49-live.rules&quot;, &quot;/etc/lightdm/lightdm.conf.d/90-live.conf&quot;,
+<a href="#l19" class="line" id="l19">     19</a>              &quot;/etc/sddm.conf.d/90-live.conf&quot;, &quot;/usr/share/applications/chamesle-install.desktop&quot;, &quot;/usr/bin/chamesle-install&quot;,
+<a href="#l20" class="line" id="l20">     20</a>              &quot;/usr/bin/live-installer&quot;, &quot;/usr/lib/live-installer&quot;, &quot;/usr/share/live-installer&quot;,
+<a href="#l21" class="line" id="l21">     21</a>              &quot;/usr/share/icons/live-installer-progress-dot-on.png&quot;, &quot;/usr/share/icons/live-installer-progress-dot-off.png&quot;,
+<a href="#l22" class="line" id="l22">     22</a>              &quot;/var/lib/AccountsService/users/live&quot;, &quot;/usr/bin/jiggity&quot;, &quot;/etc/chamesle/autologin&quot;]
+<a href="#l23" class="line" id="l23">     23</a> 
+<a href="#l24" class="line" id="l24">     24</a> 
+<a href="#l25" class="line" id="l25">     25</a> def chroot(*cmd, input=None):
+<a href="#l26" class="line" id="l26">     26</a>     return run(&quot;chroot&quot;, T, *cmd, input=input)
+<a href="#l27" class="line" id="l27">     27</a> 
+<a href="#l28" class="line" id="l28">     28</a> 
+<a href="#l29" class="line" id="l29">     29</a> def uuid(dev):
+<a href="#l30" class="line" id="l30">     30</a>     return subprocess.run([&quot;blkid&quot;, &quot;-s&quot;, &quot;UUID&quot;, &quot;-o&quot;, &quot;value&quot;, dev], text=True, stdout=subprocess.PIPE).stdout.strip()
+<a href="#l31" class="line" id="l31">     31</a> 
+<a href="#l32" class="line" id="l32">     32</a> 
+<a href="#l33" class="line" id="l33">     33</a> def set_grub(key, value):
+<a href="#l34" class="line" id="l34">     34</a>     path = T + &quot;/etc/default/grub&quot;
+<a href="#l35" class="line" id="l35">     35</a>     lines = open(path).read().split(&quot;\n&quot;) if os.path.exists(path) else []
+<a href="#l36" class="line" id="l36">     36</a>     line = &#39;%s=&quot;%s&quot;&#39; % (key, value)
+<a href="#l37" class="line" id="l37">     37</a>     for i, l in enumerate(lines):
+<a href="#l38" class="line" id="l38">     38</a>         if l.lstrip(&quot;#&quot;).startswith(key + &quot;=&quot;):
+<a href="#l39" class="line" id="l39">     39</a>             lines[i] = line
+<a href="#l40" class="line" id="l40">     40</a>             break
+<a href="#l41" class="line" id="l41">     41</a>     else:
+<a href="#l42" class="line" id="l42">     42</a>         lines.append(line)
+<a href="#l43" class="line" id="l43">     43</a>     with open(path, &quot;w&quot;) as f:
+<a href="#l44" class="line" id="l44">     44</a>         f.write(&quot;\n&quot;.join(lines).rstrip(&quot;\n&quot;) + &quot;\n&quot;)
+<a href="#l45" class="line" id="l45">     45</a> 
+<a href="#l46" class="line" id="l46">     46</a> 
+<a href="#l47" class="line" id="l47">     47</a> # what was picked for seeing the screen: {&quot;reader&quot;: bool, &quot;contrast&quot;: bool, &quot;text&quot;: bool}. chamesle-access puts it
+<a href="#l48" class="line" id="l48">     48</a> # on the desktop the first time someone signs in, the sign-in screen reads it from here
+<a href="#l49" class="line" id="l49">     49</a> def save_access(access):
+<a href="#l50" class="line" id="l50">     50</a>     with open(T + &quot;/etc/chamesle/access&quot;, &quot;w&quot;) as f:
+<a href="#l51" class="line" id="l51">     51</a>         f.writelines(&quot;%s=%d\n&quot; % (k, access.get(k, False)) for k in (&quot;reader&quot;, &quot;contrast&quot;, &quot;text&quot;))
+<a href="#l52" class="line" id="l52">     52</a>     # gdm&#39;s own sign-in screen: through its dconf, over the defaults it ships
+<a href="#l53" class="line" id="l53">     53</a>     if os.path.isdir(T + &quot;/etc/gdm&quot;) and any(access.values()):
+<a href="#l54" class="line" id="l54">     54</a>         os.makedirs(T + &quot;/etc/dconf/db/gdm.d&quot;, exist_ok=True)
+<a href="#l55" class="line" id="l55">     55</a>         with open(T + &quot;/etc/dconf/profile/gdm&quot;, &quot;w&quot;) as f:
+<a href="#l56" class="line" id="l56">     56</a>             f.write(&quot;user-db:user\nsystem-db:gdm\nfile-db:/usr/share/gdm/greeter-dconf-defaults\n&quot;)
+<a href="#l57" class="line" id="l57">     57</a>         with open(T + &quot;/etc/dconf/db/gdm.d/90-chamesle-access&quot;, &quot;w&quot;) as f:
+<a href="#l58" class="line" id="l58">     58</a>             f.write(&quot;[org/gnome/desktop/a11y/applications]\nscreen-reader-enabled=%s\n\n&quot; % str(access.get(&quot;reader&quot;, False)).lower())
+<a href="#l59" class="line" id="l59">     59</a>             f.write(&quot;[org/gnome/desktop/a11y/interface]\nhigh-contrast=%s\n\n&quot; % str(access.get(&quot;contrast&quot;, False)).lower())
+<a href="#l60" class="line" id="l60">     60</a>             f.write(&quot;[org/gnome/desktop/interface]\ntext-scaling-factor=%s\n&quot; % (&quot;1.25&quot; if access.get(&quot;text&quot;) else &quot;1.0&quot;))
+<a href="#l61" class="line" id="l61">     61</a>         chroot(&quot;dconf&quot;, &quot;update&quot;)
+<a href="#l62" class="line" id="l62">     62</a>     # a beep when the boot menu is up, so it&#39;s known it&#39;s there
+<a href="#l63" class="line" id="l63">     63</a>     if access.get(&quot;reader&quot;):
+<a href="#l64" class="line" id="l64">     64</a>         set_grub(&quot;GRUB_INIT_TUNE&quot;, &quot;480 440 1&quot;)
+<a href="#l65" class="line" id="l65">     65</a> 
+<a href="#l66" class="line" id="l66">     66</a> 
+<a href="#l67" class="line" id="l67">     67</a> def install(row, passphrase, language, keyboard, progress, desktop=None, user=None, access=None):
+<a href="#l68" class="line" id="l68">     68</a>     os.makedirs(T, exist_ok=True)
+<a href="#l69" class="line" id="l69">     69</a>     if desktop:
+<a href="#l70" class="line" id="l70">     70</a>         step = progress
+<a href="#l71" class="line" id="l71">     71</a>         progress = lambda n, pc: step(n + (n &gt;= 2), pc)
+<a href="#l72" class="line" id="l72">     72</a>     progress(0, 0)
+<a href="#l73" class="line" id="l73">     73</a>     plan = disks.make(row, passphrase is not None)
+<a href="#l74" class="line" id="l74">     74</a>     progress(0, 40)
+<a href="#l75" class="line" id="l75">     75</a>     root = plan.root
+<a href="#l76" class="line" id="l76">     76</a>     if passphrase is not None:
+<a href="#l77" class="line" id="l77">     77</a>         run(&quot;cryptsetup&quot;, &quot;luksFormat&quot;, &quot;--batch-mode&quot;, &quot;--type&quot;, &quot;luks2&quot;, &quot;--key-file=-&quot;, plan.root, input=passphrase)
+<a href="#l78" class="line" id="l78">     78</a>         run(&quot;cryptsetup&quot;, &quot;open&quot;, &quot;--key-file=-&quot;, plan.root, &quot;chamesle&quot;, input=passphrase)
+<a href="#l79" class="line" id="l79">     79</a>         root = &quot;/dev/mapper/chamesle&quot;
+<a href="#l80" class="line" id="l80">     80</a>     if plan.format_efi:
+<a href="#l81" class="line" id="l81">     81</a>         run(&quot;mkfs.fat&quot;, &quot;-F&quot;, &quot;32&quot;, &quot;-n&quot;, &quot;EFI&quot;, plan.efi)
+<a href="#l82" class="line" id="l82">     82</a>     if plan.boot:
+<a href="#l83" class="line" id="l83">     83</a>         run(&quot;mkfs.ext4&quot;, &quot;-F&quot;, &quot;-q&quot;, &quot;-L&quot;, &quot;boot&quot;, plan.boot)
+<a href="#l84" class="line" id="l84">     84</a>     run(&quot;mkfs.btrfs&quot;, &quot;-f&quot;, &quot;-L&quot;, &quot;Chamesle&quot;, root)
+<a href="#l85" class="line" id="l85">     85</a>     run(&quot;mount&quot;, root, T)
+<a href="#l86" class="line" id="l86">     86</a>     run(&quot;btrfs&quot;, &quot;subvolume&quot;, &quot;create&quot;, T + &quot;/@&quot;, T + &quot;/@home&quot;)
+<a href="#l87" class="line" id="l87">     87</a>     run(&quot;umount&quot;, T)
+<a href="#l88" class="line" id="l88">     88</a>     run(&quot;mount&quot;, &quot;-o&quot;, &quot;subvol=@,compress=zstd:1&quot;, root, T)
+<a href="#l89" class="line" id="l89">     89</a>     os.makedirs(T + &quot;/home&quot;, exist_ok=True)
+<a href="#l90" class="line" id="l90">     90</a>     run(&quot;mount&quot;, &quot;-o&quot;, &quot;subvol=@home,compress=zstd:1&quot;, root, T + &quot;/home&quot;)
+<a href="#l91" class="line" id="l91">     91</a>     if plan.boot:
+<a href="#l92" class="line" id="l92">     92</a>         os.makedirs(T + &quot;/boot&quot;, exist_ok=True)
+<a href="#l93" class="line" id="l93">     93</a>         run(&quot;mount&quot;, plan.boot, T + &quot;/boot&quot;)
+<a href="#l94" class="line" id="l94">     94</a>     if plan.efi:
+<a href="#l95" class="line" id="l95">     95</a>         os.makedirs(T + &quot;/boot/efi&quot;, exist_ok=True)
+<a href="#l96" class="line" id="l96">     96</a>         run(&quot;mount&quot;, plan.efi, T + &quot;/boot/efi&quot;)
+<a href="#l97" class="line" id="l97">     97</a>     progress(0, 100)
+<a href="#l98" class="line" id="l98">     98</a> 
+<a href="#l99" class="line" id="l99">     99</a>     # progress = files copied / inodes used on the live root
+<a href="#l100" class="line" id="l100">    100</a>     total = int(subprocess.run([&quot;df&quot;, &quot;--output=iused&quot;, SOURCE], text=True, stdout=subprocess.PIPE).stdout.split()[-1])
+<a href="#l101" class="line" id="l101">    101</a>     excludes = []
+<a href="#l102" class="line" id="l102">    102</a>     for d in &quot;home/* dev/* proc/* sys/* tmp/* run/* mnt/* media/* lost+found&quot;.split():
+<a href="#l103" class="line" id="l103">    103</a>         excludes += [&quot;--exclude=/&quot; + d]
+<a href="#l104" class="line" id="l104">    104</a>     p = subprocess.Popen([&quot;rsync&quot;, &quot;--archive&quot;, &quot;--hard-links&quot;, &quot;--acls&quot;, &quot;--xattrs&quot;, &quot;--no-D&quot;, &quot;--out-format=%n&quot;]
+<a href="#l105" class="line" id="l105">    105</a>                          + excludes + [SOURCE, T + &quot;/&quot;], text=True, errors=&quot;ignore&quot;, stdout=subprocess.PIPE)
+<a href="#l106" class="line" id="l106">    106</a>     done = 0
+<a href="#l107" class="line" id="l107">    107</a>     for _ in p.stdout:
+<a href="#l108" class="line" id="l108">    108</a>         done += 1
+<a href="#l109" class="line" id="l109">    109</a>         if done % 200 == 0:
+<a href="#l110" class="line" id="l110">    110</a>             progress(1, min(99, done * 100 // max(total, 1)))
+<a href="#l111" class="line" id="l111">    111</a>     if p.wait():
+<a href="#l112" class="line" id="l112">    112</a>         raise RuntimeError(&quot;copying the files failed&quot;)
+<a href="#l113" class="line" id="l113">    113</a>     progress(1, 100)
+<a href="#l114" class="line" id="l114">    114</a> 
+<a href="#l115" class="line" id="l115">    115</a>     for d in (&quot;dev&quot;, &quot;proc&quot;, &quot;sys&quot;, &quot;run&quot;):
+<a href="#l116" class="line" id="l116">    116</a>         os.makedirs(T + &quot;/&quot; + d, exist_ok=True)
+<a href="#l117" class="line" id="l117">    117</a>         run(&quot;mount&quot;, &quot;--rbind&quot;, &quot;/&quot; + d, T + &quot;/&quot; + d)
+<a href="#l118" class="line" id="l118">    118</a>         run(&quot;mount&quot;, &quot;--make-rslave&quot;, T + &quot;/&quot; + d)
+<a href="#l119" class="line" id="l119">    119</a>     for path in LIVE_ONLY:
+<a href="#l120" class="line" id="l120">    120</a>         run(&quot;rm&quot;, &quot;-rf&quot;, T + path)
+<a href="#l121" class="line" id="l121">    121</a>     if os.path.exists(T + &quot;/etc/gdm/custom.conf&quot;):
+<a href="#l122" class="line" id="l122">    122</a>         run(&quot;sed&quot;, &quot;-i&quot;, &quot;/^# the live session only$/d; /^AutomaticLogin/d&quot;, T + &quot;/etc/gdm/custom.conf&quot;)
+<a href="#l123" class="line" id="l123">    123</a>     if &quot;\nlive:&quot; in &quot;\n&quot; + open(T + &quot;/etc/passwd&quot;).read():
+<a href="#l124" class="line" id="l124">    124</a>         chroot(&quot;userdel&quot;, &quot;-r&quot;, &quot;live&quot;)
+<a href="#l125" class="line" id="l125">    125</a>     chroot(&quot;passwd&quot;, &quot;-dl&quot;, &quot;root&quot;)
+<a href="#l126" class="line" id="l126">    126</a>     if desktop:
+<a href="#l127" class="line" id="l127">    127</a>         add_desktop(desktop, step, language)
+<a href="#l128" class="line" id="l128">    128</a>     else:
+<a href="#l129" class="line" id="l129">    129</a>         open(T + &quot;/etc/chamesle/firstboot&quot;, &quot;w&quot;).close()
+<a href="#l130" class="line" id="l130">    130</a>     progress(2, 30)
+<a href="#l131" class="line" id="l131">    131</a> 
+<a href="#l132" class="line" id="l132">    132</a>     with open(T + &quot;/etc/fstab&quot;, &quot;w&quot;) as f:
+<a href="#l133" class="line" id="l133">    133</a>         r = uuid(root)
+<a href="#l134" class="line" id="l134">    134</a>         f.write(&quot;# made by Jiggity\nproc /proc proc defaults 0 0\n&quot;)
+<a href="#l135" class="line" id="l135">    135</a>         f.write(&quot;UUID=%s / btrfs defaults,subvol=@,compress=zstd:1 0 0\n&quot; % r)
+<a href="#l136" class="line" id="l136">    136</a>         f.write(&quot;UUID=%s /home btrfs defaults,subvol=@home,compress=zstd:1 0 0\n&quot; % r)
+<a href="#l137" class="line" id="l137">    137</a>         if plan.boot:
+<a href="#l138" class="line" id="l138">    138</a>             f.write(&quot;UUID=%s /boot ext4 defaults 0 2\n&quot; % uuid(plan.boot))
+<a href="#l139" class="line" id="l139">    139</a>         if plan.efi:
+<a href="#l140" class="line" id="l140">    140</a>             f.write(&quot;UUID=%s /boot/efi vfat umask=0077 0 2\n&quot; % uuid(plan.efi))
+<a href="#l141" class="line" id="l141">    141</a>     if passphrase is not None:
+<a href="#l142" class="line" id="l142">    142</a>         with open(T + &quot;/etc/crypttab&quot;, &quot;a&quot;) as f:
+<a href="#l143" class="line" id="l143">    143</a>             f.write(&quot;chamesle UUID=%s none luks,discard,tries=3\n&quot; % uuid(plan.root))
+<a href="#l144" class="line" id="l144">    144</a>     progress(2, 50)
+<a href="#l145" class="line" id="l145">    145</a> 
+<a href="#l146" class="line" id="l146">    146</a>     locale = language + &quot;.UTF-8&quot;
+<a href="#l147" class="line" id="l147">    147</a>     path = T + &quot;/etc/default/libc-locales&quot;
+<a href="#l148" class="line" id="l148">    148</a>     lines = open(path).read().split(&quot;\n&quot;) if os.path.exists(path) else []
+<a href="#l149" class="line" id="l149">    149</a>     if locale + &quot; UTF-8&quot; not in [l.lstrip(&quot;#&quot;).strip() for l in lines]:
+<a href="#l150" class="line" id="l150">    150</a>         lines.append(locale + &quot; UTF-8&quot;)
+<a href="#l151" class="line" id="l151">    151</a>     lines = [locale + &quot; UTF-8&quot; if l.lstrip(&quot;#&quot;).strip() == locale + &quot; UTF-8&quot; else l for l in lines]
+<a href="#l152" class="line" id="l152">    152</a>     with open(path, &quot;w&quot;) as f:
+<a href="#l153" class="line" id="l153">    153</a>         f.write(&quot;\n&quot;.join(lines).rstrip(&quot;\n&quot;) + &quot;\n&quot;)
+<a href="#l154" class="line" id="l154">    154</a>     chroot(&quot;locale-gen&quot;)
+<a href="#l155" class="line" id="l155">    155</a>     with open(T + &quot;/etc/locale.conf&quot;, &quot;w&quot;) as f:
+<a href="#l156" class="line" id="l156">    156</a>         f.write(&quot;LANG=%s\n&quot; % locale)
+<a href="#l157" class="line" id="l157">    157</a>     layout, variant = keyboard
+<a href="#l158" class="line" id="l158">    158</a>     os.makedirs(T + &quot;/etc/X11/xorg.conf.d&quot;, exist_ok=True)
+<a href="#l159" class="line" id="l159">    159</a>     with open(T + &quot;/etc/X11/xorg.conf.d/00-keyboard.conf&quot;, &quot;w&quot;) as f:
+<a href="#l160" class="line" id="l160">    160</a>         f.write(&#39;Section &quot;InputClass&quot;\n    Identifier &quot;system-keyboard&quot;\n    MatchIsKeyboard &quot;on&quot;\n&#39;
+<a href="#l161" class="line" id="l161">    161</a>                 &#39;    Option &quot;XkbLayout&quot; &quot;%s&quot;\n    Option &quot;XkbVariant&quot; &quot;%s&quot;\nEndSection\n&#39; % (layout, variant or &quot;&quot;))
+<a href="#l162" class="line" id="l162">    162</a>     with open(T + &quot;/etc/vconsole.conf&quot;, &quot;w&quot;) as f:
+<a href="#l163" class="line" id="l163">    163</a>         f.write(&quot;KEYMAP=%s\n&quot; % console_keymap(layout, variant))
+<a href="#l164" class="line" id="l164">    164</a>     if user:
+<a href="#l165" class="line" id="l165">    165</a>         account.make(user[&quot;zone&quot;], user[&quot;user&quot;], user[&quot;name&quot;], user[&quot;password&quot;], user[&quot;host&quot;], T)
+<a href="#l166" class="line" id="l166">    166</a>     if access is not None:
+<a href="#l167" class="line" id="l167">    167</a>         save_access(access)
+<a href="#l168" class="line" id="l168">    168</a>     progress(2, 100)
+<a href="#l169" class="line" id="l169">    169</a> 
+<a href="#l170" class="line" id="l170">    170</a>     if passphrase is not None:
+<a href="#l171" class="line" id="l171">    171</a>         set_grub(&quot;GRUB_CMDLINE_LINUX&quot;, &quot;rd.luks.uuid=%s&quot; % uuid(plan.root))
+<a href="#l172" class="line" id="l172">    172</a>     chroot(&quot;dracut&quot;, &quot;--force&quot;, &quot;--regenerate-all&quot;)
+<a href="#l173" class="line" id="l173">    173</a>     progress(3, 40)
+<a href="#l174" class="line" id="l174">    174</a>     cmdline = &quot;quiet splash loglevel=3 drm.panic_screen=qr_code&quot;
+<a href="#l175" class="line" id="l175">    175</a>     if os.path.exists(T + &quot;/usr/lib/chamesle/init&quot;):
+<a href="#l176" class="line" id="l176">    176</a>         cmdline += &quot; init=/usr/lib/chamesle/init&quot;
+<a href="#l177" class="line" id="l177">    177</a>     set_grub(&quot;GRUB_DISTRIBUTOR&quot;, &quot;Chamesle&quot;)
+<a href="#l178" class="line" id="l178">    178</a>     set_grub(&quot;GRUB_CMDLINE_LINUX_DEFAULT&quot;, cmdline)
+<a href="#l179" class="line" id="l179">    179</a>     set_grub(&quot;GRUB_DISABLE_OS_PROBER&quot;, &quot;false&quot;)
+<a href="#l180" class="line" id="l180">    180</a>     # our kernel first, void&#39;s below it for when ours doesn&#39;t start
+<a href="#l181" class="line" id="l181">    181</a>     ours = sorted(glob.glob(T + &quot;/boot/vmlinuz-*-cachyos-lts&quot;))
+<a href="#l182" class="line" id="l182">    182</a>     if ours:
+<a href="#l183" class="line" id="l183">    183</a>         set_grub(&quot;GRUB_TOP_LEVEL&quot;, ours[-1][len(T):])
+<a href="#l184" class="line" id="l184">    184</a>     set_grub(&quot;GRUB_GFXMODE&quot;, &quot;auto&quot;)
+<a href="#l185" class="line" id="l185">    185</a>     set_grub(&quot;GRUB_GFXPAYLOAD_LINUX&quot;, &quot;keep&quot;)
+<a href="#l186" class="line" id="l186">    186</a>     if os.path.exists(T + &quot;/usr/share/grub/themes/chamesle/theme.txt&quot;):
+<a href="#l187" class="line" id="l187">    187</a>         set_grub(&quot;GRUB_THEME&quot;, &quot;/usr/share/grub/themes/chamesle/theme.txt&quot;)
+<a href="#l188" class="line" id="l188">    188</a>     if disks.efi():
+<a href="#l189" class="line" id="l189">    189</a>         chroot(&quot;grub-install&quot;, &quot;--target=x86_64-efi&quot;, &quot;--efi-directory=/boot/efi&quot;, &quot;--bootloader-id=chamesle&quot;)
+<a href="#l190" class="line" id="l190">    190</a>         # some firmware only boots the fallback path
+<a href="#l191" class="line" id="l191">    191</a>         chroot(&quot;grub-install&quot;, &quot;--target=x86_64-efi&quot;, &quot;--efi-directory=/boot/efi&quot;, &quot;--removable&quot;, &quot;--no-nvram&quot;)
+<a href="#l192" class="line" id="l192">    192</a>     else:
+<a href="#l193" class="line" id="l193">    193</a>         chroot(&quot;grub-install&quot;, &quot;--target=i386-pc&quot;, row.disk)
+<a href="#l194" class="line" id="l194">    194</a>     progress(3, 70)
+<a href="#l195" class="line" id="l195">    195</a>     chroot(&quot;grub-mkconfig&quot;, &quot;-o&quot;, &quot;/boot/grub/grub.cfg&quot;)
+<a href="#l196" class="line" id="l196">    196</a>     if &quot;Chamesle&quot; not in open(T + &quot;/boot/grub/grub.cfg&quot;).read():
+<a href="#l197" class="line" id="l197">    197</a>         raise RuntimeError(&quot;the boot menu came out without Chamesle in it&quot;)
+<a href="#l198" class="line" id="l198">    198</a>     progress(3, 100)
+<a href="#l199" class="line" id="l199">    199</a> 
+<a href="#l200" class="line" id="l200">    200</a>     os.sync()
+<a href="#l201" class="line" id="l201">    201</a>     subprocess.run([&quot;umount&quot;, &quot;-R&quot;, T])
+<a href="#l202" class="line" id="l202">    202</a>     if passphrase is not None:
+<a href="#l203" class="line" id="l203">    203</a>         subprocess.run([&quot;cryptsetup&quot;, &quot;close&quot;, &quot;chamesle&quot;])
+<a href="#l204" class="line" id="l204">    204</a>     progress(4, 100)
+<a href="#l205" class="line" id="l205">    205</a> 
+<a href="#l206" class="line" id="l206">    206</a> 
+<a href="#l207" class="line" id="l207">    207</a> # the netinst: the desktop from the repo, with apk&#39;s progress. the wi-fi jiggity connected to comes along
+<a href="#l208" class="line" id="l208">    208</a> def add_desktop(desktop, step, language):
+<a href="#l209" class="line" id="l209">    209</a>     step(2, 0)
+<a href="#l210" class="line" id="l210">    210</a>     shutil.copy(&quot;/etc/resolv.conf&quot;, T + &quot;/etc/resolv.conf&quot;)
+<a href="#l211" class="line" id="l211">    211</a>     nm = &quot;/etc/NetworkManager/system-connections&quot;
+<a href="#l212" class="line" id="l212">    212</a>     if os.path.isdir(nm):
+<a href="#l213" class="line" id="l213">    213</a>         os.makedirs(T + nm, exist_ok=True)
+<a href="#l214" class="line" id="l214">    214</a>         for f in os.listdir(nm):
+<a href="#l215" class="line" id="l215">    215</a>             shutil.copy2(os.path.join(nm, f), T + nm)
+<a href="#l216" class="line" id="l216">    216</a>     # noto-fonts-ttf has no chinese, japanese or korean
+<a href="#l217" class="line" id="l217">    217</a>     extra = &quot;noto-fonts-cjk-sans&quot; if language[:2] in (&quot;ja&quot;, &quot;ko&quot;, &quot;zh&quot;) else &quot;&quot;
+<a href="#l218" class="line" id="l218">    218</a>     # sourceforge&#39;s mirrors drop out now and then, for long enough that chamesle-get&#39;s own tries on a file all
+<a href="#l219" class="line" id="l219">    219</a>     # fail. it keeps what it got, so going again only fetches what&#39;s missing
+<a href="#l220" class="line" id="l220">    220</a>     for attempt in range(4):
+<a href="#l221" class="line" id="l221">    221</a>         if attempt:
+<a href="#l222" class="line" id="l222">    222</a>             print(&quot;jiggity: the desktop didn&#39;t install, again in a minute (%d of 3)&quot; % attempt, file=sys.stderr)
+<a href="#l223" class="line" id="l223">    223</a>             time.sleep(60)
+<a href="#l224" class="line" id="l224">    224</a>         r, w = os.pipe()
+<a href="#l225" class="line" id="l225">    225</a>         print(&quot;jiggity: chamesle-desktop&quot;, desktop)
+<a href="#l226" class="line" id="l226">    226</a>         p = subprocess.Popen([&quot;chroot&quot;, T, &quot;/usr/bin/env&quot;, &quot;CHAMESLE_PROGRESS=%d&quot; % w, &quot;CHAMESLE_EXTRA=&quot; + extra,
+<a href="#l227" class="line" id="l227">    227</a>                               &quot;/usr/bin/chamesle-desktop&quot;, desktop],
+<a href="#l228" class="line" id="l228">    228</a>                              pass_fds=(w,), stdout=sys.stderr, stderr=sys.stderr)
+<a href="#l229" class="line" id="l229">    229</a>         os.close(w)
+<a href="#l230" class="line" id="l230">    230</a>         with os.fdopen(r) as f:
+<a href="#l231" class="line" id="l231">    231</a>             for line in f:
+<a href="#l232" class="line" id="l232">    232</a>                 done, _, total = line.strip().partition(&quot;/&quot;)
+<a href="#l233" class="line" id="l233">    233</a>                 if done.isdigit() and total.isdigit() and int(total):
+<a href="#l234" class="line" id="l234">    234</a>                     step(2, min(99, int(done) * 100 // int(total)))
+<a href="#l235" class="line" id="l235">    235</a>         if not p.wait():
+<a href="#l236" class="line" id="l236">    236</a>             break
+<a href="#l237" class="line" id="l237">    237</a>     else:
+<a href="#l238" class="line" id="l238">    238</a>         raise RuntimeError(&quot;installing the desktop failed, check the internet connection&quot;)
+<a href="#l239" class="line" id="l239">    239</a>     shutil.copy(&quot;/usr/share/chamesle/repositories&quot;, T + &quot;/etc/apk/repositories&quot;)
+<a href="#l240" class="line" id="l240">    240</a>     step(2, 100)
+</pre>
+</div>
+</body>
+</html>

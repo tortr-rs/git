@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>disk: a dos label on BIOS, so a whole-disk install needs no BIOS boot partition - system - the Chamesle handbook, init, live ISO and install helpers
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="system.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="system.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>system</h1><span class="desc">the Chamesle handbook, init, live ISO and install helpers
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/system">https://github.com/tortr-rs/system</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<pre><b>commit</b> <a href="../commit/2e99acb2e6f0ab8867b8e6b5879923f556faf9db.html">2e99acb2e6f0ab8867b8e6b5879923f556faf9db</a>
+<b>parent</b> <a href="../commit/90b1f2153676761a907a12fd904ba608d77a7508.html">90b1f2153676761a907a12fd904ba608d77a7508</a>
+<b>Author:</b> torter &lt;<a href="mailto:koubbamohamedrayan@gmail.com">koubbamohamedrayan@gmail.com</a>&gt;
+<b>Date:</b>   Sun, 29 Nov 2026 13:08:56 +0000
+
+disk: a dos label on BIOS, so a whole-disk install needs no BIOS boot partition
+
+<b>Diffstat:</b>
+<table><tr><td class="M">M</td><td><a href="#h0">tools/chamesle-disk</a></td><td> | </td><td class="num">19</td><td><span class="i">+++++++++++++++</span><span class="d">----</span></td></tr>
+</table></pre><pre>1 file changed, 15 insertions(+), 4 deletions(-)
+<hr/><b>diff --git a/<a id="h0" href="../file/tools/chamesle-disk.html">tools/chamesle-disk</a> b/<a href="../file/tools/chamesle-disk.html">tools/chamesle-disk</a></b>
+<a href="#h0-0" id="h0-0" class="h">@@ -1,8 +1,8 @@
+</a> #!/bin/sh
+ # chamesle-disk [-t ext4|btrfs|zfs] [-y] DISK: erases a disk and sets it up for Chamesle. the boot partition becomes vfat,
+ # the root partition ext4, btrfs (subvolumes @ and @home) or a ZFS pool (the default), all mounted under /mnt with a
+<a href="#h0-0-3" id="h0-0-3" class="d">-# fstab written. you lay out the partitions in cfdisk; -y skips the questions and takes the whole disk:
+</a><a href="#h0-0-4" id="h0-0-4" class="d">-# a BIOS boot partition, 512M for /boot and the rest for the root.
+</a><a href="#h0-0-5" id="h0-0-5" class="i">+# fstab written. you lay out the partitions in cfdisk; -y skips the questions and takes the whole disk: a gpt label on
+</a><a href="#h0-0-6" id="h0-0-6" class="i">+# UEFI (BIOS boot, 512M EFI /boot, the rest root), a dos label on BIOS (bootable 512M /boot, the rest root, no BIOS boot part).
+</a> #   chamesle-disk /dev/nvme0n1
+ #   chamesle-disk -t btrfs -y /dev/sda
+ die() { echo &quot;chamesle-disk: $*&quot; &gt;&amp;2; exit 1; }
+<a href="#h0-1" id="h0-1" class="h">@@ -37,15 +37,26 @@ part() { case $disk in *[0-9]) echo &quot;${disk}p$1&quot;;; *) echo &quot;$disk$1&quot;;; esac; }
+</a> 
+ if [ -n &quot;$yes&quot; ]; then
+ 	wipefs -aq &quot;$disk&quot;
+<a href="#h0-1-3" id="h0-1-3" class="d">-	sfdisk -q &quot;$disk&quot; &lt;&lt;P || die &quot;sfdisk failed&quot;
+</a><a href="#h0-1-4" id="h0-1-4" class="i">+	if [ -d /sys/firmware/efi ]; then
+</a><a href="#h0-1-5" id="h0-1-5" class="i">+		# UEFI: gpt with a BIOS boot partition (so it boots by BIOS too), the EFI system partition and the root
+</a><a href="#h0-1-6" id="h0-1-6" class="i">+		sfdisk -q &quot;$disk&quot; &lt;&lt;P || die &quot;sfdisk failed&quot;
+</a> label: gpt
+ size=1M, type=21686148-6449-6E6F-744E-656564454649
+ size=512M, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B
+ type=0FC63DAF-8483-4772-8E79-3D69D8477DE4
+ P
+<a href="#h0-1-12" id="h0-1-12" class="i">+		boot=$(part 2) root=$(part 3)
+</a><a href="#h0-1-13" id="h0-1-13" class="i">+	else
+</a><a href="#h0-1-14" id="h0-1-14" class="i">+		# BIOS: a dos label wants no BIOS boot partition and limine goes straight on the MBR
+</a><a href="#h0-1-15" id="h0-1-15" class="i">+		sfdisk -q &quot;$disk&quot; &lt;&lt;P || die &quot;sfdisk failed&quot;
+</a><a href="#h0-1-16" id="h0-1-16" class="i">+label: dos
+</a><a href="#h0-1-17" id="h0-1-17" class="i">+size=512M, type=c, bootable
+</a><a href="#h0-1-18" id="h0-1-18" class="i">+type=83
+</a><a href="#h0-1-19" id="h0-1-19" class="i">+P
+</a><a href="#h0-1-20" id="h0-1-20" class="i">+		boot=$(part 1) root=$(part 2)
+</a><a href="#h0-1-21" id="h0-1-21" class="i">+	fi
+</a> 	command -v udevadm &gt;/dev/null &amp;&amp; udevadm settle
+ 	sleep 1
+<a href="#h0-1-24" id="h0-1-24" class="d">-	boot=$(part 2) root=$(part 3)
+</a> 	[ -b &quot;$boot&quot; ] &amp;&amp; [ -b &quot;$root&quot; ] || die &quot;the new partitions $boot and $root are not there&quot;
+ else
+ 	lsblk &quot;$disk&quot;
+</pre>
+</div>
+</body>
+</html>

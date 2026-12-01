@@ -1,0 +1,1175 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>fbttywm package: ttywm on the framebuffer, without X - chamesle - Chamesle Linux: a Void-based desktop for people switching from Windows. Latest: 0.7 &quot;Be Kool&quot;
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="chamesle.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="chamesle.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>chamesle</h1><span class="desc">Chamesle Linux: a Void-based desktop for people switching from Windows. Latest: 0.7 &quot;Be Kool&quot;
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/chamesle">https://github.com/tortr-rs/chamesle</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a></td></tr></table>
+<hr/>
+<div id="content">
+<pre><b>commit</b> <a href="../commit/945053d8c2adffeae4cc2befc13b363bca2d8651.html">945053d8c2adffeae4cc2befc13b363bca2d8651</a>
+<b>parent</b> <a href="../commit/b2ab9523a73919f85c575a89667688484ee6ea64.html">b2ab9523a73919f85c575a89667688484ee6ea64</a>
+<b>Author:</b> torter &lt;<a href="mailto:koubbamohamedrayan@gmail.com">koubbamohamedrayan@gmail.com</a>&gt;
+<b>Date:</b>   Mon, 26 Oct 2026 00:34:27 -0400
+
+fbttywm package: ttywm on the framebuffer, without X
+
+<b>Diffstat:</b>
+<table><tr><td class="A">A</td><td><a href="#h0">tools/pkg/fbttywm/files/fbttywm.c</a></td><td> | </td><td class="num">1124</td><td><span class="i">+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++</span><span class="d"></span></td></tr>
+<tr><td class="A">A</td><td><a href="#h1">tools/pkg/fbttywm/recipe</a></td><td> | </td><td class="num">14</td><td><span class="i">++++++++++++++</span><span class="d"></span></td></tr>
+</table></pre><pre>2 files changed, 1138 insertions(+), 0 deletions(-)
+<hr/><b>diff --git a/<a id="h0" href="../file/tools/pkg/fbttywm/files/fbttywm.c.html">tools/pkg/fbttywm/files/fbttywm.c</a> b/<a href="../file/tools/pkg/fbttywm/files/fbttywm.c.html">tools/pkg/fbttywm/files/fbttywm.c</a></b>
+<a href="#h0-0" id="h0-0" class="h">@@ -0,0 +1,1124 @@
+</a><a href="#h0-0-0" id="h0-0-0" class="i">+/* fbttywm - ttywm on the framebuffer. the console with floating windows, no X.
+</a><a href="#h0-0-1" id="h0-0-1" class="i">+ * every screen is a full screen shell, windows float on top in frames drawn with
+</a><a href="#h0-0-2" id="h0-0-2" class="i">+ * the console&#39;s own font, and every window is a terminal of ours.
+</a><a href="#h0-0-3" id="h0-0-3" class="i">+ *
+</a><a href="#h0-0-4" id="h0-0-4" class="i">+ *   gcc -static -O2 fbttywm.c -o /fbttywm
+</a><a href="#h0-0-5" id="h0-0-5" class="i">+ *
+</a><a href="#h0-0-6" id="h0-0-6" class="i">+ * super+enter  new window          super+q      close it
+</a><a href="#h0-0-7" id="h0-0-7" class="i">+ * super+tab    next window         super+f      full screen
+</a><a href="#h0-0-8" id="h0-0-8" class="i">+ * super+1..9   tty1 to tty9        super+shift+1..9  send the window there
+</a><a href="#h0-0-9" id="h0-0-9" class="i">+ * super+shift+e  quit
+</a><a href="#h0-0-10" id="h0-0-10" class="i">+ * drag a title, or super+left drag to move. super+right drag to resize. click [x] to close */
+</a><a href="#h0-0-11" id="h0-0-11" class="i">+#define _XOPEN_SOURCE 700
+</a><a href="#h0-0-12" id="h0-0-12" class="i">+#include &lt;dirent.h&gt;
+</a><a href="#h0-0-13" id="h0-0-13" class="i">+#include &lt;errno.h&gt;
+</a><a href="#h0-0-14" id="h0-0-14" class="i">+#include &lt;fcntl.h&gt;
+</a><a href="#h0-0-15" id="h0-0-15" class="i">+#include &lt;poll.h&gt;
+</a><a href="#h0-0-16" id="h0-0-16" class="i">+#include &lt;signal.h&gt;
+</a><a href="#h0-0-17" id="h0-0-17" class="i">+#include &lt;stdio.h&gt;
+</a><a href="#h0-0-18" id="h0-0-18" class="i">+#include &lt;stdlib.h&gt;
+</a><a href="#h0-0-19" id="h0-0-19" class="i">+#include &lt;string.h&gt;
+</a><a href="#h0-0-20" id="h0-0-20" class="i">+#include &lt;time.h&gt;
+</a><a href="#h0-0-21" id="h0-0-21" class="i">+#include &lt;unistd.h&gt;
+</a><a href="#h0-0-22" id="h0-0-22" class="i">+#include &lt;sys/ioctl.h&gt;
+</a><a href="#h0-0-23" id="h0-0-23" class="i">+#include &lt;sys/mman.h&gt;
+</a><a href="#h0-0-24" id="h0-0-24" class="i">+#include &lt;sys/wait.h&gt;
+</a><a href="#h0-0-25" id="h0-0-25" class="i">+#include &lt;termios.h&gt;
+</a><a href="#h0-0-26" id="h0-0-26" class="i">+#include &lt;linux/fb.h&gt;
+</a><a href="#h0-0-27" id="h0-0-27" class="i">+#include &lt;linux/input.h&gt;
+</a><a href="#h0-0-28" id="h0-0-28" class="i">+#include &lt;linux/kd.h&gt;
+</a><a href="#h0-0-29" id="h0-0-29" class="i">+
+</a><a href="#h0-0-30" id="h0-0-30" class="i">+#define NSCR    9
+</a><a href="#h0-0-31" id="h0-0-31" class="i">+#define MAXDEV  32
+</a><a href="#h0-0-32" id="h0-0-32" class="i">+#define LEN(a)  (sizeof(a) / sizeof(a)[0])
+</a><a href="#h0-0-33" id="h0-0-33" class="i">+#define MIN(a, b) ((a) &lt; (b) ? (a) : (b))
+</a><a href="#h0-0-34" id="h0-0-34" class="i">+#define MAX(a, b) ((a) &gt; (b) ? (a) : (b))
+</a><a href="#h0-0-35" id="h0-0-35" class="i">+
+</a><a href="#h0-0-36" id="h0-0-36" class="i">+enum { Normal, Esc, Csi, Osc, OscEsc, Charset };
+</a><a href="#h0-0-37" id="h0-0-37" class="i">+
+</a><a href="#h0-0-38" id="h0-0-38" class="i">+typedef struct {
+</a><a href="#h0-0-39" id="h0-0-39" class="i">+	unsigned c;
+</a><a href="#h0-0-40" id="h0-0-40" class="i">+	unsigned char fg, bg;
+</a><a href="#h0-0-41" id="h0-0-41" class="i">+} Cell;
+</a><a href="#h0-0-42" id="h0-0-42" class="i">+
+</a><a href="#h0-0-43" id="h0-0-43" class="i">+typedef struct {
+</a><a href="#h0-0-44" id="h0-0-44" class="i">+	int fd, pid, cols, rows;
+</a><a href="#h0-0-45" id="h0-0-45" class="i">+	Cell *cell, *alt;
+</a><a href="#h0-0-46" id="h0-0-46" class="i">+	int isalt, x, y, sx, sy, top, bot, wrapnext, hide;
+</a><a href="#h0-0-47" id="h0-0-47" class="i">+	int fg, bg, bold, rev;
+</a><a href="#h0-0-48" id="h0-0-48" class="i">+	int st, par[16], np, priv;
+</a><a href="#h0-0-49" id="h0-0-49" class="i">+	unsigned utf;
+</a><a href="#h0-0-50" id="h0-0-50" class="i">+	int need;
+</a><a href="#h0-0-51" id="h0-0-51" class="i">+	char osc[128], title[64];
+</a><a href="#h0-0-52" id="h0-0-52" class="i">+	int nosc;
+</a><a href="#h0-0-53" id="h0-0-53" class="i">+} Term;
+</a><a href="#h0-0-54" id="h0-0-54" class="i">+
+</a><a href="#h0-0-55" id="h0-0-55" class="i">+typedef struct Win Win;
+</a><a href="#h0-0-56" id="h0-0-56" class="i">+struct Win {
+</a><a href="#h0-0-57" id="h0-0-57" class="i">+	Term t;
+</a><a href="#h0-0-58" id="h0-0-58" class="i">+	int x, y, w, h, scr, full, ox, oy, ow, oh;
+</a><a href="#h0-0-59" id="h0-0-59" class="i">+	Win *next;
+</a><a href="#h0-0-60" id="h0-0-60" class="i">+};
+</a><a href="#h0-0-61" id="h0-0-61" class="i">+
+</a><a href="#h0-0-62" id="h0-0-62" class="i">+typedef struct {
+</a><a href="#h0-0-63" id="h0-0-63" class="i">+	int fd, kbd, ax[2], ay[2];
+</a><a href="#h0-0-64" id="h0-0-64" class="i">+} Dev;
+</a><a href="#h0-0-65" id="h0-0-65" class="i">+
+</a><a href="#h0-0-66" id="h0-0-66" class="i">+/* the vga colours, in the order escape codes count them */
+</a><a href="#h0-0-67" id="h0-0-67" class="i">+static const unsigned pal[16] = {
+</a><a href="#h0-0-68" id="h0-0-68" class="i">+	0x000000, 0xaa0000, 0x00aa00, 0xaa5500, 0x0000aa, 0xaa00aa, 0x00aaaa, 0xaaaaaa,
+</a><a href="#h0-0-69" id="h0-0-69" class="i">+	0x555555, 0xff5555, 0x55ff55, 0xffff55, 0x5555ff, 0xff55ff, 0x55ffff, 0xffffff,
+</a><a href="#h0-0-70" id="h0-0-70" class="i">+};
+</a><a href="#h0-0-71" id="h0-0-71" class="i">+
+</a><a href="#h0-0-72" id="h0-0-72" class="i">+/* us keyboard, by evdev key code */
+</a><a href="#h0-0-73" id="h0-0-73" class="i">+static const char keys[] =
+</a><a href="#h0-0-74" id="h0-0-74" class="i">+	&quot;\0&quot; &quot;\033&quot; &quot;1234567890-=&quot; &quot;\177&quot; &quot;\t&quot; &quot;qwertyuiop[]&quot; &quot;\r&quot; &quot;\0&quot; &quot;asdfghjkl;&#39;`&quot; &quot;\0&quot; &quot;\\&quot; &quot;zxcvbnm,./&quot; &quot;\0&quot; &quot;*&quot; &quot;\0&quot; &quot; &quot;;
+</a><a href="#h0-0-75" id="h0-0-75" class="i">+static const char shiftkeys[] =
+</a><a href="#h0-0-76" id="h0-0-76" class="i">+	&quot;\0&quot; &quot;\033&quot; &quot;!@#$%^&amp;*()_+&quot; &quot;\177&quot; &quot;\t&quot; &quot;QWERTYUIOP{}&quot; &quot;\r&quot; &quot;\0&quot; &quot;ASDFGHJKL:\&quot;~&quot; &quot;\0&quot; &quot;|&quot; &quot;ZXCVBNM&lt;&gt;?&quot; &quot;\0&quot; &quot;*&quot; &quot;\0&quot; &quot; &quot;;
+</a><a href="#h0-0-77" id="h0-0-77" class="i">+
+</a><a href="#h0-0-78" id="h0-0-78" class="i">+static unsigned char font[512 * 32 * 4];
+</a><a href="#h0-0-79" id="h0-0-79" class="i">+static unsigned short uni[65536];
+</a><a href="#h0-0-80" id="h0-0-80" class="i">+static int fw, fh, fpitch;
+</a><a href="#h0-0-81" id="h0-0-81" class="i">+
+</a><a href="#h0-0-82" id="h0-0-82" class="i">+static unsigned char *fb;
+</a><a href="#h0-0-83" id="h0-0-83" class="i">+static int fbw, fbh, fbline, fbbpp;
+</a><a href="#h0-0-84" id="h0-0-84" class="i">+static struct fb_var_screeninfo var;
+</a><a href="#h0-0-85" id="h0-0-85" class="i">+
+</a><a href="#h0-0-86" id="h0-0-86" class="i">+static int cols, rows, cur, tty = -1, running = 1, dirty = 1;
+</a><a href="#h0-0-87" id="h0-0-87" class="i">+static Cell *scr, *old;
+</a><a href="#h0-0-88" id="h0-0-88" class="i">+static Term shell[NSCR];
+</a><a href="#h0-0-89" id="h0-0-89" class="i">+static Win *wins, *sel;
+</a><a href="#h0-0-90" id="h0-0-90" class="i">+static Dev dev[MAXDEV];
+</a><a href="#h0-0-91" id="h0-0-91" class="i">+static int ndev;
+</a><a href="#h0-0-92" id="h0-0-92" class="i">+static int mx, my, shift, ctrl, alt, super, caps;
+</a><a href="#h0-0-93" id="h0-0-93" class="i">+static Win *drag;
+</a><a href="#h0-0-94" id="h0-0-94" class="i">+static int dragrs, dragx, dragy;
+</a><a href="#h0-0-95" id="h0-0-95" class="i">+static char *sh;
+</a><a href="#h0-0-96" id="h0-0-96" class="i">+
+</a><a href="#h0-0-97" id="h0-0-97" class="i">+static void
+</a><a href="#h0-0-98" id="h0-0-98" class="i">+die(const char *s)
+</a><a href="#h0-0-99" id="h0-0-99" class="i">+{
+</a><a href="#h0-0-100" id="h0-0-100" class="i">+	if (tty &gt;= 0)
+</a><a href="#h0-0-101" id="h0-0-101" class="i">+		ioctl(tty, KDSETMODE, KD_TEXT);
+</a><a href="#h0-0-102" id="h0-0-102" class="i">+	fprintf(stderr, &quot;fbttywm: %s: %s\n&quot;, s, strerror(errno));
+</a><a href="#h0-0-103" id="h0-0-103" class="i">+	exit(1);
+</a><a href="#h0-0-104" id="h0-0-104" class="i">+}
+</a><a href="#h0-0-105" id="h0-0-105" class="i">+
+</a><a href="#h0-0-106" id="h0-0-106" class="i">+/* ---- the font: the one the console uses, from the kernel ---- */
+</a><a href="#h0-0-107" id="h0-0-107" class="i">+static void
+</a><a href="#h0-0-108" id="h0-0-108" class="i">+getfont(void)
+</a><a href="#h0-0-109" id="h0-0-109" class="i">+{
+</a><a href="#h0-0-110" id="h0-0-110" class="i">+	struct console_font_op op = { KD_FONT_OP_GET, 0, 32, 32, 512, font };
+</a><a href="#h0-0-111" id="h0-0-111" class="i">+	struct unipair *u;
+</a><a href="#h0-0-112" id="h0-0-112" class="i">+	struct unimapdesc d;
+</a><a href="#h0-0-113" id="h0-0-113" class="i">+	int i;
+</a><a href="#h0-0-114" id="h0-0-114" class="i">+
+</a><a href="#h0-0-115" id="h0-0-115" class="i">+	if (ioctl(tty, KDFONTOP, &amp;op) &lt; 0)
+</a><a href="#h0-0-116" id="h0-0-116" class="i">+		die(&quot;can&#39;t read the console&#39;s font&quot;);
+</a><a href="#h0-0-117" id="h0-0-117" class="i">+	fw = op.width, fh = op.height, fpitch = (fw + 7) / 8;
+</a><a href="#h0-0-118" id="h0-0-118" class="i">+	memset(uni, 0xff, sizeof uni);
+</a><a href="#h0-0-119" id="h0-0-119" class="i">+	u = calloc(16384, sizeof *u);
+</a><a href="#h0-0-120" id="h0-0-120" class="i">+	d.entry_ct = 16384, d.entries = u;
+</a><a href="#h0-0-121" id="h0-0-121" class="i">+	if (ioctl(tty, GIO_UNIMAP, &amp;d) == 0) {
+</a><a href="#h0-0-122" id="h0-0-122" class="i">+		for (i = 0; i &lt; d.entry_ct; i++)
+</a><a href="#h0-0-123" id="h0-0-123" class="i">+			if (uni[u[i].unicode] == 0xffff)
+</a><a href="#h0-0-124" id="h0-0-124" class="i">+				uni[u[i].unicode] = u[i].fontpos;
+</a><a href="#h0-0-125" id="h0-0-125" class="i">+	} else {
+</a><a href="#h0-0-126" id="h0-0-126" class="i">+		for (i = 32; i &lt; 127; i++)
+</a><a href="#h0-0-127" id="h0-0-127" class="i">+			uni[i] = i;
+</a><a href="#h0-0-128" id="h0-0-128" class="i">+	}
+</a><a href="#h0-0-129" id="h0-0-129" class="i">+	free(u);
+</a><a href="#h0-0-130" id="h0-0-130" class="i">+}
+</a><a href="#h0-0-131" id="h0-0-131" class="i">+
+</a><a href="#h0-0-132" id="h0-0-132" class="i">+static int
+</a><a href="#h0-0-133" id="h0-0-133" class="i">+glyph(unsigned c)
+</a><a href="#h0-0-134" id="h0-0-134" class="i">+{
+</a><a href="#h0-0-135" id="h0-0-135" class="i">+	if (c &lt; 65536 &amp;&amp; uni[c] != 0xffff)
+</a><a href="#h0-0-136" id="h0-0-136" class="i">+		return uni[c];
+</a><a href="#h0-0-137" id="h0-0-137" class="i">+	return uni[&#39;?&#39;] != 0xffff ? uni[&#39;?&#39;] : &#39;?&#39;;
+</a><a href="#h0-0-138" id="h0-0-138" class="i">+}
+</a><a href="#h0-0-139" id="h0-0-139" class="i">+
+</a><a href="#h0-0-140" id="h0-0-140" class="i">+/* ---- the screen ---- */
+</a><a href="#h0-0-141" id="h0-0-141" class="i">+static unsigned
+</a><a href="#h0-0-142" id="h0-0-142" class="i">+pixel(int i)
+</a><a href="#h0-0-143" id="h0-0-143" class="i">+{
+</a><a href="#h0-0-144" id="h0-0-144" class="i">+	unsigned c = pal[i], r = c &gt;&gt; 16, g = c &gt;&gt; 8 &amp; 255, b = c &amp; 255;
+</a><a href="#h0-0-145" id="h0-0-145" class="i">+
+</a><a href="#h0-0-146" id="h0-0-146" class="i">+	r &gt;&gt;= 8 - var.red.length, g &gt;&gt;= 8 - var.green.length, b &gt;&gt;= 8 - var.blue.length;
+</a><a href="#h0-0-147" id="h0-0-147" class="i">+	return r &lt;&lt; var.red.offset | g &lt;&lt; var.green.offset | b &lt;&lt; var.blue.offset;
+</a><a href="#h0-0-148" id="h0-0-148" class="i">+}
+</a><a href="#h0-0-149" id="h0-0-149" class="i">+
+</a><a href="#h0-0-150" id="h0-0-150" class="i">+static void
+</a><a href="#h0-0-151" id="h0-0-151" class="i">+drawcell(int x, int y, Cell *c)
+</a><a href="#h0-0-152" id="h0-0-152" class="i">+{
+</a><a href="#h0-0-153" id="h0-0-153" class="i">+	unsigned char *g = font + glyph(c-&gt;c) * 32 * fpitch;
+</a><a href="#h0-0-154" id="h0-0-154" class="i">+	unsigned f = pixel(c-&gt;fg), b = pixel(c-&gt;bg);
+</a><a href="#h0-0-155" id="h0-0-155" class="i">+	int i, j;
+</a><a href="#h0-0-156" id="h0-0-156" class="i">+
+</a><a href="#h0-0-157" id="h0-0-157" class="i">+	for (i = 0; i &lt; fh; i++) {
+</a><a href="#h0-0-158" id="h0-0-158" class="i">+		unsigned char *p = fb + (y * fh + i) * fbline + x * fw * (fbbpp / 8);
+</a><a href="#h0-0-159" id="h0-0-159" class="i">+		for (j = 0; j &lt; fw; j++) {
+</a><a href="#h0-0-160" id="h0-0-160" class="i">+			unsigned v = g[i * fpitch + j / 8] &amp; 0x80 &gt;&gt; (j % 8) ? f : b;
+</a><a href="#h0-0-161" id="h0-0-161" class="i">+			if (fbbpp == 32)
+</a><a href="#h0-0-162" id="h0-0-162" class="i">+				((unsigned *)p)[j] = v;
+</a><a href="#h0-0-163" id="h0-0-163" class="i">+			else
+</a><a href="#h0-0-164" id="h0-0-164" class="i">+				((unsigned short *)p)[j] = v;
+</a><a href="#h0-0-165" id="h0-0-165" class="i">+		}
+</a><a href="#h0-0-166" id="h0-0-166" class="i">+	}
+</a><a href="#h0-0-167" id="h0-0-167" class="i">+}
+</a><a href="#h0-0-168" id="h0-0-168" class="i">+
+</a><a href="#h0-0-169" id="h0-0-169" class="i">+static void
+</a><a href="#h0-0-170" id="h0-0-170" class="i">+openfb(void)
+</a><a href="#h0-0-171" id="h0-0-171" class="i">+{
+</a><a href="#h0-0-172" id="h0-0-172" class="i">+	struct fb_fix_screeninfo fix;
+</a><a href="#h0-0-173" id="h0-0-173" class="i">+	int fd = open(&quot;/dev/fb0&quot;, O_RDWR);
+</a><a href="#h0-0-174" id="h0-0-174" class="i">+
+</a><a href="#h0-0-175" id="h0-0-175" class="i">+	if (fd &lt; 0)
+</a><a href="#h0-0-176" id="h0-0-176" class="i">+		die(&quot;/dev/fb0&quot;);
+</a><a href="#h0-0-177" id="h0-0-177" class="i">+	if (ioctl(fd, FBIOGET_VSCREENINFO, &amp;var) &lt; 0 || ioctl(fd, FBIOGET_FSCREENINFO, &amp;fix) &lt; 0)
+</a><a href="#h0-0-178" id="h0-0-178" class="i">+		die(&quot;/dev/fb0&quot;);
+</a><a href="#h0-0-179" id="h0-0-179" class="i">+	fbw = var.xres, fbh = var.yres, fbline = fix.line_length, fbbpp = var.bits_per_pixel;
+</a><a href="#h0-0-180" id="h0-0-180" class="i">+	if (fbbpp != 32 &amp;&amp; fbbpp != 16) {
+</a><a href="#h0-0-181" id="h0-0-181" class="i">+		errno = EINVAL;
+</a><a href="#h0-0-182" id="h0-0-182" class="i">+		die(&quot;only 16 and 32 bit framebuffers&quot;);
+</a><a href="#h0-0-183" id="h0-0-183" class="i">+	}
+</a><a href="#h0-0-184" id="h0-0-184" class="i">+	fb = mmap(NULL, fbline * fbh, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+</a><a href="#h0-0-185" id="h0-0-185" class="i">+	if (fb == MAP_FAILED)
+</a><a href="#h0-0-186" id="h0-0-186" class="i">+		die(&quot;mmap /dev/fb0&quot;);
+</a><a href="#h0-0-187" id="h0-0-187" class="i">+	cols = fbw / fw, rows = fbh / fh;
+</a><a href="#h0-0-188" id="h0-0-188" class="i">+	scr = calloc(cols * rows, sizeof *scr);
+</a><a href="#h0-0-189" id="h0-0-189" class="i">+	old = calloc(cols * rows, sizeof *old);
+</a><a href="#h0-0-190" id="h0-0-190" class="i">+	memset(old, 0xff, cols * rows * sizeof *old);
+</a><a href="#h0-0-191" id="h0-0-191" class="i">+	memset(fb, 0, fbline * fbh);
+</a><a href="#h0-0-192" id="h0-0-192" class="i">+}
+</a><a href="#h0-0-193" id="h0-0-193" class="i">+
+</a><a href="#h0-0-194" id="h0-0-194" class="i">+/* ---- terminals ---- */
+</a><a href="#h0-0-195" id="h0-0-195" class="i">+static void
+</a><a href="#h0-0-196" id="h0-0-196" class="i">+clearcells(Term *t, int from, int to)
+</a><a href="#h0-0-197" id="h0-0-197" class="i">+{
+</a><a href="#h0-0-198" id="h0-0-198" class="i">+	for (; from &lt; to; from++)
+</a><a href="#h0-0-199" id="h0-0-199" class="i">+		t-&gt;cell[from] = (Cell){ &#39; &#39;, 7, t-&gt;bg };
+</a><a href="#h0-0-200" id="h0-0-200" class="i">+}
+</a><a href="#h0-0-201" id="h0-0-201" class="i">+
+</a><a href="#h0-0-202" id="h0-0-202" class="i">+static void
+</a><a href="#h0-0-203" id="h0-0-203" class="i">+tsize(Term *t)
+</a><a href="#h0-0-204" id="h0-0-204" class="i">+{
+</a><a href="#h0-0-205" id="h0-0-205" class="i">+	struct winsize ws = { t-&gt;rows, t-&gt;cols, t-&gt;cols * fw, t-&gt;rows * fh };
+</a><a href="#h0-0-206" id="h0-0-206" class="i">+
+</a><a href="#h0-0-207" id="h0-0-207" class="i">+	ioctl(t-&gt;fd, TIOCSWINSZ, &amp;ws);
+</a><a href="#h0-0-208" id="h0-0-208" class="i">+}
+</a><a href="#h0-0-209" id="h0-0-209" class="i">+
+</a><a href="#h0-0-210" id="h0-0-210" class="i">+static void
+</a><a href="#h0-0-211" id="h0-0-211" class="i">+tnew(Term *t, int c, int r)
+</a><a href="#h0-0-212" id="h0-0-212" class="i">+{
+</a><a href="#h0-0-213" id="h0-0-213" class="i">+	char *pts;
+</a><a href="#h0-0-214" id="h0-0-214" class="i">+	int fd;
+</a><a href="#h0-0-215" id="h0-0-215" class="i">+
+</a><a href="#h0-0-216" id="h0-0-216" class="i">+	memset(t, 0, sizeof *t);
+</a><a href="#h0-0-217" id="h0-0-217" class="i">+	t-&gt;cols = c, t-&gt;rows = r, t-&gt;bot = r - 1, t-&gt;fg = 7;
+</a><a href="#h0-0-218" id="h0-0-218" class="i">+	t-&gt;cell = calloc(c * r, sizeof(Cell));
+</a><a href="#h0-0-219" id="h0-0-219" class="i">+	t-&gt;alt = calloc(c * r, sizeof(Cell));
+</a><a href="#h0-0-220" id="h0-0-220" class="i">+	clearcells(t, 0, c * r);
+</a><a href="#h0-0-221" id="h0-0-221" class="i">+	snprintf(t-&gt;title, sizeof t-&gt;title, &quot;%s&quot;, strrchr(sh, &#39;/&#39;) ? strrchr(sh, &#39;/&#39;) + 1 : sh);
+</a><a href="#h0-0-222" id="h0-0-222" class="i">+	if ((t-&gt;fd = posix_openpt(O_RDWR | O_NOCTTY)) &lt; 0 || grantpt(t-&gt;fd) &lt; 0 || unlockpt(t-&gt;fd) &lt; 0)
+</a><a href="#h0-0-223" id="h0-0-223" class="i">+		die(&quot;a new terminal&quot;);
+</a><a href="#h0-0-224" id="h0-0-224" class="i">+	pts = ptsname(t-&gt;fd);
+</a><a href="#h0-0-225" id="h0-0-225" class="i">+	tsize(t);
+</a><a href="#h0-0-226" id="h0-0-226" class="i">+	if ((t-&gt;pid = fork()) == 0) {
+</a><a href="#h0-0-227" id="h0-0-227" class="i">+		setsid();
+</a><a href="#h0-0-228" id="h0-0-228" class="i">+		if ((fd = open(pts, O_RDWR)) &lt; 0)
+</a><a href="#h0-0-229" id="h0-0-229" class="i">+			_exit(1);
+</a><a href="#h0-0-230" id="h0-0-230" class="i">+		ioctl(fd, TIOCSCTTY, 0);
+</a><a href="#h0-0-231" id="h0-0-231" class="i">+		dup2(fd, 0), dup2(fd, 1), dup2(fd, 2);
+</a><a href="#h0-0-232" id="h0-0-232" class="i">+		if (fd &gt; 2)
+</a><a href="#h0-0-233" id="h0-0-233" class="i">+			close(fd);
+</a><a href="#h0-0-234" id="h0-0-234" class="i">+		setenv(&quot;TERM&quot;, &quot;linux&quot;, 1);
+</a><a href="#h0-0-235" id="h0-0-235" class="i">+		execl(sh, sh, (char *)NULL);
+</a><a href="#h0-0-236" id="h0-0-236" class="i">+		_exit(127);
+</a><a href="#h0-0-237" id="h0-0-237" class="i">+	}
+</a><a href="#h0-0-238" id="h0-0-238" class="i">+	fcntl(t-&gt;fd, F_SETFL, O_NONBLOCK);
+</a><a href="#h0-0-239" id="h0-0-239" class="i">+}
+</a><a href="#h0-0-240" id="h0-0-240" class="i">+
+</a><a href="#h0-0-241" id="h0-0-241" class="i">+static void
+</a><a href="#h0-0-242" id="h0-0-242" class="i">+tfree(Term *t)
+</a><a href="#h0-0-243" id="h0-0-243" class="i">+{
+</a><a href="#h0-0-244" id="h0-0-244" class="i">+	if (t-&gt;pid &gt; 0)
+</a><a href="#h0-0-245" id="h0-0-245" class="i">+		kill(t-&gt;pid, SIGHUP);
+</a><a href="#h0-0-246" id="h0-0-246" class="i">+	if (t-&gt;fd &gt; 0)
+</a><a href="#h0-0-247" id="h0-0-247" class="i">+		close(t-&gt;fd);
+</a><a href="#h0-0-248" id="h0-0-248" class="i">+	free(t-&gt;cell), free(t-&gt;alt);
+</a><a href="#h0-0-249" id="h0-0-249" class="i">+	t-&gt;pid = 0, t-&gt;fd = 0, t-&gt;cell = t-&gt;alt = NULL;
+</a><a href="#h0-0-250" id="h0-0-250" class="i">+}
+</a><a href="#h0-0-251" id="h0-0-251" class="i">+
+</a><a href="#h0-0-252" id="h0-0-252" class="i">+static void
+</a><a href="#h0-0-253" id="h0-0-253" class="i">+tresize(Term *t, int c, int r)
+</a><a href="#h0-0-254" id="h0-0-254" class="i">+{
+</a><a href="#h0-0-255" id="h0-0-255" class="i">+	Cell *n[2];
+</a><a href="#h0-0-256" id="h0-0-256" class="i">+	Cell *o[2] = { t-&gt;cell, t-&gt;alt };
+</a><a href="#h0-0-257" id="h0-0-257" class="i">+	int i, y, x;
+</a><a href="#h0-0-258" id="h0-0-258" class="i">+
+</a><a href="#h0-0-259" id="h0-0-259" class="i">+	if (c == t-&gt;cols &amp;&amp; r == t-&gt;rows)
+</a><a href="#h0-0-260" id="h0-0-260" class="i">+		return;
+</a><a href="#h0-0-261" id="h0-0-261" class="i">+	for (i = 0; i &lt; 2; i++) {
+</a><a href="#h0-0-262" id="h0-0-262" class="i">+		n[i] = calloc(c * r, sizeof(Cell));
+</a><a href="#h0-0-263" id="h0-0-263" class="i">+		for (y = 0; y &lt; r; y++)
+</a><a href="#h0-0-264" id="h0-0-264" class="i">+			for (x = 0; x &lt; c; x++)
+</a><a href="#h0-0-265" id="h0-0-265" class="i">+				n[i][y * c + x] = y &lt; t-&gt;rows &amp;&amp; x &lt; t-&gt;cols ? o[i][y * t-&gt;cols + x] : (Cell){ &#39; &#39;, 7, 0 };
+</a><a href="#h0-0-266" id="h0-0-266" class="i">+		free(o[i]);
+</a><a href="#h0-0-267" id="h0-0-267" class="i">+	}
+</a><a href="#h0-0-268" id="h0-0-268" class="i">+	t-&gt;cell = n[0], t-&gt;alt = n[1];
+</a><a href="#h0-0-269" id="h0-0-269" class="i">+	t-&gt;cols = c, t-&gt;rows = r, t-&gt;top = 0, t-&gt;bot = r - 1;
+</a><a href="#h0-0-270" id="h0-0-270" class="i">+	t-&gt;x = MIN(t-&gt;x, c - 1), t-&gt;y = MIN(t-&gt;y, r - 1);
+</a><a href="#h0-0-271" id="h0-0-271" class="i">+	t-&gt;wrapnext = 0;
+</a><a href="#h0-0-272" id="h0-0-272" class="i">+	tsize(t);
+</a><a href="#h0-0-273" id="h0-0-273" class="i">+}
+</a><a href="#h0-0-274" id="h0-0-274" class="i">+
+</a><a href="#h0-0-275" id="h0-0-275" class="i">+static void
+</a><a href="#h0-0-276" id="h0-0-276" class="i">+scrollup(Term *t, int top, int bot, int n)
+</a><a href="#h0-0-277" id="h0-0-277" class="i">+{
+</a><a href="#h0-0-278" id="h0-0-278" class="i">+	n = MIN(n, bot - top + 1);
+</a><a href="#h0-0-279" id="h0-0-279" class="i">+	memmove(t-&gt;cell + top * t-&gt;cols, t-&gt;cell + (top + n) * t-&gt;cols, (bot - top + 1 - n) * t-&gt;cols * sizeof(Cell));
+</a><a href="#h0-0-280" id="h0-0-280" class="i">+	clearcells(t, (bot - n + 1) * t-&gt;cols, (bot + 1) * t-&gt;cols);
+</a><a href="#h0-0-281" id="h0-0-281" class="i">+}
+</a><a href="#h0-0-282" id="h0-0-282" class="i">+
+</a><a href="#h0-0-283" id="h0-0-283" class="i">+static void
+</a><a href="#h0-0-284" id="h0-0-284" class="i">+scrolldown(Term *t, int top, int bot, int n)
+</a><a href="#h0-0-285" id="h0-0-285" class="i">+{
+</a><a href="#h0-0-286" id="h0-0-286" class="i">+	n = MIN(n, bot - top + 1);
+</a><a href="#h0-0-287" id="h0-0-287" class="i">+	memmove(t-&gt;cell + (top + n) * t-&gt;cols, t-&gt;cell + top * t-&gt;cols, (bot - top + 1 - n) * t-&gt;cols * sizeof(Cell));
+</a><a href="#h0-0-288" id="h0-0-288" class="i">+	clearcells(t, top * t-&gt;cols, (top + n) * t-&gt;cols);
+</a><a href="#h0-0-289" id="h0-0-289" class="i">+}
+</a><a href="#h0-0-290" id="h0-0-290" class="i">+
+</a><a href="#h0-0-291" id="h0-0-291" class="i">+static void
+</a><a href="#h0-0-292" id="h0-0-292" class="i">+newline(Term *t)
+</a><a href="#h0-0-293" id="h0-0-293" class="i">+{
+</a><a href="#h0-0-294" id="h0-0-294" class="i">+	if (t-&gt;y == t-&gt;bot)
+</a><a href="#h0-0-295" id="h0-0-295" class="i">+		scrollup(t, t-&gt;top, t-&gt;bot, 1);
+</a><a href="#h0-0-296" id="h0-0-296" class="i">+	else if (t-&gt;y &lt; t-&gt;rows - 1)
+</a><a href="#h0-0-297" id="h0-0-297" class="i">+		t-&gt;y++;
+</a><a href="#h0-0-298" id="h0-0-298" class="i">+}
+</a><a href="#h0-0-299" id="h0-0-299" class="i">+
+</a><a href="#h0-0-300" id="h0-0-300" class="i">+static void
+</a><a href="#h0-0-301" id="h0-0-301" class="i">+moveto(Term *t, int x, int y)
+</a><a href="#h0-0-302" id="h0-0-302" class="i">+{
+</a><a href="#h0-0-303" id="h0-0-303" class="i">+	t-&gt;x = MAX(0, MIN(x, t-&gt;cols - 1));
+</a><a href="#h0-0-304" id="h0-0-304" class="i">+	t-&gt;y = MAX(0, MIN(y, t-&gt;rows - 1));
+</a><a href="#h0-0-305" id="h0-0-305" class="i">+	t-&gt;wrapnext = 0;
+</a><a href="#h0-0-306" id="h0-0-306" class="i">+}
+</a><a href="#h0-0-307" id="h0-0-307" class="i">+
+</a><a href="#h0-0-308" id="h0-0-308" class="i">+static void
+</a><a href="#h0-0-309" id="h0-0-309" class="i">+reply(Term *t, const char *s)
+</a><a href="#h0-0-310" id="h0-0-310" class="i">+{
+</a><a href="#h0-0-311" id="h0-0-311" class="i">+	write(t-&gt;fd, s, strlen(s));
+</a><a href="#h0-0-312" id="h0-0-312" class="i">+}
+</a><a href="#h0-0-313" id="h0-0-313" class="i">+
+</a><a href="#h0-0-314" id="h0-0-314" class="i">+static void
+</a><a href="#h0-0-315" id="h0-0-315" class="i">+tputc(Term *t, unsigned c)
+</a><a href="#h0-0-316" id="h0-0-316" class="i">+{
+</a><a href="#h0-0-317" id="h0-0-317" class="i">+	Cell *p;
+</a><a href="#h0-0-318" id="h0-0-318" class="i">+	int f = t-&gt;fg + (t-&gt;bold &amp;&amp; t-&gt;fg &lt; 8 ? 8 : 0);
+</a><a href="#h0-0-319" id="h0-0-319" class="i">+
+</a><a href="#h0-0-320" id="h0-0-320" class="i">+	if (t-&gt;wrapnext) {
+</a><a href="#h0-0-321" id="h0-0-321" class="i">+		t-&gt;x = 0, t-&gt;wrapnext = 0;
+</a><a href="#h0-0-322" id="h0-0-322" class="i">+		newline(t);
+</a><a href="#h0-0-323" id="h0-0-323" class="i">+	}
+</a><a href="#h0-0-324" id="h0-0-324" class="i">+	p = &amp;t-&gt;cell[t-&gt;y * t-&gt;cols + t-&gt;x];
+</a><a href="#h0-0-325" id="h0-0-325" class="i">+	p-&gt;c = c;
+</a><a href="#h0-0-326" id="h0-0-326" class="i">+	p-&gt;fg = t-&gt;rev ? t-&gt;bg : f;
+</a><a href="#h0-0-327" id="h0-0-327" class="i">+	p-&gt;bg = t-&gt;rev ? f : t-&gt;bg;
+</a><a href="#h0-0-328" id="h0-0-328" class="i">+	if (t-&gt;x == t-&gt;cols - 1)
+</a><a href="#h0-0-329" id="h0-0-329" class="i">+		t-&gt;wrapnext = 1;
+</a><a href="#h0-0-330" id="h0-0-330" class="i">+	else
+</a><a href="#h0-0-331" id="h0-0-331" class="i">+		t-&gt;x++;
+</a><a href="#h0-0-332" id="h0-0-332" class="i">+}
+</a><a href="#h0-0-333" id="h0-0-333" class="i">+
+</a><a href="#h0-0-334" id="h0-0-334" class="i">+static void
+</a><a href="#h0-0-335" id="h0-0-335" class="i">+altscreen(Term *t, int on)
+</a><a href="#h0-0-336" id="h0-0-336" class="i">+{
+</a><a href="#h0-0-337" id="h0-0-337" class="i">+	Cell *c;
+</a><a href="#h0-0-338" id="h0-0-338" class="i">+
+</a><a href="#h0-0-339" id="h0-0-339" class="i">+	if (on == t-&gt;isalt)
+</a><a href="#h0-0-340" id="h0-0-340" class="i">+		return;
+</a><a href="#h0-0-341" id="h0-0-341" class="i">+	c = t-&gt;cell, t-&gt;cell = t-&gt;alt, t-&gt;alt = c;
+</a><a href="#h0-0-342" id="h0-0-342" class="i">+	t-&gt;isalt = on;
+</a><a href="#h0-0-343" id="h0-0-343" class="i">+	if (on)
+</a><a href="#h0-0-344" id="h0-0-344" class="i">+		clearcells(t, 0, t-&gt;cols * t-&gt;rows);
+</a><a href="#h0-0-345" id="h0-0-345" class="i">+}
+</a><a href="#h0-0-346" id="h0-0-346" class="i">+
+</a><a href="#h0-0-347" id="h0-0-347" class="i">+static void
+</a><a href="#h0-0-348" id="h0-0-348" class="i">+sgr(Term *t)
+</a><a href="#h0-0-349" id="h0-0-349" class="i">+{
+</a><a href="#h0-0-350" id="h0-0-350" class="i">+	int i, p;
+</a><a href="#h0-0-351" id="h0-0-351" class="i">+
+</a><a href="#h0-0-352" id="h0-0-352" class="i">+	for (i = 0; i &lt; t-&gt;np; i++) {
+</a><a href="#h0-0-353" id="h0-0-353" class="i">+		p = t-&gt;par[i];
+</a><a href="#h0-0-354" id="h0-0-354" class="i">+		if (p == 0)
+</a><a href="#h0-0-355" id="h0-0-355" class="i">+			t-&gt;fg = 7, t-&gt;bg = 0, t-&gt;bold = t-&gt;rev = 0;
+</a><a href="#h0-0-356" id="h0-0-356" class="i">+		else if (p == 1)
+</a><a href="#h0-0-357" id="h0-0-357" class="i">+			t-&gt;bold = 1;
+</a><a href="#h0-0-358" id="h0-0-358" class="i">+		else if (p == 22)
+</a><a href="#h0-0-359" id="h0-0-359" class="i">+			t-&gt;bold = 0;
+</a><a href="#h0-0-360" id="h0-0-360" class="i">+		else if (p == 7)
+</a><a href="#h0-0-361" id="h0-0-361" class="i">+			t-&gt;rev = 1;
+</a><a href="#h0-0-362" id="h0-0-362" class="i">+		else if (p == 27)
+</a><a href="#h0-0-363" id="h0-0-363" class="i">+			t-&gt;rev = 0;
+</a><a href="#h0-0-364" id="h0-0-364" class="i">+		else if (p &gt;= 30 &amp;&amp; p &lt;= 37)
+</a><a href="#h0-0-365" id="h0-0-365" class="i">+			t-&gt;fg = p - 30;
+</a><a href="#h0-0-366" id="h0-0-366" class="i">+		else if (p == 39)
+</a><a href="#h0-0-367" id="h0-0-367" class="i">+			t-&gt;fg = 7;
+</a><a href="#h0-0-368" id="h0-0-368" class="i">+		else if (p &gt;= 40 &amp;&amp; p &lt;= 47)
+</a><a href="#h0-0-369" id="h0-0-369" class="i">+			t-&gt;bg = p - 40;
+</a><a href="#h0-0-370" id="h0-0-370" class="i">+		else if (p == 49)
+</a><a href="#h0-0-371" id="h0-0-371" class="i">+			t-&gt;bg = 0;
+</a><a href="#h0-0-372" id="h0-0-372" class="i">+		else if (p &gt;= 90 &amp;&amp; p &lt;= 97)
+</a><a href="#h0-0-373" id="h0-0-373" class="i">+			t-&gt;fg = p - 90 + 8;
+</a><a href="#h0-0-374" id="h0-0-374" class="i">+		else if (p &gt;= 100 &amp;&amp; p &lt;= 107)
+</a><a href="#h0-0-375" id="h0-0-375" class="i">+			t-&gt;bg = p - 100 + 8;
+</a><a href="#h0-0-376" id="h0-0-376" class="i">+		else if ((p == 38 || p == 48) &amp;&amp; i + 2 &lt; t-&gt;np &amp;&amp; t-&gt;par[i + 1] == 5) {
+</a><a href="#h0-0-377" id="h0-0-377" class="i">+			if (t-&gt;par[i + 2] &lt; 16)
+</a><a href="#h0-0-378" id="h0-0-378" class="i">+				*(p == 38 ? &amp;t-&gt;fg : &amp;t-&gt;bg) = t-&gt;par[i + 2];
+</a><a href="#h0-0-379" id="h0-0-379" class="i">+			i += 2;
+</a><a href="#h0-0-380" id="h0-0-380" class="i">+		} else if ((p == 38 || p == 48) &amp;&amp; t-&gt;par[i + 1] == 2)
+</a><a href="#h0-0-381" id="h0-0-381" class="i">+			i += 4;
+</a><a href="#h0-0-382" id="h0-0-382" class="i">+	}
+</a><a href="#h0-0-383" id="h0-0-383" class="i">+}
+</a><a href="#h0-0-384" id="h0-0-384" class="i">+
+</a><a href="#h0-0-385" id="h0-0-385" class="i">+static void
+</a><a href="#h0-0-386" id="h0-0-386" class="i">+csi(Term *t, int f)
+</a><a href="#h0-0-387" id="h0-0-387" class="i">+{
+</a><a href="#h0-0-388" id="h0-0-388" class="i">+	int n = t-&gt;par[0] ? t-&gt;par[0] : 1, i, at = t-&gt;y * t-&gt;cols + t-&gt;x;
+</a><a href="#h0-0-389" id="h0-0-389" class="i">+	char s[32];
+</a><a href="#h0-0-390" id="h0-0-390" class="i">+
+</a><a href="#h0-0-391" id="h0-0-391" class="i">+	switch (f) {
+</a><a href="#h0-0-392" id="h0-0-392" class="i">+	case &#39;@&#39;:
+</a><a href="#h0-0-393" id="h0-0-393" class="i">+		n = MIN(n, t-&gt;cols - t-&gt;x);
+</a><a href="#h0-0-394" id="h0-0-394" class="i">+		memmove(t-&gt;cell + at + n, t-&gt;cell + at, (t-&gt;cols - t-&gt;x - n) * sizeof(Cell));
+</a><a href="#h0-0-395" id="h0-0-395" class="i">+		clearcells(t, at, at + n);
+</a><a href="#h0-0-396" id="h0-0-396" class="i">+		break;
+</a><a href="#h0-0-397" id="h0-0-397" class="i">+	case &#39;A&#39;: moveto(t, t-&gt;x, t-&gt;y - n); break;
+</a><a href="#h0-0-398" id="h0-0-398" class="i">+	case &#39;B&#39;: case &#39;e&#39;: moveto(t, t-&gt;x, t-&gt;y + n); break;
+</a><a href="#h0-0-399" id="h0-0-399" class="i">+	case &#39;C&#39;: case &#39;a&#39;: moveto(t, t-&gt;x + n, t-&gt;y); break;
+</a><a href="#h0-0-400" id="h0-0-400" class="i">+	case &#39;D&#39;: moveto(t, t-&gt;x - n, t-&gt;y); break;
+</a><a href="#h0-0-401" id="h0-0-401" class="i">+	case &#39;E&#39;: moveto(t, 0, t-&gt;y + n); break;
+</a><a href="#h0-0-402" id="h0-0-402" class="i">+	case &#39;F&#39;: moveto(t, 0, t-&gt;y - n); break;
+</a><a href="#h0-0-403" id="h0-0-403" class="i">+	case &#39;G&#39;: case &#39;`&#39;: moveto(t, n - 1, t-&gt;y); break;
+</a><a href="#h0-0-404" id="h0-0-404" class="i">+	case &#39;d&#39;: moveto(t, t-&gt;x, n - 1); break;
+</a><a href="#h0-0-405" id="h0-0-405" class="i">+	case &#39;H&#39;: case &#39;f&#39;:
+</a><a href="#h0-0-406" id="h0-0-406" class="i">+		moveto(t, (t-&gt;np &gt; 1 &amp;&amp; t-&gt;par[1] ? t-&gt;par[1] : 1) - 1, n - 1);
+</a><a href="#h0-0-407" id="h0-0-407" class="i">+		break;
+</a><a href="#h0-0-408" id="h0-0-408" class="i">+	case &#39;J&#39;:
+</a><a href="#h0-0-409" id="h0-0-409" class="i">+		if (t-&gt;par[0] == 0)
+</a><a href="#h0-0-410" id="h0-0-410" class="i">+			clearcells(t, at, t-&gt;cols * t-&gt;rows);
+</a><a href="#h0-0-411" id="h0-0-411" class="i">+		else if (t-&gt;par[0] == 1)
+</a><a href="#h0-0-412" id="h0-0-412" class="i">+			clearcells(t, 0, at + 1);
+</a><a href="#h0-0-413" id="h0-0-413" class="i">+		else
+</a><a href="#h0-0-414" id="h0-0-414" class="i">+			clearcells(t, 0, t-&gt;cols * t-&gt;rows);
+</a><a href="#h0-0-415" id="h0-0-415" class="i">+		break;
+</a><a href="#h0-0-416" id="h0-0-416" class="i">+	case &#39;K&#39;:
+</a><a href="#h0-0-417" id="h0-0-417" class="i">+		if (t-&gt;par[0] == 0)
+</a><a href="#h0-0-418" id="h0-0-418" class="i">+			clearcells(t, at, (t-&gt;y + 1) * t-&gt;cols);
+</a><a href="#h0-0-419" id="h0-0-419" class="i">+		else if (t-&gt;par[0] == 1)
+</a><a href="#h0-0-420" id="h0-0-420" class="i">+			clearcells(t, t-&gt;y * t-&gt;cols, at + 1);
+</a><a href="#h0-0-421" id="h0-0-421" class="i">+		else
+</a><a href="#h0-0-422" id="h0-0-422" class="i">+			clearcells(t, t-&gt;y * t-&gt;cols, (t-&gt;y + 1) * t-&gt;cols);
+</a><a href="#h0-0-423" id="h0-0-423" class="i">+		break;
+</a><a href="#h0-0-424" id="h0-0-424" class="i">+	case &#39;L&#39;:
+</a><a href="#h0-0-425" id="h0-0-425" class="i">+		if (t-&gt;y &gt;= t-&gt;top &amp;&amp; t-&gt;y &lt;= t-&gt;bot)
+</a><a href="#h0-0-426" id="h0-0-426" class="i">+			scrolldown(t, t-&gt;y, t-&gt;bot, n);
+</a><a href="#h0-0-427" id="h0-0-427" class="i">+		break;
+</a><a href="#h0-0-428" id="h0-0-428" class="i">+	case &#39;M&#39;:
+</a><a href="#h0-0-429" id="h0-0-429" class="i">+		if (t-&gt;y &gt;= t-&gt;top &amp;&amp; t-&gt;y &lt;= t-&gt;bot)
+</a><a href="#h0-0-430" id="h0-0-430" class="i">+			scrollup(t, t-&gt;y, t-&gt;bot, n);
+</a><a href="#h0-0-431" id="h0-0-431" class="i">+		break;
+</a><a href="#h0-0-432" id="h0-0-432" class="i">+	case &#39;P&#39;:
+</a><a href="#h0-0-433" id="h0-0-433" class="i">+		n = MIN(n, t-&gt;cols - t-&gt;x);
+</a><a href="#h0-0-434" id="h0-0-434" class="i">+		memmove(t-&gt;cell + at, t-&gt;cell + at + n, (t-&gt;cols - t-&gt;x - n) * sizeof(Cell));
+</a><a href="#h0-0-435" id="h0-0-435" class="i">+		clearcells(t, (t-&gt;y + 1) * t-&gt;cols - n, (t-&gt;y + 1) * t-&gt;cols);
+</a><a href="#h0-0-436" id="h0-0-436" class="i">+		break;
+</a><a href="#h0-0-437" id="h0-0-437" class="i">+	case &#39;X&#39;:
+</a><a href="#h0-0-438" id="h0-0-438" class="i">+		clearcells(t, at, at + MIN(n, t-&gt;cols - t-&gt;x));
+</a><a href="#h0-0-439" id="h0-0-439" class="i">+		break;
+</a><a href="#h0-0-440" id="h0-0-440" class="i">+	case &#39;m&#39;:
+</a><a href="#h0-0-441" id="h0-0-441" class="i">+		sgr(t);
+</a><a href="#h0-0-442" id="h0-0-442" class="i">+		break;
+</a><a href="#h0-0-443" id="h0-0-443" class="i">+	case &#39;r&#39;:
+</a><a href="#h0-0-444" id="h0-0-444" class="i">+		t-&gt;top = (t-&gt;par[0] ? t-&gt;par[0] : 1) - 1;
+</a><a href="#h0-0-445" id="h0-0-445" class="i">+		t-&gt;bot = (t-&gt;np &gt; 1 &amp;&amp; t-&gt;par[1] ? t-&gt;par[1] : t-&gt;rows) - 1;
+</a><a href="#h0-0-446" id="h0-0-446" class="i">+		if (t-&gt;top &gt;= t-&gt;bot || t-&gt;bot &gt;= t-&gt;rows)
+</a><a href="#h0-0-447" id="h0-0-447" class="i">+			t-&gt;top = 0, t-&gt;bot = t-&gt;rows - 1;
+</a><a href="#h0-0-448" id="h0-0-448" class="i">+		moveto(t, 0, 0);
+</a><a href="#h0-0-449" id="h0-0-449" class="i">+		break;
+</a><a href="#h0-0-450" id="h0-0-450" class="i">+	case &#39;s&#39;: t-&gt;sx = t-&gt;x, t-&gt;sy = t-&gt;y; break;
+</a><a href="#h0-0-451" id="h0-0-451" class="i">+	case &#39;u&#39;: moveto(t, t-&gt;sx, t-&gt;sy); break;
+</a><a href="#h0-0-452" id="h0-0-452" class="i">+	case &#39;h&#39;: case &#39;l&#39;:
+</a><a href="#h0-0-453" id="h0-0-453" class="i">+		for (i = 0; t-&gt;priv &amp;&amp; i &lt; t-&gt;np; i++) {
+</a><a href="#h0-0-454" id="h0-0-454" class="i">+			if (t-&gt;par[i] == 25)
+</a><a href="#h0-0-455" id="h0-0-455" class="i">+				t-&gt;hide = f == &#39;l&#39;;
+</a><a href="#h0-0-456" id="h0-0-456" class="i">+			else if (t-&gt;par[i] == 1049 || t-&gt;par[i] == 47 || t-&gt;par[i] == 1047) {
+</a><a href="#h0-0-457" id="h0-0-457" class="i">+				if (f == &#39;h&#39; &amp;&amp; t-&gt;par[i] == 1049)
+</a><a href="#h0-0-458" id="h0-0-458" class="i">+					t-&gt;sx = t-&gt;x, t-&gt;sy = t-&gt;y;
+</a><a href="#h0-0-459" id="h0-0-459" class="i">+				altscreen(t, f == &#39;h&#39;);
+</a><a href="#h0-0-460" id="h0-0-460" class="i">+				if (f == &#39;l&#39; &amp;&amp; t-&gt;par[i] == 1049)
+</a><a href="#h0-0-461" id="h0-0-461" class="i">+					moveto(t, t-&gt;sx, t-&gt;sy);
+</a><a href="#h0-0-462" id="h0-0-462" class="i">+			}
+</a><a href="#h0-0-463" id="h0-0-463" class="i">+		}
+</a><a href="#h0-0-464" id="h0-0-464" class="i">+		break;
+</a><a href="#h0-0-465" id="h0-0-465" class="i">+	case &#39;n&#39;:
+</a><a href="#h0-0-466" id="h0-0-466" class="i">+		if (t-&gt;par[0] == 6) {
+</a><a href="#h0-0-467" id="h0-0-467" class="i">+			snprintf(s, sizeof s, &quot;\033[%d;%dR&quot;, t-&gt;y + 1, t-&gt;x + 1);
+</a><a href="#h0-0-468" id="h0-0-468" class="i">+			reply(t, s);
+</a><a href="#h0-0-469" id="h0-0-469" class="i">+		}
+</a><a href="#h0-0-470" id="h0-0-470" class="i">+		break;
+</a><a href="#h0-0-471" id="h0-0-471" class="i">+	case &#39;c&#39;:
+</a><a href="#h0-0-472" id="h0-0-472" class="i">+		reply(t, &quot;\033[?6c&quot;);
+</a><a href="#h0-0-473" id="h0-0-473" class="i">+		break;
+</a><a href="#h0-0-474" id="h0-0-474" class="i">+	}
+</a><a href="#h0-0-475" id="h0-0-475" class="i">+}
+</a><a href="#h0-0-476" id="h0-0-476" class="i">+
+</a><a href="#h0-0-477" id="h0-0-477" class="i">+static void
+</a><a href="#h0-0-478" id="h0-0-478" class="i">+esc(Term *t, int c)
+</a><a href="#h0-0-479" id="h0-0-479" class="i">+{
+</a><a href="#h0-0-480" id="h0-0-480" class="i">+	t-&gt;st = Normal;
+</a><a href="#h0-0-481" id="h0-0-481" class="i">+	switch (c) {
+</a><a href="#h0-0-482" id="h0-0-482" class="i">+	case &#39;[&#39;:
+</a><a href="#h0-0-483" id="h0-0-483" class="i">+		t-&gt;st = Csi, t-&gt;np = 0, t-&gt;priv = 0;
+</a><a href="#h0-0-484" id="h0-0-484" class="i">+		memset(t-&gt;par, 0, sizeof t-&gt;par);
+</a><a href="#h0-0-485" id="h0-0-485" class="i">+		break;
+</a><a href="#h0-0-486" id="h0-0-486" class="i">+	case &#39;]&#39;: t-&gt;st = Osc, t-&gt;nosc = 0; break;
+</a><a href="#h0-0-487" id="h0-0-487" class="i">+	case &#39;(&#39;: case &#39;)&#39;: t-&gt;st = Charset; break;
+</a><a href="#h0-0-488" id="h0-0-488" class="i">+	case &#39;7&#39;: t-&gt;sx = t-&gt;x, t-&gt;sy = t-&gt;y; break;
+</a><a href="#h0-0-489" id="h0-0-489" class="i">+	case &#39;8&#39;: moveto(t, t-&gt;sx, t-&gt;sy); break;
+</a><a href="#h0-0-490" id="h0-0-490" class="i">+	case &#39;D&#39;: newline(t); break;
+</a><a href="#h0-0-491" id="h0-0-491" class="i">+	case &#39;E&#39;: t-&gt;x = 0, newline(t); break;
+</a><a href="#h0-0-492" id="h0-0-492" class="i">+	case &#39;M&#39;:
+</a><a href="#h0-0-493" id="h0-0-493" class="i">+		if (t-&gt;y == t-&gt;top)
+</a><a href="#h0-0-494" id="h0-0-494" class="i">+			scrolldown(t, t-&gt;top, t-&gt;bot, 1);
+</a><a href="#h0-0-495" id="h0-0-495" class="i">+		else if (t-&gt;y &gt; 0)
+</a><a href="#h0-0-496" id="h0-0-496" class="i">+			t-&gt;y--;
+</a><a href="#h0-0-497" id="h0-0-497" class="i">+		break;
+</a><a href="#h0-0-498" id="h0-0-498" class="i">+	case &#39;c&#39;:
+</a><a href="#h0-0-499" id="h0-0-499" class="i">+		t-&gt;fg = 7, t-&gt;bg = 0, t-&gt;bold = t-&gt;rev = t-&gt;hide = 0;
+</a><a href="#h0-0-500" id="h0-0-500" class="i">+		t-&gt;top = 0, t-&gt;bot = t-&gt;rows - 1;
+</a><a href="#h0-0-501" id="h0-0-501" class="i">+		altscreen(t, 0);
+</a><a href="#h0-0-502" id="h0-0-502" class="i">+		clearcells(t, 0, t-&gt;cols * t-&gt;rows);
+</a><a href="#h0-0-503" id="h0-0-503" class="i">+		moveto(t, 0, 0);
+</a><a href="#h0-0-504" id="h0-0-504" class="i">+		break;
+</a><a href="#h0-0-505" id="h0-0-505" class="i">+	}
+</a><a href="#h0-0-506" id="h0-0-506" class="i">+}
+</a><a href="#h0-0-507" id="h0-0-507" class="i">+
+</a><a href="#h0-0-508" id="h0-0-508" class="i">+/* a title from \033]0;title\007 or \033]2;title\007 */
+</a><a href="#h0-0-509" id="h0-0-509" class="i">+static void
+</a><a href="#h0-0-510" id="h0-0-510" class="i">+oscdone(Term *t)
+</a><a href="#h0-0-511" id="h0-0-511" class="i">+{
+</a><a href="#h0-0-512" id="h0-0-512" class="i">+	t-&gt;osc[t-&gt;nosc] = 0;
+</a><a href="#h0-0-513" id="h0-0-513" class="i">+	if ((t-&gt;osc[0] == &#39;0&#39; || t-&gt;osc[0] == &#39;2&#39;) &amp;&amp; t-&gt;osc[1] == &#39;;&#39;)
+</a><a href="#h0-0-514" id="h0-0-514" class="i">+		snprintf(t-&gt;title, sizeof t-&gt;title, &quot;%s&quot;, t-&gt;osc + 2);
+</a><a href="#h0-0-515" id="h0-0-515" class="i">+	t-&gt;st = Normal;
+</a><a href="#h0-0-516" id="h0-0-516" class="i">+}
+</a><a href="#h0-0-517" id="h0-0-517" class="i">+
+</a><a href="#h0-0-518" id="h0-0-518" class="i">+static void
+</a><a href="#h0-0-519" id="h0-0-519" class="i">+tfeed(Term *t, unsigned char *s, int n)
+</a><a href="#h0-0-520" id="h0-0-520" class="i">+{
+</a><a href="#h0-0-521" id="h0-0-521" class="i">+	int b;
+</a><a href="#h0-0-522" id="h0-0-522" class="i">+
+</a><a href="#h0-0-523" id="h0-0-523" class="i">+	for (; n-- &gt; 0; s++) {
+</a><a href="#h0-0-524" id="h0-0-524" class="i">+		b = *s;
+</a><a href="#h0-0-525" id="h0-0-525" class="i">+		if (t-&gt;st == Osc) {
+</a><a href="#h0-0-526" id="h0-0-526" class="i">+			if (b == 7)
+</a><a href="#h0-0-527" id="h0-0-527" class="i">+				oscdone(t);
+</a><a href="#h0-0-528" id="h0-0-528" class="i">+			else if (b == 033)
+</a><a href="#h0-0-529" id="h0-0-529" class="i">+				t-&gt;st = OscEsc;
+</a><a href="#h0-0-530" id="h0-0-530" class="i">+			else if (t-&gt;nosc &lt; (int)sizeof t-&gt;osc - 1)
+</a><a href="#h0-0-531" id="h0-0-531" class="i">+				t-&gt;osc[t-&gt;nosc++] = b;
+</a><a href="#h0-0-532" id="h0-0-532" class="i">+			continue;
+</a><a href="#h0-0-533" id="h0-0-533" class="i">+		}
+</a><a href="#h0-0-534" id="h0-0-534" class="i">+		if (t-&gt;st == OscEsc) {
+</a><a href="#h0-0-535" id="h0-0-535" class="i">+			oscdone(t);
+</a><a href="#h0-0-536" id="h0-0-536" class="i">+			continue;
+</a><a href="#h0-0-537" id="h0-0-537" class="i">+		}
+</a><a href="#h0-0-538" id="h0-0-538" class="i">+		if (t-&gt;st == Charset) {
+</a><a href="#h0-0-539" id="h0-0-539" class="i">+			t-&gt;st = Normal;
+</a><a href="#h0-0-540" id="h0-0-540" class="i">+			continue;
+</a><a href="#h0-0-541" id="h0-0-541" class="i">+		}
+</a><a href="#h0-0-542" id="h0-0-542" class="i">+		if (b &lt; 32 || b == 127) {
+</a><a href="#h0-0-543" id="h0-0-543" class="i">+			switch (b) {
+</a><a href="#h0-0-544" id="h0-0-544" class="i">+			case &#39;\b&#39;: moveto(t, t-&gt;x - 1, t-&gt;y); break;
+</a><a href="#h0-0-545" id="h0-0-545" class="i">+			case &#39;\t&#39;: moveto(t, (t-&gt;x / 8 + 1) * 8, t-&gt;y); break;
+</a><a href="#h0-0-546" id="h0-0-546" class="i">+			case &#39;\n&#39;: case &#39;\v&#39;: case &#39;\f&#39;: t-&gt;wrapnext = 0, newline(t); break;
+</a><a href="#h0-0-547" id="h0-0-547" class="i">+			case &#39;\r&#39;: t-&gt;x = 0, t-&gt;wrapnext = 0; break;
+</a><a href="#h0-0-548" id="h0-0-548" class="i">+			case 033: t-&gt;st = Esc; break;
+</a><a href="#h0-0-549" id="h0-0-549" class="i">+			case 030: case 032: t-&gt;st = Normal; break;
+</a><a href="#h0-0-550" id="h0-0-550" class="i">+			}
+</a><a href="#h0-0-551" id="h0-0-551" class="i">+			continue;
+</a><a href="#h0-0-552" id="h0-0-552" class="i">+		}
+</a><a href="#h0-0-553" id="h0-0-553" class="i">+		if (t-&gt;st == Esc) {
+</a><a href="#h0-0-554" id="h0-0-554" class="i">+			esc(t, b);
+</a><a href="#h0-0-555" id="h0-0-555" class="i">+			continue;
+</a><a href="#h0-0-556" id="h0-0-556" class="i">+		}
+</a><a href="#h0-0-557" id="h0-0-557" class="i">+		if (t-&gt;st == Csi) {
+</a><a href="#h0-0-558" id="h0-0-558" class="i">+			if (b == &#39;?&#39; || b == &#39;&gt;&#39;)
+</a><a href="#h0-0-559" id="h0-0-559" class="i">+				t-&gt;priv = 1;
+</a><a href="#h0-0-560" id="h0-0-560" class="i">+			else if (b &gt;= &#39;0&#39; &amp;&amp; b &lt;= &#39;9&#39;)
+</a><a href="#h0-0-561" id="h0-0-561" class="i">+				t-&gt;par[t-&gt;np] = MIN(t-&gt;par[t-&gt;np] * 10 + b - &#39;0&#39;, 9999);
+</a><a href="#h0-0-562" id="h0-0-562" class="i">+			else if (b == &#39;;&#39;) {
+</a><a href="#h0-0-563" id="h0-0-563" class="i">+				if (t-&gt;np &lt; (int)LEN(t-&gt;par) - 1)
+</a><a href="#h0-0-564" id="h0-0-564" class="i">+					t-&gt;np++;
+</a><a href="#h0-0-565" id="h0-0-565" class="i">+			} else if (b &gt;= 0x40 &amp;&amp; b &lt;= 0x7e) {
+</a><a href="#h0-0-566" id="h0-0-566" class="i">+				t-&gt;np++;
+</a><a href="#h0-0-567" id="h0-0-567" class="i">+				t-&gt;st = Normal;
+</a><a href="#h0-0-568" id="h0-0-568" class="i">+				csi(t, b);
+</a><a href="#h0-0-569" id="h0-0-569" class="i">+			}
+</a><a href="#h0-0-570" id="h0-0-570" class="i">+			continue;
+</a><a href="#h0-0-571" id="h0-0-571" class="i">+		}
+</a><a href="#h0-0-572" id="h0-0-572" class="i">+		/* utf-8 */
+</a><a href="#h0-0-573" id="h0-0-573" class="i">+		if (b &lt; 0x80)
+</a><a href="#h0-0-574" id="h0-0-574" class="i">+			tputc(t, b), t-&gt;need = 0;
+</a><a href="#h0-0-575" id="h0-0-575" class="i">+		else if ((b &amp; 0xc0) == 0x80 &amp;&amp; t-&gt;need) {
+</a><a href="#h0-0-576" id="h0-0-576" class="i">+			t-&gt;utf = t-&gt;utf &lt;&lt; 6 | (b &amp; 0x3f);
+</a><a href="#h0-0-577" id="h0-0-577" class="i">+			if (--t-&gt;need == 0)
+</a><a href="#h0-0-578" id="h0-0-578" class="i">+				tputc(t, t-&gt;utf);
+</a><a href="#h0-0-579" id="h0-0-579" class="i">+		} else if ((b &amp; 0xe0) == 0xc0)
+</a><a href="#h0-0-580" id="h0-0-580" class="i">+			t-&gt;utf = b &amp; 0x1f, t-&gt;need = 1;
+</a><a href="#h0-0-581" id="h0-0-581" class="i">+		else if ((b &amp; 0xf0) == 0xe0)
+</a><a href="#h0-0-582" id="h0-0-582" class="i">+			t-&gt;utf = b &amp; 0x0f, t-&gt;need = 2;
+</a><a href="#h0-0-583" id="h0-0-583" class="i">+		else if ((b &amp; 0xf8) == 0xf0)
+</a><a href="#h0-0-584" id="h0-0-584" class="i">+			t-&gt;utf = b &amp; 0x07, t-&gt;need = 3;
+</a><a href="#h0-0-585" id="h0-0-585" class="i">+		else
+</a><a href="#h0-0-586" id="h0-0-586" class="i">+			tputc(t, &#39;?&#39;), t-&gt;need = 0;
+</a><a href="#h0-0-587" id="h0-0-587" class="i">+	}
+</a><a href="#h0-0-588" id="h0-0-588" class="i">+}
+</a><a href="#h0-0-589" id="h0-0-589" class="i">+
+</a><a href="#h0-0-590" id="h0-0-590" class="i">+/* ---- windows ---- */
+</a><a href="#h0-0-591" id="h0-0-591" class="i">+static void
+</a><a href="#h0-0-592" id="h0-0-592" class="i">+inner(Win *w, int *x, int *y, int *c, int *r)
+</a><a href="#h0-0-593" id="h0-0-593" class="i">+{
+</a><a href="#h0-0-594" id="h0-0-594" class="i">+	int f = !w-&gt;full;
+</a><a href="#h0-0-595" id="h0-0-595" class="i">+
+</a><a href="#h0-0-596" id="h0-0-596" class="i">+	*x = w-&gt;x + f, *y = w-&gt;y + f, *c = w-&gt;w - 2 * f, *r = w-&gt;h - 2 * f;
+</a><a href="#h0-0-597" id="h0-0-597" class="i">+}
+</a><a href="#h0-0-598" id="h0-0-598" class="i">+
+</a><a href="#h0-0-599" id="h0-0-599" class="i">+static Term *
+</a><a href="#h0-0-600" id="h0-0-600" class="i">+focused(void)
+</a><a href="#h0-0-601" id="h0-0-601" class="i">+{
+</a><a href="#h0-0-602" id="h0-0-602" class="i">+	return sel ? &amp;sel-&gt;t : &amp;shell[cur];
+</a><a href="#h0-0-603" id="h0-0-603" class="i">+}
+</a><a href="#h0-0-604" id="h0-0-604" class="i">+
+</a><a href="#h0-0-605" id="h0-0-605" class="i">+static void
+</a><a href="#h0-0-606" id="h0-0-606" class="i">+raise_(Win *w)
+</a><a href="#h0-0-607" id="h0-0-607" class="i">+{
+</a><a href="#h0-0-608" id="h0-0-608" class="i">+	Win **p;
+</a><a href="#h0-0-609" id="h0-0-609" class="i">+
+</a><a href="#h0-0-610" id="h0-0-610" class="i">+	for (p = &amp;wins; *p; p = &amp;(*p)-&gt;next)
+</a><a href="#h0-0-611" id="h0-0-611" class="i">+		if (*p == w) {
+</a><a href="#h0-0-612" id="h0-0-612" class="i">+			*p = w-&gt;next;
+</a><a href="#h0-0-613" id="h0-0-613" class="i">+			break;
+</a><a href="#h0-0-614" id="h0-0-614" class="i">+		}
+</a><a href="#h0-0-615" id="h0-0-615" class="i">+	for (p = &amp;wins; *p; p = &amp;(*p)-&gt;next)
+</a><a href="#h0-0-616" id="h0-0-616" class="i">+		;
+</a><a href="#h0-0-617" id="h0-0-617" class="i">+	*p = w, w-&gt;next = NULL;
+</a><a href="#h0-0-618" id="h0-0-618" class="i">+	sel = w;
+</a><a href="#h0-0-619" id="h0-0-619" class="i">+}
+</a><a href="#h0-0-620" id="h0-0-620" class="i">+
+</a><a href="#h0-0-621" id="h0-0-621" class="i">+static Win *
+</a><a href="#h0-0-622" id="h0-0-622" class="i">+topwin(void)
+</a><a href="#h0-0-623" id="h0-0-623" class="i">+{
+</a><a href="#h0-0-624" id="h0-0-624" class="i">+	Win *w, *top = NULL;
+</a><a href="#h0-0-625" id="h0-0-625" class="i">+
+</a><a href="#h0-0-626" id="h0-0-626" class="i">+	for (w = wins; w; w = w-&gt;next)
+</a><a href="#h0-0-627" id="h0-0-627" class="i">+		if (w-&gt;scr == cur)
+</a><a href="#h0-0-628" id="h0-0-628" class="i">+			top = w;
+</a><a href="#h0-0-629" id="h0-0-629" class="i">+	return top;
+</a><a href="#h0-0-630" id="h0-0-630" class="i">+}
+</a><a href="#h0-0-631" id="h0-0-631" class="i">+
+</a><a href="#h0-0-632" id="h0-0-632" class="i">+static void
+</a><a href="#h0-0-633" id="h0-0-633" class="i">+newwin(void)
+</a><a href="#h0-0-634" id="h0-0-634" class="i">+{
+</a><a href="#h0-0-635" id="h0-0-635" class="i">+	static int n;
+</a><a href="#h0-0-636" id="h0-0-636" class="i">+	Win *w = calloc(1, sizeof *w);
+</a><a href="#h0-0-637" id="h0-0-637" class="i">+
+</a><a href="#h0-0-638" id="h0-0-638" class="i">+	w-&gt;w = MAX(cols / 2, 20), w-&gt;h = MAX((rows - 1) / 2, 6);
+</a><a href="#h0-0-639" id="h0-0-639" class="i">+	w-&gt;x = (cols - w-&gt;w) / 2 + n % 5 * 2 - 4, w-&gt;y = (rows - 1 - w-&gt;h) / 2 + n % 5 - 2;
+</a><a href="#h0-0-640" id="h0-0-640" class="i">+	w-&gt;x = MAX(0, w-&gt;x), w-&gt;y = MAX(0, w-&gt;y);
+</a><a href="#h0-0-641" id="h0-0-641" class="i">+	w-&gt;scr = cur;
+</a><a href="#h0-0-642" id="h0-0-642" class="i">+	n++;
+</a><a href="#h0-0-643" id="h0-0-643" class="i">+	tnew(&amp;w-&gt;t, w-&gt;w - 2, w-&gt;h - 2);
+</a><a href="#h0-0-644" id="h0-0-644" class="i">+	raise_(w);
+</a><a href="#h0-0-645" id="h0-0-645" class="i">+}
+</a><a href="#h0-0-646" id="h0-0-646" class="i">+
+</a><a href="#h0-0-647" id="h0-0-647" class="i">+static void
+</a><a href="#h0-0-648" id="h0-0-648" class="i">+closewin(Win *w)
+</a><a href="#h0-0-649" id="h0-0-649" class="i">+{
+</a><a href="#h0-0-650" id="h0-0-650" class="i">+	Win **p;
+</a><a href="#h0-0-651" id="h0-0-651" class="i">+
+</a><a href="#h0-0-652" id="h0-0-652" class="i">+	for (p = &amp;wins; *p; p = &amp;(*p)-&gt;next)
+</a><a href="#h0-0-653" id="h0-0-653" class="i">+		if (*p == w) {
+</a><a href="#h0-0-654" id="h0-0-654" class="i">+			*p = w-&gt;next;
+</a><a href="#h0-0-655" id="h0-0-655" class="i">+			break;
+</a><a href="#h0-0-656" id="h0-0-656" class="i">+		}
+</a><a href="#h0-0-657" id="h0-0-657" class="i">+	if (drag == w)
+</a><a href="#h0-0-658" id="h0-0-658" class="i">+		drag = NULL;
+</a><a href="#h0-0-659" id="h0-0-659" class="i">+	tfree(&amp;w-&gt;t);
+</a><a href="#h0-0-660" id="h0-0-660" class="i">+	free(w);
+</a><a href="#h0-0-661" id="h0-0-661" class="i">+	sel = topwin();
+</a><a href="#h0-0-662" id="h0-0-662" class="i">+}
+</a><a href="#h0-0-663" id="h0-0-663" class="i">+
+</a><a href="#h0-0-664" id="h0-0-664" class="i">+static void
+</a><a href="#h0-0-665" id="h0-0-665" class="i">+fit(Win *w)
+</a><a href="#h0-0-666" id="h0-0-666" class="i">+{
+</a><a href="#h0-0-667" id="h0-0-667" class="i">+	int x, y, c, r;
+</a><a href="#h0-0-668" id="h0-0-668" class="i">+
+</a><a href="#h0-0-669" id="h0-0-669" class="i">+	inner(w, &amp;x, &amp;y, &amp;c, &amp;r);
+</a><a href="#h0-0-670" id="h0-0-670" class="i">+	tresize(&amp;w-&gt;t, c, r);
+</a><a href="#h0-0-671" id="h0-0-671" class="i">+}
+</a><a href="#h0-0-672" id="h0-0-672" class="i">+
+</a><a href="#h0-0-673" id="h0-0-673" class="i">+static void
+</a><a href="#h0-0-674" id="h0-0-674" class="i">+fullscreen(Win *w)
+</a><a href="#h0-0-675" id="h0-0-675" class="i">+{
+</a><a href="#h0-0-676" id="h0-0-676" class="i">+	if ((w-&gt;full = !w-&gt;full)) {
+</a><a href="#h0-0-677" id="h0-0-677" class="i">+		w-&gt;ox = w-&gt;x, w-&gt;oy = w-&gt;y, w-&gt;ow = w-&gt;w, w-&gt;oh = w-&gt;h;
+</a><a href="#h0-0-678" id="h0-0-678" class="i">+		w-&gt;x = 0, w-&gt;y = 0, w-&gt;w = cols, w-&gt;h = rows - 1;
+</a><a href="#h0-0-679" id="h0-0-679" class="i">+	} else
+</a><a href="#h0-0-680" id="h0-0-680" class="i">+		w-&gt;x = w-&gt;ox, w-&gt;y = w-&gt;oy, w-&gt;w = w-&gt;ow, w-&gt;h = w-&gt;oh;
+</a><a href="#h0-0-681" id="h0-0-681" class="i">+	fit(w);
+</a><a href="#h0-0-682" id="h0-0-682" class="i">+}
+</a><a href="#h0-0-683" id="h0-0-683" class="i">+
+</a><a href="#h0-0-684" id="h0-0-684" class="i">+static void
+</a><a href="#h0-0-685" id="h0-0-685" class="i">+view(int i)
+</a><a href="#h0-0-686" id="h0-0-686" class="i">+{
+</a><a href="#h0-0-687" id="h0-0-687" class="i">+	cur = i;
+</a><a href="#h0-0-688" id="h0-0-688" class="i">+	if (!shell[i].pid)
+</a><a href="#h0-0-689" id="h0-0-689" class="i">+		tnew(&amp;shell[i], cols, rows - 1);
+</a><a href="#h0-0-690" id="h0-0-690" class="i">+	sel = topwin();
+</a><a href="#h0-0-691" id="h0-0-691" class="i">+}
+</a><a href="#h0-0-692" id="h0-0-692" class="i">+
+</a><a href="#h0-0-693" id="h0-0-693" class="i">+static void
+</a><a href="#h0-0-694" id="h0-0-694" class="i">+sendwin(int i)
+</a><a href="#h0-0-695" id="h0-0-695" class="i">+{
+</a><a href="#h0-0-696" id="h0-0-696" class="i">+	if (!sel)
+</a><a href="#h0-0-697" id="h0-0-697" class="i">+		return;
+</a><a href="#h0-0-698" id="h0-0-698" class="i">+	sel-&gt;scr = i;
+</a><a href="#h0-0-699" id="h0-0-699" class="i">+	sel = topwin();
+</a><a href="#h0-0-700" id="h0-0-700" class="i">+}
+</a><a href="#h0-0-701" id="h0-0-701" class="i">+
+</a><a href="#h0-0-702" id="h0-0-702" class="i">+static void
+</a><a href="#h0-0-703" id="h0-0-703" class="i">+nextwin(void)
+</a><a href="#h0-0-704" id="h0-0-704" class="i">+{
+</a><a href="#h0-0-705" id="h0-0-705" class="i">+	Win *w;
+</a><a href="#h0-0-706" id="h0-0-706" class="i">+
+</a><a href="#h0-0-707" id="h0-0-707" class="i">+	for (w = wins; w; w = w-&gt;next)
+</a><a href="#h0-0-708" id="h0-0-708" class="i">+		if (w-&gt;scr == cur &amp;&amp; w != sel) {
+</a><a href="#h0-0-709" id="h0-0-709" class="i">+			raise_(w);
+</a><a href="#h0-0-710" id="h0-0-710" class="i">+			return;
+</a><a href="#h0-0-711" id="h0-0-711" class="i">+		}
+</a><a href="#h0-0-712" id="h0-0-712" class="i">+}
+</a><a href="#h0-0-713" id="h0-0-713" class="i">+
+</a><a href="#h0-0-714" id="h0-0-714" class="i">+/* ---- what goes on the screen ---- */
+</a><a href="#h0-0-715" id="h0-0-715" class="i">+static void
+</a><a href="#h0-0-716" id="h0-0-716" class="i">+put(int x, int y, unsigned c, int fg, int bg)
+</a><a href="#h0-0-717" id="h0-0-717" class="i">+{
+</a><a href="#h0-0-718" id="h0-0-718" class="i">+	if (x &lt; 0 || y &lt; 0 || x &gt;= cols || y &gt;= rows - 1)
+</a><a href="#h0-0-719" id="h0-0-719" class="i">+		return;
+</a><a href="#h0-0-720" id="h0-0-720" class="i">+	scr[y * cols + x] = (Cell){ c, fg, bg };
+</a><a href="#h0-0-721" id="h0-0-721" class="i">+}
+</a><a href="#h0-0-722" id="h0-0-722" class="i">+
+</a><a href="#h0-0-723" id="h0-0-723" class="i">+static void
+</a><a href="#h0-0-724" id="h0-0-724" class="i">+puts_(int x, int y, const char *s, int fg, int bg)
+</a><a href="#h0-0-725" id="h0-0-725" class="i">+{
+</a><a href="#h0-0-726" id="h0-0-726" class="i">+	for (; *s; s++, x++)
+</a><a href="#h0-0-727" id="h0-0-727" class="i">+		put(x, y, (unsigned char)*s, fg, bg);
+</a><a href="#h0-0-728" id="h0-0-728" class="i">+}
+</a><a href="#h0-0-729" id="h0-0-729" class="i">+
+</a><a href="#h0-0-730" id="h0-0-730" class="i">+/* ┌─[ name ]───[x]┐ */
+</a><a href="#h0-0-731" id="h0-0-731" class="i">+static void
+</a><a href="#h0-0-732" id="h0-0-732" class="i">+frame(Win *w)
+</a><a href="#h0-0-733" id="h0-0-733" class="i">+{
+</a><a href="#h0-0-734" id="h0-0-734" class="i">+	int fg = w == sel ? 15 : 7, i, x, n;
+</a><a href="#h0-0-735" id="h0-0-735" class="i">+	char name[80];
+</a><a href="#h0-0-736" id="h0-0-736" class="i">+
+</a><a href="#h0-0-737" id="h0-0-737" class="i">+	put(w-&gt;x, w-&gt;y, 0x250c, fg, 0);
+</a><a href="#h0-0-738" id="h0-0-738" class="i">+	put(w-&gt;x + 1, w-&gt;y, 0x2500, fg, 0);
+</a><a href="#h0-0-739" id="h0-0-739" class="i">+	snprintf(name, sizeof name, &quot;[ %s ]&quot;, w-&gt;t.title);
+</a><a href="#h0-0-740" id="h0-0-740" class="i">+	n = MIN((int)strlen(name), w-&gt;w - 7);
+</a><a href="#h0-0-741" id="h0-0-741" class="i">+	name[MAX(n, 0)] = 0;
+</a><a href="#h0-0-742" id="h0-0-742" class="i">+	puts_(w-&gt;x + 2, w-&gt;y, name, fg, 0);
+</a><a href="#h0-0-743" id="h0-0-743" class="i">+	for (x = w-&gt;x + 2 + n; x &lt; w-&gt;x + w-&gt;w - 4; x++)
+</a><a href="#h0-0-744" id="h0-0-744" class="i">+		put(x, w-&gt;y, 0x2500, fg, 0);
+</a><a href="#h0-0-745" id="h0-0-745" class="i">+	puts_(w-&gt;x + w-&gt;w - 4, w-&gt;y, &quot;[x]&quot;, fg, 0);
+</a><a href="#h0-0-746" id="h0-0-746" class="i">+	put(w-&gt;x + w-&gt;w - 1, w-&gt;y, 0x2510, fg, 0);
+</a><a href="#h0-0-747" id="h0-0-747" class="i">+	for (i = 1; i &lt; w-&gt;h - 1; i++) {
+</a><a href="#h0-0-748" id="h0-0-748" class="i">+		put(w-&gt;x, w-&gt;y + i, 0x2502, fg, 0);
+</a><a href="#h0-0-749" id="h0-0-749" class="i">+		put(w-&gt;x + w-&gt;w - 1, w-&gt;y + i, 0x2502, fg, 0);
+</a><a href="#h0-0-750" id="h0-0-750" class="i">+	}
+</a><a href="#h0-0-751" id="h0-0-751" class="i">+	put(w-&gt;x, w-&gt;y + w-&gt;h - 1, 0x2514, fg, 0);
+</a><a href="#h0-0-752" id="h0-0-752" class="i">+	for (x = w-&gt;x + 1; x &lt; w-&gt;x + w-&gt;w - 1; x++)
+</a><a href="#h0-0-753" id="h0-0-753" class="i">+		put(x, w-&gt;y + w-&gt;h - 1, 0x2500, fg, 0);
+</a><a href="#h0-0-754" id="h0-0-754" class="i">+	put(w-&gt;x + w-&gt;w - 1, w-&gt;y + w-&gt;h - 1, 0x2518, fg, 0);
+</a><a href="#h0-0-755" id="h0-0-755" class="i">+}
+</a><a href="#h0-0-756" id="h0-0-756" class="i">+
+</a><a href="#h0-0-757" id="h0-0-757" class="i">+static void
+</a><a href="#h0-0-758" id="h0-0-758" class="i">+bar(void)
+</a><a href="#h0-0-759" id="h0-0-759" class="i">+{
+</a><a href="#h0-0-760" id="h0-0-760" class="i">+	char s[128], bat[32] = &quot;&quot;;
+</a><a href="#h0-0-761" id="h0-0-761" class="i">+	time_t now = time(NULL);
+</a><a href="#h0-0-762" id="h0-0-762" class="i">+	struct tm *tm = localtime(&amp;now);
+</a><a href="#h0-0-763" id="h0-0-763" class="i">+	FILE *f;
+</a><a href="#h0-0-764" id="h0-0-764" class="i">+	int i, n, y = rows - 1;
+</a><a href="#h0-0-765" id="h0-0-765" class="i">+
+</a><a href="#h0-0-766" id="h0-0-766" class="i">+	if ((f = fopen(&quot;/sys/class/power_supply/BAT0/capacity&quot;, &quot;r&quot;))) {
+</a><a href="#h0-0-767" id="h0-0-767" class="i">+		if (fscanf(f, &quot;%d&quot;, &amp;n) == 1)
+</a><a href="#h0-0-768" id="h0-0-768" class="i">+			snprintf(bat, sizeof bat, &quot;bat %d%%  &quot;, n);
+</a><a href="#h0-0-769" id="h0-0-769" class="i">+		fclose(f);
+</a><a href="#h0-0-770" id="h0-0-770" class="i">+	}
+</a><a href="#h0-0-771" id="h0-0-771" class="i">+	n = strftime(s, sizeof s, &quot;%a %d %b  %H:%M&quot;, tm);
+</a><a href="#h0-0-772" id="h0-0-772" class="i">+	snprintf(s + n, sizeof s - n, &quot;  tty%d &quot;, cur + 1);
+</a><a href="#h0-0-773" id="h0-0-773" class="i">+	for (i = 0; i &lt; cols; i++)
+</a><a href="#h0-0-774" id="h0-0-774" class="i">+		scr[y * cols + i] = (Cell){ &#39; &#39;, 7, 0 };
+</a><a href="#h0-0-775" id="h0-0-775" class="i">+	n = strlen(bat) + strlen(s);
+</a><a href="#h0-0-776" id="h0-0-776" class="i">+	for (i = 0; bat[i]; i++)
+</a><a href="#h0-0-777" id="h0-0-777" class="i">+		scr[y * cols + cols - n + i] = (Cell){ (unsigned char)bat[i], 7, 0 };
+</a><a href="#h0-0-778" id="h0-0-778" class="i">+	for (i = 0; s[i]; i++)
+</a><a href="#h0-0-779" id="h0-0-779" class="i">+		scr[y * cols + cols - strlen(s) + i] = (Cell){ (unsigned char)s[i], 7, 0 };
+</a><a href="#h0-0-780" id="h0-0-780" class="i">+}
+</a><a href="#h0-0-781" id="h0-0-781" class="i">+
+</a><a href="#h0-0-782" id="h0-0-782" class="i">+static void
+</a><a href="#h0-0-783" id="h0-0-783" class="i">+invert(int x, int y)
+</a><a href="#h0-0-784" id="h0-0-784" class="i">+{
+</a><a href="#h0-0-785" id="h0-0-785" class="i">+	Cell *c;
+</a><a href="#h0-0-786" id="h0-0-786" class="i">+	unsigned char t;
+</a><a href="#h0-0-787" id="h0-0-787" class="i">+
+</a><a href="#h0-0-788" id="h0-0-788" class="i">+	if (x &lt; 0 || y &lt; 0 || x &gt;= cols || y &gt;= rows)
+</a><a href="#h0-0-789" id="h0-0-789" class="i">+		return;
+</a><a href="#h0-0-790" id="h0-0-790" class="i">+	c = &amp;scr[y * cols + x];
+</a><a href="#h0-0-791" id="h0-0-791" class="i">+	t = c-&gt;fg, c-&gt;fg = c-&gt;bg, c-&gt;bg = t;
+</a><a href="#h0-0-792" id="h0-0-792" class="i">+	if (c-&gt;fg == c-&gt;bg)
+</a><a href="#h0-0-793" id="h0-0-793" class="i">+		c-&gt;fg = c-&gt;bg ? 0 : 7;
+</a><a href="#h0-0-794" id="h0-0-794" class="i">+}
+</a><a href="#h0-0-795" id="h0-0-795" class="i">+
+</a><a href="#h0-0-796" id="h0-0-796" class="i">+static void
+</a><a href="#h0-0-797" id="h0-0-797" class="i">+compose(void)
+</a><a href="#h0-0-798" id="h0-0-798" class="i">+{
+</a><a href="#h0-0-799" id="h0-0-799" class="i">+	Term *t = &amp;shell[cur];
+</a><a href="#h0-0-800" id="h0-0-800" class="i">+	Win *w;
+</a><a href="#h0-0-801" id="h0-0-801" class="i">+	int x, y, ix, iy, c, r;
+</a><a href="#h0-0-802" id="h0-0-802" class="i">+
+</a><a href="#h0-0-803" id="h0-0-803" class="i">+	for (y = 0; y &lt; rows - 1; y++)
+</a><a href="#h0-0-804" id="h0-0-804" class="i">+		for (x = 0; x &lt; cols; x++)
+</a><a href="#h0-0-805" id="h0-0-805" class="i">+			scr[y * cols + x] = t-&gt;cell[y * t-&gt;cols + x];
+</a><a href="#h0-0-806" id="h0-0-806" class="i">+	for (w = wins; w; w = w-&gt;next) {
+</a><a href="#h0-0-807" id="h0-0-807" class="i">+		if (w-&gt;scr != cur)
+</a><a href="#h0-0-808" id="h0-0-808" class="i">+			continue;
+</a><a href="#h0-0-809" id="h0-0-809" class="i">+		if (!w-&gt;full)
+</a><a href="#h0-0-810" id="h0-0-810" class="i">+			frame(w);
+</a><a href="#h0-0-811" id="h0-0-811" class="i">+		inner(w, &amp;ix, &amp;iy, &amp;c, &amp;r);
+</a><a href="#h0-0-812" id="h0-0-812" class="i">+		for (y = 0; y &lt; MIN(r, w-&gt;t.rows); y++)
+</a><a href="#h0-0-813" id="h0-0-813" class="i">+			for (x = 0; x &lt; MIN(c, w-&gt;t.cols); x++) {
+</a><a href="#h0-0-814" id="h0-0-814" class="i">+				Cell *p = &amp;w-&gt;t.cell[y * w-&gt;t.cols + x];
+</a><a href="#h0-0-815" id="h0-0-815" class="i">+				put(ix + x, iy + y, p-&gt;c, p-&gt;fg, p-&gt;bg);
+</a><a href="#h0-0-816" id="h0-0-816" class="i">+			}
+</a><a href="#h0-0-817" id="h0-0-817" class="i">+	}
+</a><a href="#h0-0-818" id="h0-0-818" class="i">+	bar();
+</a><a href="#h0-0-819" id="h0-0-819" class="i">+	t = focused();
+</a><a href="#h0-0-820" id="h0-0-820" class="i">+	if (!t-&gt;hide) {
+</a><a href="#h0-0-821" id="h0-0-821" class="i">+		ix = iy = 0;
+</a><a href="#h0-0-822" id="h0-0-822" class="i">+		if (sel)
+</a><a href="#h0-0-823" id="h0-0-823" class="i">+			inner(sel, &amp;ix, &amp;iy, &amp;c, &amp;r);
+</a><a href="#h0-0-824" id="h0-0-824" class="i">+		if (iy + t-&gt;y &lt; rows - 1)
+</a><a href="#h0-0-825" id="h0-0-825" class="i">+			invert(ix + t-&gt;x, iy + t-&gt;y);
+</a><a href="#h0-0-826" id="h0-0-826" class="i">+	}
+</a><a href="#h0-0-827" id="h0-0-827" class="i">+	invert(mx / fw, my / fh);
+</a><a href="#h0-0-828" id="h0-0-828" class="i">+}
+</a><a href="#h0-0-829" id="h0-0-829" class="i">+
+</a><a href="#h0-0-830" id="h0-0-830" class="i">+static void
+</a><a href="#h0-0-831" id="h0-0-831" class="i">+draw(void)
+</a><a href="#h0-0-832" id="h0-0-832" class="i">+{
+</a><a href="#h0-0-833" id="h0-0-833" class="i">+	int i;
+</a><a href="#h0-0-834" id="h0-0-834" class="i">+
+</a><a href="#h0-0-835" id="h0-0-835" class="i">+	compose();
+</a><a href="#h0-0-836" id="h0-0-836" class="i">+	for (i = 0; i &lt; cols * rows; i++)
+</a><a href="#h0-0-837" id="h0-0-837" class="i">+		if (memcmp(&amp;scr[i], &amp;old[i], sizeof(Cell))) {
+</a><a href="#h0-0-838" id="h0-0-838" class="i">+			drawcell(i % cols, i / cols, &amp;scr[i]);
+</a><a href="#h0-0-839" id="h0-0-839" class="i">+			old[i] = scr[i];
+</a><a href="#h0-0-840" id="h0-0-840" class="i">+		}
+</a><a href="#h0-0-841" id="h0-0-841" class="i">+	dirty = 0;
+</a><a href="#h0-0-842" id="h0-0-842" class="i">+}
+</a><a href="#h0-0-843" id="h0-0-843" class="i">+
+</a><a href="#h0-0-844" id="h0-0-844" class="i">+/* ---- keyboard and mouse ---- */
+</a><a href="#h0-0-845" id="h0-0-845" class="i">+static void
+</a><a href="#h0-0-846" id="h0-0-846" class="i">+opendevs(void)
+</a><a href="#h0-0-847" id="h0-0-847" class="i">+{
+</a><a href="#h0-0-848" id="h0-0-848" class="i">+	unsigned long ev = 0, key[KEY_MAX / 64 + 1];
+</a><a href="#h0-0-849" id="h0-0-849" class="i">+	struct input_absinfo a;
+</a><a href="#h0-0-850" id="h0-0-850" class="i">+	struct dirent *e;
+</a><a href="#h0-0-851" id="h0-0-851" class="i">+	char path[300];
+</a><a href="#h0-0-852" id="h0-0-852" class="i">+	DIR *d = opendir(&quot;/dev/input&quot;);
+</a><a href="#h0-0-853" id="h0-0-853" class="i">+	int fd;
+</a><a href="#h0-0-854" id="h0-0-854" class="i">+
+</a><a href="#h0-0-855" id="h0-0-855" class="i">+	if (!d)
+</a><a href="#h0-0-856" id="h0-0-856" class="i">+		die(&quot;/dev/input&quot;);
+</a><a href="#h0-0-857" id="h0-0-857" class="i">+	while ((e = readdir(d)) &amp;&amp; ndev &lt; MAXDEV) {
+</a><a href="#h0-0-858" id="h0-0-858" class="i">+		if (strncmp(e-&gt;d_name, &quot;event&quot;, 5))
+</a><a href="#h0-0-859" id="h0-0-859" class="i">+			continue;
+</a><a href="#h0-0-860" id="h0-0-860" class="i">+		snprintf(path, sizeof path, &quot;/dev/input/%s&quot;, e-&gt;d_name);
+</a><a href="#h0-0-861" id="h0-0-861" class="i">+		if ((fd = open(path, O_RDONLY | O_NONBLOCK)) &lt; 0)
+</a><a href="#h0-0-862" id="h0-0-862" class="i">+			continue;
+</a><a href="#h0-0-863" id="h0-0-863" class="i">+		memset(key, 0, sizeof key);
+</a><a href="#h0-0-864" id="h0-0-864" class="i">+		ioctl(fd, EVIOCGBIT(0, sizeof ev), &amp;ev);
+</a><a href="#h0-0-865" id="h0-0-865" class="i">+		ioctl(fd, EVIOCGBIT(EV_KEY, sizeof key), key);
+</a><a href="#h0-0-866" id="h0-0-866" class="i">+		if (!(ev &amp; (1 &lt;&lt; EV_KEY))) {
+</a><a href="#h0-0-867" id="h0-0-867" class="i">+			close(fd);
+</a><a href="#h0-0-868" id="h0-0-868" class="i">+			continue;
+</a><a href="#h0-0-869" id="h0-0-869" class="i">+		}
+</a><a href="#h0-0-870" id="h0-0-870" class="i">+		dev[ndev].fd = fd;
+</a><a href="#h0-0-871" id="h0-0-871" class="i">+		dev[ndev].kbd = !!(key[KEY_A / 64] &amp; 1UL &lt;&lt; (KEY_A % 64));
+</a><a href="#h0-0-872" id="h0-0-872" class="i">+		if (ev &amp; (1 &lt;&lt; EV_ABS)) {
+</a><a href="#h0-0-873" id="h0-0-873" class="i">+			if (ioctl(fd, EVIOCGABS(ABS_X), &amp;a) == 0)
+</a><a href="#h0-0-874" id="h0-0-874" class="i">+				dev[ndev].ax[0] = a.minimum, dev[ndev].ax[1] = a.maximum;
+</a><a href="#h0-0-875" id="h0-0-875" class="i">+			if (ioctl(fd, EVIOCGABS(ABS_Y), &amp;a) == 0)
+</a><a href="#h0-0-876" id="h0-0-876" class="i">+				dev[ndev].ay[0] = a.minimum, dev[ndev].ay[1] = a.maximum;
+</a><a href="#h0-0-877" id="h0-0-877" class="i">+		}
+</a><a href="#h0-0-878" id="h0-0-878" class="i">+		ioctl(fd, EVIOCGRAB, 1);
+</a><a href="#h0-0-879" id="h0-0-879" class="i">+		ndev++;
+</a><a href="#h0-0-880" id="h0-0-880" class="i">+	}
+</a><a href="#h0-0-881" id="h0-0-881" class="i">+	closedir(d);
+</a><a href="#h0-0-882" id="h0-0-882" class="i">+}
+</a><a href="#h0-0-883" id="h0-0-883" class="i">+
+</a><a href="#h0-0-884" id="h0-0-884" class="i">+static void
+</a><a href="#h0-0-885" id="h0-0-885" class="i">+type(int code)
+</a><a href="#h0-0-886" id="h0-0-886" class="i">+{
+</a><a href="#h0-0-887" id="h0-0-887" class="i">+	static const struct { int code; char *s; } seq[] = {
+</a><a href="#h0-0-888" id="h0-0-888" class="i">+		{ KEY_UP, &quot;\033[A&quot; }, { KEY_DOWN, &quot;\033[B&quot; }, { KEY_RIGHT, &quot;\033[C&quot; }, { KEY_LEFT, &quot;\033[D&quot; },
+</a><a href="#h0-0-889" id="h0-0-889" class="i">+		{ KEY_HOME, &quot;\033[1~&quot; }, { KEY_INSERT, &quot;\033[2~&quot; }, { KEY_DELETE, &quot;\033[3~&quot; }, { KEY_END, &quot;\033[4~&quot; },
+</a><a href="#h0-0-890" id="h0-0-890" class="i">+		{ KEY_PAGEUP, &quot;\033[5~&quot; }, { KEY_PAGEDOWN, &quot;\033[6~&quot; }, { KEY_KPENTER, &quot;\r&quot; },
+</a><a href="#h0-0-891" id="h0-0-891" class="i">+		{ KEY_F1, &quot;\033[[A&quot; }, { KEY_F2, &quot;\033[[B&quot; }, { KEY_F3, &quot;\033[[C&quot; }, { KEY_F4, &quot;\033[[D&quot; },
+</a><a href="#h0-0-892" id="h0-0-892" class="i">+		{ KEY_F5, &quot;\033[[E&quot; },
+</a><a href="#h0-0-893" id="h0-0-893" class="i">+	};
+</a><a href="#h0-0-894" id="h0-0-894" class="i">+	Term *t = focused();
+</a><a href="#h0-0-895" id="h0-0-895" class="i">+	char c, buf[2];
+</a><a href="#h0-0-896" id="h0-0-896" class="i">+	unsigned i;
+</a><a href="#h0-0-897" id="h0-0-897" class="i">+
+</a><a href="#h0-0-898" id="h0-0-898" class="i">+	for (i = 0; i &lt; LEN(seq); i++)
+</a><a href="#h0-0-899" id="h0-0-899" class="i">+		if (seq[i].code == code) {
+</a><a href="#h0-0-900" id="h0-0-900" class="i">+			reply(t, seq[i].s);
+</a><a href="#h0-0-901" id="h0-0-901" class="i">+			return;
+</a><a href="#h0-0-902" id="h0-0-902" class="i">+		}
+</a><a href="#h0-0-903" id="h0-0-903" class="i">+	if (code &gt;= (int)sizeof keys - 1 || !(c = (shift ? shiftkeys : keys)[code]))
+</a><a href="#h0-0-904" id="h0-0-904" class="i">+		return;
+</a><a href="#h0-0-905" id="h0-0-905" class="i">+	if (caps &amp;&amp; c &gt;= &#39;a&#39; &amp;&amp; c &lt;= &#39;z&#39;)
+</a><a href="#h0-0-906" id="h0-0-906" class="i">+		c -= 32;
+</a><a href="#h0-0-907" id="h0-0-907" class="i">+	else if (caps &amp;&amp; c &gt;= &#39;A&#39; &amp;&amp; c &lt;= &#39;Z&#39;)
+</a><a href="#h0-0-908" id="h0-0-908" class="i">+		c += 32;
+</a><a href="#h0-0-909" id="h0-0-909" class="i">+	if (ctrl &amp;&amp; c &gt;= &#39;@&#39; &amp;&amp; c &lt;= &#39;~&#39;)
+</a><a href="#h0-0-910" id="h0-0-910" class="i">+		c &amp;= 0x1f;
+</a><a href="#h0-0-911" id="h0-0-911" class="i">+	else if (ctrl &amp;&amp; c == &#39; &#39;)
+</a><a href="#h0-0-912" id="h0-0-912" class="i">+		c = 0;
+</a><a href="#h0-0-913" id="h0-0-913" class="i">+	buf[0] = 033, buf[1] = c;
+</a><a href="#h0-0-914" id="h0-0-914" class="i">+	write(t-&gt;fd, alt ? buf : buf + 1, alt ? 2 : 1);
+</a><a href="#h0-0-915" id="h0-0-915" class="i">+}
+</a><a href="#h0-0-916" id="h0-0-916" class="i">+
+</a><a href="#h0-0-917" id="h0-0-917" class="i">+static void
+</a><a href="#h0-0-918" id="h0-0-918" class="i">+superkey(int code)
+</a><a href="#h0-0-919" id="h0-0-919" class="i">+{
+</a><a href="#h0-0-920" id="h0-0-920" class="i">+	if (code &gt;= KEY_1 &amp;&amp; code &lt;= KEY_9) {
+</a><a href="#h0-0-921" id="h0-0-921" class="i">+		if (shift)
+</a><a href="#h0-0-922" id="h0-0-922" class="i">+			sendwin(code - KEY_1);
+</a><a href="#h0-0-923" id="h0-0-923" class="i">+		else
+</a><a href="#h0-0-924" id="h0-0-924" class="i">+			view(code - KEY_1);
+</a><a href="#h0-0-925" id="h0-0-925" class="i">+	} else if (code == KEY_ENTER)
+</a><a href="#h0-0-926" id="h0-0-926" class="i">+		newwin();
+</a><a href="#h0-0-927" id="h0-0-927" class="i">+	else if (code == KEY_Q &amp;&amp; sel)
+</a><a href="#h0-0-928" id="h0-0-928" class="i">+		closewin(sel);
+</a><a href="#h0-0-929" id="h0-0-929" class="i">+	else if (code == KEY_TAB)
+</a><a href="#h0-0-930" id="h0-0-930" class="i">+		nextwin();
+</a><a href="#h0-0-931" id="h0-0-931" class="i">+	else if (code == KEY_F &amp;&amp; sel)
+</a><a href="#h0-0-932" id="h0-0-932" class="i">+		fullscreen(sel);
+</a><a href="#h0-0-933" id="h0-0-933" class="i">+	else if (code == KEY_E &amp;&amp; shift)
+</a><a href="#h0-0-934" id="h0-0-934" class="i">+		running = 0;
+</a><a href="#h0-0-935" id="h0-0-935" class="i">+}
+</a><a href="#h0-0-936" id="h0-0-936" class="i">+
+</a><a href="#h0-0-937" id="h0-0-937" class="i">+static Win *
+</a><a href="#h0-0-938" id="h0-0-938" class="i">+winat(int x, int y)
+</a><a href="#h0-0-939" id="h0-0-939" class="i">+{
+</a><a href="#h0-0-940" id="h0-0-940" class="i">+	Win *w, *hit = NULL;
+</a><a href="#h0-0-941" id="h0-0-941" class="i">+
+</a><a href="#h0-0-942" id="h0-0-942" class="i">+	for (w = wins; w; w = w-&gt;next)
+</a><a href="#h0-0-943" id="h0-0-943" class="i">+		if (w-&gt;scr == cur &amp;&amp; x &gt;= w-&gt;x &amp;&amp; x &lt; w-&gt;x + w-&gt;w &amp;&amp; y &gt;= w-&gt;y &amp;&amp; y &lt; w-&gt;y + w-&gt;h)
+</a><a href="#h0-0-944" id="h0-0-944" class="i">+			hit = w;
+</a><a href="#h0-0-945" id="h0-0-945" class="i">+	return hit;
+</a><a href="#h0-0-946" id="h0-0-946" class="i">+}
+</a><a href="#h0-0-947" id="h0-0-947" class="i">+
+</a><a href="#h0-0-948" id="h0-0-948" class="i">+static void
+</a><a href="#h0-0-949" id="h0-0-949" class="i">+click(int button)
+</a><a href="#h0-0-950" id="h0-0-950" class="i">+{
+</a><a href="#h0-0-951" id="h0-0-951" class="i">+	int x = mx / fw, y = my / fh;
+</a><a href="#h0-0-952" id="h0-0-952" class="i">+	Win *w = winat(x, y);
+</a><a href="#h0-0-953" id="h0-0-953" class="i">+
+</a><a href="#h0-0-954" id="h0-0-954" class="i">+	if (!w) {
+</a><a href="#h0-0-955" id="h0-0-955" class="i">+		sel = NULL;
+</a><a href="#h0-0-956" id="h0-0-956" class="i">+		return;
+</a><a href="#h0-0-957" id="h0-0-957" class="i">+	}
+</a><a href="#h0-0-958" id="h0-0-958" class="i">+	raise_(w);
+</a><a href="#h0-0-959" id="h0-0-959" class="i">+	if (!w-&gt;full &amp;&amp; y == w-&gt;y &amp;&amp; x &gt;= w-&gt;x + w-&gt;w - 4 &amp;&amp; x &lt; w-&gt;x + w-&gt;w - 1) {
+</a><a href="#h0-0-960" id="h0-0-960" class="i">+		closewin(w);
+</a><a href="#h0-0-961" id="h0-0-961" class="i">+		return;
+</a><a href="#h0-0-962" id="h0-0-962" class="i">+	}
+</a><a href="#h0-0-963" id="h0-0-963" class="i">+	if (w-&gt;full)
+</a><a href="#h0-0-964" id="h0-0-964" class="i">+		return;
+</a><a href="#h0-0-965" id="h0-0-965" class="i">+	if ((super &amp;&amp; (button == BTN_LEFT || button == BTN_RIGHT)) || y == w-&gt;y) {
+</a><a href="#h0-0-966" id="h0-0-966" class="i">+		drag = w, dragrs = super &amp;&amp; button == BTN_RIGHT;
+</a><a href="#h0-0-967" id="h0-0-967" class="i">+		dragx = x, dragy = y;
+</a><a href="#h0-0-968" id="h0-0-968" class="i">+	}
+</a><a href="#h0-0-969" id="h0-0-969" class="i">+}
+</a><a href="#h0-0-970" id="h0-0-970" class="i">+
+</a><a href="#h0-0-971" id="h0-0-971" class="i">+static void
+</a><a href="#h0-0-972" id="h0-0-972" class="i">+motion(void)
+</a><a href="#h0-0-973" id="h0-0-973" class="i">+{
+</a><a href="#h0-0-974" id="h0-0-974" class="i">+	int x = mx / fw, y = my / fh;
+</a><a href="#h0-0-975" id="h0-0-975" class="i">+
+</a><a href="#h0-0-976" id="h0-0-976" class="i">+	if (!drag || (x == dragx &amp;&amp; y == dragy))
+</a><a href="#h0-0-977" id="h0-0-977" class="i">+		return;
+</a><a href="#h0-0-978" id="h0-0-978" class="i">+	if (dragrs) {
+</a><a href="#h0-0-979" id="h0-0-979" class="i">+		drag-&gt;w = MAX(drag-&gt;w + x - dragx, 12);
+</a><a href="#h0-0-980" id="h0-0-980" class="i">+		drag-&gt;h = MAX(drag-&gt;h + y - dragy, 4);
+</a><a href="#h0-0-981" id="h0-0-981" class="i">+		fit(drag);
+</a><a href="#h0-0-982" id="h0-0-982" class="i">+	} else
+</a><a href="#h0-0-983" id="h0-0-983" class="i">+		drag-&gt;x += x - dragx, drag-&gt;y += y - dragy;
+</a><a href="#h0-0-984" id="h0-0-984" class="i">+	dragx = x, dragy = y;
+</a><a href="#h0-0-985" id="h0-0-985" class="i">+}
+</a><a href="#h0-0-986" id="h0-0-986" class="i">+
+</a><a href="#h0-0-987" id="h0-0-987" class="i">+static void
+</a><a href="#h0-0-988" id="h0-0-988" class="i">+input(Dev *d)
+</a><a href="#h0-0-989" id="h0-0-989" class="i">+{
+</a><a href="#h0-0-990" id="h0-0-990" class="i">+	struct input_event ev[64];
+</a><a href="#h0-0-991" id="h0-0-991" class="i">+	int n, i, moved = 0;
+</a><a href="#h0-0-992" id="h0-0-992" class="i">+
+</a><a href="#h0-0-993" id="h0-0-993" class="i">+	while ((n = read(d-&gt;fd, ev, sizeof ev)) &gt; 0) {
+</a><a href="#h0-0-994" id="h0-0-994" class="i">+		for (i = 0; i &lt; n / (int)sizeof *ev; i++) {
+</a><a href="#h0-0-995" id="h0-0-995" class="i">+			struct input_event *e = &amp;ev[i];
+</a><a href="#h0-0-996" id="h0-0-996" class="i">+			if (e-&gt;type == EV_REL &amp;&amp; e-&gt;code == REL_X)
+</a><a href="#h0-0-997" id="h0-0-997" class="i">+				mx += e-&gt;value, moved = 1;
+</a><a href="#h0-0-998" id="h0-0-998" class="i">+			else if (e-&gt;type == EV_REL &amp;&amp; e-&gt;code == REL_Y)
+</a><a href="#h0-0-999" id="h0-0-999" class="i">+				my += e-&gt;value, moved = 1;
+</a><a href="#h0-0-1000" id="h0-0-1000" class="i">+			else if (e-&gt;type == EV_ABS &amp;&amp; e-&gt;code == ABS_X &amp;&amp; d-&gt;ax[1] &gt; d-&gt;ax[0])
+</a><a href="#h0-0-1001" id="h0-0-1001" class="i">+				mx = (long)(e-&gt;value - d-&gt;ax[0]) * fbw / (d-&gt;ax[1] - d-&gt;ax[0] + 1), moved = 1;
+</a><a href="#h0-0-1002" id="h0-0-1002" class="i">+			else if (e-&gt;type == EV_ABS &amp;&amp; e-&gt;code == ABS_Y &amp;&amp; d-&gt;ay[1] &gt; d-&gt;ay[0])
+</a><a href="#h0-0-1003" id="h0-0-1003" class="i">+				my = (long)(e-&gt;value - d-&gt;ay[0]) * fbh / (d-&gt;ay[1] - d-&gt;ay[0] + 1), moved = 1;
+</a><a href="#h0-0-1004" id="h0-0-1004" class="i">+			else if (e-&gt;type == EV_KEY &amp;&amp; e-&gt;code &gt;= BTN_MOUSE &amp;&amp; e-&gt;code &lt; BTN_JOYSTICK) {
+</a><a href="#h0-0-1005" id="h0-0-1005" class="i">+				if (e-&gt;value == 1)
+</a><a href="#h0-0-1006" id="h0-0-1006" class="i">+					click(e-&gt;code);
+</a><a href="#h0-0-1007" id="h0-0-1007" class="i">+				else if (e-&gt;value == 0)
+</a><a href="#h0-0-1008" id="h0-0-1008" class="i">+					drag = NULL;
+</a><a href="#h0-0-1009" id="h0-0-1009" class="i">+			} else if (e-&gt;type == EV_KEY) {
+</a><a href="#h0-0-1010" id="h0-0-1010" class="i">+				int down = e-&gt;value != 0;
+</a><a href="#h0-0-1011" id="h0-0-1011" class="i">+				switch (e-&gt;code) {
+</a><a href="#h0-0-1012" id="h0-0-1012" class="i">+				case KEY_LEFTSHIFT: case KEY_RIGHTSHIFT: shift = down; break;
+</a><a href="#h0-0-1013" id="h0-0-1013" class="i">+				case KEY_LEFTCTRL: case KEY_RIGHTCTRL: ctrl = down; break;
+</a><a href="#h0-0-1014" id="h0-0-1014" class="i">+				case KEY_LEFTALT: case KEY_RIGHTALT: alt = down; break;
+</a><a href="#h0-0-1015" id="h0-0-1015" class="i">+				case KEY_LEFTMETA: case KEY_RIGHTMETA: super = down; break;
+</a><a href="#h0-0-1016" id="h0-0-1016" class="i">+				case KEY_CAPSLOCK: if (e-&gt;value == 1) caps = !caps; break;
+</a><a href="#h0-0-1017" id="h0-0-1017" class="i">+				default:
+</a><a href="#h0-0-1018" id="h0-0-1018" class="i">+					if (down)
+</a><a href="#h0-0-1019" id="h0-0-1019" class="i">+						super ? superkey(e-&gt;code) : type(e-&gt;code);
+</a><a href="#h0-0-1020" id="h0-0-1020" class="i">+				}
+</a><a href="#h0-0-1021" id="h0-0-1021" class="i">+			}
+</a><a href="#h0-0-1022" id="h0-0-1022" class="i">+			dirty = 1;
+</a><a href="#h0-0-1023" id="h0-0-1023" class="i">+		}
+</a><a href="#h0-0-1024" id="h0-0-1024" class="i">+		if (moved) {
+</a><a href="#h0-0-1025" id="h0-0-1025" class="i">+			mx = MAX(0, MIN(mx, cols * fw - 1));
+</a><a href="#h0-0-1026" id="h0-0-1026" class="i">+			my = MAX(0, MIN(my, rows * fh - 1));
+</a><a href="#h0-0-1027" id="h0-0-1027" class="i">+			motion();
+</a><a href="#h0-0-1028" id="h0-0-1028" class="i">+		}
+</a><a href="#h0-0-1029" id="h0-0-1029" class="i">+	}
+</a><a href="#h0-0-1030" id="h0-0-1030" class="i">+}
+</a><a href="#h0-0-1031" id="h0-0-1031" class="i">+
+</a><a href="#h0-0-1032" id="h0-0-1032" class="i">+/* ---- the loop ---- */
+</a><a href="#h0-0-1033" id="h0-0-1033" class="i">+static void
+</a><a href="#h0-0-1034" id="h0-0-1034" class="i">+quit(int sig)
+</a><a href="#h0-0-1035" id="h0-0-1035" class="i">+{
+</a><a href="#h0-0-1036" id="h0-0-1036" class="i">+	(void)sig;
+</a><a href="#h0-0-1037" id="h0-0-1037" class="i">+	running = 0;
+</a><a href="#h0-0-1038" id="h0-0-1038" class="i">+}
+</a><a href="#h0-0-1039" id="h0-0-1039" class="i">+
+</a><a href="#h0-0-1040" id="h0-0-1040" class="i">+static int
+</a><a href="#h0-0-1041" id="h0-0-1041" class="i">+output(Term *t)
+</a><a href="#h0-0-1042" id="h0-0-1042" class="i">+{
+</a><a href="#h0-0-1043" id="h0-0-1043" class="i">+	unsigned char buf[8192];
+</a><a href="#h0-0-1044" id="h0-0-1044" class="i">+	int n;
+</a><a href="#h0-0-1045" id="h0-0-1045" class="i">+
+</a><a href="#h0-0-1046" id="h0-0-1046" class="i">+	while ((n = read(t-&gt;fd, buf, sizeof buf)) &gt; 0)
+</a><a href="#h0-0-1047" id="h0-0-1047" class="i">+		tfeed(t, buf, n);
+</a><a href="#h0-0-1048" id="h0-0-1048" class="i">+	dirty = 1;
+</a><a href="#h0-0-1049" id="h0-0-1049" class="i">+	return n == 0 || (n &lt; 0 &amp;&amp; errno != EAGAIN);
+</a><a href="#h0-0-1050" id="h0-0-1050" class="i">+}
+</a><a href="#h0-0-1051" id="h0-0-1051" class="i">+
+</a><a href="#h0-0-1052" id="h0-0-1052" class="i">+int
+</a><a href="#h0-0-1053" id="h0-0-1053" class="i">+main(void)
+</a><a href="#h0-0-1054" id="h0-0-1054" class="i">+{
+</a><a href="#h0-0-1055" id="h0-0-1055" class="i">+	struct pollfd pf[MAXDEV + NSCR + 256];
+</a><a href="#h0-0-1056" id="h0-0-1056" class="i">+	Term *who[LEN(pf)];
+</a><a href="#h0-0-1057" id="h0-0-1057" class="i">+	Win *w, *next;
+</a><a href="#h0-0-1058" id="h0-0-1058" class="i">+	int i, n, nd;
+</a><a href="#h0-0-1059" id="h0-0-1059" class="i">+
+</a><a href="#h0-0-1060" id="h0-0-1060" class="i">+	sh = getenv(&quot;SHELL&quot;);
+</a><a href="#h0-0-1061" id="h0-0-1061" class="i">+	if (!sh || access(sh, X_OK))
+</a><a href="#h0-0-1062" id="h0-0-1062" class="i">+		sh = access(&quot;/sh&quot;, X_OK) == 0 ? &quot;/sh&quot; : &quot;/bin/sh&quot;;
+</a><a href="#h0-0-1063" id="h0-0-1063" class="i">+	/* the console it&#39;s started from: that one is yours. /dev/tty0 is root&#39;s */
+</a><a href="#h0-0-1064" id="h0-0-1064" class="i">+	tty = 0;
+</a><a href="#h0-0-1065" id="h0-0-1065" class="i">+	if (ioctl(tty, KDGETMODE, &amp;i) &lt; 0 &amp;&amp; (tty = open(&quot;/dev/tty0&quot;, O_RDWR)) &lt; 0)
+</a><a href="#h0-0-1066" id="h0-0-1066" class="i">+		die(&quot;not on a console&quot;);
+</a><a href="#h0-0-1067" id="h0-0-1067" class="i">+	getfont();
+</a><a href="#h0-0-1068" id="h0-0-1068" class="i">+	openfb();
+</a><a href="#h0-0-1069" id="h0-0-1069" class="i">+	opendevs();
+</a><a href="#h0-0-1070" id="h0-0-1070" class="i">+	signal(SIGCHLD, SIG_DFL);
+</a><a href="#h0-0-1071" id="h0-0-1071" class="i">+	signal(SIGTERM, quit);
+</a><a href="#h0-0-1072" id="h0-0-1072" class="i">+	signal(SIGINT, quit);
+</a><a href="#h0-0-1073" id="h0-0-1073" class="i">+	signal(SIGHUP, quit);
+</a><a href="#h0-0-1074" id="h0-0-1074" class="i">+	ioctl(tty, KDSETMODE, KD_GRAPHICS);
+</a><a href="#h0-0-1075" id="h0-0-1075" class="i">+	mx = fbw / 2, my = fbh / 2;
+</a><a href="#h0-0-1076" id="h0-0-1076" class="i">+	view(0);
+</a><a href="#h0-0-1077" id="h0-0-1077" class="i">+
+</a><a href="#h0-0-1078" id="h0-0-1078" class="i">+	while (running) {
+</a><a href="#h0-0-1079" id="h0-0-1079" class="i">+		if (dirty)
+</a><a href="#h0-0-1080" id="h0-0-1080" class="i">+			draw();
+</a><a href="#h0-0-1081" id="h0-0-1081" class="i">+		n = 0;
+</a><a href="#h0-0-1082" id="h0-0-1082" class="i">+		for (i = 0; i &lt; ndev; i++)
+</a><a href="#h0-0-1083" id="h0-0-1083" class="i">+			pf[n].fd = dev[i].fd, pf[n].events = POLLIN, who[n++] = NULL;
+</a><a href="#h0-0-1084" id="h0-0-1084" class="i">+		nd = n;
+</a><a href="#h0-0-1085" id="h0-0-1085" class="i">+		for (i = 0; i &lt; NSCR; i++)
+</a><a href="#h0-0-1086" id="h0-0-1086" class="i">+			if (shell[i].pid)
+</a><a href="#h0-0-1087" id="h0-0-1087" class="i">+				pf[n].fd = shell[i].fd, pf[n].events = POLLIN, who[n++] = &amp;shell[i];
+</a><a href="#h0-0-1088" id="h0-0-1088" class="i">+		for (w = wins; w &amp;&amp; n &lt; (int)LEN(pf); w = w-&gt;next)
+</a><a href="#h0-0-1089" id="h0-0-1089" class="i">+			pf[n].fd = w-&gt;t.fd, pf[n].events = POLLIN, who[n++] = &amp;w-&gt;t;
+</a><a href="#h0-0-1090" id="h0-0-1090" class="i">+		if (poll(pf, n, 1000) == 0) {
+</a><a href="#h0-0-1091" id="h0-0-1091" class="i">+			dirty = 1;
+</a><a href="#h0-0-1092" id="h0-0-1092" class="i">+			continue;
+</a><a href="#h0-0-1093" id="h0-0-1093" class="i">+		}
+</a><a href="#h0-0-1094" id="h0-0-1094" class="i">+		for (i = 0; i &lt; nd; i++)
+</a><a href="#h0-0-1095" id="h0-0-1095" class="i">+			if (pf[i].revents)
+</a><a href="#h0-0-1096" id="h0-0-1096" class="i">+				input(&amp;dev[i]);
+</a><a href="#h0-0-1097" id="h0-0-1097" class="i">+		for (i = nd; i &lt; n; i++) {
+</a><a href="#h0-0-1098" id="h0-0-1098" class="i">+			if (!pf[i].revents || !output(who[i]))
+</a><a href="#h0-0-1099" id="h0-0-1099" class="i">+				continue;
+</a><a href="#h0-0-1100" id="h0-0-1100" class="i">+			/* its shell has gone: a screen gets a new one, a window closes */
+</a><a href="#h0-0-1101" id="h0-0-1101" class="i">+			if (who[i] &gt;= shell &amp;&amp; who[i] &lt; shell + NSCR) {
+</a><a href="#h0-0-1102" id="h0-0-1102" class="i">+				tfree(who[i]);
+</a><a href="#h0-0-1103" id="h0-0-1103" class="i">+				tnew(who[i], cols, rows - 1);
+</a><a href="#h0-0-1104" id="h0-0-1104" class="i">+			} else
+</a><a href="#h0-0-1105" id="h0-0-1105" class="i">+				for (w = wins; w; w = next) {
+</a><a href="#h0-0-1106" id="h0-0-1106" class="i">+					next = w-&gt;next;
+</a><a href="#h0-0-1107" id="h0-0-1107" class="i">+					if (&amp;w-&gt;t == who[i])
+</a><a href="#h0-0-1108" id="h0-0-1108" class="i">+						closewin(w);
+</a><a href="#h0-0-1109" id="h0-0-1109" class="i">+				}
+</a><a href="#h0-0-1110" id="h0-0-1110" class="i">+			/* the pollfd array still points at what&#39;s gone: start again */
+</a><a href="#h0-0-1111" id="h0-0-1111" class="i">+			break;
+</a><a href="#h0-0-1112" id="h0-0-1112" class="i">+		}
+</a><a href="#h0-0-1113" id="h0-0-1113" class="i">+		while (waitpid(-1, NULL, WNOHANG) &gt; 0)
+</a><a href="#h0-0-1114" id="h0-0-1114" class="i">+			;
+</a><a href="#h0-0-1115" id="h0-0-1115" class="i">+	}
+</a><a href="#h0-0-1116" id="h0-0-1116" class="i">+	for (i = 0; i &lt; NSCR; i++)
+</a><a href="#h0-0-1117" id="h0-0-1117" class="i">+		if (shell[i].pid)
+</a><a href="#h0-0-1118" id="h0-0-1118" class="i">+			tfree(&amp;shell[i]);
+</a><a href="#h0-0-1119" id="h0-0-1119" class="i">+	while (wins)
+</a><a href="#h0-0-1120" id="h0-0-1120" class="i">+		closewin(wins);
+</a><a href="#h0-0-1121" id="h0-0-1121" class="i">+	ioctl(tty, KDSETMODE, KD_TEXT);
+</a><a href="#h0-0-1122" id="h0-0-1122" class="i">+	return 0;
+</a><a href="#h0-0-1123" id="h0-0-1123" class="i">+}
+</a><b>diff --git a/<a id="h1" href="../file/tools/pkg/fbttywm/recipe.html">tools/pkg/fbttywm/recipe</a> b/<a href="../file/tools/pkg/fbttywm/recipe.html">tools/pkg/fbttywm/recipe</a></b>
+<a href="#h1-0" id="h1-0" class="h">@@ -0,0 +1,14 @@
+</a><a href="#h1-0-0" id="h1-0-0" class="i">+name=fbttywm
+</a><a href="#h1-0-1" id="h1-0-1" class="i">+version=0.1
+</a><a href="#h1-0-2" id="h1-0-2" class="i">+rel=0
+</a><a href="#h1-0-3" id="h1-0-3" class="i">+desc=&quot;ttywm on the framebuffer: the console with floating windows, without X&quot;
+</a><a href="#h1-0-4" id="h1-0-4" class="i">+url=https://github.com/tortr-rs/ttywm
+</a><a href="#h1-0-5" id="h1-0-5" class="i">+license=&quot;MIT&quot;
+</a><a href="#h1-0-6" id="h1-0-6" class="i">+source=
+</a><a href="#h1-0-7" id="h1-0-7" class="i">+makedeps=&quot;gcc&quot;
+</a><a href="#h1-0-8" id="h1-0-8" class="i">+depends=
+</a><a href="#h1-0-9" id="h1-0-9" class="i">+
+</a><a href="#h1-0-10" id="h1-0-10" class="i">+build() {
+</a><a href="#h1-0-11" id="h1-0-11" class="i">+    cc -O2 -Wall -o fbttywm fbttywm.c
+</a><a href="#h1-0-12" id="h1-0-12" class="i">+    install -Dm755 fbttywm &quot;$pkgdir/usr/bin/fbttywm&quot;
+</a><a href="#h1-0-13" id="h1-0-13" class="i">+}
+</a></pre>
+</div>
+</body>
+</html>

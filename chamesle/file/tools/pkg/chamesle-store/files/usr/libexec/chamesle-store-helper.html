@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>chamesle-store-helper - chamesle - Chamesle Linux: a Void-based desktop for people switching from Windows. Latest: 0.7 &quot;Be Kool&quot;
+</title>
+<link rel="icon" type="image/png" href="../../../../../../../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="chamesle.git Atom Feed" href="../../../../../../../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="chamesle.git Atom Feed (tags)" href="../../../../../../../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../../../../../../../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../../../../../../../"><img src="../../../../../../../logo.png" alt="" width="32" height="32" /></a></td><td><h1>chamesle</h1><span class="desc">Chamesle Linux: a Void-based desktop for people switching from Windows. Latest: 0.7 &quot;Be Kool&quot;
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/chamesle">https://github.com/tortr-rs/chamesle</a></td></tr><tr><td></td><td>
+<a href="../../../../../../../log.html">Log</a> | <a href="../../../../../../../files.html">Files</a> | <a href="../../../../../../../refs.html">Refs</a> | <a href="../../../../../../../file/README.md.html">README</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> chamesle-store-helper (1935B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> #!/bin/sh
+<a href="#l2" class="line" id="l2">      2</a> # what the store runs as root, through pkexec: nothing else gets through
+<a href="#l3" class="line" id="l3">      3</a> #   add|del PKG...   driver PKG...   upgrade   import FILE.deb|FILE.rpm   auto on|off   firmware DEVICE-ID
+<a href="#l4" class="line" id="l4">      4</a> set -eu
+<a href="#l5" class="line" id="l5">      5</a> cmd=${1:-}
+<a href="#l6" class="line" id="l6">      6</a> [ $# -gt 0 ] &amp;&amp; shift
+<a href="#l7" class="line" id="l7">      7</a> case $cmd in
+<a href="#l8" class="line" id="l8">      8</a> add|del|driver)
+<a href="#l9" class="line" id="l9">      9</a>     [ $# -gt 0 ] || exit 2
+<a href="#l10" class="line" id="l10">     10</a>     for p; do
+<a href="#l11" class="line" id="l11">     11</a>         case $p in -*|*[!a-zA-Z0-9._+-]*) echo &quot;not a package name: $p&quot; &gt;&amp;2; exit 2;; esac
+<a href="#l12" class="line" id="l12">     12</a>     done
+<a href="#l13" class="line" id="l13">     13</a>     if [ &quot;$cmd&quot; = driver ]; then
+<a href="#l14" class="line" id="l14">     14</a>         # drivers: install, then a new initramfs so the right one (not nouveau) loads at boot
+<a href="#l15" class="line" id="l15">     15</a>         apk add --no-interactive --progress-fd 1 &quot;$@&quot;
+<a href="#l16" class="line" id="l16">     16</a>         # nvidia: flatpak apps need their part of it too
+<a href="#l17" class="line" id="l17">     17</a>         [ -x /usr/libexec/chamesle-nvidia-flatpak ] &amp;&amp; /usr/libexec/chamesle-nvidia-flatpak &gt;&amp;2 || true
+<a href="#l18" class="line" id="l18">     18</a>         exec dracut --force --regenerate-all
+<a href="#l19" class="line" id="l19">     19</a>     fi
+<a href="#l20" class="line" id="l20">     20</a>     # --progress-fd 1: &quot;done/total&quot; lines on stdout, the store turns them into a progress bar
+<a href="#l21" class="line" id="l21">     21</a>     exec apk &quot;$cmd&quot; --no-interactive --progress-fd 1 &quot;$@&quot;
+<a href="#l22" class="line" id="l22">     22</a>     ;;
+<a href="#l23" class="line" id="l23">     23</a> upgrade)
+<a href="#l24" class="line" id="l24">     24</a>     exec apk upgrade --update-cache --no-interactive --progress-fd 1
+<a href="#l25" class="line" id="l25">     25</a>     ;;
+<a href="#l26" class="line" id="l26">     26</a> import)
+<a href="#l27" class="line" id="l27">     27</a>     [ $# = 1 ] &amp;&amp; [ -f &quot;$1&quot; ] || { echo &quot;no such file: ${1:-}&quot; &gt;&amp;2; exit 2; }
+<a href="#l28" class="line" id="l28">     28</a>     case $1 in *.deb|*.rpm) ;; *) echo &quot;only .deb and .rpm files&quot; &gt;&amp;2; exit 2;; esac
+<a href="#l29" class="line" id="l29">     29</a>     exec pkgimport install &quot;$1&quot;
+<a href="#l30" class="line" id="l30">     30</a>     ;;
+<a href="#l31" class="line" id="l31">     31</a> auto)
+<a href="#l32" class="line" id="l32">     32</a>     # updates on their own or not, read by /usr/libexec/chamesle-auto-update
+<a href="#l33" class="line" id="l33">     33</a>     case ${1:-} in on) v=yes;; off) v=no;; *) exit 2;; esac
+<a href="#l34" class="line" id="l34">     34</a>     mkdir -p /etc/chamesle
+<a href="#l35" class="line" id="l35">     35</a>     printf &#39;# install updates on their own once a day while plugged in (the store&#39;&quot;&#39;&quot;&#39;s switch)\nauto=%s\n&#39; $v &gt; /etc/chamesle/updates.conf
+<a href="#l36" class="line" id="l36">     36</a>     ;;
+<a href="#l37" class="line" id="l37">     37</a> firmware)
+<a href="#l38" class="line" id="l38">     38</a>     # fwupd device ids are 40 hex characters
+<a href="#l39" class="line" id="l39">     39</a>     [ $# = 1 ] || exit 2
+<a href="#l40" class="line" id="l40">     40</a>     case $1 in *[!0-9a-f]*|&quot;&quot;) echo &quot;not a device id: $1&quot; &gt;&amp;2; exit 2;; esac
+<a href="#l41" class="line" id="l41">     41</a>     exec fwupdmgr update &quot;$1&quot; --assume-yes --no-reboot-check
+<a href="#l42" class="line" id="l42">     42</a>     ;;
+<a href="#l43" class="line" id="l43">     43</a> *)
+<a href="#l44" class="line" id="l44">     44</a>     echo &quot;usage: chamesle-store-helper add|del|driver PKG... | upgrade | import FILE | auto on|off | firmware ID&quot; &gt;&amp;2
+<a href="#l45" class="line" id="l45">     45</a>     exit 2
+<a href="#l46" class="line" id="l46">     46</a>     ;;
+<a href="#l47" class="line" id="l47">     47</a> esac
+</pre>
+</div>
+</body>
+</html>

@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>mkdir -p: a directory made meanwhile is fine; sed: the delimiter means nothing inside [...]; find -files0-from - rifle - coreutils in one C file, 86 tools, no GNU
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="rifle.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="rifle.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>rifle</h1><span class="desc">coreutils in one C file, 86 tools, no GNU
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/rifle">https://github.com/tortr-rs/rifle</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<pre><b>commit</b> <a href="../commit/f52fd1bae7ca0f235e825f96dffbcc1ff188ef22.html">f52fd1bae7ca0f235e825f96dffbcc1ff188ef22</a>
+<b>parent</b> <a href="../commit/05833ddf290a1c1158a0418e7e450f7dc42db417.html">05833ddf290a1c1158a0418e7e450f7dc42db417</a>
+<b>Author:</b> torter &lt;<a href="mailto:koubbamohamedrayan@gmail.com">koubbamohamedrayan@gmail.com</a>&gt;
+<b>Date:</b>   Wed, 25 Nov 2026 16:22:11 +0000
+
+mkdir -p: a directory made meanwhile is fine; sed: the delimiter means nothing inside [...]; find -files0-from
+
+<b>Diffstat:</b>
+<table><tr><td class="M">M</td><td><a href="#h0">rifle.c</a></td><td> | </td><td class="num">43</td><td><span class="i">++++++++++++++++++++++++++++++++++++</span><span class="d">-------</span></td></tr>
+</table></pre><pre>1 file changed, 36 insertions(+), 7 deletions(-)
+<hr/><b>diff --git a/<a id="h0" href="../file/rifle.c.html">rifle.c</a> b/<a href="../file/rifle.c.html">rifle.c</a></b>
+<a href="#h0-0" id="h0-0" class="h">@@ -1190,8 +1190,9 @@ static int t_mkdir(int argc, char **argv)
+</a>                 if (*p != &#39;/&#39;) continue;
+                 *p = 0;
+                 if (stat(path, &amp;sb) &lt; 0 &amp;&amp; errno == ENOENT) {
+<a href="#h0-0-3" id="h0-0-3" class="d">-                    if (mkdir(path, (0777 &amp; ~um) | S_IWUSR | S_IXUSR) &lt; 0) { perr(&quot;cannot create directory &#39;%s&#39;&quot;, path); st = 1; goto next; }
+</a><a href="#h0-0-4" id="h0-0-4" class="d">-                    if (verbose) printf(&quot;%s: created directory &#39;%s&#39;\n&quot;, prog, path);
+</a><a href="#h0-0-5" id="h0-0-5" class="i">+                    if (mkdir(path, (0777 &amp; ~um) | S_IWUSR | S_IXUSR) &lt; 0) {
+</a><a href="#h0-0-6" id="h0-0-6" class="i">+                        if (errno != EEXIST || stat(path, &amp;sb) &lt; 0 || !S_ISDIR(sb.st_mode)) { perr(&quot;cannot create directory &#39;%s&#39;&quot;, path); st = 1; goto next; }
+</a><a href="#h0-0-7" id="h0-0-7" class="i">+                    } else if (verbose) printf(&quot;%s: created directory &#39;%s&#39;\n&quot;, prog, path);
+</a>                 }
+                 *p = &#39;/&#39;;
+                 while (p[1] == &#39;/&#39;) p++;
+<a href="#h0-1" id="h0-1" class="h">@@ -1201,6 +1202,7 @@ static int t_mkdir(int argc, char **argv)
+</a>         if (change) umask(0);
+         if (mkdir(path, change ? (mode &amp; 0777) : 0777) &lt; 0) {
+             if (change) umask(um);
+<a href="#h0-1-3" id="h0-1-3" class="i">+            if (parents &amp;&amp; errno == EEXIST &amp;&amp; stat(path, &amp;sb) == 0 &amp;&amp; S_ISDIR(sb.st_mode)) goto next; /* someone else made it meanwhile */
+</a>             perr(&quot;cannot create directory &#39;%s&#39;&quot;, path); st = 1; goto next;
+         }
+         if (change) {
+<a href="#h0-2" id="h0-2" class="h">@@ -8232,6 +8234,20 @@ static char *s_slash(int delim, size_t *len, int regex)
+</a>         }
+         if (c == &#39;\n&#39; &amp;&amp; regex) break;
+         b[n++] = c;
+<a href="#h0-2-3" id="h0-2-3" class="i">+        if (c == &#39;[&#39; &amp;&amp; regex) { /* the delimiter means nothing inside [...], as in s:[[:space:]]:: */
+</a><a href="#h0-2-4" id="h0-2-4" class="i">+            const char *q = sp;
+</a><a href="#h0-2-5" id="h0-2-5" class="i">+            if (q &lt; se &amp;&amp; *q == &#39;^&#39;) q++;
+</a><a href="#h0-2-6" id="h0-2-6" class="i">+            if (q &lt; se &amp;&amp; *q == &#39;]&#39;) q++;
+</a><a href="#h0-2-7" id="h0-2-7" class="i">+            while (q &lt; se &amp;&amp; *q != &#39;]&#39; &amp;&amp; *q != &#39;\n&#39;) {
+</a><a href="#h0-2-8" id="h0-2-8" class="i">+                if (*q == &#39;[&#39; &amp;&amp; q + 1 &lt; se &amp;&amp; strchr(&quot;:.=&quot;, q[1])) {
+</a><a href="#h0-2-9" id="h0-2-9" class="i">+                    const char *e = q + 2;
+</a><a href="#h0-2-10" id="h0-2-10" class="i">+                    while (e + 1 &lt; se &amp;&amp; !(e[0] == q[1] &amp;&amp; e[1] == &#39;]&#39;)) e++;
+</a><a href="#h0-2-11" id="h0-2-11" class="i">+                    if (e + 1 &gt;= se) break;
+</a><a href="#h0-2-12" id="h0-2-12" class="i">+                    q = e + 2;
+</a><a href="#h0-2-13" id="h0-2-13" class="i">+                } else q++;
+</a><a href="#h0-2-14" id="h0-2-14" class="i">+            }
+</a><a href="#h0-2-15" id="h0-2-15" class="i">+            if (q &lt; se &amp;&amp; *q == &#39;]&#39;) { while (sp &lt;= q) b[n++] = *sp++; }
+</a><a href="#h0-2-16" id="h0-2-16" class="i">+        }
+</a>     }
+     sdie(&quot;unterminated `s&#39; command&quot;);
+ }
+<a href="#h0-3" id="h0-3" class="h">@@ -9345,6 +9361,19 @@ static int t_find(int argc, char **argv)
+</a>     first = fi;
+     while (fi &lt; fn_ &amp;&amp; (fa[fi][0] != &#39;-&#39; || !fa[fi][1]) &amp;&amp; strcmp(fa[fi], &quot;(&quot;) &amp;&amp; strcmp(fa[fi], &quot;!&quot;) &amp;&amp; strcmp(fa[fi], &quot;)&quot;) &amp;&amp; strcmp(fa[fi], &quot;,&quot;)) fi++;
+     pend = fi;
+<a href="#h0-3-3" id="h0-3-3" class="i">+    char **from = NULL; size_t nfrom = 0;
+</a><a href="#h0-3-4" id="h0-3-4" class="i">+    if (fi &lt; fn_ &amp;&amp; !strcmp(fa[fi], &quot;-files0-from&quot;)) { /* the starting points come from a file, each ended by a NUL */
+</a><a href="#h0-3-5" id="h0-3-5" class="i">+        char *d; size_t dl, k;
+</a><a href="#h0-3-6" id="h0-3-6" class="i">+        int fd;
+</a><a href="#h0-3-7" id="h0-3-7" class="i">+        if (fi + 1 &gt;= fn_) fdie(&quot;missing argument to `-files0-from&#39;&quot;);
+</a><a href="#h0-3-8" id="h0-3-8" class="i">+        if (pend != first) fdie(&quot;extra operand `%s&#39;&quot;, fa[first]);
+</a><a href="#h0-3-9" id="h0-3-9" class="i">+        if ((fd = open_input(fa[fi + 1])) &lt; 0 || read_all(fd, &amp;d, &amp;dl) &lt; 0) fdie(&quot;cannot read %s: %s&quot;, fa[fi + 1], strerror(errno));
+</a><a href="#h0-3-10" id="h0-3-10" class="i">+        if (fd) close(fd);
+</a><a href="#h0-3-11" id="h0-3-11" class="i">+        from = xmalloc((dl + 1) * sizeof *from);
+</a><a href="#h0-3-12" id="h0-3-12" class="i">+        for (k = 0; k &lt; dl; k += strlen(d + k) + 1)
+</a><a href="#h0-3-13" id="h0-3-13" class="i">+            if (d[k]) from[nfrom++] = d + k;
+</a><a href="#h0-3-14" id="h0-3-14" class="i">+        fi += 2;
+</a><a href="#h0-3-15" id="h0-3-15" class="i">+    }
+</a>     if (fi &lt; fn_ &amp;&amp; !strcmp(fa[fi], &quot;--help&quot;)) { print_usage(); return 0; }
+     if (fi &lt; fn_) {
+         f_root = f_or();
+<a href="#h0-4" id="h0-4" class="h">@@ -9353,12 +9382,12 @@ static int t_find(int argc, char **argv)
+</a>         if (!f_has(f_root, -1)) f_root = fnew(F_AND, f_root, fnew(F_PRINT, NULL, NULL));
+     } else f_root = fnew(F_PRINT, NULL, NULL);
+     f_now = time(NULL);
+<a href="#h0-4-3" id="h0-4-3" class="d">-    if (pend == first) { f_start = &quot;.&quot;; f_walk(&quot;.&quot;, 0, 0); }
+</a><a href="#h0-4-4" id="h0-4-4" class="d">-    for (i = first; i &lt; pend &amp;&amp; !f_quit; i++) {
+</a><a href="#h0-4-5" id="h0-4-5" class="i">+    if (!from) { from = fa + first; nfrom = pend - first; if (!nfrom) from = (char *[]){ &quot;.&quot; }, nfrom = 1; }
+</a><a href="#h0-4-6" id="h0-4-6" class="i">+    for (i = 0; i &lt; (int)nfrom &amp;&amp; !f_quit; i++) {
+</a>         struct stat st;
+<a href="#h0-4-8" id="h0-4-8" class="d">-        f_start = fa[i];
+</a><a href="#h0-4-9" id="h0-4-9" class="d">-        if (stat(fa[i], &amp;st) &lt; 0 &amp;&amp; lstat(fa[i], &amp;st) &lt; 0) st.st_dev = 0;
+</a><a href="#h0-4-10" id="h0-4-10" class="d">-        f_walk(fa[i], 0, st.st_dev);
+</a><a href="#h0-4-11" id="h0-4-11" class="i">+        f_start = from[i];
+</a><a href="#h0-4-12" id="h0-4-12" class="i">+        if (stat(from[i], &amp;st) &lt; 0 &amp;&amp; lstat(from[i], &amp;st) &lt; 0) st.st_dev = 0;
+</a><a href="#h0-4-13" id="h0-4-13" class="i">+        f_walk(from[i], 0, st.st_dev);
+</a>     }
+     for (i = 0; i &lt; f_nplus; i++) f_flush(f_plus[i]);
+     return finish_stdout() ? 1 : f_status;
+</pre>
+</div>
+</body>
+</html>

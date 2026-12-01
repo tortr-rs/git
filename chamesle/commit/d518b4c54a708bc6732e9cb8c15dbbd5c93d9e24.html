@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>tools/repo/sfproxy.py: a local cache in front of sourceforge for builds. sourceforge sends every file to a random mirror now and some stall forever; this drops slow ones and asks again, and keeps what it got - chamesle - Chamesle Linux: a Void-based desktop for people switching from Windows. Latest: 0.7 &quot;Be Kool&quot;
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="chamesle.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="chamesle.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>chamesle</h1><span class="desc">Chamesle Linux: a Void-based desktop for people switching from Windows. Latest: 0.7 &quot;Be Kool&quot;
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/chamesle">https://github.com/tortr-rs/chamesle</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a></td></tr></table>
+<hr/>
+<div id="content">
+<pre><b>commit</b> <a href="../commit/d518b4c54a708bc6732e9cb8c15dbbd5c93d9e24.html">d518b4c54a708bc6732e9cb8c15dbbd5c93d9e24</a>
+<b>parent</b> <a href="../commit/62d7f47bb54f60cc2c4b0d1457d6ba8f4bfae88d.html">62d7f47bb54f60cc2c4b0d1457d6ba8f4bfae88d</a>
+<b>Author:</b> torter &lt;<a href="mailto:koubbamohamedrayan@gmail.com">koubbamohamedrayan@gmail.com</a>&gt;
+<b>Date:</b>   Sun,  8 Nov 2026 14:39:34 +0000
+
+tools/repo/sfproxy.py: a local cache in front of sourceforge for builds. sourceforge sends every file to a random mirror now and some stall forever; this drops slow ones and asks again, and keeps what it got
+
+<b>Diffstat:</b>
+<table><tr><td class="A">A</td><td><a href="#h0">tools/repo/sfproxy.py</a></td><td> | </td><td class="num">87</td><td><span class="i">+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++</span><span class="d"></span></td></tr>
+</table></pre><pre>1 file changed, 87 insertions(+), 0 deletions(-)
+<hr/><b>diff --git a/<a id="h0" href="../file/tools/repo/sfproxy.py.html">tools/repo/sfproxy.py</a> b/<a href="../file/tools/repo/sfproxy.py.html">tools/repo/sfproxy.py</a></b>
+<a href="#h0-0" id="h0-0" class="h">@@ -0,0 +1,87 @@
+</a><a href="#h0-0-0" id="h0-0-0" class="i">+#!/usr/bin/env python3
+</a><a href="#h0-0-1" id="h0-0-1" class="i">+# a local cache in front of the public repo on sourceforge, for builds.
+</a><a href="#h0-0-2" id="h0-0-2" class="i">+#
+</a><a href="#h0-0-3" id="h0-0-3" class="i">+#   tools/repo/sfproxy.py [PORT]      (8091 if you don&#39;t say)
+</a><a href="#h0-0-4" id="h0-0-4" class="i">+#   PULL=http://127.0.0.1:8091 tools/pkg/build.sh tyrmel
+</a><a href="#h0-0-5" id="h0-0-5" class="i">+#   sudo REPO=http://127.0.0.1:8091 EDITION=xfce ./build.sh
+</a><a href="#h0-0-6" id="h0-0-6" class="i">+#
+</a><a href="#h0-0-7" id="h0-0-7" class="i">+# sourceforge sends every file to a random mirror now, with a token in the link, so there&#39;s
+</a><a href="#h0-0-8" id="h0-0-8" class="i">+# no fast mirror to pin, and some of them crawl or stall and apk waits on them forever.
+</a><a href="#h0-0-9" id="h0-0-9" class="i">+# this fetches each file once with curl, gives up on a mirror that&#39;s slower than 50 KB/s for
+</a><a href="#h0-0-10" id="h0-0-10" class="i">+# 15 seconds and asks again (which gets a different one), and keeps what it got in
+</a><a href="#h0-0-11" id="h0-0-11" class="i">+# ~/.cache/chamesle-sf. apk checks every package&#39;s signature itself, so the cache can&#39;t
+</a><a href="#h0-0-12" id="h0-0-12" class="i">+# hand it anything it wouldn&#39;t take from sourceforge.
+</a><a href="#h0-0-13" id="h0-0-13" class="i">+import os, subprocess, sys, threading, time
+</a><a href="#h0-0-14" id="h0-0-14" class="i">+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+</a><a href="#h0-0-15" id="h0-0-15" class="i">+
+</a><a href="#h0-0-16" id="h0-0-16" class="i">+UPSTREAM = os.environ.get(&#39;UPSTREAM&#39;, &#39;https://downloads.sourceforge.net/project/chameslerepos&#39;)
+</a><a href="#h0-0-17" id="h0-0-17" class="i">+CACHE = os.environ.get(&#39;SF_CACHE&#39;, os.path.expanduser(&#39;~/.cache/chamesle-sf&#39;))
+</a><a href="#h0-0-18" id="h0-0-18" class="i">+PORT = int(sys.argv[1]) if len(sys.argv) &gt; 1 else 8091
+</a><a href="#h0-0-19" id="h0-0-19" class="i">+INDEX_AGE = 600     # the index changes, packages don&#39;t: refetch it after ten minutes
+</a><a href="#h0-0-20" id="h0-0-20" class="i">+locks = {}
+</a><a href="#h0-0-21" id="h0-0-21" class="i">+locks_lock = threading.Lock()
+</a><a href="#h0-0-22" id="h0-0-22" class="i">+
+</a><a href="#h0-0-23" id="h0-0-23" class="i">+
+</a><a href="#h0-0-24" id="h0-0-24" class="i">+def lock_for(path):
+</a><a href="#h0-0-25" id="h0-0-25" class="i">+    with locks_lock:
+</a><a href="#h0-0-26" id="h0-0-26" class="i">+        return locks.setdefault(path, threading.Lock())
+</a><a href="#h0-0-27" id="h0-0-27" class="i">+
+</a><a href="#h0-0-28" id="h0-0-28" class="i">+
+</a><a href="#h0-0-29" id="h0-0-29" class="i">+def fetch(rel, dest):
+</a><a href="#h0-0-30" id="h0-0-30" class="i">+    tmp = dest + &#39;.part&#39;
+</a><a href="#h0-0-31" id="h0-0-31" class="i">+    for attempt in range(8):
+</a><a href="#h0-0-32" id="h0-0-32" class="i">+        r = subprocess.run([&#39;curl&#39;, &#39;-fsSL&#39;, &#39;--connect-timeout&#39;, &#39;15&#39;, &#39;--speed-limit&#39;, &#39;51200&#39;,
+</a><a href="#h0-0-33" id="h0-0-33" class="i">+                            &#39;--speed-time&#39;, &#39;15&#39;, &#39;-o&#39;, tmp, UPSTREAM + &#39;/&#39; + rel])
+</a><a href="#h0-0-34" id="h0-0-34" class="i">+        if r.returncode == 0:
+</a><a href="#h0-0-35" id="h0-0-35" class="i">+            os.replace(tmp, dest)
+</a><a href="#h0-0-36" id="h0-0-36" class="i">+            return True
+</a><a href="#h0-0-37" id="h0-0-37" class="i">+        # 22 is a 404 or similar: asking again won&#39;t help
+</a><a href="#h0-0-38" id="h0-0-38" class="i">+        if r.returncode == 22:
+</a><a href="#h0-0-39" id="h0-0-39" class="i">+            break
+</a><a href="#h0-0-40" id="h0-0-40" class="i">+        print(&#39;sfproxy: %s: try %d failed (curl %d), again&#39; % (rel, attempt + 1, r.returncode), flush=True)
+</a><a href="#h0-0-41" id="h0-0-41" class="i">+        time.sleep(min(2 * (attempt + 1), 10))
+</a><a href="#h0-0-42" id="h0-0-42" class="i">+    if os.path.exists(tmp):
+</a><a href="#h0-0-43" id="h0-0-43" class="i">+        os.remove(tmp)
+</a><a href="#h0-0-44" id="h0-0-44" class="i">+    return False
+</a><a href="#h0-0-45" id="h0-0-45" class="i">+
+</a><a href="#h0-0-46" id="h0-0-46" class="i">+
+</a><a href="#h0-0-47" id="h0-0-47" class="i">+class Handler(BaseHTTPRequestHandler):
+</a><a href="#h0-0-48" id="h0-0-48" class="i">+    def do_GET(self):
+</a><a href="#h0-0-49" id="h0-0-49" class="i">+        self.serve(True)
+</a><a href="#h0-0-50" id="h0-0-50" class="i">+
+</a><a href="#h0-0-51" id="h0-0-51" class="i">+    def do_HEAD(self):
+</a><a href="#h0-0-52" id="h0-0-52" class="i">+        self.serve(False)
+</a><a href="#h0-0-53" id="h0-0-53" class="i">+
+</a><a href="#h0-0-54" id="h0-0-54" class="i">+    def serve(self, body):
+</a><a href="#h0-0-55" id="h0-0-55" class="i">+        rel = self.path.split(&#39;?&#39;, 1)[0].lstrip(&#39;/&#39;)
+</a><a href="#h0-0-56" id="h0-0-56" class="i">+        if not rel or &#39;..&#39; in rel.split(&#39;/&#39;):
+</a><a href="#h0-0-57" id="h0-0-57" class="i">+            self.send_error(404)
+</a><a href="#h0-0-58" id="h0-0-58" class="i">+            return
+</a><a href="#h0-0-59" id="h0-0-59" class="i">+        dest = os.path.join(CACHE, rel)
+</a><a href="#h0-0-60" id="h0-0-60" class="i">+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+</a><a href="#h0-0-61" id="h0-0-61" class="i">+        with lock_for(dest):
+</a><a href="#h0-0-62" id="h0-0-62" class="i">+            fresh = os.path.exists(dest) and (not rel.endswith(&#39;.adb&#39;) or time.time() - os.path.getmtime(dest) &lt; INDEX_AGE)
+</a><a href="#h0-0-63" id="h0-0-63" class="i">+            if not fresh and not fetch(rel, dest) and not os.path.exists(dest):
+</a><a href="#h0-0-64" id="h0-0-64" class="i">+                self.send_error(404)
+</a><a href="#h0-0-65" id="h0-0-65" class="i">+                return
+</a><a href="#h0-0-66" id="h0-0-66" class="i">+        size = os.path.getsize(dest)
+</a><a href="#h0-0-67" id="h0-0-67" class="i">+        self.send_response(200)
+</a><a href="#h0-0-68" id="h0-0-68" class="i">+        self.send_header(&#39;Content-Length&#39;, str(size))
+</a><a href="#h0-0-69" id="h0-0-69" class="i">+        self.send_header(&#39;Content-Type&#39;, &#39;application/octet-stream&#39;)
+</a><a href="#h0-0-70" id="h0-0-70" class="i">+        self.end_headers()
+</a><a href="#h0-0-71" id="h0-0-71" class="i">+        if body:
+</a><a href="#h0-0-72" id="h0-0-72" class="i">+            with open(dest, &#39;rb&#39;) as f:
+</a><a href="#h0-0-73" id="h0-0-73" class="i">+                while True:
+</a><a href="#h0-0-74" id="h0-0-74" class="i">+                    chunk = f.read(1 &lt;&lt; 20)
+</a><a href="#h0-0-75" id="h0-0-75" class="i">+                    if not chunk:
+</a><a href="#h0-0-76" id="h0-0-76" class="i">+                        break
+</a><a href="#h0-0-77" id="h0-0-77" class="i">+                    self.wfile.write(chunk)
+</a><a href="#h0-0-78" id="h0-0-78" class="i">+
+</a><a href="#h0-0-79" id="h0-0-79" class="i">+    def log_message(self, fmt, *args):
+</a><a href="#h0-0-80" id="h0-0-80" class="i">+        pass
+</a><a href="#h0-0-81" id="h0-0-81" class="i">+
+</a><a href="#h0-0-82" id="h0-0-82" class="i">+
+</a><a href="#h0-0-83" id="h0-0-83" class="i">+if __name__ == &#39;__main__&#39;:
+</a><a href="#h0-0-84" id="h0-0-84" class="i">+    os.makedirs(CACHE, exist_ok=True)
+</a><a href="#h0-0-85" id="h0-0-85" class="i">+    print(&#39;sfproxy: http://127.0.0.1:%d -&gt; %s, cache in %s&#39; % (PORT, UPSTREAM, CACHE), flush=True)
+</a><a href="#h0-0-86" id="h0-0-86" class="i">+    ThreadingHTTPServer((&#39;127.0.0.1&#39;, PORT), Handler).serve_forever()
+</a></pre>
+</div>
+</body>
+</html>

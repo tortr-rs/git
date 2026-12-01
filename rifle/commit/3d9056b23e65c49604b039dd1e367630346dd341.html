@@ -1,0 +1,783 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>find: tests, types, sizes, times, perms, prune, delete, exec with ; and +, printf - rifle - coreutils in one C file, 86 tools, no GNU
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="rifle.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="rifle.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>rifle</h1><span class="desc">coreutils in one C file, 86 tools, no GNU
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/rifle">https://github.com/tortr-rs/rifle</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<pre><b>commit</b> <a href="../commit/3d9056b23e65c49604b039dd1e367630346dd341.html">3d9056b23e65c49604b039dd1e367630346dd341</a>
+<b>parent</b> <a href="../commit/50fe80569eb7eeb91833ca4909e175ea242487ca.html">50fe80569eb7eeb91833ca4909e175ea242487ca</a>
+<b>Author:</b> torter &lt;<a href="mailto:koubbamohamedrayan@gmail.com">koubbamohamedrayan@gmail.com</a>&gt;
+<b>Date:</b>   Sat, 14 Nov 2026 20:19:53 +0000
+
+find: tests, types, sizes, times, perms, prune, delete, exec with ; and +, printf
+
+<b>Diffstat:</b>
+<table><tr><td class="M">M</td><td><a href="#h0">README.md</a></td><td> | </td><td class="num">4</td><td><span class="i">++</span><span class="d">--</span></td></tr>
+<tr><td class="M">M</td><td><a href="#h1">rifle.c</a></td><td> | </td><td class="num">494</td><td><span class="i">+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++</span><span class="d"></span></td></tr>
+<tr><td class="M">M</td><td><a href="#h2">tests/cases</a></td><td> | </td><td class="num">223</td><td><span class="i">+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++</span><span class="d"></span></td></tr>
+</table></pre><pre>3 files changed, 719 insertions(+), 2 deletions(-)
+<hr/><b>diff --git a/<a id="h0" href="../file/README.md.html">README.md</a> b/<a href="../file/README.md.html">README.md</a></b>
+<a href="#h0-0" id="h0-0" class="h">@@ -22,8 +22,8 @@ What&#39;s in so far
+</a> ----------------
+ 
+ [ arch base32 base64 basename cat chgrp chmod chown chroot cksum comm cp cut date dd df dirname du echo egrep env
+<a href="#h0-0-3" id="h0-0-3" class="d">-expand expr factor false fgrep fold grep groups head hostid hostname id install join link ln logname ls md5sum mkdir
+</a><a href="#h0-0-4" id="h0-0-4" class="d">-mkfifo mknod mktemp mv nice nl nohup nproc od paste printenv printf pwd readlink realpath rm rmdir seq
+</a><a href="#h0-0-5" id="h0-0-5" class="i">+expand expr factor false fgrep find fold grep groups head hostid hostname id install join link ln logname ls md5sum mkdir
+</a><a href="#h0-0-6" id="h0-0-6" class="i">+mkfifo mknod mktemp mv nice nl nohup nproc od paste printenv printf pwd readlink realpath rm rmdir sed seq
+</a> sha1sum sha224sum sha256sum sha384sum sha512sum shuf sleep sort split stat sum sync tac tail tee test
+ timeout touch tr true truncate tsort tty uname unexpand uniq unlink wc whoami yes
+ 
+<b>diff --git a/<a id="h1" href="../file/rifle.c.html">rifle.c</a> b/<a href="../file/rifle.c.html">rifle.c</a></b>
+<a href="#h1-0" id="h1-0" class="h">@@ -8599,6 +8599,499 @@ static int t_sed(int argc, char **argv)
+</a>     return finish_stdout() ? 4 : s_status;
+ }
+ 
+<a href="#h1-0-3" id="h1-0-3" class="i">+/* ---- find ---- */
+</a><a href="#h1-0-4" id="h1-0-4" class="i">+
+</a><a href="#h1-0-5" id="h1-0-5" class="i">+enum { F_AND, F_OR, F_NOT, F_COMMA, F_TRUE, F_FALSE, F_NAME, F_INAME, F_PATH, F_IPATH, F_TYPE, F_XTYPE, F_SIZE, F_TIME, F_NEWER, F_PERM,
+</a><a href="#h1-0-6" id="h1-0-6" class="i">+       F_USER, F_GROUP, F_UID, F_GID, F_EMPTY, F_LINKS, F_INUM, F_ACCESS, F_NOUSER, F_NOGROUP, F_PRUNE, F_QUIT, F_PRINT, F_PRINT0,
+</a><a href="#h1-0-7" id="h1-0-7" class="i">+       F_PRINTF, F_DELETE, F_EXEC, F_LNAME };
+</a><a href="#h1-0-8" id="h1-0-8" class="i">+
+</a><a href="#h1-0-9" id="h1-0-9" class="i">+struct fnode {
+</a><a href="#h1-0-10" id="h1-0-10" class="i">+    int op, cmp, kind, plus, argc, nbatch, batchcap;
+</a><a href="#h1-0-11" id="h1-0-11" class="i">+    struct fnode *a, *b;
+</a><a href="#h1-0-12" id="h1-0-12" class="i">+    char *s, **argv, **batch;
+</a><a href="#h1-0-13" id="h1-0-13" class="i">+    long n;
+</a><a href="#h1-0-14" id="h1-0-14" class="i">+    unsigned long long unit;
+</a><a href="#h1-0-15" id="h1-0-15" class="i">+    mode_t mode;
+</a><a href="#h1-0-16" id="h1-0-16" class="i">+    struct timespec ref;
+</a><a href="#h1-0-17" id="h1-0-17" class="i">+    size_t blen;
+</a><a href="#h1-0-18" id="h1-0-18" class="i">+};
+</a><a href="#h1-0-19" id="h1-0-19" class="i">+struct fctx { const char *path; const struct stat *st; int prune; };
+</a><a href="#h1-0-20" id="h1-0-20" class="i">+
+</a><a href="#h1-0-21" id="h1-0-21" class="i">+static char **fa;
+</a><a href="#h1-0-22" id="h1-0-22" class="i">+static int fi, fn_, f_depth, f_given_depth, f_xdev, f_follow, f_status, f_quit;
+</a><a href="#h1-0-23" id="h1-0-23" class="i">+static long f_min = 0, f_max = 1 &lt;&lt; 30;
+</a><a href="#h1-0-24" id="h1-0-24" class="i">+static time_t f_now;
+</a><a href="#h1-0-25" id="h1-0-25" class="i">+static struct fnode **f_plus;
+</a><a href="#h1-0-26" id="h1-0-26" class="i">+static int f_nplus;
+</a><a href="#h1-0-27" id="h1-0-27" class="i">+
+</a><a href="#h1-0-28" id="h1-0-28" class="i">+static __attribute__((noreturn)) void fdie(const char *fmt, ...)
+</a><a href="#h1-0-29" id="h1-0-29" class="i">+{
+</a><a href="#h1-0-30" id="h1-0-30" class="i">+    va_list ap;
+</a><a href="#h1-0-31" id="h1-0-31" class="i">+    fprintf(stderr, &quot;find: &quot;);
+</a><a href="#h1-0-32" id="h1-0-32" class="i">+    va_start(ap, fmt); vfprintf(stderr, fmt, ap); va_end(ap);
+</a><a href="#h1-0-33" id="h1-0-33" class="i">+    fputc(&#39;\n&#39;, stderr);
+</a><a href="#h1-0-34" id="h1-0-34" class="i">+    exit(1);
+</a><a href="#h1-0-35" id="h1-0-35" class="i">+}
+</a><a href="#h1-0-36" id="h1-0-36" class="i">+
+</a><a href="#h1-0-37" id="h1-0-37" class="i">+static struct fnode *fnew(int op, struct fnode *a, struct fnode *b)
+</a><a href="#h1-0-38" id="h1-0-38" class="i">+{
+</a><a href="#h1-0-39" id="h1-0-39" class="i">+    struct fnode *n = xmalloc(sizeof *n);
+</a><a href="#h1-0-40" id="h1-0-40" class="i">+    memset(n, 0, sizeof *n);
+</a><a href="#h1-0-41" id="h1-0-41" class="i">+    n-&gt;op = op; n-&gt;a = a; n-&gt;b = b;
+</a><a href="#h1-0-42" id="h1-0-42" class="i">+    return n;
+</a><a href="#h1-0-43" id="h1-0-43" class="i">+}
+</a><a href="#h1-0-44" id="h1-0-44" class="i">+
+</a><a href="#h1-0-45" id="h1-0-45" class="i">+static char *farg(const char *name)
+</a><a href="#h1-0-46" id="h1-0-46" class="i">+{
+</a><a href="#h1-0-47" id="h1-0-47" class="i">+    if (fi &gt;= fn_) fdie(&quot;missing argument to `%s&#39;&quot;, name);
+</a><a href="#h1-0-48" id="h1-0-48" class="i">+    return fa[fi++];
+</a><a href="#h1-0-49" id="h1-0-49" class="i">+}
+</a><a href="#h1-0-50" id="h1-0-50" class="i">+
+</a><a href="#h1-0-51" id="h1-0-51" class="i">+static int fcmp(const char **s)
+</a><a href="#h1-0-52" id="h1-0-52" class="i">+{
+</a><a href="#h1-0-53" id="h1-0-53" class="i">+    int cmp = 0;
+</a><a href="#h1-0-54" id="h1-0-54" class="i">+    if (**s == &#39;+&#39;) { cmp = 1; (*s)++; } else if (**s == &#39;-&#39;) { cmp = -1; (*s)++; }
+</a><a href="#h1-0-55" id="h1-0-55" class="i">+    return cmp;
+</a><a href="#h1-0-56" id="h1-0-56" class="i">+}
+</a><a href="#h1-0-57" id="h1-0-57" class="i">+static long fnum(const char *s, const char *name)
+</a><a href="#h1-0-58" id="h1-0-58" class="i">+{
+</a><a href="#h1-0-59" id="h1-0-59" class="i">+    char *end;
+</a><a href="#h1-0-60" id="h1-0-60" class="i">+    long v = strtol(s, &amp;end, 10);
+</a><a href="#h1-0-61" id="h1-0-61" class="i">+    if (!isdigit((unsigned char)*s) || *end) fdie(&quot;invalid argument `%s&#39; to &quot; &quot;%s&quot;, s, name);
+</a><a href="#h1-0-62" id="h1-0-62" class="i">+    return v;
+</a><a href="#h1-0-63" id="h1-0-63" class="i">+}
+</a><a href="#h1-0-64" id="h1-0-64" class="i">+
+</a><a href="#h1-0-65" id="h1-0-65" class="i">+static struct fnode *f_or(void);
+</a><a href="#h1-0-66" id="h1-0-66" class="i">+
+</a><a href="#h1-0-67" id="h1-0-67" class="i">+static struct fnode *f_primary(void)
+</a><a href="#h1-0-68" id="h1-0-68" class="i">+{
+</a><a href="#h1-0-69" id="h1-0-69" class="i">+    const char *t, *a;
+</a><a href="#h1-0-70" id="h1-0-70" class="i">+    struct fnode *n;
+</a><a href="#h1-0-71" id="h1-0-71" class="i">+    if (fi &gt;= fn_) fdie(&quot;invalid expression; expected an expression after `%s&#39;&quot;, fi ? fa[fi - 1] : &quot;find&quot;);
+</a><a href="#h1-0-72" id="h1-0-72" class="i">+    t = fa[fi++];
+</a><a href="#h1-0-73" id="h1-0-73" class="i">+    if (!strcmp(t, &quot;(&quot;)) {
+</a><a href="#h1-0-74" id="h1-0-74" class="i">+        n = f_or();
+</a><a href="#h1-0-75" id="h1-0-75" class="i">+        if (fi &gt;= fn_ || strcmp(fa[fi], &quot;)&quot;)) fdie(&quot;invalid expression; I was expecting to find a &#39;)&#39; somewhere but did not see one.&quot;);
+</a><a href="#h1-0-76" id="h1-0-76" class="i">+        fi++;
+</a><a href="#h1-0-77" id="h1-0-77" class="i">+        return n;
+</a><a href="#h1-0-78" id="h1-0-78" class="i">+    }
+</a><a href="#h1-0-79" id="h1-0-79" class="i">+    if (!strcmp(t, &quot;!&quot;) || !strcmp(t, &quot;-not&quot;)) { n = f_primary(); return fnew(F_NOT, n, NULL); }
+</a><a href="#h1-0-80" id="h1-0-80" class="i">+    if (!strcmp(t, &quot;-true&quot;)) return fnew(F_TRUE, NULL, NULL);
+</a><a href="#h1-0-81" id="h1-0-81" class="i">+    if (!strcmp(t, &quot;-false&quot;)) return fnew(F_FALSE, NULL, NULL);
+</a><a href="#h1-0-82" id="h1-0-82" class="i">+    if (!strcmp(t, &quot;-name&quot;) || !strcmp(t, &quot;-iname&quot;) || !strcmp(t, &quot;-path&quot;) || !strcmp(t, &quot;-ipath&quot;) || !strcmp(t, &quot;-wholename&quot;) || !strcmp(t, &quot;-iwholename&quot;) || !strcmp(t, &quot;-lname&quot;)) {
+</a><a href="#h1-0-83" id="h1-0-83" class="i">+        int ic = t[1] == &#39;i&#39;;
+</a><a href="#h1-0-84" id="h1-0-84" class="i">+        n = fnew(!strcmp(t, &quot;-lname&quot;) ? F_LNAME : t[1 + ic] == &#39;n&#39; ? (ic ? F_INAME : F_NAME) : (ic ? F_IPATH : F_PATH), NULL, NULL);
+</a><a href="#h1-0-85" id="h1-0-85" class="i">+        n-&gt;s = xstrdup(farg(t));
+</a><a href="#h1-0-86" id="h1-0-86" class="i">+        if (ic) { char *p; for (p = n-&gt;s; *p; p++) *p = tolower((unsigned char)*p); }
+</a><a href="#h1-0-87" id="h1-0-87" class="i">+        return n;
+</a><a href="#h1-0-88" id="h1-0-88" class="i">+    }
+</a><a href="#h1-0-89" id="h1-0-89" class="i">+    if (!strcmp(t, &quot;-type&quot;) || !strcmp(t, &quot;-xtype&quot;)) {
+</a><a href="#h1-0-90" id="h1-0-90" class="i">+        n = fnew(t[1] == &#39;x&#39; ? F_XTYPE : F_TYPE, NULL, NULL);
+</a><a href="#h1-0-91" id="h1-0-91" class="i">+        n-&gt;s = xstrdup(farg(t));
+</a><a href="#h1-0-92" id="h1-0-92" class="i">+        for (a = n-&gt;s; *a; a++) {
+</a><a href="#h1-0-93" id="h1-0-93" class="i">+            if (!strchr(&quot;bcdpfls&quot;, *a)) fdie(&quot;Unknown argument to -type: %s&quot;, a);
+</a><a href="#h1-0-94" id="h1-0-94" class="i">+            if (a[1] &amp;&amp; a[1] != &#39;,&#39;) fdie(&quot;Must separate multiple arguments to -type using: &#39;,&#39;&quot;);
+</a><a href="#h1-0-95" id="h1-0-95" class="i">+            if (a[1]) a++;
+</a><a href="#h1-0-96" id="h1-0-96" class="i">+        }
+</a><a href="#h1-0-97" id="h1-0-97" class="i">+        return n;
+</a><a href="#h1-0-98" id="h1-0-98" class="i">+    }
+</a><a href="#h1-0-99" id="h1-0-99" class="i">+    if (!strcmp(t, &quot;-size&quot;)) {
+</a><a href="#h1-0-100" id="h1-0-100" class="i">+        const char *s = farg(t);
+</a><a href="#h1-0-101" id="h1-0-101" class="i">+        char *end;
+</a><a href="#h1-0-102" id="h1-0-102" class="i">+        n = fnew(F_SIZE, NULL, NULL);
+</a><a href="#h1-0-103" id="h1-0-103" class="i">+        n-&gt;cmp = fcmp(&amp;s);
+</a><a href="#h1-0-104" id="h1-0-104" class="i">+        if (!isdigit((unsigned char)*s)) fdie(&quot;invalid argument `%s&#39; to -size&quot;, s);
+</a><a href="#h1-0-105" id="h1-0-105" class="i">+        n-&gt;n = strtol(s, &amp;end, 10);
+</a><a href="#h1-0-106" id="h1-0-106" class="i">+        n-&gt;unit = 512;
+</a><a href="#h1-0-107" id="h1-0-107" class="i">+        if (*end) {
+</a><a href="#h1-0-108" id="h1-0-108" class="i">+            if (end[1]) fdie(&quot;invalid -size type `%s&#39;&quot;, end);
+</a><a href="#h1-0-109" id="h1-0-109" class="i">+            switch (*end) {
+</a><a href="#h1-0-110" id="h1-0-110" class="i">+            case &#39;c&#39;: n-&gt;unit = 1; break; case &#39;w&#39;: n-&gt;unit = 2; break; case &#39;b&#39;: n-&gt;unit = 512; break;
+</a><a href="#h1-0-111" id="h1-0-111" class="i">+            case &#39;k&#39;: n-&gt;unit = 1024; break; case &#39;M&#39;: n-&gt;unit = 1 &lt;&lt; 20; break; case &#39;G&#39;: n-&gt;unit = 1 &lt;&lt; 30; break;
+</a><a href="#h1-0-112" id="h1-0-112" class="i">+            default: fdie(&quot;invalid -size type `%s&#39;&quot;, end);
+</a><a href="#h1-0-113" id="h1-0-113" class="i">+            }
+</a><a href="#h1-0-114" id="h1-0-114" class="i">+        }
+</a><a href="#h1-0-115" id="h1-0-115" class="i">+        return n;
+</a><a href="#h1-0-116" id="h1-0-116" class="i">+    }
+</a><a href="#h1-0-117" id="h1-0-117" class="i">+    if (t[0] == &#39;-&#39; &amp;&amp; (!strcmp(t + 2, &quot;time&quot;) || !strcmp(t + 2, &quot;min&quot;)) &amp;&amp; strchr(&quot;mac&quot;, t[1])) {
+</a><a href="#h1-0-118" id="h1-0-118" class="i">+        const char *s = farg(t);
+</a><a href="#h1-0-119" id="h1-0-119" class="i">+        n = fnew(F_TIME, NULL, NULL);
+</a><a href="#h1-0-120" id="h1-0-120" class="i">+        n-&gt;kind = t[1];
+</a><a href="#h1-0-121" id="h1-0-121" class="i">+        n-&gt;unit = t[2] == &#39;t&#39; ? 86400 : 60;
+</a><a href="#h1-0-122" id="h1-0-122" class="i">+        n-&gt;cmp = fcmp(&amp;s);
+</a><a href="#h1-0-123" id="h1-0-123" class="i">+        n-&gt;n = fnum(s, t);
+</a><a href="#h1-0-124" id="h1-0-124" class="i">+        return n;
+</a><a href="#h1-0-125" id="h1-0-125" class="i">+    }
+</a><a href="#h1-0-126" id="h1-0-126" class="i">+    if (!strcmp(t, &quot;-newer&quot;) || !strcmp(t, &quot;-anewer&quot;) || !strcmp(t, &quot;-cnewer&quot;)) {
+</a><a href="#h1-0-127" id="h1-0-127" class="i">+        struct stat st;
+</a><a href="#h1-0-128" id="h1-0-128" class="i">+        const char *f = farg(t);
+</a><a href="#h1-0-129" id="h1-0-129" class="i">+        n = fnew(F_NEWER, NULL, NULL);
+</a><a href="#h1-0-130" id="h1-0-130" class="i">+        n-&gt;kind = t[1] == &#39;n&#39; ? &#39;m&#39; : t[1];
+</a><a href="#h1-0-131" id="h1-0-131" class="i">+        if ((f_follow ? stat(f, &amp;st) : lstat(f, &amp;st)) &lt; 0) { fprintf(stderr, &quot;find: &#39;%s&#39;: %s\n&quot;, f, strerror(errno)); exit(1); }
+</a><a href="#h1-0-132" id="h1-0-132" class="i">+        n-&gt;ref.tv_sec = st.st_mtime;
+</a><a href="#h1-0-133" id="h1-0-133" class="i">+        n-&gt;ref.tv_nsec = st.st_mtime_nsec;
+</a><a href="#h1-0-134" id="h1-0-134" class="i">+        return n;
+</a><a href="#h1-0-135" id="h1-0-135" class="i">+    }
+</a><a href="#h1-0-136" id="h1-0-136" class="i">+    if (!strcmp(t, &quot;-perm&quot;)) {
+</a><a href="#h1-0-137" id="h1-0-137" class="i">+        const char *s = farg(t);
+</a><a href="#h1-0-138" id="h1-0-138" class="i">+        struct change *ch;
+</a><a href="#h1-0-139" id="h1-0-139" class="i">+        n = fnew(F_PERM, NULL, NULL);
+</a><a href="#h1-0-140" id="h1-0-140" class="i">+        if (*s == &#39;-&#39;) { n-&gt;cmp = 1; s++; } else if (*s == &#39;/&#39; || *s == &#39;+&#39;) { n-&gt;cmp = 2; s++; }
+</a><a href="#h1-0-141" id="h1-0-141" class="i">+        if (!(ch = mode_compile(s))) fdie(&quot;invalid mode `%s&#39;&quot;, s);
+</a><a href="#h1-0-142" id="h1-0-142" class="i">+        n-&gt;mode = mode_apply(0, 0, 0, ch) &amp; MODE_BITS;
+</a><a href="#h1-0-143" id="h1-0-143" class="i">+        return n;
+</a><a href="#h1-0-144" id="h1-0-144" class="i">+    }
+</a><a href="#h1-0-145" id="h1-0-145" class="i">+    if (!strcmp(t, &quot;-user&quot;) || !strcmp(t, &quot;-group&quot;) || !strcmp(t, &quot;-uid&quot;) || !strcmp(t, &quot;-gid&quot;)) {
+</a><a href="#h1-0-146" id="h1-0-146" class="i">+        const char *s = farg(t);
+</a><a href="#h1-0-147" id="h1-0-147" class="i">+        n = fnew(t[1] == &#39;u&#39; ? (t[2] == &#39;s&#39; ? F_USER : F_UID) : (t[2] == &#39;r&#39; ? F_GROUP : F_GID), NULL, NULL);
+</a><a href="#h1-0-148" id="h1-0-148" class="i">+        if (n-&gt;op == F_USER) { uid_t u; if (lookup_user(s, &amp;u) &lt; 0) fdie(&quot;`%s&#39; is not the name of a known user&quot;, s); n-&gt;n = u; }
+</a><a href="#h1-0-149" id="h1-0-149" class="i">+        else if (n-&gt;op == F_GROUP) { gid_t g; if (lookup_group(s, &amp;g) &lt; 0) fdie(&quot;`%s&#39; is not the name of an existing group&quot;, s); n-&gt;n = g; }
+</a><a href="#h1-0-150" id="h1-0-150" class="i">+        else { n-&gt;cmp = fcmp(&amp;s); n-&gt;n = fnum(s, t); }
+</a><a href="#h1-0-151" id="h1-0-151" class="i">+        return n;
+</a><a href="#h1-0-152" id="h1-0-152" class="i">+    }
+</a><a href="#h1-0-153" id="h1-0-153" class="i">+    if (!strcmp(t, &quot;-nouser&quot;)) return fnew(F_NOUSER, NULL, NULL);
+</a><a href="#h1-0-154" id="h1-0-154" class="i">+    if (!strcmp(t, &quot;-nogroup&quot;)) return fnew(F_NOGROUP, NULL, NULL);
+</a><a href="#h1-0-155" id="h1-0-155" class="i">+    if (!strcmp(t, &quot;-empty&quot;)) return fnew(F_EMPTY, NULL, NULL);
+</a><a href="#h1-0-156" id="h1-0-156" class="i">+    if (!strcmp(t, &quot;-links&quot;) || !strcmp(t, &quot;-inum&quot;)) {
+</a><a href="#h1-0-157" id="h1-0-157" class="i">+        const char *s = farg(t);
+</a><a href="#h1-0-158" id="h1-0-158" class="i">+        n = fnew(t[1] == &#39;l&#39; ? F_LINKS : F_INUM, NULL, NULL);
+</a><a href="#h1-0-159" id="h1-0-159" class="i">+        n-&gt;cmp = fcmp(&amp;s);
+</a><a href="#h1-0-160" id="h1-0-160" class="i">+        n-&gt;n = fnum(s, t);
+</a><a href="#h1-0-161" id="h1-0-161" class="i">+        return n;
+</a><a href="#h1-0-162" id="h1-0-162" class="i">+    }
+</a><a href="#h1-0-163" id="h1-0-163" class="i">+    if (!strcmp(t, &quot;-readable&quot;) || !strcmp(t, &quot;-writable&quot;) || !strcmp(t, &quot;-executable&quot;)) {
+</a><a href="#h1-0-164" id="h1-0-164" class="i">+        n = fnew(F_ACCESS, NULL, NULL);
+</a><a href="#h1-0-165" id="h1-0-165" class="i">+        n-&gt;kind = t[1] == &#39;r&#39; ? 4 : t[1] == &#39;w&#39; ? 2 : 1;
+</a><a href="#h1-0-166" id="h1-0-166" class="i">+        return n;
+</a><a href="#h1-0-167" id="h1-0-167" class="i">+    }
+</a><a href="#h1-0-168" id="h1-0-168" class="i">+    if (!strcmp(t, &quot;-prune&quot;)) return fnew(F_PRUNE, NULL, NULL);
+</a><a href="#h1-0-169" id="h1-0-169" class="i">+    if (!strcmp(t, &quot;-quit&quot;)) return fnew(F_QUIT, NULL, NULL);
+</a><a href="#h1-0-170" id="h1-0-170" class="i">+    if (!strcmp(t, &quot;-print&quot;) || !strcmp(t, &quot;-print0&quot;)) return fnew(t[6] ? F_PRINT0 : F_PRINT, NULL, NULL);
+</a><a href="#h1-0-171" id="h1-0-171" class="i">+    if (!strcmp(t, &quot;-printf&quot;)) { n = fnew(F_PRINTF, NULL, NULL); n-&gt;s = xstrdup(farg(t)); return n; }
+</a><a href="#h1-0-172" id="h1-0-172" class="i">+    if (!strcmp(t, &quot;-delete&quot;)) { f_depth = 1; return fnew(F_DELETE, NULL, NULL); }
+</a><a href="#h1-0-173" id="h1-0-173" class="i">+    if (!strcmp(t, &quot;-exec&quot;)) {
+</a><a href="#h1-0-174" id="h1-0-174" class="i">+        int start = fi;
+</a><a href="#h1-0-175" id="h1-0-175" class="i">+        n = fnew(F_EXEC, NULL, NULL);
+</a><a href="#h1-0-176" id="h1-0-176" class="i">+        while (fi &lt; fn_ &amp;&amp; strcmp(fa[fi], &quot;;&quot;) &amp;&amp; !(fi &gt; start &amp;&amp; !strcmp(fa[fi], &quot;+&quot;) &amp;&amp; !strcmp(fa[fi - 1], &quot;{}&quot;))) fi++;
+</a><a href="#h1-0-177" id="h1-0-177" class="i">+        if (fi &gt;= fn_ || fi == start) fdie(&quot;missing argument to `-exec&#39;&quot;);
+</a><a href="#h1-0-178" id="h1-0-178" class="i">+        n-&gt;plus = fa[fi][0] == &#39;+&#39;;
+</a><a href="#h1-0-179" id="h1-0-179" class="i">+        n-&gt;argc = fi - start - n-&gt;plus;
+</a><a href="#h1-0-180" id="h1-0-180" class="i">+        n-&gt;argv = xmalloc((n-&gt;argc + 1) * sizeof *n-&gt;argv);
+</a><a href="#h1-0-181" id="h1-0-181" class="i">+        memcpy(n-&gt;argv, fa + start, n-&gt;argc * sizeof *n-&gt;argv);
+</a><a href="#h1-0-182" id="h1-0-182" class="i">+        n-&gt;argv[n-&gt;argc] = NULL;
+</a><a href="#h1-0-183" id="h1-0-183" class="i">+        fi++;
+</a><a href="#h1-0-184" id="h1-0-184" class="i">+        if (n-&gt;plus) { f_plus = xrealloc(f_plus, (f_nplus + 1) * sizeof *f_plus); f_plus[f_nplus++] = n; }
+</a><a href="#h1-0-185" id="h1-0-185" class="i">+        return n;
+</a><a href="#h1-0-186" id="h1-0-186" class="i">+    }
+</a><a href="#h1-0-187" id="h1-0-187" class="i">+    if (!strcmp(t, &quot;-maxdepth&quot;) || !strcmp(t, &quot;-mindepth&quot;)) {
+</a><a href="#h1-0-188" id="h1-0-188" class="i">+        long v = fnum(farg(t), t);
+</a><a href="#h1-0-189" id="h1-0-189" class="i">+        if (t[2] == &#39;a&#39;) f_max = v; else f_min = v;
+</a><a href="#h1-0-190" id="h1-0-190" class="i">+        return fnew(F_TRUE, NULL, NULL);
+</a><a href="#h1-0-191" id="h1-0-191" class="i">+    }
+</a><a href="#h1-0-192" id="h1-0-192" class="i">+    if (!strcmp(t, &quot;-depth&quot;) || !strcmp(t, &quot;-d&quot;)) { f_depth = f_given_depth = 1; return fnew(F_TRUE, NULL, NULL); }
+</a><a href="#h1-0-193" id="h1-0-193" class="i">+    if (!strcmp(t, &quot;-xdev&quot;) || !strcmp(t, &quot;-mount&quot;)) { f_xdev = 1; return fnew(F_TRUE, NULL, NULL); }
+</a><a href="#h1-0-194" id="h1-0-194" class="i">+    if (!strcmp(t, &quot;-follow&quot;)) { f_follow = 2; return fnew(F_TRUE, NULL, NULL); }
+</a><a href="#h1-0-195" id="h1-0-195" class="i">+    if (!strcmp(t, &quot;-noleaf&quot;) || !strcmp(t, &quot;-ignore_readdir_race&quot;) || !strcmp(t, &quot;-nowarn&quot;) || !strcmp(t, &quot;-warn&quot;)) return fnew(F_TRUE, NULL, NULL);
+</a><a href="#h1-0-196" id="h1-0-196" class="i">+    if (t[0] == &#39;-&#39;) fdie(&quot;unknown predicate `%s&#39;&quot;, t);
+</a><a href="#h1-0-197" id="h1-0-197" class="i">+    fdie(&quot;paths must precede expression: `%s&#39;&quot;, t);
+</a><a href="#h1-0-198" id="h1-0-198" class="i">+}
+</a><a href="#h1-0-199" id="h1-0-199" class="i">+
+</a><a href="#h1-0-200" id="h1-0-200" class="i">+static struct fnode *f_and(void)
+</a><a href="#h1-0-201" id="h1-0-201" class="i">+{
+</a><a href="#h1-0-202" id="h1-0-202" class="i">+    struct fnode *n = f_primary();
+</a><a href="#h1-0-203" id="h1-0-203" class="i">+    for (;;) {
+</a><a href="#h1-0-204" id="h1-0-204" class="i">+        if (fi &gt;= fn_ || !strcmp(fa[fi], &quot;-o&quot;) || !strcmp(fa[fi], &quot;-or&quot;) || !strcmp(fa[fi], &quot;)&quot;) || !strcmp(fa[fi], &quot;,&quot;)) return n;
+</a><a href="#h1-0-205" id="h1-0-205" class="i">+        if (!strcmp(fa[fi], &quot;-a&quot;) || !strcmp(fa[fi], &quot;-and&quot;)) fi++;
+</a><a href="#h1-0-206" id="h1-0-206" class="i">+        n = fnew(F_AND, n, f_primary());
+</a><a href="#h1-0-207" id="h1-0-207" class="i">+    }
+</a><a href="#h1-0-208" id="h1-0-208" class="i">+}
+</a><a href="#h1-0-209" id="h1-0-209" class="i">+static struct fnode *f_or(void)
+</a><a href="#h1-0-210" id="h1-0-210" class="i">+{
+</a><a href="#h1-0-211" id="h1-0-211" class="i">+    struct fnode *n = f_and();
+</a><a href="#h1-0-212" id="h1-0-212" class="i">+    for (;;) {
+</a><a href="#h1-0-213" id="h1-0-213" class="i">+        if (fi &lt; fn_ &amp;&amp; (!strcmp(fa[fi], &quot;-o&quot;) || !strcmp(fa[fi], &quot;-or&quot;))) { fi++; n = fnew(F_OR, n, f_and()); }
+</a><a href="#h1-0-214" id="h1-0-214" class="i">+        else if (fi &lt; fn_ &amp;&amp; !strcmp(fa[fi], &quot;,&quot;)) { fi++; n = fnew(F_COMMA, n, f_and()); }
+</a><a href="#h1-0-215" id="h1-0-215" class="i">+        else return n;
+</a><a href="#h1-0-216" id="h1-0-216" class="i">+    }
+</a><a href="#h1-0-217" id="h1-0-217" class="i">+}
+</a><a href="#h1-0-218" id="h1-0-218" class="i">+
+</a><a href="#h1-0-219" id="h1-0-219" class="i">+static int f_has(struct fnode *n, int op)
+</a><a href="#h1-0-220" id="h1-0-220" class="i">+{
+</a><a href="#h1-0-221" id="h1-0-221" class="i">+    if (!n) return 0;
+</a><a href="#h1-0-222" id="h1-0-222" class="i">+    if (op &lt; 0 ? (n-&gt;op == F_PRINT || n-&gt;op == F_PRINT0 || n-&gt;op == F_PRINTF || n-&gt;op == F_DELETE || n-&gt;op == F_EXEC) : n-&gt;op == op) return 1;
+</a><a href="#h1-0-223" id="h1-0-223" class="i">+    return f_has(n-&gt;a, op) || f_has(n-&gt;b, op);
+</a><a href="#h1-0-224" id="h1-0-224" class="i">+}
+</a><a href="#h1-0-225" id="h1-0-225" class="i">+
+</a><a href="#h1-0-226" id="h1-0-226" class="i">+static int f_run(char **argv)
+</a><a href="#h1-0-227" id="h1-0-227" class="i">+{
+</a><a href="#h1-0-228" id="h1-0-228" class="i">+    int st;
+</a><a href="#h1-0-229" id="h1-0-229" class="i">+    pid_t pid;
+</a><a href="#h1-0-230" id="h1-0-230" class="i">+    fflush(stdout);
+</a><a href="#h1-0-231" id="h1-0-231" class="i">+    pid = fork();
+</a><a href="#h1-0-232" id="h1-0-232" class="i">+    if (pid &lt; 0) { perr(&quot;cannot fork&quot;); return -1; }
+</a><a href="#h1-0-233" id="h1-0-233" class="i">+    if (!pid) {
+</a><a href="#h1-0-234" id="h1-0-234" class="i">+        execvp(argv[0], argv);
+</a><a href="#h1-0-235" id="h1-0-235" class="i">+        fprintf(stderr, &quot;find: &#39;%s&#39;: %s\n&quot;, argv[0], strerror(errno));
+</a><a href="#h1-0-236" id="h1-0-236" class="i">+        _exit(127);
+</a><a href="#h1-0-237" id="h1-0-237" class="i">+    }
+</a><a href="#h1-0-238" id="h1-0-238" class="i">+    while (waitpid(pid, &amp;st, 0) &lt; 0) if (errno != EINTR) return -1;
+</a><a href="#h1-0-239" id="h1-0-239" class="i">+    return (st &amp; 0x7f) ? -1 : (st &gt;&gt; 8) &amp; 255;
+</a><a href="#h1-0-240" id="h1-0-240" class="i">+}
+</a><a href="#h1-0-241" id="h1-0-241" class="i">+
+</a><a href="#h1-0-242" id="h1-0-242" class="i">+static void f_flush(struct fnode *n)
+</a><a href="#h1-0-243" id="h1-0-243" class="i">+{
+</a><a href="#h1-0-244" id="h1-0-244" class="i">+    char **v;
+</a><a href="#h1-0-245" id="h1-0-245" class="i">+    int i;
+</a><a href="#h1-0-246" id="h1-0-246" class="i">+    if (!n-&gt;nbatch) return;
+</a><a href="#h1-0-247" id="h1-0-247" class="i">+    v = xmalloc((n-&gt;argc + n-&gt;nbatch + 1) * sizeof *v);
+</a><a href="#h1-0-248" id="h1-0-248" class="i">+    for (i = 0; i &lt; n-&gt;argc; i++) v[i] = n-&gt;argv[i];
+</a><a href="#h1-0-249" id="h1-0-249" class="i">+    for (i = 0; i &lt; n-&gt;nbatch; i++) v[n-&gt;argc + i] = n-&gt;batch[i];
+</a><a href="#h1-0-250" id="h1-0-250" class="i">+    v[n-&gt;argc + n-&gt;nbatch] = NULL;
+</a><a href="#h1-0-251" id="h1-0-251" class="i">+    if (f_run(v) != 0) f_status = 1;
+</a><a href="#h1-0-252" id="h1-0-252" class="i">+    for (i = 0; i &lt; n-&gt;nbatch; i++) free(n-&gt;batch[i]);
+</a><a href="#h1-0-253" id="h1-0-253" class="i">+    n-&gt;nbatch = 0; n-&gt;blen = 0;
+</a><a href="#h1-0-254" id="h1-0-254" class="i">+    free(v);
+</a><a href="#h1-0-255" id="h1-0-255" class="i">+}
+</a><a href="#h1-0-256" id="h1-0-256" class="i">+
+</a><a href="#h1-0-257" id="h1-0-257" class="i">+static char *f_subst(const char *arg, const char *path)
+</a><a href="#h1-0-258" id="h1-0-258" class="i">+{
+</a><a href="#h1-0-259" id="h1-0-259" class="i">+    size_t pl = strlen(path), n = 0;
+</a><a href="#h1-0-260" id="h1-0-260" class="i">+    const char *p;
+</a><a href="#h1-0-261" id="h1-0-261" class="i">+    char *r, *o;
+</a><a href="#h1-0-262" id="h1-0-262" class="i">+    for (p = arg; *p; p++) if (p[0] == &#39;{&#39; &amp;&amp; p[1] == &#39;}&#39;) { n++; p++; }
+</a><a href="#h1-0-263" id="h1-0-263" class="i">+    r = o = xmalloc(strlen(arg) + n * pl + 1);
+</a><a href="#h1-0-264" id="h1-0-264" class="i">+    for (p = arg; *p; p++) {
+</a><a href="#h1-0-265" id="h1-0-265" class="i">+        if (p[0] == &#39;{&#39; &amp;&amp; p[1] == &#39;}&#39;) { memcpy(o, path, pl); o += pl; p++; }
+</a><a href="#h1-0-266" id="h1-0-266" class="i">+        else *o++ = *p;
+</a><a href="#h1-0-267" id="h1-0-267" class="i">+    }
+</a><a href="#h1-0-268" id="h1-0-268" class="i">+    *o = 0;
+</a><a href="#h1-0-269" id="h1-0-269" class="i">+    return r;
+</a><a href="#h1-0-270" id="h1-0-270" class="i">+}
+</a><a href="#h1-0-271" id="h1-0-271" class="i">+
+</a><a href="#h1-0-272" id="h1-0-272" class="i">+static void f_printf(const char *fmt, const char *path, const struct stat *st, const char *start_path)
+</a><a href="#h1-0-273" id="h1-0-273" class="i">+{
+</a><a href="#h1-0-274" id="h1-0-274" class="i">+    const char *p;
+</a><a href="#h1-0-275" id="h1-0-275" class="i">+    for (p = fmt; *p; p++) {
+</a><a href="#h1-0-276" id="h1-0-276" class="i">+        if (*p == &#39;\\&#39; &amp;&amp; p[1]) {
+</a><a href="#h1-0-277" id="h1-0-277" class="i">+            p++;
+</a><a href="#h1-0-278" id="h1-0-278" class="i">+            switch (*p) {
+</a><a href="#h1-0-279" id="h1-0-279" class="i">+            case &#39;n&#39;: putchar(&#39;\n&#39;); break; case &#39;t&#39;: putchar(&#39;\t&#39;); break; case &#39;\\&#39;: putchar(&#39;\\&#39;); break;
+</a><a href="#h1-0-280" id="h1-0-280" class="i">+            case &#39;0&#39;: putchar(0); break; case &#39;r&#39;: putchar(&#39;\r&#39;); break; case &#39;a&#39;: putchar(7); break; case &#39;f&#39;: putchar(&#39;\f&#39;); break;
+</a><a href="#h1-0-281" id="h1-0-281" class="i">+            case &#39;v&#39;: putchar(&#39;\v&#39;); break; case &#39;b&#39;: putchar(&#39;\b&#39;); break;
+</a><a href="#h1-0-282" id="h1-0-282" class="i">+            default: putchar(&#39;\\&#39;); putchar(*p);
+</a><a href="#h1-0-283" id="h1-0-283" class="i">+            }
+</a><a href="#h1-0-284" id="h1-0-284" class="i">+        } else if (*p == &#39;%&#39; &amp;&amp; p[1]) {
+</a><a href="#h1-0-285" id="h1-0-285" class="i">+            const char *b = base_of(path);
+</a><a href="#h1-0-286" id="h1-0-286" class="i">+            p++;
+</a><a href="#h1-0-287" id="h1-0-287" class="i">+            switch (*p) {
+</a><a href="#h1-0-288" id="h1-0-288" class="i">+            case &#39;%&#39;: putchar(&#39;%&#39;); break;
+</a><a href="#h1-0-289" id="h1-0-289" class="i">+            case &#39;p&#39;: fputs(path, stdout); break;
+</a><a href="#h1-0-290" id="h1-0-290" class="i">+            case &#39;f&#39;: fputs(b, stdout); break;
+</a><a href="#h1-0-291" id="h1-0-291" class="i">+            case &#39;h&#39;: { const char *sl = strrchr(path, &#39;/&#39;); if (!sl) fputs(&quot;.&quot;, stdout); else if (sl == path) fputs(&quot;/&quot;, stdout); else fwrite(path, 1, sl - path, stdout); break; }
+</a><a href="#h1-0-292" id="h1-0-292" class="i">+            case &#39;P&#39;: { size_t l = strlen(start_path); const char *r = path + l; if (!strncmp(path, start_path, l)) { while (*r == &#39;/&#39;) r++; fputs(r, stdout); } break; }
+</a><a href="#h1-0-293" id="h1-0-293" class="i">+            case &#39;s&#39;: printf(&quot;%lld&quot;, (long long)st-&gt;st_size); break;
+</a><a href="#h1-0-294" id="h1-0-294" class="i">+            case &#39;m&#39;: printf(&quot;%o&quot;, (unsigned)(st-&gt;st_mode &amp; 07777)); break;
+</a><a href="#h1-0-295" id="h1-0-295" class="i">+            case &#39;M&#39;: { char m[11]; st_perm(st-&gt;st_mode, m); fputs(m, stdout); break; }
+</a><a href="#h1-0-296" id="h1-0-296" class="i">+            case &#39;n&#39;: printf(&quot;%lu&quot;, (unsigned long)st-&gt;st_nlink); break;
+</a><a href="#h1-0-297" id="h1-0-297" class="i">+            case &#39;i&#39;: printf(&quot;%lu&quot;, (unsigned long)st-&gt;st_ino); break;
+</a><a href="#h1-0-298" id="h1-0-298" class="i">+            case &#39;u&#39;: fputs(user_name(st-&gt;st_uid), stdout); break;
+</a><a href="#h1-0-299" id="h1-0-299" class="i">+            case &#39;g&#39;: fputs(group_name(st-&gt;st_gid), stdout); break;
+</a><a href="#h1-0-300" id="h1-0-300" class="i">+            case &#39;U&#39;: printf(&quot;%u&quot;, (unsigned)st-&gt;st_uid); break;
+</a><a href="#h1-0-301" id="h1-0-301" class="i">+            case &#39;G&#39;: printf(&quot;%u&quot;, (unsigned)st-&gt;st_gid); break;
+</a><a href="#h1-0-302" id="h1-0-302" class="i">+            case &#39;y&#39;: putchar(S_ISDIR(st-&gt;st_mode) ? &#39;d&#39; : S_ISLNK(st-&gt;st_mode) ? &#39;l&#39; : S_ISREG(st-&gt;st_mode) ? &#39;f&#39; : S_ISBLK(st-&gt;st_mode) ? &#39;b&#39; : S_ISCHR(st-&gt;st_mode) ? &#39;c&#39; : S_ISFIFO(st-&gt;st_mode) ? &#39;p&#39; : &#39;s&#39;); break;
+</a><a href="#h1-0-303" id="h1-0-303" class="i">+            default: putchar(&#39;%&#39;); putchar(*p);
+</a><a href="#h1-0-304" id="h1-0-304" class="i">+            }
+</a><a href="#h1-0-305" id="h1-0-305" class="i">+        } else putchar(*p);
+</a><a href="#h1-0-306" id="h1-0-306" class="i">+    }
+</a><a href="#h1-0-307" id="h1-0-307" class="i">+}
+</a><a href="#h1-0-308" id="h1-0-308" class="i">+
+</a><a href="#h1-0-309" id="h1-0-309" class="i">+static const char *f_start;
+</a><a href="#h1-0-310" id="h1-0-310" class="i">+
+</a><a href="#h1-0-311" id="h1-0-311" class="i">+static int f_eval(struct fnode *n, struct fctx *x)
+</a><a href="#h1-0-312" id="h1-0-312" class="i">+{
+</a><a href="#h1-0-313" id="h1-0-313" class="i">+    const struct stat *st = x-&gt;st;
+</a><a href="#h1-0-314" id="h1-0-314" class="i">+    switch (n-&gt;op) {
+</a><a href="#h1-0-315" id="h1-0-315" class="i">+    case F_AND: return f_eval(n-&gt;a, x) &amp;&amp; !f_quit &amp;&amp; f_eval(n-&gt;b, x);
+</a><a href="#h1-0-316" id="h1-0-316" class="i">+    case F_OR: return f_eval(n-&gt;a, x) || (!f_quit &amp;&amp; f_eval(n-&gt;b, x));
+</a><a href="#h1-0-317" id="h1-0-317" class="i">+    case F_COMMA: f_eval(n-&gt;a, x); return f_eval(n-&gt;b, x);
+</a><a href="#h1-0-318" id="h1-0-318" class="i">+    case F_NOT: return !f_eval(n-&gt;a, x);
+</a><a href="#h1-0-319" id="h1-0-319" class="i">+    case F_TRUE: return 1;
+</a><a href="#h1-0-320" id="h1-0-320" class="i">+    case F_FALSE: return 0;
+</a><a href="#h1-0-321" id="h1-0-321" class="i">+    case F_NAME: case F_INAME: case F_PATH: case F_IPATH: {
+</a><a href="#h1-0-322" id="h1-0-322" class="i">+        const char *subject = n-&gt;op == F_NAME || n-&gt;op == F_INAME ? base_of(x-&gt;path) : x-&gt;path;
+</a><a href="#h1-0-323" id="h1-0-323" class="i">+        char *tmp = NULL;
+</a><a href="#h1-0-324" id="h1-0-324" class="i">+        int r;
+</a><a href="#h1-0-325" id="h1-0-325" class="i">+        if (n-&gt;op == F_INAME || n-&gt;op == F_IPATH) {
+</a><a href="#h1-0-326" id="h1-0-326" class="i">+            char *p;
+</a><a href="#h1-0-327" id="h1-0-327" class="i">+            tmp = xstrdup(subject);
+</a><a href="#h1-0-328" id="h1-0-328" class="i">+            for (p = tmp; *p; p++) *p = tolower((unsigned char)*p);
+</a><a href="#h1-0-329" id="h1-0-329" class="i">+            subject = tmp;
+</a><a href="#h1-0-330" id="h1-0-330" class="i">+        }
+</a><a href="#h1-0-331" id="h1-0-331" class="i">+        r = glob_match(n-&gt;s, subject);
+</a><a href="#h1-0-332" id="h1-0-332" class="i">+        free(tmp);
+</a><a href="#h1-0-333" id="h1-0-333" class="i">+        return r;
+</a><a href="#h1-0-334" id="h1-0-334" class="i">+    }
+</a><a href="#h1-0-335" id="h1-0-335" class="i">+    case F_LNAME: {
+</a><a href="#h1-0-336" id="h1-0-336" class="i">+        char buf[PATH_MAX];
+</a><a href="#h1-0-337" id="h1-0-337" class="i">+        ssize_t k;
+</a><a href="#h1-0-338" id="h1-0-338" class="i">+        if (!S_ISLNK(st-&gt;st_mode) || (k = readlink(x-&gt;path, buf, sizeof buf - 1)) &lt; 0) return 0;
+</a><a href="#h1-0-339" id="h1-0-339" class="i">+        buf[k] = 0;
+</a><a href="#h1-0-340" id="h1-0-340" class="i">+        return glob_match(n-&gt;s, buf);
+</a><a href="#h1-0-341" id="h1-0-341" class="i">+    }
+</a><a href="#h1-0-342" id="h1-0-342" class="i">+    case F_TYPE: case F_XTYPE: {
+</a><a href="#h1-0-343" id="h1-0-343" class="i">+        struct stat t = *st;
+</a><a href="#h1-0-344" id="h1-0-344" class="i">+        const char *a;
+</a><a href="#h1-0-345" id="h1-0-345" class="i">+        int ty;
+</a><a href="#h1-0-346" id="h1-0-346" class="i">+        if (n-&gt;op == F_XTYPE &amp;&amp; S_ISLNK(t.st_mode) &amp;&amp; stat(x-&gt;path, &amp;t) &lt; 0) lstat(x-&gt;path, &amp;t);
+</a><a href="#h1-0-347" id="h1-0-347" class="i">+        ty = S_ISDIR(t.st_mode) ? &#39;d&#39; : S_ISREG(t.st_mode) ? &#39;f&#39; : S_ISLNK(t.st_mode) ? &#39;l&#39; : S_ISBLK(t.st_mode) ? &#39;b&#39; : S_ISCHR(t.st_mode) ? &#39;c&#39; : S_ISFIFO(t.st_mode) ? &#39;p&#39; : &#39;s&#39;;
+</a><a href="#h1-0-348" id="h1-0-348" class="i">+        for (a = n-&gt;s; *a; a++) if (*a == ty) return 1;
+</a><a href="#h1-0-349" id="h1-0-349" class="i">+        return 0;
+</a><a href="#h1-0-350" id="h1-0-350" class="i">+    }
+</a><a href="#h1-0-351" id="h1-0-351" class="i">+    case F_SIZE: {
+</a><a href="#h1-0-352" id="h1-0-352" class="i">+        long long blocks = n-&gt;unit == 1 ? st-&gt;st_size : (st-&gt;st_size + n-&gt;unit - 1) / n-&gt;unit;
+</a><a href="#h1-0-353" id="h1-0-353" class="i">+        return n-&gt;cmp &gt; 0 ? blocks &gt; n-&gt;n : n-&gt;cmp &lt; 0 ? blocks &lt; n-&gt;n : blocks == n-&gt;n;
+</a><a href="#h1-0-354" id="h1-0-354" class="i">+    }
+</a><a href="#h1-0-355" id="h1-0-355" class="i">+    case F_TIME: {
+</a><a href="#h1-0-356" id="h1-0-356" class="i">+        long long t = n-&gt;kind == &#39;a&#39; ? st-&gt;st_atime : n-&gt;kind == &#39;c&#39; ? st-&gt;st_ctime : st-&gt;st_mtime, age = f_now - t;
+</a><a href="#h1-0-357" id="h1-0-357" class="i">+        if (n-&gt;unit == 86400) {
+</a><a href="#h1-0-358" id="h1-0-358" class="i">+            long long d = age / 86400;
+</a><a href="#h1-0-359" id="h1-0-359" class="i">+            return n-&gt;cmp &gt; 0 ? d &gt; n-&gt;n : n-&gt;cmp &lt; 0 ? d &lt; n-&gt;n : d == n-&gt;n;
+</a><a href="#h1-0-360" id="h1-0-360" class="i">+        }
+</a><a href="#h1-0-361" id="h1-0-361" class="i">+        return n-&gt;cmp &gt; 0 ? age &gt; n-&gt;n * 60 : n-&gt;cmp &lt; 0 ? age &lt; n-&gt;n * 60 : (age &gt; (n-&gt;n - 1) * 60 &amp;&amp; age &lt;= n-&gt;n * 60);
+</a><a href="#h1-0-362" id="h1-0-362" class="i">+    }
+</a><a href="#h1-0-363" id="h1-0-363" class="i">+    case F_NEWER: {
+</a><a href="#h1-0-364" id="h1-0-364" class="i">+        long s = n-&gt;kind == &#39;a&#39; ? st-&gt;st_atime : n-&gt;kind == &#39;c&#39; ? st-&gt;st_ctime : st-&gt;st_mtime;
+</a><a href="#h1-0-365" id="h1-0-365" class="i">+        long ns = n-&gt;kind == &#39;a&#39; ? st-&gt;st_atime_nsec : n-&gt;kind == &#39;c&#39; ? st-&gt;st_ctime_nsec : st-&gt;st_mtime_nsec;
+</a><a href="#h1-0-366" id="h1-0-366" class="i">+        return s &gt; n-&gt;ref.tv_sec || (s == n-&gt;ref.tv_sec &amp;&amp; ns &gt; n-&gt;ref.tv_nsec);
+</a><a href="#h1-0-367" id="h1-0-367" class="i">+    }
+</a><a href="#h1-0-368" id="h1-0-368" class="i">+    case F_PERM: {
+</a><a href="#h1-0-369" id="h1-0-369" class="i">+        mode_t m = st-&gt;st_mode &amp; MODE_BITS;
+</a><a href="#h1-0-370" id="h1-0-370" class="i">+        return n-&gt;cmp == 0 ? m == n-&gt;mode : n-&gt;cmp == 1 ? (m &amp; n-&gt;mode) == n-&gt;mode : (!n-&gt;mode || (m &amp; n-&gt;mode));
+</a><a href="#h1-0-371" id="h1-0-371" class="i">+    }
+</a><a href="#h1-0-372" id="h1-0-372" class="i">+    case F_USER: return st-&gt;st_uid == (uid_t)n-&gt;n;
+</a><a href="#h1-0-373" id="h1-0-373" class="i">+    case F_GROUP: return st-&gt;st_gid == (gid_t)n-&gt;n;
+</a><a href="#h1-0-374" id="h1-0-374" class="i">+    case F_UID: return n-&gt;cmp &gt; 0 ? (long)st-&gt;st_uid &gt; n-&gt;n : n-&gt;cmp &lt; 0 ? (long)st-&gt;st_uid &lt; n-&gt;n : (long)st-&gt;st_uid == n-&gt;n;
+</a><a href="#h1-0-375" id="h1-0-375" class="i">+    case F_GID: return n-&gt;cmp &gt; 0 ? (long)st-&gt;st_gid &gt; n-&gt;n : n-&gt;cmp &lt; 0 ? (long)st-&gt;st_gid &lt; n-&gt;n : (long)st-&gt;st_gid == n-&gt;n;
+</a><a href="#h1-0-376" id="h1-0-376" class="i">+    case F_NOUSER: return !getpwuid(st-&gt;st_uid);
+</a><a href="#h1-0-377" id="h1-0-377" class="i">+    case F_NOGROUP: return !getgrgid(st-&gt;st_gid);
+</a><a href="#h1-0-378" id="h1-0-378" class="i">+    case F_LINKS: return n-&gt;cmp &gt; 0 ? (long)st-&gt;st_nlink &gt; n-&gt;n : n-&gt;cmp &lt; 0 ? (long)st-&gt;st_nlink &lt; n-&gt;n : (long)st-&gt;st_nlink == n-&gt;n;
+</a><a href="#h1-0-379" id="h1-0-379" class="i">+    case F_INUM: return n-&gt;cmp &gt; 0 ? (long)st-&gt;st_ino &gt; n-&gt;n : n-&gt;cmp &lt; 0 ? (long)st-&gt;st_ino &lt; n-&gt;n : (long)st-&gt;st_ino == n-&gt;n;
+</a><a href="#h1-0-380" id="h1-0-380" class="i">+    case F_ACCESS: return access(x-&gt;path, n-&gt;kind) == 0;
+</a><a href="#h1-0-381" id="h1-0-381" class="i">+    case F_EMPTY:
+</a><a href="#h1-0-382" id="h1-0-382" class="i">+        if (S_ISREG(st-&gt;st_mode)) return st-&gt;st_size == 0;
+</a><a href="#h1-0-383" id="h1-0-383" class="i">+        if (S_ISDIR(st-&gt;st_mode)) {
+</a><a href="#h1-0-384" id="h1-0-384" class="i">+            DIR *d = opendir(x-&gt;path);
+</a><a href="#h1-0-385" id="h1-0-385" class="i">+            struct dirent *e;
+</a><a href="#h1-0-386" id="h1-0-386" class="i">+            int empty = 1;
+</a><a href="#h1-0-387" id="h1-0-387" class="i">+            if (!d) return 0;
+</a><a href="#h1-0-388" id="h1-0-388" class="i">+            while ((e = readdir(d))) if (strcmp(e-&gt;d_name, &quot;.&quot;) &amp;&amp; strcmp(e-&gt;d_name, &quot;..&quot;)) { empty = 0; break; }
+</a><a href="#h1-0-389" id="h1-0-389" class="i">+            closedir(d);
+</a><a href="#h1-0-390" id="h1-0-390" class="i">+            return empty;
+</a><a href="#h1-0-391" id="h1-0-391" class="i">+        }
+</a><a href="#h1-0-392" id="h1-0-392" class="i">+        return 0;
+</a><a href="#h1-0-393" id="h1-0-393" class="i">+    case F_PRUNE: x-&gt;prune = 1; return 1;
+</a><a href="#h1-0-394" id="h1-0-394" class="i">+    case F_QUIT: f_quit = 1; return 1;
+</a><a href="#h1-0-395" id="h1-0-395" class="i">+    case F_PRINT: puts(x-&gt;path); return 1;
+</a><a href="#h1-0-396" id="h1-0-396" class="i">+    case F_PRINT0: fputs(x-&gt;path, stdout); putchar(0); return 1;
+</a><a href="#h1-0-397" id="h1-0-397" class="i">+    case F_PRINTF: f_printf(n-&gt;s, x-&gt;path, st, f_start); return 1;
+</a><a href="#h1-0-398" id="h1-0-398" class="i">+    case F_DELETE:
+</a><a href="#h1-0-399" id="h1-0-399" class="i">+        if (!strcmp(x-&gt;path, &quot;.&quot;)) return 1;
+</a><a href="#h1-0-400" id="h1-0-400" class="i">+        if (S_ISDIR(st-&gt;st_mode) ? rmdir(x-&gt;path) : unlink(x-&gt;path)) { fprintf(stderr, &quot;find: cannot delete &#39;%s&#39;: %s\n&quot;, x-&gt;path, strerror(errno)); f_status = 1; return 0; }
+</a><a href="#h1-0-401" id="h1-0-401" class="i">+        return 1;
+</a><a href="#h1-0-402" id="h1-0-402" class="i">+    case F_EXEC:
+</a><a href="#h1-0-403" id="h1-0-403" class="i">+        if (n-&gt;plus) {
+</a><a href="#h1-0-404" id="h1-0-404" class="i">+            if (n-&gt;nbatch == n-&gt;batchcap) { n-&gt;batchcap = n-&gt;batchcap ? n-&gt;batchcap * 2 : 64; n-&gt;batch = xrealloc(n-&gt;batch, n-&gt;batchcap * sizeof *n-&gt;batch); }
+</a><a href="#h1-0-405" id="h1-0-405" class="i">+            n-&gt;batch[n-&gt;nbatch++] = xstrdup(x-&gt;path);
+</a><a href="#h1-0-406" id="h1-0-406" class="i">+            n-&gt;blen += strlen(x-&gt;path) + 1;
+</a><a href="#h1-0-407" id="h1-0-407" class="i">+            if (n-&gt;blen &gt; 65536) f_flush(n);
+</a><a href="#h1-0-408" id="h1-0-408" class="i">+            return 1;
+</a><a href="#h1-0-409" id="h1-0-409" class="i">+        } else {
+</a><a href="#h1-0-410" id="h1-0-410" class="i">+            char **v = xmalloc((n-&gt;argc + 1) * sizeof *v);
+</a><a href="#h1-0-411" id="h1-0-411" class="i">+            int i, r;
+</a><a href="#h1-0-412" id="h1-0-412" class="i">+            for (i = 0; i &lt; n-&gt;argc; i++) v[i] = f_subst(n-&gt;argv[i], x-&gt;path);
+</a><a href="#h1-0-413" id="h1-0-413" class="i">+            v[n-&gt;argc] = NULL;
+</a><a href="#h1-0-414" id="h1-0-414" class="i">+            r = f_run(v);
+</a><a href="#h1-0-415" id="h1-0-415" class="i">+            for (i = 0; i &lt; n-&gt;argc; i++) free(v[i]);
+</a><a href="#h1-0-416" id="h1-0-416" class="i">+            free(v);
+</a><a href="#h1-0-417" id="h1-0-417" class="i">+            return r == 0;
+</a><a href="#h1-0-418" id="h1-0-418" class="i">+        }
+</a><a href="#h1-0-419" id="h1-0-419" class="i">+    }
+</a><a href="#h1-0-420" id="h1-0-420" class="i">+    return 0;
+</a><a href="#h1-0-421" id="h1-0-421" class="i">+}
+</a><a href="#h1-0-422" id="h1-0-422" class="i">+
+</a><a href="#h1-0-423" id="h1-0-423" class="i">+static struct fnode *f_root;
+</a><a href="#h1-0-424" id="h1-0-424" class="i">+
+</a><a href="#h1-0-425" id="h1-0-425" class="i">+static void f_walk(const char *path, int level, dev_t topdev)
+</a><a href="#h1-0-426" id="h1-0-426" class="i">+{
+</a><a href="#h1-0-427" id="h1-0-427" class="i">+    struct stat st;
+</a><a href="#h1-0-428" id="h1-0-428" class="i">+    struct fctx x;
+</a><a href="#h1-0-429" id="h1-0-429" class="i">+    int isdir;
+</a><a href="#h1-0-430" id="h1-0-430" class="i">+    if (f_quit) return;
+</a><a href="#h1-0-431" id="h1-0-431" class="i">+    if ((f_follow == 2 || (f_follow == 1 &amp;&amp; !level) ? stat(path, &amp;st) : lstat(path, &amp;st)) &lt; 0) {
+</a><a href="#h1-0-432" id="h1-0-432" class="i">+        if (f_follow &amp;&amp; lstat(path, &amp;st) == 0) goto ok;
+</a><a href="#h1-0-433" id="h1-0-433" class="i">+        fprintf(stderr, &quot;find: &#39;%s&#39;: %s\n&quot;, path, strerror(errno));
+</a><a href="#h1-0-434" id="h1-0-434" class="i">+        f_status = 1;
+</a><a href="#h1-0-435" id="h1-0-435" class="i">+        return;
+</a><a href="#h1-0-436" id="h1-0-436" class="i">+    }
+</a><a href="#h1-0-437" id="h1-0-437" class="i">+ok:
+</a><a href="#h1-0-438" id="h1-0-438" class="i">+    x.path = path; x.st = &amp;st; x.prune = 0;
+</a><a href="#h1-0-439" id="h1-0-439" class="i">+    isdir = S_ISDIR(st.st_mode);
+</a><a href="#h1-0-440" id="h1-0-440" class="i">+    if (!f_depth &amp;&amp; level &gt;= f_min) f_eval(f_root, &amp;x);
+</a><a href="#h1-0-441" id="h1-0-441" class="i">+    if (isdir &amp;&amp; !x.prune &amp;&amp; level &lt; f_max &amp;&amp; !f_quit &amp;&amp; !(f_xdev &amp;&amp; level &amp;&amp; st.st_dev != topdev)) {
+</a><a href="#h1-0-442" id="h1-0-442" class="i">+        DIR *d = opendir(path);
+</a><a href="#h1-0-443" id="h1-0-443" class="i">+        if (!d) { fprintf(stderr, &quot;find: &#39;%s&#39;: %s\n&quot;, path, strerror(errno)); f_status = 1; }
+</a><a href="#h1-0-444" id="h1-0-444" class="i">+        else {
+</a><a href="#h1-0-445" id="h1-0-445" class="i">+            struct dirent *e;
+</a><a href="#h1-0-446" id="h1-0-446" class="i">+            char **v = NULL;
+</a><a href="#h1-0-447" id="h1-0-447" class="i">+            int n = 0, cap = 0, i;
+</a><a href="#h1-0-448" id="h1-0-448" class="i">+            while ((e = readdir(d))) {
+</a><a href="#h1-0-449" id="h1-0-449" class="i">+                if (!strcmp(e-&gt;d_name, &quot;.&quot;) || !strcmp(e-&gt;d_name, &quot;..&quot;)) continue;
+</a><a href="#h1-0-450" id="h1-0-450" class="i">+                if (n == cap) { cap = cap ? cap * 2 : 32; v = xrealloc(v, cap * sizeof *v); }
+</a><a href="#h1-0-451" id="h1-0-451" class="i">+                v[n++] = xstrdup(e-&gt;d_name);
+</a><a href="#h1-0-452" id="h1-0-452" class="i">+            }
+</a><a href="#h1-0-453" id="h1-0-453" class="i">+            closedir(d);
+</a><a href="#h1-0-454" id="h1-0-454" class="i">+            for (i = 0; i &lt; n; i++) {
+</a><a href="#h1-0-455" id="h1-0-455" class="i">+                size_t pl = strlen(path);
+</a><a href="#h1-0-456" id="h1-0-456" class="i">+                char *child = xmalloc(pl + strlen(v[i]) + 2);
+</a><a href="#h1-0-457" id="h1-0-457" class="i">+                memcpy(child, path, pl);
+</a><a href="#h1-0-458" id="h1-0-458" class="i">+                if (pl &amp;&amp; path[pl - 1] != &#39;/&#39;) child[pl++] = &#39;/&#39;;
+</a><a href="#h1-0-459" id="h1-0-459" class="i">+                strcpy(child + pl, v[i]);
+</a><a href="#h1-0-460" id="h1-0-460" class="i">+                f_walk(child, level + 1, topdev);
+</a><a href="#h1-0-461" id="h1-0-461" class="i">+                free(child); free(v[i]);
+</a><a href="#h1-0-462" id="h1-0-462" class="i">+            }
+</a><a href="#h1-0-463" id="h1-0-463" class="i">+            free(v);
+</a><a href="#h1-0-464" id="h1-0-464" class="i">+        }
+</a><a href="#h1-0-465" id="h1-0-465" class="i">+    }
+</a><a href="#h1-0-466" id="h1-0-466" class="i">+    if (f_depth &amp;&amp; level &gt;= f_min &amp;&amp; !f_quit) f_eval(f_root, &amp;x);
+</a><a href="#h1-0-467" id="h1-0-467" class="i">+}
+</a><a href="#h1-0-468" id="h1-0-468" class="i">+
+</a><a href="#h1-0-469" id="h1-0-469" class="i">+static int t_find(int argc, char **argv)
+</a><a href="#h1-0-470" id="h1-0-470" class="i">+{
+</a><a href="#h1-0-471" id="h1-0-471" class="i">+    int i, first, pend;
+</a><a href="#h1-0-472" id="h1-0-472" class="i">+    fa = argv; fn_ = argc; fi = 1;
+</a><a href="#h1-0-473" id="h1-0-473" class="i">+    while (fi &lt; fn_ &amp;&amp; (!strcmp(fa[fi], &quot;-H&quot;) || !strcmp(fa[fi], &quot;-L&quot;) || !strcmp(fa[fi], &quot;-P&quot;))) { f_follow = fa[fi][1] == &#39;L&#39; ? 2 : fa[fi][1] == &#39;H&#39;; fi++; }
+</a><a href="#h1-0-474" id="h1-0-474" class="i">+    first = fi;
+</a><a href="#h1-0-475" id="h1-0-475" class="i">+    while (fi &lt; fn_ &amp;&amp; (fa[fi][0] != &#39;-&#39; || !fa[fi][1]) &amp;&amp; strcmp(fa[fi], &quot;(&quot;) &amp;&amp; strcmp(fa[fi], &quot;!&quot;) &amp;&amp; strcmp(fa[fi], &quot;)&quot;) &amp;&amp; strcmp(fa[fi], &quot;,&quot;)) fi++;
+</a><a href="#h1-0-476" id="h1-0-476" class="i">+    pend = fi;
+</a><a href="#h1-0-477" id="h1-0-477" class="i">+    if (fi &lt; fn_ &amp;&amp; !strcmp(fa[fi], &quot;--help&quot;)) { print_usage(); return 0; }
+</a><a href="#h1-0-478" id="h1-0-478" class="i">+    if (fi &lt; fn_) {
+</a><a href="#h1-0-479" id="h1-0-479" class="i">+        f_root = f_or();
+</a><a href="#h1-0-480" id="h1-0-480" class="i">+        if (fi &lt; fn_) fdie(&quot;unexpected extra predicate `%s&#39;&quot;, fa[fi]);
+</a><a href="#h1-0-481" id="h1-0-481" class="i">+        if (f_has(f_root, F_DELETE) &amp;&amp; f_has(f_root, F_PRUNE) &amp;&amp; !f_given_depth) fdie(&quot;The -delete action automatically turns on -depth, but -prune does nothing when -depth is in effect.  If you want to carry on anyway, just explicitly use the -depth option.&quot;);
+</a><a href="#h1-0-482" id="h1-0-482" class="i">+        if (!f_has(f_root, -1)) f_root = fnew(F_AND, f_root, fnew(F_PRINT, NULL, NULL));
+</a><a href="#h1-0-483" id="h1-0-483" class="i">+    } else f_root = fnew(F_PRINT, NULL, NULL);
+</a><a href="#h1-0-484" id="h1-0-484" class="i">+    f_now = time(NULL);
+</a><a href="#h1-0-485" id="h1-0-485" class="i">+    if (pend == first) { f_start = &quot;.&quot;; f_walk(&quot;.&quot;, 0, 0); }
+</a><a href="#h1-0-486" id="h1-0-486" class="i">+    for (i = first; i &lt; pend &amp;&amp; !f_quit; i++) {
+</a><a href="#h1-0-487" id="h1-0-487" class="i">+        struct stat st;
+</a><a href="#h1-0-488" id="h1-0-488" class="i">+        f_start = fa[i];
+</a><a href="#h1-0-489" id="h1-0-489" class="i">+        if (stat(fa[i], &amp;st) &lt; 0 &amp;&amp; lstat(fa[i], &amp;st) &lt; 0) st.st_dev = 0;
+</a><a href="#h1-0-490" id="h1-0-490" class="i">+        f_walk(fa[i], 0, st.st_dev);
+</a><a href="#h1-0-491" id="h1-0-491" class="i">+    }
+</a><a href="#h1-0-492" id="h1-0-492" class="i">+    for (i = 0; i &lt; f_nplus; i++) f_flush(f_plus[i]);
+</a><a href="#h1-0-493" id="h1-0-493" class="i">+    return finish_stdout() ? 1 : f_status;
+</a><a href="#h1-0-494" id="h1-0-494" class="i">+}
+</a><a href="#h1-0-495" id="h1-0-495" class="i">+
+</a> /* ---- the table and main ---- */
+ 
+ struct applet { const char *name; int (*fn)(int, char **); const char *usage; const char *about; };
+<a href="#h1-1" id="h1-1" class="h">@@ -8619,6 +9112,7 @@ static const struct applet applets[] = {
+</a>     { &quot;egrep&quot;, t_grep, &quot;[OPTION]... PATTERNS [FILE]...&quot;, &quot;Search for PATTERNS in each FILE.&quot; },
+     { &quot;fgrep&quot;, t_grep, &quot;[OPTION]... PATTERNS [FILE]...&quot;, &quot;Search for PATTERNS in each FILE.&quot; },
+     { &quot;grep&quot;, t_grep, &quot;[OPTION]... PATTERNS [FILE]...&quot;, &quot;Search for PATTERNS in each FILE.&quot; },
+<a href="#h1-1-3" id="h1-1-3" class="i">+    { &quot;find&quot;, t_find, &quot;[-H] [-L] [-P] [PATH...] [EXPRESSION]&quot;, &quot;Search for files in a directory hierarchy.&quot; },
+</a>     { &quot;groups&quot;, t_id, &quot;[OPTION]... [USERNAME]...&quot;, &quot;Print the groups a user is in.&quot; },
+     { &quot;id&quot;, t_id, &quot;[OPTION]... [USER]&quot;, &quot;Print user and group information for the specified USER, or for the current user.&quot; },
+     { &quot;install&quot;, t_install, &quot;[OPTION]... SOURCE... DIRECTORY&quot;, &quot;Copy files and set attributes.&quot; },
+<b>diff --git a/<a id="h2" href="../file/tests/cases.html">tests/cases</a> b/<a href="../file/tests/cases.html">tests/cases</a></b>
+<a href="#h2-0" id="h2-0" class="h">@@ -1427,3 +1427,226 @@ seq 12 | sed &#39;s/$/ foo bar/&#39; &gt; f; $X sed &#39;1~3a\
+</a> seq 12 | sed &#39;s/$/ foo bar/&#39; &gt; f; $X sed &#39;s/foo/a&amp;b/;s//Q/&#39; f
+ seq 12 | sed &#39;s/$/ foo bar/&#39; &gt; f; $X sed -E &#39;s/^(.)(.)?/\2\1/&#39; f
+ seq 12 | sed &#39;s/$/ foo bar/&#39; &gt; f; $X sed -n &#39;2{n;n;p}&#39; f
+<a href="#h2-0-3" id="h2-0-3" class="i">+# find
+</a><a href="#h2-0-4" id="h2-0-4" class="i">+mkdir -p d/a/b d/c; touch d/f d/a/g d/a/b/h d/c/i; $X find d | sort
+</a><a href="#h2-0-5" id="h2-0-5" class="i">+mkdir -p d/a/b d/c; touch d/f d/a/g d/a/b/h d/c/i; $X find d d/c | sort
+</a><a href="#h2-0-6" id="h2-0-6" class="i">+mkdir -p d/a/b d/c; touch d/f d/a/g d/a/b/h d/c/i; $X find d/ | sort
+</a><a href="#h2-0-7" id="h2-0-7" class="i">+mkdir -p d/a/b d/c; touch d/f d/a/g d/a/b/h d/c/i; $X find . | sort
+</a><a href="#h2-0-8" id="h2-0-8" class="i">+mkdir -p d/a/b d/c; touch d/f d/a/g d/a/b/h d/c/i; $X find | sort
+</a><a href="#h2-0-9" id="h2-0-9" class="i">+mkdir -p d/a/b d/c; touch d/f d/a/g d/a/b/h d/c/i; $X find d -print | sort
+</a><a href="#h2-0-10" id="h2-0-10" class="i">+mkdir -p d/a/b d/c; touch d/f d/a/g d/a/b/h d/c/i; $X find d -print0 | tr &#39;\0&#39; &#39;@&#39; | tr &#39;@&#39; &#39;\n&#39; | sort
+</a><a href="#h2-0-11" id="h2-0-11" class="i">+mkdir -p d/a/b d/c; touch d/f d/a/g d/a/b/h d/c/i; $X find d -type f | sort
+</a><a href="#h2-0-12" id="h2-0-12" class="i">+mkdir -p d/a/b d/c; touch d/f d/a/g d/a/b/h d/c/i; $X find d -type d | sort
+</a><a href="#h2-0-13" id="h2-0-13" class="i">+mkdir -p d/a/b d/c; touch d/f d/a/g d/a/b/h d/c/i; ln -s f d/l; $X find d -type l
+</a><a href="#h2-0-14" id="h2-0-14" class="i">+mkdir -p d/a/b d/c; touch d/f d/a/g d/a/b/h d/c/i; ln -s f d/l; $X find d -type f,l | sort
+</a><a href="#h2-0-15" id="h2-0-15" class="i">+mkdir -p d/a/b d/c; touch d/f d/a/g d/a/b/h d/c/i; ln -s f d/l; ln -s nope d/m; $X find d -xtype f | sort
+</a><a href="#h2-0-16" id="h2-0-16" class="i">+mkdir -p d/a/b d/c; touch d/f d/a/g d/a/b/h d/c/i; ln -s f d/l; ln -s nope d/m; $X find d -xtype l | sort
+</a><a href="#h2-0-17" id="h2-0-17" class="i">+mkdir -p d/a/b d/c; touch d/f d/a/g d/a/b/h d/c/i; mkfifo d/p; $X find d -type p
+</a><a href="#h2-0-18" id="h2-0-18" class="i">+mkdir -p d/a/b d/c; touch d/f d/a/g d/a/b/h d/c/i; $X find d -type x
+</a><a href="#h2-0-19" id="h2-0-19" class="i">+mkdir -p d/a/b d/c; touch d/f d/a/g d/a/b/h d/c/i; $X find d -name &#39;f&#39; | sort
+</a><a href="#h2-0-20" id="h2-0-20" class="i">+mkdir -p d/a/b d/c; touch d/f d/a/g d/a/b/h d/c/i; $X find d -name &#39;[fg]&#39; | sort
+</a><a href="#h2-0-21" id="h2-0-21" class="i">+mkdir -p d/a/b d/c; touch d/f d/a/g d/a/b/h d/c/i; $X find d -name &#39;?&#39; | sort
+</a><a href="#h2-0-22" id="h2-0-22" class="i">+mkdir -p d/a/b d/c; touch d/f d/a/g d/a/b/h d/c/i; $X find d -name &#39;d&#39; | sort
+</a><a href="#h2-0-23" id="h2-0-23" class="i">+mkdir -p d/a/b d/c; touch d/f d/a/g d/a/b/h d/c/i; $X find d -name &#39;*&#39; | sort
+</a><a href="#h2-0-24" id="h2-0-24" class="i">+mkdir -p d/a/b d/c; touch d/f d/a/g d/a/b/h d/c/i .hid; $X find . -name &#39;*i*&#39; | sort
+</a><a href="#h2-0-25" id="h2-0-25" class="i">+mkdir -p d/a/b d/c; touch d/F d/a/G; $X find d -iname &#39;f&#39; | sort
+</a><a href="#h2-0-26" id="h2-0-26" class="i">+mkdir -p d/a/b d/c; touch d/F d/a/G; $X find d -name &#39;f&#39; | sort
+</a><a href="#h2-0-27" id="h2-0-27" class="i">+mkdir -p d/a/b d/c; touch d/f d/a/g d/a/b/h d/c/i; $X find d -path &#39;d/a*&#39; | sort
+</a><a href="#h2-0-28" id="h2-0-28" class="i">+mkdir -p d/a/b d/c; touch d/f d/a/g d/a/b/h d/c/i; $X find d -path &#39;*/b/*&#39; | sort
+</a><a href="#h2-0-29" id="h2-0-29" class="i">+mkdir -p d/a/b d/c; touch d/f d/a/g d/a/b/h d/c/i; $X find d -ipath &#39;D/A/*&#39; | sort
+</a><a href="#h2-0-30" id="h2-0-30" class="i">+mkdir -p d/a/b d/c; touch d/f d/a/g d/a/b/h d/c/i; $X find d -wholename &#39;d/c/?&#39; | sort
+</a><a href="#h2-0-31" id="h2-0-31" class="i">+mkdir -p d/a/b d/c; touch d/f d/a/g d/a/b/h d/c/i; $X find d -maxdepth 1 | sort
+</a><a href="#h2-0-32" id="h2-0-32" class="i">+mkdir -p d/a/b d/c; touch d/f d/a/g d/a/b/h d/c/i; $X find d -maxdepth 0
+</a><a href="#h2-0-33" id="h2-0-33" class="i">+mkdir -p d/a/b d/c; touch d/f d/a/g d/a/b/h d/c/i; $X find d -maxdepth 2 | sort
+</a><a href="#h2-0-34" id="h2-0-34" class="i">+mkdir -p d/a/b d/c; touch d/f d/a/g d/a/b/h d/c/i; $X find d -mindepth 1 | sort
+</a><a href="#h2-0-35" id="h2-0-35" class="i">+mkdir -p d/a/b d/c; touch d/f d/a/g d/a/b/h d/c/i; $X find d -mindepth 2 -maxdepth 2 | sort
+</a><a href="#h2-0-36" id="h2-0-36" class="i">+mkdir -p d/a/b d/c; touch d/f d/a/g d/a/b/h d/c/i; $X find d -mindepth 3 | sort
+</a><a href="#h2-0-37" id="h2-0-37" class="i">+mkdir -p d/a/b d/c; touch d/f d/a/g d/a/b/h d/c/i; $X find d -type f -maxdepth 1
+</a><a href="#h2-0-38" id="h2-0-38" class="i">+mkdir -p d/a/b d/c; touch d/f d/a/g d/a/b/h d/c/i; $X find d -depth | sort
+</a><a href="#h2-0-39" id="h2-0-39" class="i">+mkdir -p d/a/b; touch d/a/b/h; $X find d -depth
+</a><a href="#h2-0-40" id="h2-0-40" class="i">+mkdir -p d/a/b; touch d/a/b/h; $X find d -depth -mindepth 1
+</a><a href="#h2-0-41" id="h2-0-41" class="i">+mkdir -p d/a/b d/c; touch d/f d/a/g d/a/b/h d/c/i; $X find d -name a -prune -o -print | sort
+</a><a href="#h2-0-42" id="h2-0-42" class="i">+mkdir -p d/a/b d/c; touch d/f d/a/g d/a/b/h d/c/i; $X find d -path d/a -prune -o -type f -print | sort
+</a><a href="#h2-0-43" id="h2-0-43" class="i">+mkdir -p d/a/b d/c; touch d/f d/a/g d/a/b/h d/c/i; $X find d -type d -name b -prune -o -name &#39;?&#39; -print | sort
+</a><a href="#h2-0-44" id="h2-0-44" class="i">+mkdir -p d/a/b d/c; touch d/f d/a/g d/a/b/h d/c/i; $X find d -name a -prune | sort
+</a><a href="#h2-0-45" id="h2-0-45" class="i">+mkdir -p d/a/b d/c; touch d/f d/a/g d/a/b/h d/c/i; $X find d -depth -name a -prune -o -print | sort
+</a><a href="#h2-0-46" id="h2-0-46" class="i">+mkdir -p d/a/b d/c; touch d/f d/a/g d/a/b/h d/c/i; $X find d -name f -o -name g | sort
+</a><a href="#h2-0-47" id="h2-0-47" class="i">+mkdir -p d/a/b d/c; touch d/f d/a/g d/a/b/h d/c/i; $X find d -name f -or -name g | sort
+</a><a href="#h2-0-48" id="h2-0-48" class="i">+mkdir -p d/a/b d/c; touch d/f d/a/g d/a/b/h d/c/i; $X find d -type f -a -name g
+</a><a href="#h2-0-49" id="h2-0-49" class="i">+mkdir -p d/a/b d/c; touch d/f d/a/g d/a/b/h d/c/i; $X find d -type f -and -name g
+</a><a href="#h2-0-50" id="h2-0-50" class="i">+mkdir -p d/a/b d/c; touch d/f d/a/g d/a/b/h d/c/i; $X find d ! -type d | sort
+</a><a href="#h2-0-51" id="h2-0-51" class="i">+mkdir -p d/a/b d/c; touch d/f d/a/g d/a/b/h d/c/i; $X find d -not -type d | sort
+</a><a href="#h2-0-52" id="h2-0-52" class="i">+mkdir -p d/a/b d/c; touch d/f d/a/g d/a/b/h d/c/i; $X find d ! -name &#39;?&#39; | sort
+</a><a href="#h2-0-53" id="h2-0-53" class="i">+mkdir -p d/a/b d/c; touch d/f d/a/g d/a/b/h d/c/i; $X find d &#39;(&#39; -name f -o -name g &#39;)&#39; -print | sort
+</a><a href="#h2-0-54" id="h2-0-54" class="i">+mkdir -p d/a/b d/c; touch d/f d/a/g d/a/b/h d/c/i; $X find d \( -name f -o -name g \) -type f | sort
+</a><a href="#h2-0-55" id="h2-0-55" class="i">+mkdir -p d/a/b d/c; touch d/f d/a/g d/a/b/h d/c/i; $X find d -type f -name f -o -type d -name c | sort
+</a><a href="#h2-0-56" id="h2-0-56" class="i">+mkdir -p d/a/b d/c; touch d/f d/a/g d/a/b/h d/c/i; $X find d \( -type f -o -type d \) -name &#39;?&#39; | sort
+</a><a href="#h2-0-57" id="h2-0-57" class="i">+mkdir -p d/a/b d/c; touch d/f d/a/g d/a/b/h d/c/i; $X find d -name f -print -o -name g | sort
+</a><a href="#h2-0-58" id="h2-0-58" class="i">+mkdir -p d/a/b d/c; touch d/f d/a/g d/a/b/h d/c/i; $X find d -name f -print -print | sort
+</a><a href="#h2-0-59" id="h2-0-59" class="i">+mkdir -p d/a/b d/c; touch d/f d/a/g d/a/b/h d/c/i; $X find d -name f -print0 -o -name g -print | tr &#39;\0&#39; &#39;@&#39; | sort
+</a><a href="#h2-0-60" id="h2-0-60" class="i">+mkdir -p d/a/b d/c; touch d/f d/a/g d/a/b/h d/c/i; $X find d -true -name f
+</a><a href="#h2-0-61" id="h2-0-61" class="i">+mkdir -p d/a/b d/c; touch d/f d/a/g d/a/b/h d/c/i; $X find d -false
+</a><a href="#h2-0-62" id="h2-0-62" class="i">+mkdir -p d/a/b d/c; touch d/f d/a/g d/a/b/h d/c/i; $X find d -name f , -name g | sort
+</a><a href="#h2-0-63" id="h2-0-63" class="i">+mkdir -p d/a/b d/c; touch d/f d/a/g d/a/b/h d/c/i; $X find d -name f -quit
+</a><a href="#h2-0-64" id="h2-0-64" class="i">+mkdir -p d/a/b d/c; touch d/f d/a/g d/a/b/h d/c/i; $X find d -type f -quit | wc -l
+</a><a href="#h2-0-65" id="h2-0-65" class="i">+mkdir -p d; printf &#39;abc&#39; &gt; d/three; printf &#39;&#39; &gt; d/zero; head -c 1500 /dev/zero &gt; d/big; head -c 600 /dev/zero &gt; d/mid; $X find d -type f -size 0
+</a><a href="#h2-0-66" id="h2-0-66" class="i">+mkdir -p d; printf &#39;abc&#39; &gt; d/three; printf &#39;&#39; &gt; d/zero; head -c 1500 /dev/zero &gt; d/big; head -c 600 /dev/zero &gt; d/mid; $X find d -type f -size -1 | sort
+</a><a href="#h2-0-67" id="h2-0-67" class="i">+mkdir -p d; printf &#39;abc&#39; &gt; d/three; printf &#39;&#39; &gt; d/zero; head -c 1500 /dev/zero &gt; d/big; head -c 600 /dev/zero &gt; d/mid; $X find d -type f -size 1 | sort
+</a><a href="#h2-0-68" id="h2-0-68" class="i">+mkdir -p d; printf &#39;abc&#39; &gt; d/three; printf &#39;&#39; &gt; d/zero; head -c 1500 /dev/zero &gt; d/big; head -c 600 /dev/zero &gt; d/mid; $X find d -type f -size +1 | sort
+</a><a href="#h2-0-69" id="h2-0-69" class="i">+mkdir -p d; printf &#39;abc&#39; &gt; d/three; printf &#39;&#39; &gt; d/zero; head -c 1500 /dev/zero &gt; d/big; head -c 600 /dev/zero &gt; d/mid; $X find d -type f -size 3c | sort
+</a><a href="#h2-0-70" id="h2-0-70" class="i">+mkdir -p d; printf &#39;abc&#39; &gt; d/three; printf &#39;&#39; &gt; d/zero; head -c 1500 /dev/zero &gt; d/big; head -c 600 /dev/zero &gt; d/mid; $X find d -type f -size +2c | sort
+</a><a href="#h2-0-71" id="h2-0-71" class="i">+mkdir -p d; printf &#39;abc&#39; &gt; d/three; printf &#39;&#39; &gt; d/zero; head -c 1500 /dev/zero &gt; d/big; head -c 600 /dev/zero &gt; d/mid; $X find d -type f -size -600c | sort
+</a><a href="#h2-0-72" id="h2-0-72" class="i">+mkdir -p d; printf &#39;abc&#39; &gt; d/three; printf &#39;&#39; &gt; d/zero; head -c 1500 /dev/zero &gt; d/big; head -c 600 /dev/zero &gt; d/mid; $X find d -type f -size +1k | sort
+</a><a href="#h2-0-73" id="h2-0-73" class="i">+mkdir -p d; printf &#39;abc&#39; &gt; d/three; printf &#39;&#39; &gt; d/zero; head -c 1500 /dev/zero &gt; d/big; head -c 600 /dev/zero &gt; d/mid; $X find d -type f -size 1k | sort
+</a><a href="#h2-0-74" id="h2-0-74" class="i">+mkdir -p d; printf &#39;abc&#39; &gt; d/three; printf &#39;&#39; &gt; d/zero; head -c 1500 /dev/zero &gt; d/big; head -c 600 /dev/zero &gt; d/mid; $X find d -type f -size -2k | sort
+</a><a href="#h2-0-75" id="h2-0-75" class="i">+mkdir -p d; printf &#39;abc&#39; &gt; d/three; printf &#39;&#39; &gt; d/zero; head -c 1500 /dev/zero &gt; d/big; head -c 600 /dev/zero &gt; d/mid; $X find d -type f -size +0 | sort
+</a><a href="#h2-0-76" id="h2-0-76" class="i">+mkdir -p d; printf &#39;abc&#39; &gt; d/three; printf &#39;&#39; &gt; d/zero; head -c 1500 /dev/zero &gt; d/big; head -c 600 /dev/zero &gt; d/mid; $X find d -type f -size 2b | sort
+</a><a href="#h2-0-77" id="h2-0-77" class="i">+mkdir -p d; printf &#39;abc&#39; &gt; d/three; printf &#39;&#39; &gt; d/zero; head -c 1500 /dev/zero &gt; d/big; head -c 600 /dev/zero &gt; d/mid; $X find d -type f -size 1M | sort
+</a><a href="#h2-0-78" id="h2-0-78" class="i">+mkdir -p d; printf &#39;abc&#39; &gt; d/three; printf &#39;&#39; &gt; d/zero; head -c 1500 /dev/zero &gt; d/big; head -c 600 /dev/zero &gt; d/mid; $X find d -type f -size +1w | sort
+</a><a href="#h2-0-79" id="h2-0-79" class="i">+mkdir -p d; printf &#39;abc&#39; &gt; d/three; $X find d -size 3x
+</a><a href="#h2-0-80" id="h2-0-80" class="i">+mkdir -p d; printf &#39;abc&#39; &gt; d/three; $X find d -size
+</a><a href="#h2-0-81" id="h2-0-81" class="i">+mkdir -p d; printf &#39;abc&#39; &gt; d/three; $X find d -size abc
+</a><a href="#h2-0-82" id="h2-0-82" class="i">+mkdir -p d/e; touch d/f; : &gt; d/g; echo x &gt; d/h; $X find d -empty | sort
+</a><a href="#h2-0-83" id="h2-0-83" class="i">+mkdir -p d/e; touch d/f; : &gt; d/g; echo x &gt; d/h; $X find d -type f -empty | sort
+</a><a href="#h2-0-84" id="h2-0-84" class="i">+mkdir -p d/e; touch d/f; : &gt; d/g; echo x &gt; d/h; $X find d -type d -empty
+</a><a href="#h2-0-85" id="h2-0-85" class="i">+mkdir -p d/e; touch d/f; : &gt; d/g; echo x &gt; d/h; $X find d -not -empty | sort
+</a><a href="#h2-0-86" id="h2-0-86" class="i">+mkdir -p d; touch -d &#39;3 days ago&#39; d/old; touch -d &#39;1 hour ago&#39; d/new; touch -d &#39;10 days ago&#39; d/older; $X find d -type f -mtime +2 | sort
+</a><a href="#h2-0-87" id="h2-0-87" class="i">+mkdir -p d; touch -d &#39;3 days ago&#39; d/old; touch -d &#39;1 hour ago&#39; d/new; touch -d &#39;10 days ago&#39; d/older; $X find d -type f -mtime -2 | sort
+</a><a href="#h2-0-88" id="h2-0-88" class="i">+mkdir -p d; touch -d &#39;3 days ago&#39; d/old; touch -d &#39;1 hour ago&#39; d/new; touch -d &#39;10 days ago&#39; d/older; $X find d -type f -mtime 3 | sort
+</a><a href="#h2-0-89" id="h2-0-89" class="i">+mkdir -p d; touch -d &#39;3 days ago&#39; d/old; touch -d &#39;1 hour ago&#39; d/new; touch -d &#39;10 days ago&#39; d/older; $X find d -type f -mtime 0 | sort
+</a><a href="#h2-0-90" id="h2-0-90" class="i">+mkdir -p d; touch -d &#39;3 days ago&#39; d/old; touch -d &#39;1 hour ago&#39; d/new; touch -d &#39;10 days ago&#39; d/older; $X find d -type f -mtime +0 | sort
+</a><a href="#h2-0-91" id="h2-0-91" class="i">+mkdir -p d; touch -d &#39;3 days ago&#39; d/old; touch -d &#39;1 hour ago&#39; d/new; touch -d &#39;10 days ago&#39; d/older; $X find d -type f -mtime +5 | sort
+</a><a href="#h2-0-92" id="h2-0-92" class="i">+mkdir -p d; touch -d &#39;3 days ago&#39; d/old; touch -d &#39;1 hour ago&#39; d/new; touch -d &#39;10 days ago&#39; d/older; $X find d -type f -mtime -5 -mtime +1 | sort
+</a><a href="#h2-0-93" id="h2-0-93" class="i">+mkdir -p d; touch -d &#39;3 days ago&#39; d/old; touch -d &#39;1 hour ago&#39; d/new; touch -d &#39;10 days ago&#39; d/older; $X find d -type f -mmin -120 | sort
+</a><a href="#h2-0-94" id="h2-0-94" class="i">+mkdir -p d; touch -d &#39;3 days ago&#39; d/old; touch -d &#39;1 hour ago&#39; d/new; touch -d &#39;10 days ago&#39; d/older; $X find d -type f -mmin +120 | sort
+</a><a href="#h2-0-95" id="h2-0-95" class="i">+mkdir -p d; touch -d &#39;3 days ago&#39; d/old; touch -d &#39;1 hour ago&#39; d/new; touch -d &#39;10 days ago&#39; d/older; $X find d -type f -mmin -30 | sort
+</a><a href="#h2-0-96" id="h2-0-96" class="i">+mkdir -p d; touch -d &#39;3 days ago&#39; d/old; touch -d &#39;1 hour ago&#39; d/new; touch -d &#39;10 days ago&#39; d/older; $X find d -type f -amin +100000 | sort
+</a><a href="#h2-0-97" id="h2-0-97" class="i">+mkdir -p d; touch -d &#39;3 days ago&#39; d/old; touch -d &#39;1 hour ago&#39; d/new; touch -d &#39;10 days ago&#39; d/older; $X find d -type f -cmin -5 | sort
+</a><a href="#h2-0-98" id="h2-0-98" class="i">+mkdir -p d; touch -d &#39;3 days ago&#39; d/old; touch -d &#39;1 hour ago&#39; d/new; touch -d &#39;10 days ago&#39; d/older; $X find d -type f -ctime 0 | sort
+</a><a href="#h2-0-99" id="h2-0-99" class="i">+mkdir -p d; touch -d &#39;3 days ago&#39; d/old; touch -d &#39;1 hour ago&#39; d/new; touch -d &#39;10 days ago&#39; d/older; $X find d -type f -atime +1 | sort
+</a><a href="#h2-0-100" id="h2-0-100" class="i">+mkdir -p d; touch -d &#39;3 days ago&#39; d/old; touch -d &#39;1 hour ago&#39; d/new; touch -d &#39;10 days ago&#39; d/older; $X find d -type f -newer d/old | sort
+</a><a href="#h2-0-101" id="h2-0-101" class="i">+mkdir -p d; touch -d &#39;3 days ago&#39; d/old; touch -d &#39;1 hour ago&#39; d/new; touch -d &#39;10 days ago&#39; d/older; $X find d -type f ! -newer d/old | sort
+</a><a href="#h2-0-102" id="h2-0-102" class="i">+mkdir -p d; touch -d &#39;3 days ago&#39; d/old; touch -d &#39;1 hour ago&#39; d/new; touch -d &#39;10 days ago&#39; d/older; $X find d -type f -newer d/nope
+</a><a href="#h2-0-103" id="h2-0-103" class="i">+mkdir -p d; touch -d &#39;3 days ago&#39; d/old; touch -d &#39;1 hour ago&#39; d/new; touch -d &#39;10 days ago&#39; d/older; $X find d -type f -anewer d/older | sort
+</a><a href="#h2-0-104" id="h2-0-104" class="i">+mkdir -p d; touch -d &#39;3 days ago&#39; d/old; touch -d &#39;1 hour ago&#39; d/new; touch -d &#39;10 days ago&#39; d/older; $X find d -type f -cnewer d/old | sort
+</a><a href="#h2-0-105" id="h2-0-105" class="i">+mkdir -p d; touch a b c d/x d/y d/z; chmod 755 a; chmod 644 b; chmod 600 c; chmod 700 d/x; chmod 640 d/y; chmod 4755 d/z; $X find . -type f -perm 644
+</a><a href="#h2-0-106" id="h2-0-106" class="i">+mkdir -p d; touch a b c d/x d/y d/z; chmod 755 a; chmod 644 b; chmod 600 c; chmod 700 d/x; chmod 640 d/y; chmod 4755 d/z; $X find . -type f -perm 755 | sort
+</a><a href="#h2-0-107" id="h2-0-107" class="i">+mkdir -p d; touch a b c d/x d/y d/z; chmod 755 a; chmod 644 b; chmod 600 c; chmod 700 d/x; chmod 640 d/y; chmod 4755 d/z; $X find . -type f -perm -600 | sort
+</a><a href="#h2-0-108" id="h2-0-108" class="i">+mkdir -p d; touch a b c d/x d/y d/z; chmod 755 a; chmod 644 b; chmod 600 c; chmod 700 d/x; chmod 640 d/y; chmod 4755 d/z; $X find . -type f -perm -u=rwx | sort
+</a><a href="#h2-0-109" id="h2-0-109" class="i">+mkdir -p d; touch a b c d/x d/y d/z; chmod 755 a; chmod 644 b; chmod 600 c; chmod 700 d/x; chmod 640 d/y; chmod 4755 d/z; $X find . -type f -perm /011 | sort
+</a><a href="#h2-0-110" id="h2-0-110" class="i">+mkdir -p d; touch a b c d/x d/y d/z; chmod 755 a; chmod 644 b; chmod 600 c; chmod 700 d/x; chmod 640 d/y; chmod 4755 d/z; $X find . -type f -perm /go=w | sort
+</a><a href="#h2-0-111" id="h2-0-111" class="i">+mkdir -p d; touch a b c d/x d/y d/z; chmod 755 a; chmod 644 b; chmod 600 c; chmod 700 d/x; chmod 640 d/y; chmod 4755 d/z; $X find . -type f -perm -4000 | sort
+</a><a href="#h2-0-112" id="h2-0-112" class="i">+mkdir -p d; touch a b c d/x d/y d/z; chmod 755 a; chmod 644 b; chmod 600 c; chmod 700 d/x; chmod 640 d/y; chmod 4755 d/z; $X find . -type f -perm 0 | sort
+</a><a href="#h2-0-113" id="h2-0-113" class="i">+mkdir -p d; touch a b c d/x d/y d/z; chmod 755 a; chmod 644 b; chmod 600 c; chmod 700 d/x; chmod 640 d/y; chmod 4755 d/z; $X find . -type f -perm -0 | sort
+</a><a href="#h2-0-114" id="h2-0-114" class="i">+mkdir -p d; touch a b c d/x d/y d/z; chmod 755 a; chmod 644 b; chmod 600 c; chmod 700 d/x; chmod 640 d/y; chmod 4755 d/z; $X find . -type f -perm /0 | sort
+</a><a href="#h2-0-115" id="h2-0-115" class="i">+mkdir -p d; touch a b c d/x d/y d/z; chmod 755 a; chmod 644 b; chmod 600 c; chmod 700 d/x; chmod 640 d/y; chmod 4755 d/z; $X find . -type f -perm u+x,g+r | sort
+</a><a href="#h2-0-116" id="h2-0-116" class="i">+mkdir -p d; touch a b c d/x d/y d/z; chmod 755 a; chmod 644 b; chmod 600 c; chmod 700 d/x; chmod 640 d/y; chmod 4755 d/z; $X find . -type f -perm zz
+</a><a href="#h2-0-117" id="h2-0-117" class="i">+mkdir -p d; touch a b c d/x d/y d/z; chmod 755 a; chmod 644 b; chmod 600 c; $X find . -type f -executable | sort
+</a><a href="#h2-0-118" id="h2-0-118" class="i">+mkdir -p d; touch a b c d/x d/y d/z; chmod 755 a; chmod 644 b; chmod 600 c; $X find . -type f -readable | sort
+</a><a href="#h2-0-119" id="h2-0-119" class="i">+mkdir -p d; touch a b c d/x d/y d/z; chmod 755 a; chmod 644 b; chmod 400 c; $X find . -type f -writable | sort
+</a><a href="#h2-0-120" id="h2-0-120" class="i">+touch f; $X find f -user $(id -un)
+</a><a href="#h2-0-121" id="h2-0-121" class="i">+touch f; $X find f -user nosuchuserhere
+</a><a href="#h2-0-122" id="h2-0-122" class="i">+touch f; $X find f -user $(id -u)
+</a><a href="#h2-0-123" id="h2-0-123" class="i">+touch f; $X find f -group $(id -gn)
+</a><a href="#h2-0-124" id="h2-0-124" class="i">+touch f; $X find f -group nosuchgrouphere
+</a><a href="#h2-0-125" id="h2-0-125" class="i">+touch f; $X find f -uid $(id -u)
+</a><a href="#h2-0-126" id="h2-0-126" class="i">+touch f; $X find f -uid +$(id -u)
+</a><a href="#h2-0-127" id="h2-0-127" class="i">+touch f; $X find f -uid -$(( $(id -u) + 1 ))
+</a><a href="#h2-0-128" id="h2-0-128" class="i">+touch f; $X find f -gid $(id -g)
+</a><a href="#h2-0-129" id="h2-0-129" class="i">+touch f; $X find f -nouser
+</a><a href="#h2-0-130" id="h2-0-130" class="i">+touch f; $X find f -nogroup
+</a><a href="#h2-0-131" id="h2-0-131" class="i">+touch f; ln f g; touch h; $X find . -type f -links 2 | sort
+</a><a href="#h2-0-132" id="h2-0-132" class="i">+touch f; ln f g; touch h; $X find . -type f -links 1
+</a><a href="#h2-0-133" id="h2-0-133" class="i">+touch f; ln f g; touch h; $X find . -type f -links +1 | sort
+</a><a href="#h2-0-134" id="h2-0-134" class="i">+touch f; ln f g; touch h; $X find . -type f -links -2
+</a><a href="#h2-0-135" id="h2-0-135" class="i">+touch f; ln f g; $X find . -inum $(ls -i f | cut -d&#39; &#39; -f1) | sort
+</a><a href="#h2-0-136" id="h2-0-136" class="i">+mkdir -p d/a; touch d/a/f d/g; $X find d -delete; ls d
+</a><a href="#h2-0-137" id="h2-0-137" class="i">+mkdir -p d/a; touch d/a/f d/g; $X find d -name f -delete; find d | sort
+</a><a href="#h2-0-138" id="h2-0-138" class="i">+mkdir -p d/a; touch d/a/f d/g; $X find d -type f -delete; find d | sort
+</a><a href="#h2-0-139" id="h2-0-139" class="i">+mkdir -p d/a; touch d/a/f d/g; $X find d -mindepth 1 -delete; find d
+</a><a href="#h2-0-140" id="h2-0-140" class="i">+mkdir -p d/a/b; touch d/a/f d/g; $X find d -name a -delete; echo $?; find d | sort
+</a><a href="#h2-0-141" id="h2-0-141" class="i">+mkdir -p d/a/b; touch d/a/f d/g; $X find d -name a -prune -o -name g -delete; find d | sort
+</a><a href="#h2-0-142" id="h2-0-142" class="i">+mkdir -p d/a/b; touch d/a/f d/g; $X find d/g d/a/f -delete; find d | sort
+</a><a href="#h2-0-143" id="h2-0-143" class="i">+mkdir -p d/a; touch d/a/f d/g; $X find d -type f -exec echo {} &#39;;&#39; | sort
+</a><a href="#h2-0-144" id="h2-0-144" class="i">+mkdir -p d/a; touch d/a/f d/g; $X find d -type f -exec echo got {} \; | sort
+</a><a href="#h2-0-145" id="h2-0-145" class="i">+mkdir -p d/a; touch d/a/f d/g; $X find d -type f -exec echo {} {} \; | sort
+</a><a href="#h2-0-146" id="h2-0-146" class="i">+mkdir -p d/a; touch d/a/f d/g; $X find d -type f -exec echo pre-{}-post \; | sort
+</a><a href="#h2-0-147" id="h2-0-147" class="i">+mkdir -p d/a; touch d/a/f d/g; $X find d -type f -exec echo {} + | tr &#39; &#39; &#39;\n&#39; | sort
+</a><a href="#h2-0-148" id="h2-0-148" class="i">+mkdir -p d/a; touch d/a/f d/g; $X find d -type f -exec echo x {} + | tr &#39; &#39; &#39;\n&#39; | sort
+</a><a href="#h2-0-149" id="h2-0-149" class="i">+mkdir -p d/a; touch d/a/f d/g; $X find d -type f -exec test -s {} \; -print
+</a><a href="#h2-0-150" id="h2-0-150" class="i">+mkdir -p d/a; touch d/a/f d/g; echo x &gt; d/g; $X find d -type f -exec test -s {} \; -print
+</a><a href="#h2-0-151" id="h2-0-151" class="i">+mkdir -p d/a; touch d/a/f d/g; echo x &gt; d/g; $X find d -type f -exec grep -l x {} \;
+</a><a href="#h2-0-152" id="h2-0-152" class="i">+mkdir -p d/a; touch d/a/f d/g; echo x &gt; d/g; $X find d -type f -exec grep -q x {} \; -print
+</a><a href="#h2-0-153" id="h2-0-153" class="i">+mkdir -p d/a; touch d/a/f d/g; echo x &gt; d/g; $X find d -type f ! -exec grep -q x {} \; -print
+</a><a href="#h2-0-154" id="h2-0-154" class="i">+mkdir -p d/a; touch d/a/f d/g; echo x &gt; d/g; $X find d -type f -exec false {} \; -o -print | sort
+</a><a href="#h2-0-155" id="h2-0-155" class="i">+mkdir -p d/a; touch d/a/f d/g; echo x &gt; d/g; $X find d -type f -exec false {} +; echo $?
+</a><a href="#h2-0-156" id="h2-0-156" class="i">+mkdir -p d/a; touch d/a/f d/g; echo x &gt; d/g; $X find d -type f -exec true {} +; echo $?
+</a><a href="#h2-0-157" id="h2-0-157" class="i">+mkdir -p d/a; touch d/a/f d/g; echo x &gt; d/g; $X find d -type f -exec nosuchcommand {} \;; echo $?
+</a><a href="#h2-0-158" id="h2-0-158" class="i">+mkdir -p d/a; touch d/a/f d/g; echo x &gt; d/g; $X find d -type f -exec echo {} \; -exec echo again {} \; | sort
+</a><a href="#h2-0-159" id="h2-0-159" class="i">+mkdir -p d/a; touch d/a/f d/g; echo x &gt; d/g; $X find d -type f -exec echo
+</a><a href="#h2-0-160" id="h2-0-160" class="i">+mkdir -p d/a; touch d/a/f d/g; echo x &gt; d/g; $X find d -type f -exec echo {}
+</a><a href="#h2-0-161" id="h2-0-161" class="i">+mkdir -p d/a; touch d/a/f d/g; echo x &gt; d/g; $X find d -type f -exec printf &#39;%s\n&#39; {} \; | sort
+</a><a href="#h2-0-162" id="h2-0-162" class="i">+mkdir -p d/a; touch d/a/f d/g; echo x &gt; d/g; $X find d -type f -exec cat {} + -print | sort
+</a><a href="#h2-0-163" id="h2-0-163" class="i">+mkdir -p d/a; touch d/a/f d/g; $X find d -type f -printf &#39;%p\n&#39; | sort
+</a><a href="#h2-0-164" id="h2-0-164" class="i">+mkdir -p d/a; touch d/a/f d/g; $X find d -type f -printf &#39;%f|%h|%P\n&#39; | sort
+</a><a href="#h2-0-165" id="h2-0-165" class="i">+mkdir -p d/a; echo xyz &gt; d/a/f; touch d/g; $X find d -type f -printf &#39;%s %m %y %n\n&#39; | sort
+</a><a href="#h2-0-166" id="h2-0-166" class="i">+mkdir -p d/a; echo xyz &gt; d/a/f; touch d/g; $X find d -printf &#39;%y %p\n&#39; | sort
+</a><a href="#h2-0-167" id="h2-0-167" class="i">+mkdir -p d/a; echo xyz &gt; d/a/f; touch d/g; $X find d -type f -printf &#39;%u %g %%\t|\\\n&#39; | sort
+</a><a href="#h2-0-168" id="h2-0-168" class="i">+mkdir -p d/a; echo xyz &gt; d/a/f; touch d/g; $X find d -type f -printf &#39;%p\0&#39; | tr &#39;\0&#39; &#39; &#39;
+</a><a href="#h2-0-169" id="h2-0-169" class="i">+mkdir -p d/a; touch d/a/f d/g; $X find d -maxdepth
+</a><a href="#h2-0-170" id="h2-0-170" class="i">+mkdir -p d/a; touch d/a/f d/g; $X find d -maxdepth x
+</a><a href="#h2-0-171" id="h2-0-171" class="i">+mkdir -p d/a; touch d/a/f d/g; $X find d -bogus
+</a><a href="#h2-0-172" id="h2-0-172" class="i">+mkdir -p d/a; touch d/a/f d/g; $X find d -name
+</a><a href="#h2-0-173" id="h2-0-173" class="i">+mkdir -p d/a; touch d/a/f d/g; $X find d \( -name f
+</a><a href="#h2-0-174" id="h2-0-174" class="i">+mkdir -p d/a; touch d/a/f d/g; $X find d -name f \)
+</a><a href="#h2-0-175" id="h2-0-175" class="i">+mkdir -p d/a; touch d/a/f d/g; $X find d -o -name f
+</a><a href="#h2-0-176" id="h2-0-176" class="i">+mkdir -p d/a; touch d/a/f d/g; $X find d -name f -o
+</a><a href="#h2-0-177" id="h2-0-177" class="i">+mkdir -p d/a; touch d/a/f d/g; $X find d name
+</a><a href="#h2-0-178" id="h2-0-178" class="i">+mkdir -p d/a; touch d/a/f d/g; $X find nope d | sort; echo $?
+</a><a href="#h2-0-179" id="h2-0-179" class="i">+mkdir -p d/a; touch d/a/f d/g; $X find nope; echo $?
+</a><a href="#h2-0-180" id="h2-0-180" class="i">+mkdir -p d/a; touch d/a/f d/g; $X find d nope -name f | sort; echo $?
+</a><a href="#h2-0-181" id="h2-0-181" class="i">+mkdir -p d/a; touch d/a/f d/g; $X find -name f
+</a><a href="#h2-0-182" id="h2-0-182" class="i">+mkdir -p d/a; touch d/a/f d/g; $X find -type d | sort
+</a><a href="#h2-0-183" id="h2-0-183" class="i">+mkdir -p d/a; touch d/a/f d/g; $X find . -maxdepth 1 -name &#39;d&#39;
+</a><a href="#h2-0-184" id="h2-0-184" class="i">+mkdir -p d/a; touch d/a/f d/g; $X find ./d -name &#39;a&#39;
+</a><a href="#h2-0-185" id="h2-0-185" class="i">+mkdir -p d/a; touch d/a/f d/g; $X find d/a/ -type f
+</a><a href="#h2-0-186" id="h2-0-186" class="i">+mkdir -p d/a; touch d/a/f d/g; $X find d//a -type f
+</a><a href="#h2-0-187" id="h2-0-187" class="i">+mkdir -p d/a; touch d/a/f d/g; $X find d/g -type f
+</a><a href="#h2-0-188" id="h2-0-188" class="i">+mkdir -p d/a; touch d/a/f d/g; $X find d/g/ -type f
+</a><a href="#h2-0-189" id="h2-0-189" class="i">+mkdir -p d/a; touch d/a/f d/g; $X find d/g/x
+</a><a href="#h2-0-190" id="h2-0-190" class="i">+mkdir -p d/a; touch d/a/f d/g; chmod 000 d/a; $X find d | sort; echo $?; chmod 755 d/a
+</a><a href="#h2-0-191" id="h2-0-191" class="i">+mkdir -p d/a; touch d/a/f d/g; ln -s a d/l; $X find d | sort
+</a><a href="#h2-0-192" id="h2-0-192" class="i">+mkdir -p d/a; touch d/a/f d/g; ln -s a d/l; $X find -L d | sort
+</a><a href="#h2-0-193" id="h2-0-193" class="i">+mkdir -p d/a; touch d/a/f d/g; ln -s a d/l; $X find -H d | sort
+</a><a href="#h2-0-194" id="h2-0-194" class="i">+mkdir -p d/a; touch d/a/f d/g; ln -s a d/l; $X find -H d/l | sort
+</a><a href="#h2-0-195" id="h2-0-195" class="i">+mkdir -p d/a; touch d/a/f d/g; ln -s a d/l; $X find -P d/l | sort
+</a><a href="#h2-0-196" id="h2-0-196" class="i">+mkdir -p d/a; touch d/a/f d/g; ln -s a d/l; $X find d/l | sort
+</a><a href="#h2-0-197" id="h2-0-197" class="i">+mkdir -p d/a; touch d/a/f d/g; ln -s a d/l; $X find d/l/ | sort
+</a><a href="#h2-0-198" id="h2-0-198" class="i">+mkdir -p d/a; touch d/a/f d/g; ln -s a d/l; $X find -L d -type l
+</a><a href="#h2-0-199" id="h2-0-199" class="i">+mkdir -p d/a; touch d/a/f d/g; ln -s nope d/l; $X find -L d -type l
+</a><a href="#h2-0-200" id="h2-0-200" class="i">+mkdir -p d/a; touch d/a/f d/g; ln -s a d/l; $X find d -follow | sort
+</a><a href="#h2-0-201" id="h2-0-201" class="i">+mkdir -p d/a; touch d/a/f d/g; ln -s a d/l; $X find d -type l -printf &#39;%p %y\n&#39;
+</a><a href="#h2-0-202" id="h2-0-202" class="i">+mkdir -p d/a; touch d/a/f d/g; $X find d -xdev | sort
+</a><a href="#h2-0-203" id="h2-0-203" class="i">+mkdir -p d/a; touch d/a/f d/g; $X find d -mount | sort
+</a><a href="#h2-0-204" id="h2-0-204" class="i">+mkdir -p d/a; touch d/a/f d/g; $X find d -noleaf | sort
+</a><a href="#h2-0-205" id="h2-0-205" class="i">+mkdir -p d/a; touch d/a/f d/g; $X find d -maxdepth 1 -type f -name g -exec echo {} \; -print
+</a><a href="#h2-0-206" id="h2-0-206" class="i">+mkdir -p d/a; touch d/a/f d/g; $X find d -type l -o -type f | sort
+</a><a href="#h2-0-207" id="h2-0-207" class="i">+mkdir -p d/a; touch d/a/f d/g; $X find d -lname &#39;x&#39;
+</a><a href="#h2-0-208" id="h2-0-208" class="i">+mkdir -p d/a; touch d/a/f d/g; ln -s target d/l; $X find d -lname &#39;tar*&#39;
+</a><a href="#h2-0-209" id="h2-0-209" class="i">+mkdir -p &#39;d/a b&#39; d/c; touch &#39;d/a b/x y&#39; d/c/z; $X find d -type f | sort
+</a><a href="#h2-0-210" id="h2-0-210" class="i">+mkdir -p &#39;d/a b&#39; d/c; touch &#39;d/a b/x y&#39; d/c/z; $X find d -type f -print0 | tr &#39;\0&#39; &#39;@&#39;
+</a><a href="#h2-0-211" id="h2-0-211" class="i">+mkdir -p &#39;d/a b&#39; d/c; touch &#39;d/a b/x y&#39; d/c/z; $X find d -name &#39;* *&#39; | sort
+</a><a href="#h2-0-212" id="h2-0-212" class="i">+mkdir -p &#39;d/a b&#39; d/c; touch &#39;d/a b/x y&#39; d/c/z; $X find d -type f -exec echo &#39;[{}]&#39; \; | sort
+</a><a href="#h2-0-213" id="h2-0-213" class="i">+mkdir -p d; touch d/a; $X find d -name a -o -name b -print
+</a><a href="#h2-0-214" id="h2-0-214" class="i">+mkdir -p d; touch d/a; $X find d &#39;(&#39; -name a &#39;)&#39; -exec echo {} &#39;;&#39;
+</a><a href="#h2-0-215" id="h2-0-215" class="i">+mkdir -p d; touch d/a; $X find d -newer d/a
+</a><a href="#h2-0-216" id="h2-0-216" class="i">+mkdir -p d; touch d/a; $X find d -name &#39;*&#39; -type f -size 0 -empty -perm -u+r
+</a><a href="#h2-0-217" id="h2-0-217" class="i">+mkdir -p d; touch d/a; $X find d d -type f
+</a><a href="#h2-0-218" id="h2-0-218" class="i">+mkdir -p d; touch d/a; $X find d/a d -type f
+</a><a href="#h2-0-219" id="h2-0-219" class="i">+mkdir -p d; touch d/a; $X find . d -name a | sort
+</a><a href="#h2-0-220" id="h2-0-220" class="i">+mkdir -p d; touch d/a; $X find d -mindepth 1 -maxdepth 1 -type f -delete; ls d
+</a><a href="#h2-0-221" id="h2-0-221" class="i">+mkdir -p d; touch d/a; $X find d -type f -a -print -a -name nomatch
+</a><a href="#h2-0-222" id="h2-0-222" class="i">+mkdir -p d; touch d/a; $X find d -type d -a ! -name d
+</a><a href="#h2-0-223" id="h2-0-223" class="i">+mkdir -p d; touch d/a; $X find d ! ! -type f
+</a><a href="#h2-0-224" id="h2-0-224" class="i">+mkdir -p d; touch d/a; $X find d \( ! -type d \)
+</a><a href="#h2-0-225" id="h2-0-225" class="i">+mkdir -p d; touch d/a; $X find d -type f -a \( -name a -o -name b \)
+</a></pre>
+</div>
+</body>
+</html>

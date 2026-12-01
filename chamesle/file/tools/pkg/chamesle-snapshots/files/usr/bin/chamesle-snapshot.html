@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>chamesle-snapshot - chamesle - Chamesle Linux: a Void-based desktop for people switching from Windows. Latest: 0.7 &quot;Be Kool&quot;
+</title>
+<link rel="icon" type="image/png" href="../../../../../../../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="chamesle.git Atom Feed" href="../../../../../../../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="chamesle.git Atom Feed (tags)" href="../../../../../../../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../../../../../../../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../../../../../../../"><img src="../../../../../../../logo.png" alt="" width="32" height="32" /></a></td><td><h1>chamesle</h1><span class="desc">Chamesle Linux: a Void-based desktop for people switching from Windows. Latest: 0.7 &quot;Be Kool&quot;
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/chamesle">https://github.com/tortr-rs/chamesle</a></td></tr><tr><td></td><td>
+<a href="../../../../../../../log.html">Log</a> | <a href="../../../../../../../files.html">Files</a> | <a href="../../../../../../../refs.html">Refs</a> | <a href="../../../../../../../file/README.md.html">README</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> chamesle-snapshot (7756B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> #!/bin/bash
+<a href="#l2" class="line" id="l2">      2</a> # system snapshots: one before every update, the last 3 kept, each one bootable from the boot menu
+<a href="#l3" class="line" id="l3">      3</a> #   chamesle-snapshot list
+<a href="#l4" class="line" id="l4">      4</a> #   chamesle-snapshot take              (root; the apk hook runs it before upgrades)
+<a href="#l5" class="line" id="l5">      5</a> #   chamesle-snapshot restore [ID]      (root; ID defaults to the snapshot you started from)
+<a href="#l6" class="line" id="l6">      6</a> #   chamesle-snapshot notice            (at login: offers to keep the snapshot you started from)
+<a href="#l7" class="line" id="l7">      7</a> # only on btrfs with the system in the @ subvolume, what the installer makes from 0.4 on. the snapshots are of @
+<a href="#l8" class="line" id="l8">      8</a> # only: your files are in @home and never go back in time
+<a href="#l9" class="line" id="l9">      9</a> set -euo pipefail
+<a href="#l10" class="line" id="l10">     10</a> KEEP=3
+<a href="#l11" class="line" id="l11">     11</a> TOP=/run/chamesle-snapshots          # the whole btrfs, mounted while we work on it
+<a href="#l12" class="line" id="l12">     12</a> BOOT=/boot/chamesle-snapshots        # kernel and initramfs of each snapshot, where grub can read them
+<a href="#l13" class="line" id="l13">     13</a> CFG=/boot/grub/chamesle-snapshots.cfg
+<a href="#l14" class="line" id="l14">     14</a> 
+<a href="#l15" class="line" id="l15">     15</a> die() { echo &quot;chamesle-snapshot: $*&quot; &gt;&amp;2; exit 1; }
+<a href="#l16" class="line" id="l16">     16</a> # where / comes from: /@ normally, /@snapshots/ID when started from a snapshot
+<a href="#l17" class="line" id="l17">     17</a> fsroot() { findmnt -no FSROOT /; }
+<a href="#l18" class="line" id="l18">     18</a> supported() {
+<a href="#l19" class="line" id="l19">     19</a>     [ &quot;$(findmnt -no FSTYPE / 2&gt;/dev/null)&quot; = btrfs ] || return 1
+<a href="#l20" class="line" id="l20">     20</a>     case $(fsroot) in /@|/@snapshots/*) return 0;; esac
+<a href="#l21" class="line" id="l21">     21</a>     return 1
+<a href="#l22" class="line" id="l22">     22</a> }
+<a href="#l23" class="line" id="l23">     23</a> started_from() { case $(fsroot) in /@snapshots/*) basename &quot;$(fsroot)&quot;;; esac; }
+<a href="#l24" class="line" id="l24">     24</a> device() { findmnt -no SOURCE / | sed &#39;s/\[.*//&#39;; }
+<a href="#l25" class="line" id="l25">     25</a> val() { sed -n &quot;s/^$2=//p&quot; &quot;$BOOT/$1/info&quot; 2&gt;/dev/null; }
+<a href="#l26" class="line" id="l26">     26</a> ids() { ls -1 &quot;$BOOT&quot; 2&gt;/dev/null | grep -E &#39;^[0-9]{8}-[0-9]{6}$&#39; | sort || true; }
+<a href="#l27" class="line" id="l27">     27</a> 
+<a href="#l28" class="line" id="l28">     28</a> mount_top() {
+<a href="#l29" class="line" id="l29">     29</a>     mkdir -p $TOP
+<a href="#l30" class="line" id="l30">     30</a>     mountpoint -q $TOP || mount -o subvolid=5 &quot;$(device)&quot; $TOP
+<a href="#l31" class="line" id="l31">     31</a>     trap &#39;umount -R $TOP 2&gt;/dev/null; rmdir $TOP 2&gt;/dev/null; true&#39; EXIT
+<a href="#l32" class="line" id="l32">     32</a> }
+<a href="#l33" class="line" id="l33">     33</a> 
+<a href="#l34" class="line" id="l34">     34</a> # the &quot;before an update&quot; submenu, newest first
+<a href="#l35" class="line" id="l35">     35</a> menu() {
+<a href="#l36" class="line" id="l36">     36</a>     if [ -z &quot;$(ids)&quot; ]; then rm -f $CFG; return; fi
+<a href="#l37" class="line" id="l37">     37</a>     local uuid args access rel id
+<a href="#l38" class="line" id="l38">     38</a>     # grub&#39;s own helpers, which use variables that aren&#39;t set
+<a href="#l39" class="line" id="l39">     39</a>     set +u
+<a href="#l40" class="line" id="l40">     40</a>     . /usr/share/grub/grub-mkconfig_lib
+<a href="#l41" class="line" id="l41">     41</a>     uuid=$(findmnt -no UUID /)
+<a href="#l42" class="line" id="l42">     42</a>     # the same options the system started with, pointed at the snapshot
+<a href="#l43" class="line" id="l43">     43</a>     args=$(tr &#39; &#39; &#39;\n&#39; &lt; /proc/cmdline | grep -vE &#39;^(BOOT_IMAGE|root|rootflags|initrd)=&#39; | grep -v &#39;^$&#39; | tr &#39;\n&#39; &#39; &#39;)
+<a href="#l44" class="line" id="l44">     44</a>     access=$(prepare_grub_to_access_device $(grub-probe --target=device $BOOT) | sed &#39;s/^/\t/&#39;)
+<a href="#l45" class="line" id="l45">     45</a>     rel=$(grub-mkrelpath $BOOT)
+<a href="#l46" class="line" id="l46">     46</a>     set -u
+<a href="#l47" class="line" id="l47">     47</a>     # without these lines grub would look on the wrong disk: better no new entries than broken ones
+<a href="#l48" class="line" id="l48">     48</a>     grep -q search &lt;&lt;&lt; &quot;$access&quot; || { echo &quot;chamesle-snapshot: grub can&#39;t find /boot, boot menu not updated&quot; &gt;&amp;2; return 0; }
+<a href="#l49" class="line" id="l49">     49</a>     {
+<a href="#l50" class="line" id="l50">     50</a>         echo &quot;submenu &#39;Chamesle Linux, from before an update&#39; {&quot;
+<a href="#l51" class="line" id="l51">     51</a>         for id in $(ids | sort -r); do
+<a href="#l52" class="line" id="l52">     52</a>             echo &quot;  menuentry &#39;Before the update of $(val $id date)&#39; {&quot;
+<a href="#l53" class="line" id="l53">     53</a>             echo &quot;$access&quot;
+<a href="#l54" class="line" id="l54">     54</a>             echo &quot;	linux $rel/$id/vmlinuz root=UUID=$uuid rootflags=subvol=@snapshots/$id $args&quot;
+<a href="#l55" class="line" id="l55">     55</a>             echo &quot;	initrd $rel/$id/initramfs.img&quot;
+<a href="#l56" class="line" id="l56">     56</a>             echo &quot;  }&quot;
+<a href="#l57" class="line" id="l57">     57</a>         done
+<a href="#l58" class="line" id="l58">     58</a>         echo &quot;}&quot;
+<a href="#l59" class="line" id="l59">     59</a>     } &gt; $CFG.new
+<a href="#l60" class="line" id="l60">     60</a>     mv $CFG.new $CFG
+<a href="#l61" class="line" id="l61">     61</a> }
+<a href="#l62" class="line" id="l62">     62</a> 
+<a href="#l63" class="line" id="l63">     63</a> take() {
+<a href="#l64" class="line" id="l64">     64</a>     supported || exit 0
+<a href="#l65" class="line" id="l65">     65</a>     [ -z &quot;$(started_from)&quot; ] || { echo &quot;chamesle-snapshot: started from a snapshot, not taking another one&quot; &gt;&amp;2; exit 0; }
+<a href="#l66" class="line" id="l66">     66</a>     local k id
+<a href="#l67" class="line" id="l67">     67</a>     # the kernel the system boots now, which the snapshot has the modules for
+<a href="#l68" class="line" id="l68">     68</a>     k=$(ls /boot/vmlinuz-*-cachyos-lts 2&gt;/dev/null | sed &#39;s#.*/vmlinuz-##&#39; | sort -V | tail -n1)
+<a href="#l69" class="line" id="l69">     69</a>     [ -n &quot;$k&quot; ] || k=$(ls /boot/vmlinuz-* 2&gt;/dev/null | sed &#39;s#.*/vmlinuz-##&#39; | sort -V | tail -n1)
+<a href="#l70" class="line" id="l70">     70</a>     [ -n &quot;$k&quot; ] &amp;&amp; [ -f /boot/initramfs-$k.img ] || die &quot;no kernel and initramfs in /boot&quot;
+<a href="#l71" class="line" id="l71">     71</a>     mount_top
+<a href="#l72" class="line" id="l72">     72</a>     id=$(date +%Y%m%d-%H%M%S)
+<a href="#l73" class="line" id="l73">     73</a>     mkdir -p $TOP/@snapshots $BOOT/$id
+<a href="#l74" class="line" id="l74">     74</a>     btrfs -q subvolume snapshot $TOP/@ $TOP/@snapshots/$id
+<a href="#l75" class="line" id="l75">     75</a>     cp --reflink=auto /boot/vmlinuz-$k $BOOT/$id/vmlinuz
+<a href="#l76" class="line" id="l76">     76</a>     cp --reflink=auto /boot/initramfs-$k.img $BOOT/$id/initramfs.img
+<a href="#l77" class="line" id="l77">     77</a>     printf &#39;date=%s\nkernel=%s\n&#39; &quot;$(LC_ALL=C date &#39;+%-d %b %Y, %H:%M&#39;)&quot; &quot;$k&quot; &gt; $BOOT/$id/info
+<a href="#l78" class="line" id="l78">     78</a>     # a system replaced by restore, and snapshots without their boot files, can&#39;t be started: they go first
+<a href="#l79" class="line" id="l79">     79</a>     for d in $TOP/@snapshots/*; do
+<a href="#l80" class="line" id="l80">     80</a>         [ -d &quot;$d&quot; ] &amp;&amp; [ ! -f &quot;$BOOT/${d##*/}/info&quot; ] &amp;&amp; btrfs -q subvolume delete &quot;$d&quot; || true
+<a href="#l81" class="line" id="l81">     81</a>     done
+<a href="#l82" class="line" id="l82">     82</a>     for id in $(ids | head -n -$KEEP); do
+<a href="#l83" class="line" id="l83">     83</a>         btrfs -q subvolume delete $TOP/@snapshots/$id 2&gt;/dev/null || true
+<a href="#l84" class="line" id="l84">     84</a>         rm -rf &quot;${BOOT:?}/$id&quot;
+<a href="#l85" class="line" id="l85">     85</a>     done
+<a href="#l86" class="line" id="l86">     86</a>     for id in $(ids); do [ -d $TOP/@snapshots/$id ] || rm -rf &quot;${BOOT:?}/$id&quot;; done
+<a href="#l87" class="line" id="l87">     87</a>     menu
+<a href="#l88" class="line" id="l88">     88</a> }
+<a href="#l89" class="line" id="l89">     89</a> 
+<a href="#l90" class="line" id="l90">     90</a> list() {
+<a href="#l91" class="line" id="l91">     91</a>     supported || { echo &quot;no snapshots: they need a system installed on btrfs (from Chamesle 0.4 on)&quot;; return; }
+<a href="#l92" class="line" id="l92">     92</a>     local id now
+<a href="#l93" class="line" id="l93">     93</a>     now=$(started_from)
+<a href="#l94" class="line" id="l94">     94</a>     for id in $(ids | sort -r); do
+<a href="#l95" class="line" id="l95">     95</a>         echo &quot;$id  before the update of $(val $id date)$([ &quot;$id&quot; = &quot;$now&quot; ] &amp;&amp; echo &#39;  (running now)&#39;)&quot;
+<a href="#l96" class="line" id="l96">     96</a>     done
+<a href="#l97" class="line" id="l97">     97</a> }
+<a href="#l98" class="line" id="l98">     98</a> 
+<a href="#l99" class="line" id="l99">     99</a> restore() {
+<a href="#l100" class="line" id="l100">    100</a>     supported || die &quot;snapshots need a system installed on btrfs&quot;
+<a href="#l101" class="line" id="l101">    101</a>     local id=${1:-$(started_from)} k new
+<a href="#l102" class="line" id="l102">    102</a>     [ -n &quot;$id&quot; ] || die &quot;which one? see chamesle-snapshot list&quot;
+<a href="#l103" class="line" id="l103">    103</a>     [[ $id =~ ^[0-9]{8}-[0-9]{6}$ ]] &amp;&amp; [ -f $BOOT/$id/info ] || die &quot;no snapshot $id&quot;
+<a href="#l104" class="line" id="l104">    104</a>     mount_top
+<a href="#l105" class="line" id="l105">    105</a>     [ -d $TOP/@snapshots/$id ] || die &quot;no snapshot $id&quot;
+<a href="#l106" class="line" id="l106">    106</a>     # the system being replaced stays until the next update, in case
+<a href="#l107" class="line" id="l107">    107</a>     mv $TOP/@ $TOP/@snapshots/replaced-$(date +%Y%m%d-%H%M%S)
+<a href="#l108" class="line" id="l108">    108</a>     btrfs -q subvolume snapshot $TOP/@snapshots/$id $TOP/@
+<a href="#l109" class="line" id="l109">    109</a>     # finish from inside the restored system, so the boot menu is made the way it sees itself
+<a href="#l110" class="line" id="l110">    110</a>     new=$TOP/new
+<a href="#l111" class="line" id="l111">    111</a>     mkdir -p $new
+<a href="#l112" class="line" id="l112">    112</a>     mount -o subvol=@ &quot;$(device)&quot; $new
+<a href="#l113" class="line" id="l113">    113</a>     # rslave: unmounting these again can&#39;t take the real /dev and /sys with it
+<a href="#l114" class="line" id="l114">    114</a>     for d in dev proc sys; do mount --rbind /$d $new/$d; mount --make-rslave $new/$d; done
+<a href="#l115" class="line" id="l115">    115</a>     mountpoint -q /boot &amp;&amp; mount --bind /boot $new/boot
+<a href="#l116" class="line" id="l116">    116</a>     chroot $new /usr/bin/chamesle-snapshot settle $id
+<a href="#l117" class="line" id="l117">    117</a>     echo &quot;done: restart and Chamesle starts as it was before the update of $(val $id date)&quot;
+<a href="#l118" class="line" id="l118">    118</a> }
+<a href="#l119" class="line" id="l119">    119</a> 
+<a href="#l120" class="line" id="l120">    120</a> # inside the restored system: its kernel back in /boot, kernels it has no modules for out, then the boot menu
+<a href="#l121" class="line" id="l121">    121</a> settle() {
+<a href="#l122" class="line" id="l122">    122</a>     local id=$1 k f v
+<a href="#l123" class="line" id="l123">    123</a>     if mountpoint -q /boot; then
+<a href="#l124" class="line" id="l124">    124</a>         k=$(val $id kernel)
+<a href="#l125" class="line" id="l125">    125</a>         cp $BOOT/$id/vmlinuz /boot/vmlinuz-$k
+<a href="#l126" class="line" id="l126">    126</a>         cp $BOOT/$id/initramfs.img /boot/initramfs-$k.img
+<a href="#l127" class="line" id="l127">    127</a>         for f in /boot/vmlinuz-*; do
+<a href="#l128" class="line" id="l128">    128</a>             v=${f#/boot/vmlinuz-}
+<a href="#l129" class="line" id="l129">    129</a>             [ -d /usr/lib/modules/$v ] || rm -f /boot/vmlinuz-$v /boot/initramfs-$v.img /boot/config-$v /boot/System.map-$v
+<a href="#l130" class="line" id="l130">    130</a>         done
+<a href="#l131" class="line" id="l131">    131</a>     fi
+<a href="#l132" class="line" id="l132">    132</a>     grub-mkconfig -o /boot/grub/grub.cfg &gt;/dev/null 2&gt;&amp;1
+<a href="#l133" class="line" id="l133">    133</a>     menu
+<a href="#l134" class="line" id="l134">    134</a> }
+<a href="#l135" class="line" id="l135">    135</a> 
+<a href="#l136" class="line" id="l136">    136</a> # the dialogs at login are in the user&#39;s language, from chamesle-l10n
+<a href="#l137" class="line" id="l137">    137</a> # python looks it up: the gettext program isn&#39;t on every system, python is
+<a href="#l138" class="line" id="l138">    138</a> _() { python3 -c &#39;import gettext, sys; gettext.textdomain(&quot;chamesle&quot;); sys.stdout.write(gettext.gettext(sys.argv[1]))&#39; &quot;$1&quot; 2&gt;/dev/null || printf %s &quot;$1&quot;; }
+<a href="#l139" class="line" id="l139">    139</a> 
+<a href="#l140" class="line" id="l140">    140</a> # at login, when started from a snapshot from the boot menu
+<a href="#l141" class="line" id="l141">    141</a> notice() {
+<a href="#l142" class="line" id="l142">    142</a>     local id when
+<a href="#l143" class="line" id="l143">    143</a>     id=$(started_from)
+<a href="#l144" class="line" id="l144">    144</a>     [ -n &quot;$id&quot; ] || exit 0
+<a href="#l145" class="line" id="l145">    145</a>     # the date written the user&#39;s way: the id is when it was taken
+<a href="#l146" class="line" id="l146">    146</a>     when=$(date -d &quot;${id:0:8} ${id:9:2}:${id:11:2}&quot; &#39;+%x, %H:%M&#39; 2&gt;/dev/null || val $id date)
+<a href="#l147" class="line" id="l147">    147</a>     zenity --question --width 420 --title &quot;$(_ &quot;Started from before an update&quot;)&quot; \
+<a href="#l148" class="line" id="l148">    148</a>         --text &quot;$(printf &quot;$(_ &quot;This is Chamesle as it was before the update of %s.\n\nIf that update broke something, keep this one and it&#39;s your system from the next restart. Your files stay as they are either way.&quot;)&quot; &quot;$when&quot;)&quot; \
+<a href="#l149" class="line" id="l149">    149</a>         --ok-label &quot;$(_ &quot;Keep this one&quot;)&quot; --cancel-label &quot;$(_ &quot;Not now&quot;)&quot; || exit 0
+<a href="#l150" class="line" id="l150">    150</a>     if pkexec /usr/bin/chamesle-snapshot restore $id; then
+<a href="#l151" class="line" id="l151">    151</a>         zenity --info --width 380 --title &quot;$(_ &quot;Done&quot;)&quot; --text &quot;$(_ &quot;Restart, and Chamesle starts as it is now.&quot;)&quot;
+<a href="#l152" class="line" id="l152">    152</a>     else
+<a href="#l153" class="line" id="l153">    153</a>         zenity --error --width 380 --title &quot;$(_ &quot;That didn&#39;t work&quot;)&quot; --text &quot;$(_ &quot;Nothing was changed. Try again, or ask on the board.&quot;)&quot;
+<a href="#l154" class="line" id="l154">    154</a>     fi
+<a href="#l155" class="line" id="l155">    155</a> }
+<a href="#l156" class="line" id="l156">    156</a> 
+<a href="#l157" class="line" id="l157">    157</a> case ${1:-} in
+<a href="#l158" class="line" id="l158">    158</a> take|list|menu) &quot;$1&quot;;;
+<a href="#l159" class="line" id="l159">    159</a> restore) restore &quot;${2:-}&quot;;;
+<a href="#l160" class="line" id="l160">    160</a> settle) settle &quot;$2&quot;;;
+<a href="#l161" class="line" id="l161">    161</a> notice) notice;;
+<a href="#l162" class="line" id="l162">    162</a> *) sed -n &#39;2,8s/^# \?//p&#39; &quot;$0&quot; &gt;&amp;2; exit 2;;
+<a href="#l163" class="line" id="l163">    163</a> esac
+</pre>
+</div>
+</body>
+</html>

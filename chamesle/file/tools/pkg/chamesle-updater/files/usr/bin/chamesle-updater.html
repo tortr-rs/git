@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>chamesle-updater - chamesle - Chamesle Linux: a Void-based desktop for people switching from Windows. Latest: 0.7 &quot;Be Kool&quot;
+</title>
+<link rel="icon" type="image/png" href="../../../../../../../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="chamesle.git Atom Feed" href="../../../../../../../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="chamesle.git Atom Feed (tags)" href="../../../../../../../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../../../../../../../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../../../../../../../"><img src="../../../../../../../logo.png" alt="" width="32" height="32" /></a></td><td><h1>chamesle</h1><span class="desc">Chamesle Linux: a Void-based desktop for people switching from Windows. Latest: 0.7 &quot;Be Kool&quot;
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/chamesle">https://github.com/tortr-rs/chamesle</a></td></tr><tr><td></td><td>
+<a href="../../../../../../../log.html">Log</a> | <a href="../../../../../../../files.html">Files</a> | <a href="../../../../../../../refs.html">Refs</a> | <a href="../../../../../../../file/README.md.html">README</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> chamesle-updater (3487B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> #!/usr/bin/python3
+<a href="#l2" class="line" id="l2">      2</a> # tray icon that shows up when there are updates (system and flathub), click to open the store&#39;s updates tab
+<a href="#l3" class="line" id="l3">      3</a> import gettext, os, re, subprocess, threading
+<a href="#l4" class="line" id="l4">      4</a> 
+<a href="#l5" class="line" id="l5">      5</a> import gi
+<a href="#l6" class="line" id="l6">      6</a> gi.require_version(&quot;Gtk&quot;, &quot;3.0&quot;)
+<a href="#l7" class="line" id="l7">      7</a> gi.require_version(&quot;Notify&quot;, &quot;0.7&quot;)
+<a href="#l8" class="line" id="l8">      8</a> from gi.repository import GLib, Gtk, Notify
+<a href="#l9" class="line" id="l9">      9</a> 
+<a href="#l10" class="line" id="l10">     10</a> gettext.textdomain(&quot;chamesle&quot;)
+<a href="#l11" class="line" id="l11">     11</a> _, ngettext = gettext.gettext, gettext.ngettext
+<a href="#l12" class="line" id="l12">     12</a> 
+<a href="#l13" class="line" id="l13">     13</a> FIRST, EVERY = 3 * 60, 6 * 60 * 60
+<a href="#l14" class="line" id="l14">     14</a> AUTO_STATE = &quot;/var/lib/chamesle/auto-update&quot;
+<a href="#l15" class="line" id="l15">     15</a> SEEN = os.path.join(GLib.get_user_cache_dir(), &quot;chamesle-updater-seen&quot;)
+<a href="#l16" class="line" id="l16">     16</a> 
+<a href="#l17" class="line" id="l17">     17</a> 
+<a href="#l18" class="line" id="l18">     18</a> def count():
+<a href="#l19" class="line" id="l19">     19</a>     apk = sum(1 for line in subprocess.run([&quot;apk&quot;, &quot;version&quot;, &quot;-l&quot;, &quot;&lt;&quot;], capture_output=True, text=True).stdout.splitlines()
+<a href="#l20" class="line" id="l20">     20</a>               if re.search(r&quot;\s&lt;\s&quot;, line))
+<a href="#l21" class="line" id="l21">     21</a>     flat = len(subprocess.run([&quot;flatpak&quot;, &quot;remote-ls&quot;, &quot;--updates&quot;, &quot;--app&quot;, &quot;--columns=application&quot;],
+<a href="#l22" class="line" id="l22">     22</a>                               capture_output=True, text=True).stdout.split())
+<a href="#l23" class="line" id="l23">     23</a>     return apk + flat
+<a href="#l24" class="line" id="l24">     24</a> 
+<a href="#l25" class="line" id="l25">     25</a> 
+<a href="#l26" class="line" id="l26">     26</a> class Notifier:
+<a href="#l27" class="line" id="l27">     27</a>     def __init__(self):
+<a href="#l28" class="line" id="l28">     28</a>         Notify.init(_(&quot;Updates&quot;))
+<a href="#l29" class="line" id="l29">     29</a>         self.icon = Gtk.StatusIcon(icon_name=&quot;software-update-available&quot;, visible=False)
+<a href="#l30" class="line" id="l30">     30</a>         self.icon.connect(&quot;activate&quot;, lambda *a: self.open())
+<a href="#l31" class="line" id="l31">     31</a>         self.icon.connect(&quot;popup-menu&quot;, self.menu)
+<a href="#l32" class="line" id="l32">     32</a>         self.told = 0
+<a href="#l33" class="line" id="l33">     33</a>         GLib.timeout_add_seconds(FIRST, self.check)
+<a href="#l34" class="line" id="l34">     34</a> 
+<a href="#l35" class="line" id="l35">     35</a>     def check(self):
+<a href="#l36" class="line" id="l36">     36</a>         self.auto_done()
+<a href="#l37" class="line" id="l37">     37</a>         threading.Thread(target=lambda: GLib.idle_add(self.show, count()), daemon=True).start()
+<a href="#l38" class="line" id="l38">     38</a>         GLib.timeout_add_seconds(EVERY, self.check)
+<a href="#l39" class="line" id="l39">     39</a>         return False
+<a href="#l40" class="line" id="l40">     40</a> 
+<a href="#l41" class="line" id="l41">     41</a>     def show(self, n):
+<a href="#l42" class="line" id="l42">     42</a>         self.icon.set_visible(n &gt; 0)
+<a href="#l43" class="line" id="l43">     43</a>         self.icon.set_tooltip_text(ngettext(&quot;%d update available&quot;, &quot;%d updates available&quot;, n) % n)
+<a href="#l44" class="line" id="l44">     44</a>         # one notification per new batch, not every 6 hours
+<a href="#l45" class="line" id="l45">     45</a>         if n &gt; self.told:
+<a href="#l46" class="line" id="l46">     46</a>             note = Notify.Notification.new(_(&quot;Updates available&quot;),
+<a href="#l47" class="line" id="l47">     47</a>                                            ngettext(&quot;%d update ready to install.&quot;, &quot;%d updates ready to install.&quot;, n) % n,
+<a href="#l48" class="line" id="l48">     48</a>                                            &quot;software-update-available&quot;)
+<a href="#l49" class="line" id="l49">     49</a>             note.add_action(&quot;open&quot;, _(&quot;Update&quot;), lambda *a: self.open())
+<a href="#l50" class="line" id="l50">     50</a>             note.show()
+<a href="#l51" class="line" id="l51">     51</a>         self.told = n
+<a href="#l52" class="line" id="l52">     52</a> 
+<a href="#l53" class="line" id="l53">     53</a>     def auto_done(self):
+<a href="#l54" class="line" id="l54">     54</a>         # once for each time updates installed on their own
+<a href="#l55" class="line" id="l55">     55</a>         try:
+<a href="#l56" class="line" id="l56">     56</a>             when, n = open(AUTO_STATE).read().split()[:2]
+<a href="#l57" class="line" id="l57">     57</a>             seen = open(SEEN).read().strip() if os.path.exists(SEEN) else &quot;&quot;
+<a href="#l58" class="line" id="l58">     58</a>         except (OSError, ValueError):
+<a href="#l59" class="line" id="l59">     59</a>             return
+<a href="#l60" class="line" id="l60">     60</a>         if when == seen:
+<a href="#l61" class="line" id="l61">     61</a>             return
+<a href="#l62" class="line" id="l62">     62</a>         with open(SEEN, &quot;w&quot;) as f:
+<a href="#l63" class="line" id="l63">     63</a>             f.write(when)
+<a href="#l64" class="line" id="l64">     64</a>         if seen and int(n) &gt; 0:
+<a href="#l65" class="line" id="l65">     65</a>             Notify.Notification.new(_(&quot;Chamesle updated itself&quot;),
+<a href="#l66" class="line" id="l66">     66</a>                                     ngettext(&quot;%d update installed. Some start working after a restart.&quot;,
+<a href="#l67" class="line" id="l67">     67</a>                                              &quot;%d updates installed. Some start working after a restart.&quot;, int(n)) % int(n),
+<a href="#l68" class="line" id="l68">     68</a>                                     &quot;software-update-available&quot;).show()
+<a href="#l69" class="line" id="l69">     69</a> 
+<a href="#l70" class="line" id="l70">     70</a>     def open(self):
+<a href="#l71" class="line" id="l71">     71</a>         subprocess.Popen([&quot;chamesle-store&quot;, &quot;--updates&quot;])
+<a href="#l72" class="line" id="l72">     72</a> 
+<a href="#l73" class="line" id="l73">     73</a>     def menu(self, icon, button, time):
+<a href="#l74" class="line" id="l74">     74</a>         m = Gtk.Menu()
+<a href="#l75" class="line" id="l75">     75</a>         for label, cb in ((_(&quot;Show updates&quot;), lambda *a: self.open()), (_(&quot;Check now&quot;), lambda *a: self.check())):
+<a href="#l76" class="line" id="l76">     76</a>             item = Gtk.MenuItem(label=label)
+<a href="#l77" class="line" id="l77">     77</a>             item.connect(&quot;activate&quot;, cb)
+<a href="#l78" class="line" id="l78">     78</a>             m.append(item)
+<a href="#l79" class="line" id="l79">     79</a>         m.show_all()
+<a href="#l80" class="line" id="l80">     80</a>         m.popup(None, None, None, None, button, time)
+<a href="#l81" class="line" id="l81">     81</a> 
+<a href="#l82" class="line" id="l82">     82</a> 
+<a href="#l83" class="line" id="l83">     83</a> if __name__ == &quot;__main__&quot;:
+<a href="#l84" class="line" id="l84">     84</a>     if os.path.exists(&quot;/run/chamesle-live&quot;):
+<a href="#l85" class="line" id="l85">     85</a>         raise SystemExit(0)
+<a href="#l86" class="line" id="l86">     86</a>     Notifier()
+<a href="#l87" class="line" id="l87">     87</a>     Gtk.main()
+</pre>
+</div>
+</body>
+</html>

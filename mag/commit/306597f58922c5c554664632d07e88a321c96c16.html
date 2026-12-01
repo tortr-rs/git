@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>the built-in http download shows a progress line on a terminal - mag - a package manager in one C file that reads NetBSD pkgsrc
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="mag.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="mag.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>mag</h1><span class="desc">a package manager in one C file that reads NetBSD pkgsrc
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/mag">https://github.com/tortr-rs/mag</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<pre><b>commit</b> <a href="../commit/306597f58922c5c554664632d07e88a321c96c16.html">306597f58922c5c554664632d07e88a321c96c16</a>
+<b>parent</b> <a href="../commit/5982929541a5aa0c677241b0145891ec320a9478.html">5982929541a5aa0c677241b0145891ec320a9478</a>
+<b>Author:</b> torter &lt;<a href="mailto:koubbamohamedrayan@gmail.com">koubbamohamedrayan@gmail.com</a>&gt;
+<b>Date:</b>   Thu, 26 Nov 2026 09:09:54 +0000
+
+the built-in http download shows a progress line on a terminal
+
+<b>Diffstat:</b>
+<table><tr><td class="M">M</td><td><a href="#h0">mag.c</a></td><td> | </td><td class="num">36</td><td><span class="i">+++++++++++++++++++++++++++++++</span><span class="d">-----</span></td></tr>
+</table></pre><pre>1 file changed, 31 insertions(+), 5 deletions(-)
+<hr/><b>diff --git a/<a id="h0" href="../file/mag.c.html">mag.c</a> b/<a href="../file/mag.c.html">mag.c</a></b>
+<a href="#h0-0" id="h0-0" class="h">@@ -1769,7 +1769,22 @@ static int fetch_ext(const char *url, const char *file)
+</a> }
+ 
+ /* plain http is fetched here, no curl needed. https goes to the downloader */
+<a href="#h0-0-3" id="h0-0-3" class="d">-struct hconn { int fd, p, n; char b[16384]; };
+</a><a href="#h0-0-4" id="h0-0-4" class="i">+static const char *hsize(double b);
+</a><a href="#h0-0-5" id="h0-0-5" class="i">+
+</a><a href="#h0-0-6" id="h0-0-6" class="i">+struct hconn { int fd, p, n; const char *name; long long total, got; char b[16384]; };
+</a><a href="#h0-0-7" id="h0-0-7" class="i">+
+</a><a href="#h0-0-8" id="h0-0-8" class="i">+/* one line that rewrites itself: the name, how far, and the size when the server gave one */
+</a><a href="#h0-0-9" id="h0-0-9" class="i">+static void progress(struct hconn *c)
+</a><a href="#h0-0-10" id="h0-0-10" class="i">+{
+</a><a href="#h0-0-11" id="h0-0-11" class="i">+    if (!isatty(2)) return;
+</a><a href="#h0-0-12" id="h0-0-12" class="i">+    if (c-&gt;total &gt; 0) fprintf(stderr, &quot;\r  %-30s %3d%%  %s&quot;, c-&gt;name, (int)(c-&gt;got * 100 / c-&gt;total), hsize(c-&gt;got));
+</a><a href="#h0-0-13" id="h0-0-13" class="i">+    else fprintf(stderr, &quot;\r  %-30s %s&quot;, c-&gt;name, hsize(c-&gt;got));
+</a><a href="#h0-0-14" id="h0-0-14" class="i">+}
+</a><a href="#h0-0-15" id="h0-0-15" class="i">+
+</a><a href="#h0-0-16" id="h0-0-16" class="i">+static void progress_done(struct hconn *c)
+</a><a href="#h0-0-17" id="h0-0-17" class="i">+{
+</a><a href="#h0-0-18" id="h0-0-18" class="i">+    if (isatty(2) &amp;&amp; c-&gt;got) fprintf(stderr, &quot;\r%*s\r&quot;, (int)strlen(c-&gt;name) + 24, &quot;&quot;);
+</a><a href="#h0-0-19" id="h0-0-19" class="i">+}
+</a> 
+ static int h_fill(struct hconn *c)
+ {
+<a href="#h0-1" id="h0-1" class="h">@@ -1804,11 +1819,13 @@ static int h_copy(struct hconn *c, int out, long long n)
+</a>             if ((w = write(out, c-&gt;b + c-&gt;p + o, k - o)) &lt;= 0) return -1;
+         c-&gt;p += k;
+         if (n &gt; 0) n -= k;
+<a href="#h0-1-3" id="h0-1-3" class="i">+        c-&gt;got += k;
+</a><a href="#h0-1-4" id="h0-1-4" class="i">+        progress(c);
+</a>     }
+     return n &gt; 0 ? -1 : 0;
+ }
+ 
+<a href="#h0-1-9" id="h0-1-9" class="d">-static int http_get(const char *url, const char *file, int hops)
+</a><a href="#h0-1-10" id="h0-1-10" class="i">+static int http_get(const char *url, const char *file, const char *name, int hops)
+</a> {
+     struct hconn *c = xmalloc(sizeof *c);
+     struct addrinfo hints, *ai, *a;
+<a href="#h0-2" id="h0-2" class="h">@@ -1820,6 +1837,9 @@ static int http_get(const char *url, const char *file, int hops)
+</a>     long long len = -1;
+     c-&gt;fd = -1;
+     c-&gt;p = c-&gt;n = 0;
+<a href="#h0-2-3" id="h0-2-3" class="i">+    c-&gt;name = name;
+</a><a href="#h0-2-4" id="h0-2-4" class="i">+    c-&gt;total = -1;
+</a><a href="#h0-2-5" id="h0-2-5" class="i">+    c-&gt;got = 0;
+</a>     if (!path) path = &quot;/&quot;;
+     if (hn &gt;= sizeof host) goto done;
+     memcpy(host, h, hn);
+<a href="#h0-3" id="h0-3" class="h">@@ -1854,12 +1874,13 @@ static int http_get(const char *url, const char *file, int hops)
+</a>         char *to = *loc == &#39;/&#39; ? fmt(&quot;http://%.*s%s&quot;, (int)hn, h, loc) : xstrdup(loc);
+         close(c-&gt;fd);
+         c-&gt;fd = -1;
+<a href="#h0-3-3" id="h0-3-3" class="d">-        rc = strncmp(to, &quot;http://&quot;, 7) ? fetch_ext(to, file) : http_get(to, file, hops + 1);
+</a><a href="#h0-3-4" id="h0-3-4" class="i">+        rc = strncmp(to, &quot;http://&quot;, 7) ? fetch_ext(to, file) : http_get(to, file, name, hops + 1);
+</a>         free(to);
+         goto done;
+     }
+     if (code != 200) { say(&quot;%s: http %d&quot;, url, code); goto done; }
+     if ((out = open(file, O_WRONLY | O_CREAT | O_TRUNC, 0644)) &lt; 0) goto done;
+<a href="#h0-3-10" id="h0-3-10" class="i">+    c-&gt;total = chunked ? -1 : len;
+</a>     if (!chunked) rc = h_copy(c, out, len) ? 1 : 0;
+     else for (;;) {
+         long long k;
+<a href="#h0-4" id="h0-4" class="h">@@ -1867,6 +1888,7 @@ static int http_get(const char *url, const char *file, int hops)
+</a>         if (!(k = strtoll(line, NULL, 16))) { rc = 0; break; }
+         if (h_copy(c, out, k) || !h_line(c, line, sizeof line)) break;
+     }
+<a href="#h0-4-3" id="h0-4-3" class="i">+    progress_done(c);
+</a>     if (close(out) &lt; 0) rc = 1;
+ done:
+     if (c-&gt;fd &gt;= 0) close(c-&gt;fd);
+<a href="#h0-5" id="h0-5" class="h">@@ -1877,10 +1899,14 @@ done:
+</a> 
+ static int download(const char *url, const char *file)
+ {
+<a href="#h0-5-3" id="h0-5-3" class="d">-    char *part = fmt(&quot;%s.part&quot;, file);
+</a><a href="#h0-5-4" id="h0-5-4" class="i">+    char *part = fmt(&quot;%s.part&quot;, file), *name;
+</a><a href="#h0-5-5" id="h0-5-5" class="i">+    const char *s = strrchr(url, &#39;/&#39;);
+</a>     int rc;
+     mkparent(file);
+<a href="#h0-5-8" id="h0-5-8" class="d">-    rc = !strncmp(url, &quot;http://&quot;, 7) &amp;&amp; !getenv(&quot;MAG_FETCH&quot;) ? http_get(url, part, 0) : fetch_ext(url, part);
+</a><a href="#h0-5-9" id="h0-5-9" class="i">+    name = xstrdup(s &amp;&amp; s[1] ? s + 1 : url);       /* the last bit of the url reads better than the temp file */
+</a><a href="#h0-5-10" id="h0-5-10" class="i">+    name[strcspn(name, &quot;?&quot;)] = 0;
+</a><a href="#h0-5-11" id="h0-5-11" class="i">+    rc = !strncmp(url, &quot;http://&quot;, 7) &amp;&amp; !getenv(&quot;MAG_FETCH&quot;) ? http_get(url, part, name, 0) : fetch_ext(url, part);
+</a><a href="#h0-5-12" id="h0-5-12" class="i">+    free(name);
+</a>     if (!rc &amp;&amp; rename(part, file) &lt; 0) rc = 1;
+     if (rc) unlink(part);
+     free(part);
+</pre>
+</div>
+</body>
+</html>

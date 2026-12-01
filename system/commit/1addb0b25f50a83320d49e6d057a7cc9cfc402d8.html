@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>mkinitramfs: libraries come from the ELF headers, the musl loader goes in - system - the Chamesle handbook, init, live ISO and install helpers
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="system.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="system.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>system</h1><span class="desc">the Chamesle handbook, init, live ISO and install helpers
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/system">https://github.com/tortr-rs/system</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<pre><b>commit</b> <a href="../commit/1addb0b25f50a83320d49e6d057a7cc9cfc402d8.html">1addb0b25f50a83320d49e6d057a7cc9cfc402d8</a>
+<b>parent</b> <a href="../commit/bfd8da0f82e9020eeef2747e8e6bfb16ba01f9a5.html">bfd8da0f82e9020eeef2747e8e6bfb16ba01f9a5</a>
+<b>Author:</b> torter &lt;<a href="mailto:koubbamohamedrayan@gmail.com">koubbamohamedrayan@gmail.com</a>&gt;
+<b>Date:</b>   Sat, 14 Nov 2026 19:01:19 +0000
+
+mkinitramfs: libraries come from the ELF headers, the musl loader goes in
+
+<b>Diffstat:</b>
+<table><tr><td class="M">M</td><td><a href="#h0">iso/mkinitramfs</a></td><td> | </td><td class="num">22</td><td><span class="i">+++++++++++++++++</span><span class="d">-----</span></td></tr>
+</table></pre><pre>1 file changed, 17 insertions(+), 5 deletions(-)
+<hr/><b>diff --git a/<a id="h0" href="../file/iso/mkinitramfs.html">iso/mkinitramfs</a> b/<a href="../file/iso/mkinitramfs.html">iso/mkinitramfs</a></b>
+<a href="#h0-0" id="h0-0" class="h">@@ -10,16 +10,28 @@ root=$1 kver=$2 out=$3
+</a> tmp=$(mktemp -d)
+ trap &#39;rm -rf &quot;$tmp&quot;&#39; EXIT
+ mkdir -p &quot;$tmp&quot;/bin &quot;$tmp&quot;/dev &quot;$tmp&quot;/proc &quot;$tmp&quot;/sys &quot;$tmp&quot;/run &quot;$tmp&quot;/mnt &quot;$tmp&quot;/lib/modules
+<a href="#h0-0-3" id="h0-0-3" class="i">+rd=$(command -v llvm-readelf || command -v readelf) || { echo &quot;mkinitramfs: no readelf&quot; &gt;&amp;2; exit 1; }
+</a><a href="#h0-0-4" id="h0-0-4" class="i">+# copy what a binary links against: the musl loader and every NEEDED library found in the root
+</a><a href="#h0-0-5" id="h0-0-5" class="i">+needed() {
+</a><a href="#h0-0-6" id="h0-0-6" class="i">+	$rd -d &quot;$1&quot; | sed -n &#39;s/.*(NEEDED).*\[\(.*\)\]/\1/p&#39; | while read -r l; do
+</a><a href="#h0-0-7" id="h0-0-7" class="i">+		[ -e &quot;$tmp/usr/lib/$l&quot; ] &amp;&amp; continue
+</a><a href="#h0-0-8" id="h0-0-8" class="i">+		for d in usr/lib lib; do
+</a><a href="#h0-0-9" id="h0-0-9" class="i">+			[ -e &quot;$root/$d/$l&quot; ] || continue
+</a><a href="#h0-0-10" id="h0-0-10" class="i">+			mkdir -p &quot;$tmp/usr/lib&quot;
+</a><a href="#h0-0-11" id="h0-0-11" class="i">+			cp -L &quot;$root/$d/$l&quot; &quot;$tmp/usr/lib/$l&quot;
+</a><a href="#h0-0-12" id="h0-0-12" class="i">+			needed &quot;$root/$d/$l&quot;
+</a><a href="#h0-0-13" id="h0-0-13" class="i">+			break
+</a><a href="#h0-0-14" id="h0-0-14" class="i">+		done
+</a><a href="#h0-0-15" id="h0-0-15" class="i">+	done
+</a><a href="#h0-0-16" id="h0-0-16" class="i">+}
+</a><a href="#h0-0-17" id="h0-0-17" class="i">+mkdir -p &quot;$tmp/lib&quot; &quot;$tmp/usr/lib&quot;
+</a><a href="#h0-0-18" id="h0-0-18" class="i">+cp -L &quot;$root/usr/lib/libc.so&quot; &quot;$tmp/lib/ld-musl-x86_64.so.1&quot;
+</a> for t in sh mount umount switch_root insmod mkdir sleep blkid; do
+ 	f=
+ 	for d in usr/bin bin usr/sbin sbin; do [ -x &quot;$root/$d/$t&quot; ] &amp;&amp; { f=$root/$d/$t; break; }; done
+ 	[ -n &quot;$f&quot; ] || { echo &quot;mkinitramfs: no $t in $root&quot; &gt;&amp;2; exit 1; }
+ 	cp &quot;$f&quot; &quot;$tmp/bin/$t&quot;
+<a href="#h0-0-24" id="h0-0-24" class="d">-	ldd &quot;$f&quot; 2&gt;/dev/null | sed -n &#39;s|.*=&gt; \(/[^ ]*\) .*|\1|p; s|^[[:space:]]*\(/[^ ]*\) (.*|\1|p&#39; | while read -r l; do
+</a><a href="#h0-0-25" id="h0-0-25" class="d">-		[ -f &quot;$root$l&quot; ] &amp;&amp; src=$root$l || src=$l
+</a><a href="#h0-0-26" id="h0-0-26" class="d">-		mkdir -p &quot;$tmp$(dirname &quot;$l&quot;)&quot;
+</a><a href="#h0-0-27" id="h0-0-27" class="d">-		cp -L &quot;$src&quot; &quot;$tmp$l&quot;
+</a><a href="#h0-0-28" id="h0-0-28" class="d">-	done
+</a><a href="#h0-0-29" id="h0-0-29" class="i">+	needed &quot;$f&quot;
+</a> done
+ : &gt; &quot;$tmp/modules&quot;
+ if [ -n &quot;$list&quot; ]; then
+</pre>
+</div>
+</body>
+</html>

@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>mkopenrc - system - the Chamesle handbook, init, live ISO and install helpers
+</title>
+<link rel="icon" type="image/png" href="../../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="system.git Atom Feed" href="../../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="system.git Atom Feed (tags)" href="../../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../../"><img src="../../logo.png" alt="" width="32" height="32" /></a></td><td><h1>system</h1><span class="desc">the Chamesle handbook, init, live ISO and install helpers
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/system">https://github.com/tortr-rs/system</a></td></tr><tr><td></td><td>
+<a href="../../log.html">Log</a> | <a href="../../files.html">Files</a> | <a href="../../refs.html">Refs</a> | <a href="../../file/README.md.html">README</a> | <a href="../../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> mkopenrc (2017B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> #!/bin/sh
+<a href="#l2" class="line" id="l2">      2</a> # mkopenrc OUT: OpenRC for i686 glibc, repackaged from Gentoo&#39;s x86 binary host into a Chamesle package in OUT, signed
+<a href="#l3" class="line" id="l3">      3</a> # with KEY. the 32-bit glibc edition takes its packages from Arch Linux 32 (systemd), which ships no OpenRC, so the
+<a href="#l4" class="line" id="l4">      4</a> # init comes from Gentoo, the one distro that still builds i686 glibc OpenRC. the per-daemon *-openrc scripts are noarch
+<a href="#l5" class="line" id="l5">      5</a> # and come from Artix as usual.
+<a href="#l6" class="line" id="l6">      6</a> #   KEY=~/.chamesle-keys/chamesle-20261118.rsa mkopenrc ~/chamesle/docs/repo/glibc/x86
+<a href="#l7" class="line" id="l7">      7</a> set -e
+<a href="#l8" class="line" id="l8">      8</a> here=$(cd &quot;$(dirname &quot;$0&quot;)/..&quot; &amp;&amp; pwd)
+<a href="#l9" class="line" id="l9">      9</a> bh=${BINHOST:-https://distfiles.gentoo.org/releases/x86/binpackages/23.0/i686}
+<a href="#l10" class="line" id="l10">     10</a> [ $# = 1 ] &amp;&amp; [ -f &quot;$KEY&quot; ] || { echo &quot;usage: KEY=... mkopenrc OUT&quot; &gt;&amp;2; exit 2; }
+<a href="#l11" class="line" id="l11">     11</a> out=$1
+<a href="#l12" class="line" id="l12">     12</a> tmp=$(mktemp -d)
+<a href="#l13" class="line" id="l13">     13</a> trap &#39;rm -rf &quot;$tmp&quot;&#39; EXIT
+<a href="#l14" class="line" id="l14">     14</a> 
+<a href="#l15" class="line" id="l15">     15</a> # the newest openrc in the host&#39;s index, and its version
+<a href="#l16" class="line" id="l16">     16</a> curl -fsSL &quot;$bh/Packages&quot; -o &quot;$tmp/Packages&quot;
+<a href="#l17" class="line" id="l17">     17</a> path=$(awk &#39;BEGIN{RS=&quot;&quot;;FS=&quot;\n&quot;} /\nCPV: sys-apps\/openrc-[0-9]/{for(i=1;i&lt;=NF;i++)if($i~/^PATH: /){sub(/^PATH: /,&quot;&quot;,$i);print $i}}&#39; &quot;$tmp/Packages&quot; | sort -V | tail -1)
+<a href="#l18" class="line" id="l18">     18</a> [ -n &quot;$path&quot; ] || { echo &quot;mkopenrc: no openrc in $bh&quot; &gt;&amp;2; exit 1; }
+<a href="#l19" class="line" id="l19">     19</a> ver=$(echo &quot;$path&quot; | sed -n &#39;s#.*/openrc-\([0-9][^/]*\)-[0-9]*\.gpkg\.tar#\1#p&#39;)
+<a href="#l20" class="line" id="l20">     20</a> echo &quot;==&gt; openrc $ver from $bh&quot;
+<a href="#l21" class="line" id="l21">     21</a> 
+<a href="#l22" class="line" id="l22">     22</a> # a gpkg.tar holds image.tar.zst (the files); fold Gentoo&#39;s split bin/sbin into usr/bin, Arch32 is merged-usr
+<a href="#l23" class="line" id="l23">     23</a> curl -fsSL &quot;$bh/$path&quot; -o &quot;$tmp/o.gpkg.tar&quot;
+<a href="#l24" class="line" id="l24">     24</a> img=$(tar tf &quot;$tmp/o.gpkg.tar&quot; | grep &#39;/image\.tar\.zst$&#39;)
+<a href="#l25" class="line" id="l25">     25</a> mkdir &quot;$tmp/i&quot;
+<a href="#l26" class="line" id="l26">     26</a> tar xf &quot;$tmp/o.gpkg.tar&quot; -O &quot;$img&quot; | zstd -dc | tar -C &quot;$tmp/i&quot; -xf -
+<a href="#l27" class="line" id="l27">     27</a> stage=$tmp/stage
+<a href="#l28" class="line" id="l28">     28</a> mkdir -p &quot;$stage/usr/bin&quot;
+<a href="#l29" class="line" id="l29">     29</a> cp -a &quot;$tmp/i/image/usr&quot; &quot;$stage/&quot; 2&gt;/dev/null || true
+<a href="#l30" class="line" id="l30">     30</a> cp -a &quot;$tmp/i/image/etc&quot; &quot;$stage/&quot;
+<a href="#l31" class="line" id="l31">     31</a> for d in bin sbin usr/sbin; do [ -d &quot;$tmp/i/image/$d&quot; ] &amp;&amp; cp -an &quot;$tmp/i/image/$d/.&quot; &quot;$stage/usr/bin/&quot;; done
+<a href="#l32" class="line" id="l32">     32</a> rm -rf &quot;$stage/usr/sbin&quot;
+<a href="#l33" class="line" id="l33">     33</a> 
+<a href="#l34" class="line" id="l34">     34</a> mkdir -p &quot;$out&quot;
+<a href="#l35" class="line" id="l35">     35</a> &quot;$here/tools/mkapk&quot; -k &quot;$KEY&quot; -a x86 -o &quot;$out&quot; -n openrc -v &quot;$ver&quot; \
+<a href="#l36" class="line" id="l36">     36</a> 	-d &quot;OpenRC init for i686 glibc (Gentoo x86 binpkg), so the Arch32 userland has services&quot; \
+<a href="#l37" class="line" id="l37">     37</a> 	-D &quot;libcap pam glibc psmisc&quot; &quot;$stage&quot;
+<a href="#l38" class="line" id="l38">     38</a> &quot;$here/tools/mkrepo&quot; &quot;$out&quot; &quot;$KEY&quot;
+</pre>
+</div>
+</body>
+</html>

@@ -1,0 +1,1143 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>sed: addresses, blocks, labels, the hold space, a i c r w y l and -i - rifle - coreutils in one C file, 86 tools, no GNU
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="rifle.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="rifle.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>rifle</h1><span class="desc">coreutils in one C file, 86 tools, no GNU
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/rifle">https://github.com/tortr-rs/rifle</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<pre><b>commit</b> <a href="../commit/50fe80569eb7eeb91833ca4909e175ea242487ca.html">50fe80569eb7eeb91833ca4909e175ea242487ca</a>
+<b>parent</b> <a href="../commit/0fb12aeb9286947543f62b7db4993b423bd9befa.html">0fb12aeb9286947543f62b7db4993b423bd9befa</a>
+<b>Author:</b> torter &lt;<a href="mailto:koubbamohamedrayan@gmail.com">koubbamohamedrayan@gmail.com</a>&gt;
+<b>Date:</b>   Sat, 14 Nov 2026 20:14:42 +0000
+
+sed: addresses, blocks, labels, the hold space, a i c r w y l and -i
+
+<b>Diffstat:</b>
+<table><tr><td class="M">M</td><td><a href="#h0">rifle.c</a></td><td> | </td><td class="num">738</td><td><span class="i">++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++</span><span class="d">-</span></td></tr>
+<tr><td class="M">M</td><td><a href="#h1">tests/cases</a></td><td> | </td><td class="num">326</td><td><span class="i">+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++</span><span class="d"></span></td></tr>
+</table></pre><pre>2 files changed, 1058 insertions(+), 6 deletions(-)
+<hr/><b>diff --git a/<a id="h0" href="../file/rifle.c.html">rifle.c</a> b/<a href="../file/rifle.c.html">rifle.c</a></b>
+<a href="#h0-0" id="h0-0" class="h">@@ -7029,13 +7029,13 @@ static int t_factor(int argc, char **argv)
+</a>  * grep and sed both use it */
+ 
+ enum { R_CHAR, R_ANY, R_SET, R_SPLIT, R_JMP, R_SAVE, R_BOL, R_EOL, R_WB, R_NWB, R_WBEG, R_WEND, R_BEFORE, R_AFTER,
+<a href="#h0-0-3" id="h0-0-3" class="d">-       R_BREF, R_MARK, R_PROG, R_MATCH };
+</a><a href="#h0-0-4" id="h0-0-4" class="i">+       R_BREF, R_MARK, R_PROG, R_BOS, R_EOS, R_MATCH };
+</a> enum { N_EMPTY, N_CHAR, N_ANY, N_SET, N_CAT, N_ALT, N_REP, N_GRP, N_ASSERT, N_BREF };
+ 
+ struct rinst { int op, x, y, id; };
+ struct rnode { int t, c, min, max; struct rnode *a, *b; };
+ struct regex {
+<a href="#h0-0-10" id="h0-0-10" class="d">-    struct rinst *prog; int n, cap, ngrp, nslot, nsplit, nmark, backref, icase, first;
+</a><a href="#h0-0-11" id="h0-0-11" class="i">+    struct rinst *prog; int n, cap, ngrp, nslot, nsplit, nmark, backref, icase, ml, first;
+</a>     unsigned char (*sets)[32]; int nsets;
+ };
+ struct rparse { const char *p, *e; int ere, sed, depth, local; struct regex *re; };
+<a href="#h0-1" id="h0-1" class="h">@@ -7246,8 +7246,8 @@ static struct rnode *re_atom(struct rparse *ps, int start, int *anchor)
+</a>         case &#39;B&#39;: ps-&gt;p = p; return re_assert(R_NWB);
+         case &#39;&lt;&#39;: ps-&gt;p = p; return re_assert(R_WBEG);
+         case &#39;&gt;&#39;: ps-&gt;p = p; return re_assert(R_WEND);
+<a href="#h0-1-3" id="h0-1-3" class="d">-        case &#39;`&#39;: ps-&gt;p = p; return re_assert(R_BOL);
+</a><a href="#h0-1-4" id="h0-1-4" class="d">-        case &#39;\&#39;&#39;: ps-&gt;p = p; return re_assert(R_EOL);
+</a><a href="#h0-1-5" id="h0-1-5" class="i">+        case &#39;`&#39;: ps-&gt;p = p; return re_assert(R_BOS);
+</a><a href="#h0-1-6" id="h0-1-6" class="i">+        case &#39;\&#39;&#39;: ps-&gt;p = p; return re_assert(R_EOS);
+</a>         }
+         if (c &gt;= &#39;1&#39; &amp;&amp; c &lt;= &#39;9&#39;) {
+             struct rnode *n;
+<a href="#h0-2" id="h0-2" class="h">@@ -7504,8 +7504,10 @@ static int re_exec(const struct regex *re, const char *s, size_t len, size_t sta
+</a>                 work[in-&gt;x] = pos; pc++;
+                 continue;
+             case R_PROG: if (work[in-&gt;x] == pos) goto fail; pc++; continue;
+<a href="#h0-2-3" id="h0-2-3" class="d">-            case R_BOL: if (pos == 0) { pc++; continue; } goto fail;
+</a><a href="#h0-2-4" id="h0-2-4" class="d">-            case R_EOL: if ((size_t)pos == len) { pc++; continue; } goto fail;
+</a><a href="#h0-2-5" id="h0-2-5" class="i">+            case R_BOL: if (pos == 0 || (re-&gt;ml &amp;&amp; s[pos - 1] == &#39;\n&#39;)) { pc++; continue; } goto fail;
+</a><a href="#h0-2-6" id="h0-2-6" class="i">+            case R_EOL: if ((size_t)pos == len || (re-&gt;ml &amp;&amp; s[pos] == &#39;\n&#39;)) { pc++; continue; } goto fail;
+</a><a href="#h0-2-7" id="h0-2-7" class="i">+            case R_BOS: if (pos == 0) { pc++; continue; } goto fail;
+</a><a href="#h0-2-8" id="h0-2-8" class="i">+            case R_EOS: if ((size_t)pos == len) { pc++; continue; } goto fail;
+</a>             case R_WB: if (word_at(s, len, pos - 1) != word_at(s, len, pos)) { pc++; continue; } goto fail;
+             case R_NWB: if (word_at(s, len, pos - 1) == word_at(s, len, pos)) { pc++; continue; } goto fail;
+             case R_WBEG: if (!word_at(s, len, pos - 1) &amp;&amp; word_at(s, len, pos)) { pc++; continue; } goto fail;
+<a href="#h0-3" id="h0-3" class="h">@@ -7874,6 +7876,729 @@ static int t_grep(int argc, char **argv)
+</a>     return g_err ? 2 : g_any ? 0 : 1;
+ }
+ 
+<a href="#h0-3-3" id="h0-3-3" class="i">+/* ---- sed ---- */
+</a><a href="#h0-3-4" id="h0-3-4" class="i">+
+</a><a href="#h0-3-5" id="h0-3-5" class="i">+struct saddr { int t; long n, step; struct regex *re; };   /* t: 0 none, n line, $ last, r regex, ~ first~step, + addr1,+N, % addr1,~N */
+</a><a href="#h0-3-6" id="h0-3-6" class="i">+struct srep { int kind; char *s; size_t len; int n; };      /* kind: 0 text, 1 group, 2 case change \U \L \u \l \E */
+</a><a href="#h0-3-7" id="h0-3-7" class="i">+struct scmd {
+</a><a href="#h0-3-8" id="h0-3-8" class="i">+    struct saddr a1, a2;
+</a><a href="#h0-3-9" id="h0-3-9" class="i">+    int c, neg, active, jump, wf, nrep, g, p, nth;
+</a><a href="#h0-3-10" id="h0-3-10" class="i">+    long end, num;
+</a><a href="#h0-3-11" id="h0-3-11" class="i">+    char *text; size_t tlen;
+</a><a href="#h0-3-12" id="h0-3-12" class="i">+    struct regex *re;
+</a><a href="#h0-3-13" id="h0-3-13" class="i">+    struct srep *rep;
+</a><a href="#h0-3-14" id="h0-3-14" class="i">+};
+</a><a href="#h0-3-15" id="h0-3-15" class="i">+struct sbuf { char *p; size_t len, cap; int chomped; };
+</a><a href="#h0-3-16" id="h0-3-16" class="i">+struct sout { FILE *f; int missing; };
+</a><a href="#h0-3-17" id="h0-3-17" class="i">+struct sfile { char *name; struct sout o; };
+</a><a href="#h0-3-18" id="h0-3-18" class="i">+
+</a><a href="#h0-3-19" id="h0-3-19" class="i">+static struct scmd *sc;
+</a><a href="#h0-3-20" id="h0-3-20" class="i">+static int nsc, nflag, sep_files, ere_sed, inplace, quit_now, replaced;
+</a><a href="#h0-3-21" id="h0-3-21" class="i">+static const char *inplace_suffix;
+</a><a href="#h0-3-22" id="h0-3-22" class="i">+static long s_lineno, s_wrap = 70;
+</a><a href="#h0-3-23" id="h0-3-23" class="i">+static int s_status, s_next, s_end, s_open;
+</a><a href="#h0-3-24" id="h0-3-24" class="i">+static char **s_files;
+</a><a href="#h0-3-25" id="h0-3-25" class="i">+static const char *s_fname = &quot;-&quot;;
+</a><a href="#h0-3-26" id="h0-3-26" class="i">+static struct lr s_lr;
+</a><a href="#h0-3-27" id="h0-3-27" class="i">+static struct sbuf s_ps, s_hs;
+</a><a href="#h0-3-28" id="h0-3-28" class="i">+static struct sout s_stdout, *s_out;
+</a><a href="#h0-3-29" id="h0-3-29" class="i">+static struct sfile *s_wfiles;
+</a><a href="#h0-3-30" id="h0-3-30" class="i">+static int s_nwfiles;
+</a><a href="#h0-3-31" id="h0-3-31" class="i">+static struct { int kind; char *s; size_t len; } *s_app;
+</a><a href="#h0-3-32" id="h0-3-32" class="i">+static int s_napp;
+</a><a href="#h0-3-33" id="h0-3-33" class="i">+static struct regex *s_lastre;
+</a><a href="#h0-3-34" id="h0-3-34" class="i">+static long *s_caps;
+</a><a href="#h0-3-35" id="h0-3-35" class="i">+static int s_ncaps;
+</a><a href="#h0-3-36" id="h0-3-36" class="i">+
+</a><a href="#h0-3-37" id="h0-3-37" class="i">+static void sb_add(struct sbuf *b, const char *s, size_t n)
+</a><a href="#h0-3-38" id="h0-3-38" class="i">+{
+</a><a href="#h0-3-39" id="h0-3-39" class="i">+    if (b-&gt;len + n + 1 &gt; b-&gt;cap) { b-&gt;cap = (b-&gt;len + n + 1) * 2; b-&gt;p = xrealloc(b-&gt;p, b-&gt;cap); }
+</a><a href="#h0-3-40" id="h0-3-40" class="i">+    memcpy(b-&gt;p + b-&gt;len, s, n);
+</a><a href="#h0-3-41" id="h0-3-41" class="i">+    b-&gt;len += n;
+</a><a href="#h0-3-42" id="h0-3-42" class="i">+}
+</a><a href="#h0-3-43" id="h0-3-43" class="i">+
+</a><a href="#h0-3-44" id="h0-3-44" class="i">+static void s_put(struct sout *o, const char *p, size_t n, int nl)
+</a><a href="#h0-3-45" id="h0-3-45" class="i">+{
+</a><a href="#h0-3-46" id="h0-3-46" class="i">+    if (o-&gt;missing) { putc(&#39;\n&#39;, o-&gt;f); o-&gt;missing = 0; }
+</a><a href="#h0-3-47" id="h0-3-47" class="i">+    fwrite(p, 1, n, o-&gt;f);
+</a><a href="#h0-3-48" id="h0-3-48" class="i">+    if (nl) putc(&#39;\n&#39;, o-&gt;f); else o-&gt;missing = 1;
+</a><a href="#h0-3-49" id="h0-3-49" class="i">+}
+</a><a href="#h0-3-50" id="h0-3-50" class="i">+static void s_raw(struct sout *o, const char *p, size_t n)
+</a><a href="#h0-3-51" id="h0-3-51" class="i">+{
+</a><a href="#h0-3-52" id="h0-3-52" class="i">+    if (o-&gt;missing) { putc(&#39;\n&#39;, o-&gt;f); o-&gt;missing = 0; }
+</a><a href="#h0-3-53" id="h0-3-53" class="i">+    fwrite(p, 1, n, o-&gt;f);
+</a><a href="#h0-3-54" id="h0-3-54" class="i">+}
+</a><a href="#h0-3-55" id="h0-3-55" class="i">+
+</a><a href="#h0-3-56" id="h0-3-56" class="i">+/* ---- reading the script ---- */
+</a><a href="#h0-3-57" id="h0-3-57" class="i">+
+</a><a href="#h0-3-58" id="h0-3-58" class="i">+static const char *sp, *se, *sstart;
+</a><a href="#h0-3-59" id="h0-3-59" class="i">+static __attribute__((noreturn)) void sdie(const char *m) { die(1, &quot;-e expression #1, char %ld: %s&quot;, (long)(sp - sstart), m); }
+</a><a href="#h0-3-60" id="h0-3-60" class="i">+
+</a><a href="#h0-3-61" id="h0-3-61" class="i">+static void s_skip(void) { while (sp &lt; se &amp;&amp; (*sp == &#39; &#39; || *sp == &#39;\t&#39;)) sp++; }
+</a><a href="#h0-3-62" id="h0-3-62" class="i">+static void s_skipall(void) { while (sp &lt; se &amp;&amp; (isspace((unsigned char)*sp) || *sp == &#39;;&#39;)) sp++; }
+</a><a href="#h0-3-63" id="h0-3-63" class="i">+
+</a><a href="#h0-3-64" id="h0-3-64" class="i">+static long s_num(void)
+</a><a href="#h0-3-65" id="h0-3-65" class="i">+{
+</a><a href="#h0-3-66" id="h0-3-66" class="i">+    long n = 0;
+</a><a href="#h0-3-67" id="h0-3-67" class="i">+    while (sp &lt; se &amp;&amp; isdigit((unsigned char)*sp)) n = n * 10 + *sp++ - &#39;0&#39;;
+</a><a href="#h0-3-68" id="h0-3-68" class="i">+    return n;
+</a><a href="#h0-3-69" id="h0-3-69" class="i">+}
+</a><a href="#h0-3-70" id="h0-3-70" class="i">+
+</a><a href="#h0-3-71" id="h0-3-71" class="i">+/* up to the next unescaped delimiter. \delim is the delimiter itself, the rest of the escapes stay for whoever reads them */
+</a><a href="#h0-3-72" id="h0-3-72" class="i">+static char *s_slash(int delim, size_t *len, int regex)
+</a><a href="#h0-3-73" id="h0-3-73" class="i">+{
+</a><a href="#h0-3-74" id="h0-3-74" class="i">+    char *b = xmalloc(se - sp + 1);
+</a><a href="#h0-3-75" id="h0-3-75" class="i">+    size_t n = 0;
+</a><a href="#h0-3-76" id="h0-3-76" class="i">+    while (sp &lt; se) {
+</a><a href="#h0-3-77" id="h0-3-77" class="i">+        int c = *sp++;
+</a><a href="#h0-3-78" id="h0-3-78" class="i">+        if (c == delim) { *len = n; b[n] = 0; return b; }
+</a><a href="#h0-3-79" id="h0-3-79" class="i">+        if (c == &#39;\\&#39; &amp;&amp; sp &lt; se) {
+</a><a href="#h0-3-80" id="h0-3-80" class="i">+            if (*sp == delim) { b[n++] = *sp++; continue; }
+</a><a href="#h0-3-81" id="h0-3-81" class="i">+            if (*sp == &#39;\n&#39; &amp;&amp; regex) { b[n++] = &#39;\n&#39;; sp++; continue; }
+</a><a href="#h0-3-82" id="h0-3-82" class="i">+            b[n++] = c; b[n++] = *sp++;
+</a><a href="#h0-3-83" id="h0-3-83" class="i">+            continue;
+</a><a href="#h0-3-84" id="h0-3-84" class="i">+        }
+</a><a href="#h0-3-85" id="h0-3-85" class="i">+        if (c == &#39;\n&#39; &amp;&amp; regex) break;
+</a><a href="#h0-3-86" id="h0-3-86" class="i">+        b[n++] = c;
+</a><a href="#h0-3-87" id="h0-3-87" class="i">+    }
+</a><a href="#h0-3-88" id="h0-3-88" class="i">+    sdie(&quot;unterminated `s&#39; command&quot;);
+</a><a href="#h0-3-89" id="h0-3-89" class="i">+}
+</a><a href="#h0-3-90" id="h0-3-90" class="i">+
+</a><a href="#h0-3-91" id="h0-3-91" class="i">+static struct regex *s_regex(const char *pat, size_t len, int icase, int ml)
+</a><a href="#h0-3-92" id="h0-3-92" class="i">+{
+</a><a href="#h0-3-93" id="h0-3-93" class="i">+    struct regex *re;
+</a><a href="#h0-3-94" id="h0-3-94" class="i">+    struct rnode *n;
+</a><a href="#h0-3-95" id="h0-3-95" class="i">+    if (!len) return NULL;
+</a><a href="#h0-3-96" id="h0-3-96" class="i">+    re = re_new(icase);
+</a><a href="#h0-3-97" id="h0-3-97" class="i">+    re-&gt;ml = ml;
+</a><a href="#h0-3-98" id="h0-3-98" class="i">+    n = re_parse(re, pat, len, ere_sed, 1);
+</a><a href="#h0-3-99" id="h0-3-99" class="i">+    re_finish(re, n);
+</a><a href="#h0-3-100" id="h0-3-100" class="i">+    if (re-&gt;ngrp + 1 &gt; s_ncaps) { s_ncaps = re-&gt;ngrp + 1; s_caps = xrealloc(s_caps, 2 * s_ncaps * sizeof *s_caps); }
+</a><a href="#h0-3-101" id="h0-3-101" class="i">+    return re;
+</a><a href="#h0-3-102" id="h0-3-102" class="i">+}
+</a><a href="#h0-3-103" id="h0-3-103" class="i">+
+</a><a href="#h0-3-104" id="h0-3-104" class="i">+static int s_addr(struct saddr *a)
+</a><a href="#h0-3-105" id="h0-3-105" class="i">+{
+</a><a href="#h0-3-106" id="h0-3-106" class="i">+    memset(a, 0, sizeof *a);
+</a><a href="#h0-3-107" id="h0-3-107" class="i">+    if (sp &gt;= se) return 0;
+</a><a href="#h0-3-108" id="h0-3-108" class="i">+    if (isdigit((unsigned char)*sp)) {
+</a><a href="#h0-3-109" id="h0-3-109" class="i">+        a-&gt;n = s_num();
+</a><a href="#h0-3-110" id="h0-3-110" class="i">+        if (sp &lt; se &amp;&amp; *sp == &#39;~&#39;) { sp++; a-&gt;t = &#39;~&#39;; a-&gt;step = s_num(); }
+</a><a href="#h0-3-111" id="h0-3-111" class="i">+        else a-&gt;t = &#39;n&#39;;
+</a><a href="#h0-3-112" id="h0-3-112" class="i">+    } else if (*sp == &#39;$&#39;) { sp++; a-&gt;t = &#39;$&#39;; }
+</a><a href="#h0-3-113" id="h0-3-113" class="i">+    else if (*sp == &#39;/&#39; || *sp == &#39;\\&#39;) {
+</a><a href="#h0-3-114" id="h0-3-114" class="i">+        int d = &#39;/&#39;, icase = 0, ml = 0;
+</a><a href="#h0-3-115" id="h0-3-115" class="i">+        char *pat;
+</a><a href="#h0-3-116" id="h0-3-116" class="i">+        size_t l;
+</a><a href="#h0-3-117" id="h0-3-117" class="i">+        if (*sp == &#39;\\&#39;) { sp++; if (sp &gt;= se) sdie(&quot;unexpected `,&#39;&quot;); d = *sp; }
+</a><a href="#h0-3-118" id="h0-3-118" class="i">+        sp++;
+</a><a href="#h0-3-119" id="h0-3-119" class="i">+        pat = s_slash(d, &amp;l, 1);
+</a><a href="#h0-3-120" id="h0-3-120" class="i">+        for (; sp &lt; se; sp++) { if (*sp == &#39;I&#39;) icase = 1; else if (*sp == &#39;M&#39;) ml = 1; else break; }
+</a><a href="#h0-3-121" id="h0-3-121" class="i">+        a-&gt;t = &#39;r&#39;;
+</a><a href="#h0-3-122" id="h0-3-122" class="i">+        a-&gt;re = s_regex(pat, l, icase, ml);
+</a><a href="#h0-3-123" id="h0-3-123" class="i">+    } else return 0;
+</a><a href="#h0-3-124" id="h0-3-124" class="i">+    return 1;
+</a><a href="#h0-3-125" id="h0-3-125" class="i">+}
+</a><a href="#h0-3-126" id="h0-3-126" class="i">+
+</a><a href="#h0-3-127" id="h0-3-127" class="i">+static struct sout *s_wfile(const char *name)
+</a><a href="#h0-3-128" id="h0-3-128" class="i">+{
+</a><a href="#h0-3-129" id="h0-3-129" class="i">+    int i;
+</a><a href="#h0-3-130" id="h0-3-130" class="i">+    if (!strcmp(name, &quot;/dev/stdout&quot;)) return &amp;s_stdout;
+</a><a href="#h0-3-131" id="h0-3-131" class="i">+    for (i = 0; i &lt; s_nwfiles; i++) if (!strcmp(s_wfiles[i].name, name)) return &amp;s_wfiles[i].o;
+</a><a href="#h0-3-132" id="h0-3-132" class="i">+    s_wfiles = xrealloc(s_wfiles, (s_nwfiles + 1) * sizeof *s_wfiles);
+</a><a href="#h0-3-133" id="h0-3-133" class="i">+    s_wfiles[s_nwfiles].name = xstrdup(name);
+</a><a href="#h0-3-134" id="h0-3-134" class="i">+    s_wfiles[s_nwfiles].o.missing = 0;
+</a><a href="#h0-3-135" id="h0-3-135" class="i">+    s_wfiles[s_nwfiles].o.f = !strcmp(name, &quot;/dev/stderr&quot;) ? stderr : fopen(name, &quot;w&quot;);
+</a><a href="#h0-3-136" id="h0-3-136" class="i">+    if (!s_wfiles[s_nwfiles].o.f) die(4, &quot;couldn&#39;t open file %s: %s&quot;, name, strerror(errno));
+</a><a href="#h0-3-137" id="h0-3-137" class="i">+    return &amp;s_wfiles[s_nwfiles++].o;
+</a><a href="#h0-3-138" id="h0-3-138" class="i">+}
+</a><a href="#h0-3-139" id="h0-3-139" class="i">+
+</a><a href="#h0-3-140" id="h0-3-140" class="i">+static char *s_rest(void)
+</a><a href="#h0-3-141" id="h0-3-141" class="i">+{
+</a><a href="#h0-3-142" id="h0-3-142" class="i">+    const char *b;
+</a><a href="#h0-3-143" id="h0-3-143" class="i">+    char *r;
+</a><a href="#h0-3-144" id="h0-3-144" class="i">+    s_skip();
+</a><a href="#h0-3-145" id="h0-3-145" class="i">+    b = sp;
+</a><a href="#h0-3-146" id="h0-3-146" class="i">+    while (sp &lt; se &amp;&amp; *sp != &#39;\n&#39;) sp++;
+</a><a href="#h0-3-147" id="h0-3-147" class="i">+    if (b == sp) sdie(&quot;missing filename in r/R/w/W commands&quot;);
+</a><a href="#h0-3-148" id="h0-3-148" class="i">+    r = xmalloc(sp - b + 1);
+</a><a href="#h0-3-149" id="h0-3-149" class="i">+    memcpy(r, b, sp - b); r[sp - b] = 0;
+</a><a href="#h0-3-150" id="h0-3-150" class="i">+    return r;
+</a><a href="#h0-3-151" id="h0-3-151" class="i">+}
+</a><a href="#h0-3-152" id="h0-3-152" class="i">+
+</a><a href="#h0-3-153" id="h0-3-153" class="i">+static int s_hex(int c) { return isdigit(c) ? c - &#39;0&#39; : (c | 32) - &#39;a&#39; + 10; }
+</a><a href="#h0-3-154" id="h0-3-154" class="i">+
+</a><a href="#h0-3-155" id="h0-3-155" class="i">+/* the text of a, i and c: a one-liner, or a backslash and a newline first, a backslash before a newline carries on */
+</a><a href="#h0-3-156" id="h0-3-156" class="i">+static void s_text(struct scmd *c)
+</a><a href="#h0-3-157" id="h0-3-157" class="i">+{
+</a><a href="#h0-3-158" id="h0-3-158" class="i">+    struct sbuf b = { 0 };
+</a><a href="#h0-3-159" id="h0-3-159" class="i">+    s_skip();
+</a><a href="#h0-3-160" id="h0-3-160" class="i">+    if (sp &lt; se &amp;&amp; *sp == &#39;\\&#39;) {
+</a><a href="#h0-3-161" id="h0-3-161" class="i">+        const char *after = ++sp;
+</a><a href="#h0-3-162" id="h0-3-162" class="i">+        s_skip();
+</a><a href="#h0-3-163" id="h0-3-163" class="i">+        if (sp &lt; se &amp;&amp; *sp == &#39;\n&#39;) sp++;
+</a><a href="#h0-3-164" id="h0-3-164" class="i">+        else sp = after;
+</a><a href="#h0-3-165" id="h0-3-165" class="i">+    }
+</a><a href="#h0-3-166" id="h0-3-166" class="i">+    if (sp &gt;= se) sdie(&quot;expected \\ after `a&#39;, `c&#39; or `i&#39;&quot;);
+</a><a href="#h0-3-167" id="h0-3-167" class="i">+    while (sp &lt; se &amp;&amp; *sp != &#39;\n&#39;) {
+</a><a href="#h0-3-168" id="h0-3-168" class="i">+        char ch = *sp++, e;
+</a><a href="#h0-3-169" id="h0-3-169" class="i">+        if (ch == &#39;\\&#39; &amp;&amp; sp &lt; se) {
+</a><a href="#h0-3-170" id="h0-3-170" class="i">+            e = *sp++;
+</a><a href="#h0-3-171" id="h0-3-171" class="i">+            if (e == &#39;n&#39;) ch = &#39;\n&#39;;
+</a><a href="#h0-3-172" id="h0-3-172" class="i">+            else if (e == &#39;t&#39;) ch = &#39;\t&#39;;
+</a><a href="#h0-3-173" id="h0-3-173" class="i">+            else if (e == &#39;f&#39;) ch = &#39;\f&#39;;
+</a><a href="#h0-3-174" id="h0-3-174" class="i">+            else if (e == &#39;v&#39;) ch = &#39;\v&#39;;
+</a><a href="#h0-3-175" id="h0-3-175" class="i">+            else if (e == &#39;a&#39;) ch = 7;
+</a><a href="#h0-3-176" id="h0-3-176" class="i">+            else if (e == &#39;r&#39;) ch = &#39;\r&#39;;
+</a><a href="#h0-3-177" id="h0-3-177" class="i">+            else if (e == &#39;x&#39; &amp;&amp; sp + 1 &lt; se &amp;&amp; isxdigit((unsigned char)sp[0]) &amp;&amp; isxdigit((unsigned char)sp[1])) { ch = s_hex(sp[0]) * 16 + s_hex(sp[1]); sp += 2; }
+</a><a href="#h0-3-178" id="h0-3-178" class="i">+            else ch = e;
+</a><a href="#h0-3-179" id="h0-3-179" class="i">+        }
+</a><a href="#h0-3-180" id="h0-3-180" class="i">+        sb_add(&amp;b, &amp;ch, 1);
+</a><a href="#h0-3-181" id="h0-3-181" class="i">+    }
+</a><a href="#h0-3-182" id="h0-3-182" class="i">+    sb_add(&amp;b, &quot;\n&quot;, 1);
+</a><a href="#h0-3-183" id="h0-3-183" class="i">+    c-&gt;text = b.p; c-&gt;tlen = b.len;
+</a><a href="#h0-3-184" id="h0-3-184" class="i">+}
+</a><a href="#h0-3-185" id="h0-3-185" class="i">+
+</a><a href="#h0-3-186" id="h0-3-186" class="i">+static void s_replacement(struct scmd *c, const char *s, size_t n)
+</a><a href="#h0-3-187" id="h0-3-187" class="i">+{
+</a><a href="#h0-3-188" id="h0-3-188" class="i">+    struct sbuf lit = { 0 };
+</a><a href="#h0-3-189" id="h0-3-189" class="i">+    size_t i;
+</a><a href="#h0-3-190" id="h0-3-190" class="i">+    int cap = 0;
+</a><a href="#h0-3-191" id="h0-3-191" class="i">+    c-&gt;rep = NULL; c-&gt;nrep = 0;
+</a><a href="#h0-3-192" id="h0-3-192" class="i">+#define S_LIT() do { if (lit.len) { c-&gt;rep = xrealloc(c-&gt;rep, (c-&gt;nrep + 1) * sizeof *c-&gt;rep); c-&gt;rep[c-&gt;nrep].kind = 0; c-&gt;rep[c-&gt;nrep].s = lit.p; c-&gt;rep[c-&gt;nrep].len = lit.len; c-&gt;nrep++; memset(&amp;lit, 0, sizeof lit); } } while (0)
+</a><a href="#h0-3-193" id="h0-3-193" class="i">+#define S_PUSH(k, v) do { S_LIT(); c-&gt;rep = xrealloc(c-&gt;rep, (c-&gt;nrep + 1) * sizeof *c-&gt;rep); c-&gt;rep[c-&gt;nrep].kind = (k); c-&gt;rep[c-&gt;nrep].n = (v); c-&gt;nrep++; } while (0)
+</a><a href="#h0-3-194" id="h0-3-194" class="i">+    for (i = 0; i &lt; n; i++) {
+</a><a href="#h0-3-195" id="h0-3-195" class="i">+        char ch = s[i];
+</a><a href="#h0-3-196" id="h0-3-196" class="i">+        if (ch == &#39;&amp;&#39;) { S_PUSH(1, 0); continue; }
+</a><a href="#h0-3-197" id="h0-3-197" class="i">+        if (ch == &#39;\\&#39; &amp;&amp; i + 1 &lt; n) {
+</a><a href="#h0-3-198" id="h0-3-198" class="i">+            ch = s[++i];
+</a><a href="#h0-3-199" id="h0-3-199" class="i">+            if (isdigit((unsigned char)ch)) { S_PUSH(1, ch - &#39;0&#39;); cap = cap &gt; ch - &#39;0&#39; ? cap : ch - &#39;0&#39;; continue; }
+</a><a href="#h0-3-200" id="h0-3-200" class="i">+            if (ch == &#39;U&#39; || ch == &#39;L&#39; || ch == &#39;u&#39; || ch == &#39;l&#39; || ch == &#39;E&#39;) { S_PUSH(2, ch); continue; }
+</a><a href="#h0-3-201" id="h0-3-201" class="i">+            if (ch == &#39;n&#39;) ch = &#39;\n&#39;;
+</a><a href="#h0-3-202" id="h0-3-202" class="i">+            else if (ch == &#39;t&#39;) ch = &#39;\t&#39;;
+</a><a href="#h0-3-203" id="h0-3-203" class="i">+            else if (ch == &#39;f&#39;) ch = &#39;\f&#39;;
+</a><a href="#h0-3-204" id="h0-3-204" class="i">+            else if (ch == &#39;v&#39;) ch = &#39;\v&#39;;
+</a><a href="#h0-3-205" id="h0-3-205" class="i">+            else if (ch == &#39;a&#39;) ch = 7;
+</a><a href="#h0-3-206" id="h0-3-206" class="i">+            else if (ch == &#39;r&#39;) ch = &#39;\r&#39;;
+</a><a href="#h0-3-207" id="h0-3-207" class="i">+            else if (ch == &#39;x&#39; &amp;&amp; i + 2 &lt; n &amp;&amp; isxdigit((unsigned char)s[i + 1]) &amp;&amp; isxdigit((unsigned char)s[i + 2])) { ch = s_hex(s[i + 1]) * 16 + s_hex(s[i + 2]); i += 2; }
+</a><a href="#h0-3-208" id="h0-3-208" class="i">+        }
+</a><a href="#h0-3-209" id="h0-3-209" class="i">+        sb_add(&amp;lit, &amp;ch, 1);
+</a><a href="#h0-3-210" id="h0-3-210" class="i">+    }
+</a><a href="#h0-3-211" id="h0-3-211" class="i">+    S_LIT();
+</a><a href="#h0-3-212" id="h0-3-212" class="i">+    if (c-&gt;re &amp;&amp; cap &gt; c-&gt;re-&gt;ngrp) die(1, &quot;invalid reference \\%d on `s&#39; command&#39;s RHS&quot;, cap);
+</a><a href="#h0-3-213" id="h0-3-213" class="i">+}
+</a><a href="#h0-3-214" id="h0-3-214" class="i">+
+</a><a href="#h0-3-215" id="h0-3-215" class="i">+static void s_end_of_cmd(void)
+</a><a href="#h0-3-216" id="h0-3-216" class="i">+{
+</a><a href="#h0-3-217" id="h0-3-217" class="i">+    s_skip();
+</a><a href="#h0-3-218" id="h0-3-218" class="i">+    if (sp &gt;= se || *sp == &#39;\n&#39; || *sp == &#39;;&#39;) { if (sp &lt; se) sp++; return; }
+</a><a href="#h0-3-219" id="h0-3-219" class="i">+    if (*sp == &#39;}&#39; || *sp == &#39;#&#39;) return;
+</a><a href="#h0-3-220" id="h0-3-220" class="i">+    sdie(&quot;extra characters after command&quot;);
+</a><a href="#h0-3-221" id="h0-3-221" class="i">+}
+</a><a href="#h0-3-222" id="h0-3-222" class="i">+
+</a><a href="#h0-3-223" id="h0-3-223" class="i">+static void s_label(struct scmd *c, int jump)
+</a><a href="#h0-3-224" id="h0-3-224" class="i">+{
+</a><a href="#h0-3-225" id="h0-3-225" class="i">+    const char *b;
+</a><a href="#h0-3-226" id="h0-3-226" class="i">+    s_skip();
+</a><a href="#h0-3-227" id="h0-3-227" class="i">+    b = sp;
+</a><a href="#h0-3-228" id="h0-3-228" class="i">+    while (sp &lt; se &amp;&amp; !isspace((unsigned char)*sp) &amp;&amp; *sp != &#39;;&#39; &amp;&amp; !(jump &amp;&amp; *sp == &#39;}&#39;)) sp++;
+</a><a href="#h0-3-229" id="h0-3-229" class="i">+    c-&gt;text = xmalloc(sp - b + 1);
+</a><a href="#h0-3-230" id="h0-3-230" class="i">+    memcpy(c-&gt;text, b, sp - b); c-&gt;text[sp - b] = 0;
+</a><a href="#h0-3-231" id="h0-3-231" class="i">+}
+</a><a href="#h0-3-232" id="h0-3-232" class="i">+
+</a><a href="#h0-3-233" id="h0-3-233" class="i">+static void s_parse(const char *script, size_t len)
+</a><a href="#h0-3-234" id="h0-3-234" class="i">+{
+</a><a href="#h0-3-235" id="h0-3-235" class="i">+    int *stack = xmalloc((len + 1) * sizeof *stack), depth = 0, i;
+</a><a href="#h0-3-236" id="h0-3-236" class="i">+    sp = sstart = script; se = script + len;
+</a><a href="#h0-3-237" id="h0-3-237" class="i">+    for (;;) {
+</a><a href="#h0-3-238" id="h0-3-238" class="i">+        struct scmd *c;
+</a><a href="#h0-3-239" id="h0-3-239" class="i">+        s_skipall();
+</a><a href="#h0-3-240" id="h0-3-240" class="i">+        if (sp &gt;= se) break;
+</a><a href="#h0-3-241" id="h0-3-241" class="i">+        if (*sp == &#39;#&#39;) { while (sp &lt; se &amp;&amp; *sp != &#39;\n&#39;) sp++; continue; }
+</a><a href="#h0-3-242" id="h0-3-242" class="i">+        sc = xrealloc(sc, (nsc + 1) * sizeof *sc);
+</a><a href="#h0-3-243" id="h0-3-243" class="i">+        c = &amp;sc[nsc];
+</a><a href="#h0-3-244" id="h0-3-244" class="i">+        memset(c, 0, sizeof *c);
+</a><a href="#h0-3-245" id="h0-3-245" class="i">+        c-&gt;jump = -1; c-&gt;wf = -1;
+</a><a href="#h0-3-246" id="h0-3-246" class="i">+        if (s_addr(&amp;c-&gt;a1)) {
+</a><a href="#h0-3-247" id="h0-3-247" class="i">+            s_skip();
+</a><a href="#h0-3-248" id="h0-3-248" class="i">+            if (sp &lt; se &amp;&amp; *sp == &#39;,&#39;) {
+</a><a href="#h0-3-249" id="h0-3-249" class="i">+                sp++; s_skip();
+</a><a href="#h0-3-250" id="h0-3-250" class="i">+                if (sp &lt; se &amp;&amp; (*sp == &#39;+&#39; || *sp == &#39;~&#39;) &amp;&amp; sp + 1 &lt; se &amp;&amp; isdigit((unsigned char)sp[1])) {
+</a><a href="#h0-3-251" id="h0-3-251" class="i">+                    c-&gt;a2.t = *sp == &#39;+&#39; ? &#39;+&#39; : &#39;%&#39;; sp++; c-&gt;a2.n = s_num();
+</a><a href="#h0-3-252" id="h0-3-252" class="i">+                } else if (!s_addr(&amp;c-&gt;a2)) sdie(&quot;unexpected `,&#39;&quot;);
+</a><a href="#h0-3-253" id="h0-3-253" class="i">+                else if (c-&gt;a2.t == &#39;~&#39;) sdie(&quot;unexpected `,&#39;&quot;);
+</a><a href="#h0-3-254" id="h0-3-254" class="i">+            }
+</a><a href="#h0-3-255" id="h0-3-255" class="i">+            if (c-&gt;a1.t == &#39;n&#39; &amp;&amp; c-&gt;a1.n == 0 &amp;&amp; c-&gt;a2.t != &#39;r&#39;) sdie(&quot;invalid usage of line address 0&quot;);
+</a><a href="#h0-3-256" id="h0-3-256" class="i">+        }
+</a><a href="#h0-3-257" id="h0-3-257" class="i">+        s_skip();
+</a><a href="#h0-3-258" id="h0-3-258" class="i">+        while (sp &lt; se &amp;&amp; *sp == &#39;!&#39;) { c-&gt;neg = 1; sp++; s_skip(); }
+</a><a href="#h0-3-259" id="h0-3-259" class="i">+        if (sp &gt;= se) sdie(&quot;missing command&quot;);
+</a><a href="#h0-3-260" id="h0-3-260" class="i">+        c-&gt;c = *sp++;
+</a><a href="#h0-3-261" id="h0-3-261" class="i">+        switch (c-&gt;c) {
+</a><a href="#h0-3-262" id="h0-3-262" class="i">+        case &#39;{&#39;: stack[depth++] = nsc; nsc++; continue;
+</a><a href="#h0-3-263" id="h0-3-263" class="i">+        case &#39;}&#39;:
+</a><a href="#h0-3-264" id="h0-3-264" class="i">+            if (!depth) sdie(&quot;unexpected `}&#39;&quot;);
+</a><a href="#h0-3-265" id="h0-3-265" class="i">+            if (c-&gt;a1.t) sdie(&quot;} doesn&#39;t want any addresses&quot;);
+</a><a href="#h0-3-266" id="h0-3-266" class="i">+            sc[stack[--depth]].jump = nsc;
+</a><a href="#h0-3-267" id="h0-3-267" class="i">+            nsc++;
+</a><a href="#h0-3-268" id="h0-3-268" class="i">+            s_end_of_cmd();
+</a><a href="#h0-3-269" id="h0-3-269" class="i">+            continue;
+</a><a href="#h0-3-270" id="h0-3-270" class="i">+        case &#39;:&#39;:
+</a><a href="#h0-3-271" id="h0-3-271" class="i">+            if (c-&gt;a1.t) sdie(&quot;: doesn&#39;t want any addresses&quot;);
+</a><a href="#h0-3-272" id="h0-3-272" class="i">+            s_label(c, 0);
+</a><a href="#h0-3-273" id="h0-3-273" class="i">+            if (!*c-&gt;text) sdie(&quot;\&quot;:\&quot; lacks a label&quot;);
+</a><a href="#h0-3-274" id="h0-3-274" class="i">+            break;
+</a><a href="#h0-3-275" id="h0-3-275" class="i">+        case &#39;b&#39;: case &#39;t&#39;: case &#39;T&#39;: s_label(c, 1); s_end_of_cmd(); break;
+</a><a href="#h0-3-276" id="h0-3-276" class="i">+        case &#39;a&#39;: case &#39;i&#39;: case &#39;c&#39;: s_text(c); break;
+</a><a href="#h0-3-277" id="h0-3-277" class="i">+        case &#39;r&#39;: c-&gt;text = s_rest(); break;
+</a><a href="#h0-3-278" id="h0-3-278" class="i">+        case &#39;w&#39;: c-&gt;text = s_rest(); c-&gt;wf = 0; s_wfile(c-&gt;text); break;
+</a><a href="#h0-3-279" id="h0-3-279" class="i">+        case &#39;q&#39;: case &#39;Q&#39;: case &#39;l&#39;: case &#39;L&#39;:
+</a><a href="#h0-3-280" id="h0-3-280" class="i">+            s_skip();
+</a><a href="#h0-3-281" id="h0-3-281" class="i">+            c-&gt;num = -1;
+</a><a href="#h0-3-282" id="h0-3-282" class="i">+            if (sp &lt; se &amp;&amp; isdigit((unsigned char)*sp)) c-&gt;num = s_num();
+</a><a href="#h0-3-283" id="h0-3-283" class="i">+            s_end_of_cmd();
+</a><a href="#h0-3-284" id="h0-3-284" class="i">+            break;
+</a><a href="#h0-3-285" id="h0-3-285" class="i">+        case &#39;=&#39;: case &#39;d&#39;: case &#39;D&#39;: case &#39;g&#39;: case &#39;G&#39;: case &#39;h&#39;: case &#39;H&#39;: case &#39;n&#39;: case &#39;N&#39;: case &#39;p&#39;: case &#39;P&#39;: case &#39;x&#39;: case &#39;z&#39;: case &#39;F&#39;:
+</a><a href="#h0-3-286" id="h0-3-286" class="i">+            s_end_of_cmd();
+</a><a href="#h0-3-287" id="h0-3-287" class="i">+            break;
+</a><a href="#h0-3-288" id="h0-3-288" class="i">+        case &#39;y&#39;: {
+</a><a href="#h0-3-289" id="h0-3-289" class="i">+            char *a, *b;
+</a><a href="#h0-3-290" id="h0-3-290" class="i">+            size_t la, lb, k, m = 0;
+</a><a href="#h0-3-291" id="h0-3-291" class="i">+            int d;
+</a><a href="#h0-3-292" id="h0-3-292" class="i">+            unsigned char map[256];
+</a><a href="#h0-3-293" id="h0-3-293" class="i">+            if (sp &gt;= se) sdie(&quot;unterminated `y&#39; command&quot;);
+</a><a href="#h0-3-294" id="h0-3-294" class="i">+            d = *sp++;
+</a><a href="#h0-3-295" id="h0-3-295" class="i">+            a = s_slash(d, &amp;la, 0); b = s_slash(d, &amp;lb, 0);
+</a><a href="#h0-3-296" id="h0-3-296" class="i">+            for (k = 0; k &lt; 256; k++) map[k] = k;
+</a><a href="#h0-3-297" id="h0-3-297" class="i">+            {
+</a><a href="#h0-3-298" id="h0-3-298" class="i">+                char *x = xmalloc(la + 1), *y = xmalloc(lb + 1);
+</a><a href="#h0-3-299" id="h0-3-299" class="i">+                size_t nx = 0, ny = 0;
+</a><a href="#h0-3-300" id="h0-3-300" class="i">+                for (k = 0; k &lt; la; k++) { if (a[k] == &#39;\\&#39; &amp;&amp; k + 1 &lt; la) { k++; x[nx++] = a[k] == &#39;n&#39; ? &#39;\n&#39; : a[k] == &#39;t&#39; ? &#39;\t&#39; : a[k]; } else x[nx++] = a[k]; }
+</a><a href="#h0-3-301" id="h0-3-301" class="i">+                for (k = 0; k &lt; lb; k++) { if (b[k] == &#39;\\&#39; &amp;&amp; k + 1 &lt; lb) { k++; y[ny++] = b[k] == &#39;n&#39; ? &#39;\n&#39; : b[k] == &#39;t&#39; ? &#39;\t&#39; : b[k]; } else y[ny++] = b[k]; }
+</a><a href="#h0-3-302" id="h0-3-302" class="i">+                if (nx != ny) sdie(&quot;strings for `y&#39; command are different lengths&quot;);
+</a><a href="#h0-3-303" id="h0-3-303" class="i">+                for (; m &lt; nx; m++) map[(unsigned char)x[m]] = y[m];
+</a><a href="#h0-3-304" id="h0-3-304" class="i">+            }
+</a><a href="#h0-3-305" id="h0-3-305" class="i">+            c-&gt;text = xmalloc(256); memcpy(c-&gt;text, map, 256);
+</a><a href="#h0-3-306" id="h0-3-306" class="i">+            s_end_of_cmd();
+</a><a href="#h0-3-307" id="h0-3-307" class="i">+            break;
+</a><a href="#h0-3-308" id="h0-3-308" class="i">+        }
+</a><a href="#h0-3-309" id="h0-3-309" class="i">+        case &#39;s&#39;: {
+</a><a href="#h0-3-310" id="h0-3-310" class="i">+            char *pat, *rep;
+</a><a href="#h0-3-311" id="h0-3-311" class="i">+            size_t lp, lr;
+</a><a href="#h0-3-312" id="h0-3-312" class="i">+            int d, icase = 0, ml = 0;
+</a><a href="#h0-3-313" id="h0-3-313" class="i">+            if (sp &gt;= se) sdie(&quot;unterminated `s&#39; command&quot;);
+</a><a href="#h0-3-314" id="h0-3-314" class="i">+            d = *sp++;
+</a><a href="#h0-3-315" id="h0-3-315" class="i">+            pat = s_slash(d, &amp;lp, 1);
+</a><a href="#h0-3-316" id="h0-3-316" class="i">+            rep = s_slash(d, &amp;lr, 0);
+</a><a href="#h0-3-317" id="h0-3-317" class="i">+            for (; sp &lt; se; sp++) {
+</a><a href="#h0-3-318" id="h0-3-318" class="i">+                if (*sp == &#39;g&#39; &amp;&amp; !c-&gt;g) c-&gt;g = 1;
+</a><a href="#h0-3-319" id="h0-3-319" class="i">+                else if (*sp == &#39;p&#39; &amp;&amp; !c-&gt;p) c-&gt;p = 1;
+</a><a href="#h0-3-320" id="h0-3-320" class="i">+                else if (*sp == &#39;i&#39; || *sp == &#39;I&#39;) icase = 1;
+</a><a href="#h0-3-321" id="h0-3-321" class="i">+                else if (*sp == &#39;m&#39; || *sp == &#39;M&#39;) ml = 1;
+</a><a href="#h0-3-322" id="h0-3-322" class="i">+                else if (isdigit((unsigned char)*sp)) { c-&gt;nth = s_num(); sp--; if (!c-&gt;nth) sdie(&quot;number option to `s&#39; command may not be zero&quot;); }
+</a><a href="#h0-3-323" id="h0-3-323" class="i">+                else if (*sp == &#39;w&#39;) { sp++; c-&gt;text = s_rest(); c-&gt;wf = 0; s_wfile(c-&gt;text); break; }
+</a><a href="#h0-3-324" id="h0-3-324" class="i">+                else break;
+</a><a href="#h0-3-325" id="h0-3-325" class="i">+            }
+</a><a href="#h0-3-326" id="h0-3-326" class="i">+            c-&gt;re = s_regex(pat, lp, icase, ml);
+</a><a href="#h0-3-327" id="h0-3-327" class="i">+            s_replacement(c, rep, lr);
+</a><a href="#h0-3-328" id="h0-3-328" class="i">+            s_end_of_cmd();
+</a><a href="#h0-3-329" id="h0-3-329" class="i">+            break;
+</a><a href="#h0-3-330" id="h0-3-330" class="i">+        }
+</a><a href="#h0-3-331" id="h0-3-331" class="i">+        default: sdie(&quot;unknown command&quot;);
+</a><a href="#h0-3-332" id="h0-3-332" class="i">+        }
+</a><a href="#h0-3-333" id="h0-3-333" class="i">+        nsc++;
+</a><a href="#h0-3-334" id="h0-3-334" class="i">+    }
+</a><a href="#h0-3-335" id="h0-3-335" class="i">+    if (depth) sdie(&quot;unmatched `{&#39;&quot;);
+</a><a href="#h0-3-336" id="h0-3-336" class="i">+    for (i = 0; i &lt; nsc; i++) {
+</a><a href="#h0-3-337" id="h0-3-337" class="i">+        struct scmd *c = &amp;sc[i];
+</a><a href="#h0-3-338" id="h0-3-338" class="i">+        int k;
+</a><a href="#h0-3-339" id="h0-3-339" class="i">+        if (c-&gt;c != &#39;b&#39; &amp;&amp; c-&gt;c != &#39;t&#39; &amp;&amp; c-&gt;c != &#39;T&#39;) continue;
+</a><a href="#h0-3-340" id="h0-3-340" class="i">+        if (!*c-&gt;text) { c-&gt;jump = nsc; continue; }
+</a><a href="#h0-3-341" id="h0-3-341" class="i">+        for (k = 0; k &lt; nsc; k++) if (sc[k].c == &#39;:&#39; &amp;&amp; !strcmp(sc[k].text, c-&gt;text)) break;
+</a><a href="#h0-3-342" id="h0-3-342" class="i">+        if (k == nsc) die(4, &quot;-e expression #1, char 0: can&#39;t find label for jump to `%s&#39;&quot;, c-&gt;text);
+</a><a href="#h0-3-343" id="h0-3-343" class="i">+        c-&gt;jump = k;
+</a><a href="#h0-3-344" id="h0-3-344" class="i">+    }
+</a><a href="#h0-3-345" id="h0-3-345" class="i">+    free(stack);
+</a><a href="#h0-3-346" id="h0-3-346" class="i">+}
+</a><a href="#h0-3-347" id="h0-3-347" class="i">+
+</a><a href="#h0-3-348" id="h0-3-348" class="i">+/* ---- running it ---- */
+</a><a href="#h0-3-349" id="h0-3-349" class="i">+
+</a><a href="#h0-3-350" id="h0-3-350" class="i">+static int s_open_next(void)
+</a><a href="#h0-3-351" id="h0-3-351" class="i">+{
+</a><a href="#h0-3-352" id="h0-3-352" class="i">+    int fd;
+</a><a href="#h0-3-353" id="h0-3-353" class="i">+    while (s_next &lt; s_end) {
+</a><a href="#h0-3-354" id="h0-3-354" class="i">+        const char *f = s_files[s_next++];
+</a><a href="#h0-3-355" id="h0-3-355" class="i">+        fd = open_input(f);
+</a><a href="#h0-3-356" id="h0-3-356" class="i">+        if (fd &lt; 0) { say(&quot;can&#39;t read %s: %s&quot;, f, strerror(errno)); s_status = 2; continue; }
+</a><a href="#h0-3-357" id="h0-3-357" class="i">+        lr_init(&amp;s_lr, fd);
+</a><a href="#h0-3-358" id="h0-3-358" class="i">+        s_open = 1; s_fname = f;
+</a><a href="#h0-3-359" id="h0-3-359" class="i">+        return 1;
+</a><a href="#h0-3-360" id="h0-3-360" class="i">+    }
+</a><a href="#h0-3-361" id="h0-3-361" class="i">+    return 0;
+</a><a href="#h0-3-362" id="h0-3-362" class="i">+}
+</a><a href="#h0-3-363" id="h0-3-363" class="i">+static void s_close(void) { if (s_lr.fd) close(s_lr.fd); free(s_lr.buf); s_open = 0; }
+</a><a href="#h0-3-364" id="h0-3-364" class="i">+
+</a><a href="#h0-3-365" id="h0-3-365" class="i">+static int s_getline(void)
+</a><a href="#h0-3-366" id="h0-3-366" class="i">+{
+</a><a href="#h0-3-367" id="h0-3-367" class="i">+    char *s; size_t len; int nl;
+</a><a href="#h0-3-368" id="h0-3-368" class="i">+    for (;;) {
+</a><a href="#h0-3-369" id="h0-3-369" class="i">+        if (s_open) {
+</a><a href="#h0-3-370" id="h0-3-370" class="i">+            if (lr_line(&amp;s_lr, &amp;s, &amp;len, &amp;nl)) {
+</a><a href="#h0-3-371" id="h0-3-371" class="i">+                s_ps.len = 0; sb_add(&amp;s_ps, s, len);
+</a><a href="#h0-3-372" id="h0-3-372" class="i">+                s_ps.chomped = nl; s_lineno++; replaced = 0;
+</a><a href="#h0-3-373" id="h0-3-373" class="i">+                return 1;
+</a><a href="#h0-3-374" id="h0-3-374" class="i">+            }
+</a><a href="#h0-3-375" id="h0-3-375" class="i">+            s_close();
+</a><a href="#h0-3-376" id="h0-3-376" class="i">+        }
+</a><a href="#h0-3-377" id="h0-3-377" class="i">+        if (!s_open_next()) return 0;
+</a><a href="#h0-3-378" id="h0-3-378" class="i">+    }
+</a><a href="#h0-3-379" id="h0-3-379" class="i">+}
+</a><a href="#h0-3-380" id="h0-3-380" class="i">+
+</a><a href="#h0-3-381" id="h0-3-381" class="i">+static int s_islast(void)
+</a><a href="#h0-3-382" id="h0-3-382" class="i">+{
+</a><a href="#h0-3-383" id="h0-3-383" class="i">+    for (;;) {
+</a><a href="#h0-3-384" id="h0-3-384" class="i">+        if (s_open) { if (lr_more(&amp;s_lr)) return 0; s_close(); }
+</a><a href="#h0-3-385" id="h0-3-385" class="i">+        if (!s_open_next()) return 1;
+</a><a href="#h0-3-386" id="h0-3-386" class="i">+    }
+</a><a href="#h0-3-387" id="h0-3-387" class="i">+}
+</a><a href="#h0-3-388" id="h0-3-388" class="i">+
+</a><a href="#h0-3-389" id="h0-3-389" class="i">+static int s_match1(struct saddr *a)
+</a><a href="#h0-3-390" id="h0-3-390" class="i">+{
+</a><a href="#h0-3-391" id="h0-3-391" class="i">+    switch (a-&gt;t) {
+</a><a href="#h0-3-392" id="h0-3-392" class="i">+    case &#39;n&#39;: return s_lineno == a-&gt;n;
+</a><a href="#h0-3-393" id="h0-3-393" class="i">+    case &#39;$&#39;: return s_islast();
+</a><a href="#h0-3-394" id="h0-3-394" class="i">+    case &#39;~&#39;: return s_lineno &gt;= a-&gt;n &amp;&amp; (a-&gt;step ? (s_lineno - a-&gt;n) % a-&gt;step == 0 : s_lineno == a-&gt;n);
+</a><a href="#h0-3-395" id="h0-3-395" class="i">+    case &#39;r&#39;: {
+</a><a href="#h0-3-396" id="h0-3-396" class="i">+        struct regex *re = a-&gt;re ? a-&gt;re : s_lastre;
+</a><a href="#h0-3-397" id="h0-3-397" class="i">+        if (!re) die(1, &quot;no previous regular expression&quot;);
+</a><a href="#h0-3-398" id="h0-3-398" class="i">+        s_lastre = re;
+</a><a href="#h0-3-399" id="h0-3-399" class="i">+        return re_exec(re, s_ps.p, s_ps.len, 0, 0, NULL);
+</a><a href="#h0-3-400" id="h0-3-400" class="i">+    }
+</a><a href="#h0-3-401" id="h0-3-401" class="i">+    }
+</a><a href="#h0-3-402" id="h0-3-402" class="i">+    return 1;
+</a><a href="#h0-3-403" id="h0-3-403" class="i">+}
+</a><a href="#h0-3-404" id="h0-3-404" class="i">+
+</a><a href="#h0-3-405" id="h0-3-405" class="i">+static int s_match(struct scmd *c)
+</a><a href="#h0-3-406" id="h0-3-406" class="i">+{
+</a><a href="#h0-3-407" id="h0-3-407" class="i">+    if (!c-&gt;a1.t) return 1;
+</a><a href="#h0-3-408" id="h0-3-408" class="i">+    if (!c-&gt;a2.t) return s_match1(&amp;c-&gt;a1);
+</a><a href="#h0-3-409" id="h0-3-409" class="i">+    if (c-&gt;active) {
+</a><a href="#h0-3-410" id="h0-3-410" class="i">+        if (c-&gt;a2.t == &#39;n&#39; || c-&gt;a2.t == &#39;+&#39; || c-&gt;a2.t == &#39;%&#39;) {
+</a><a href="#h0-3-411" id="h0-3-411" class="i">+            if (s_lineno &gt;= c-&gt;end) c-&gt;active = 0;
+</a><a href="#h0-3-412" id="h0-3-412" class="i">+            return s_lineno &lt;= c-&gt;end;
+</a><a href="#h0-3-413" id="h0-3-413" class="i">+        }
+</a><a href="#h0-3-414" id="h0-3-414" class="i">+        if (s_match1(&amp;c-&gt;a2)) c-&gt;active = 0;
+</a><a href="#h0-3-415" id="h0-3-415" class="i">+        return 1;
+</a><a href="#h0-3-416" id="h0-3-416" class="i">+    }
+</a><a href="#h0-3-417" id="h0-3-417" class="i">+    if (!s_match1(&amp;c-&gt;a1)) return 0;
+</a><a href="#h0-3-418" id="h0-3-418" class="i">+    switch (c-&gt;a2.t) {
+</a><a href="#h0-3-419" id="h0-3-419" class="i">+    case &#39;n&#39;: c-&gt;end = c-&gt;a2.n; break;
+</a><a href="#h0-3-420" id="h0-3-420" class="i">+    case &#39;+&#39;: c-&gt;end = s_lineno + c-&gt;a2.n; break;
+</a><a href="#h0-3-421" id="h0-3-421" class="i">+    case &#39;%&#39;: c-&gt;end = c-&gt;a2.n &gt; 0 ? s_lineno + c-&gt;a2.n - s_lineno % c-&gt;a2.n : s_lineno; break;
+</a><a href="#h0-3-422" id="h0-3-422" class="i">+    default: c-&gt;active = 1; return 1;
+</a><a href="#h0-3-423" id="h0-3-423" class="i">+    }
+</a><a href="#h0-3-424" id="h0-3-424" class="i">+    c-&gt;active = s_lineno &lt; c-&gt;end;
+</a><a href="#h0-3-425" id="h0-3-425" class="i">+    return 1;
+</a><a href="#h0-3-426" id="h0-3-426" class="i">+}
+</a><a href="#h0-3-427" id="h0-3-427" class="i">+
+</a><a href="#h0-3-428" id="h0-3-428" class="i">+static void s_flush_app(void)
+</a><a href="#h0-3-429" id="h0-3-429" class="i">+{
+</a><a href="#h0-3-430" id="h0-3-430" class="i">+    int i;
+</a><a href="#h0-3-431" id="h0-3-431" class="i">+    for (i = 0; i &lt; s_napp; i++) {
+</a><a href="#h0-3-432" id="h0-3-432" class="i">+        if (s_app[i].kind == 0) s_raw(s_out, s_app[i].s, s_app[i].len);
+</a><a href="#h0-3-433" id="h0-3-433" class="i">+        else {
+</a><a href="#h0-3-434" id="h0-3-434" class="i">+            int fd = open(s_app[i].s, O_RDONLY);
+</a><a href="#h0-3-435" id="h0-3-435" class="i">+            char *d; size_t n;
+</a><a href="#h0-3-436" id="h0-3-436" class="i">+            if (fd &gt;= 0) { if (read_all(fd, &amp;d, &amp;n) == 0) { s_raw(s_out, d, n); free(d); } close(fd); }
+</a><a href="#h0-3-437" id="h0-3-437" class="i">+        }
+</a><a href="#h0-3-438" id="h0-3-438" class="i">+    }
+</a><a href="#h0-3-439" id="h0-3-439" class="i">+    s_napp = 0;
+</a><a href="#h0-3-440" id="h0-3-440" class="i">+}
+</a><a href="#h0-3-441" id="h0-3-441" class="i">+static void s_queue(int kind, char *s, size_t len)
+</a><a href="#h0-3-442" id="h0-3-442" class="i">+{
+</a><a href="#h0-3-443" id="h0-3-443" class="i">+    s_app = xrealloc(s_app, (s_napp + 1) * sizeof *s_app);
+</a><a href="#h0-3-444" id="h0-3-444" class="i">+    s_app[s_napp].kind = kind; s_app[s_napp].s = s; s_app[s_napp].len = len; s_napp++;
+</a><a href="#h0-3-445" id="h0-3-445" class="i">+}
+</a><a href="#h0-3-446" id="h0-3-446" class="i">+
+</a><a href="#h0-3-447" id="h0-3-447" class="i">+static void s_list(long width)
+</a><a href="#h0-3-448" id="h0-3-448" class="i">+{
+</a><a href="#h0-3-449" id="h0-3-449" class="i">+    size_t i;
+</a><a href="#h0-3-450" id="h0-3-450" class="i">+    long col = 0;
+</a><a href="#h0-3-451" id="h0-3-451" class="i">+    for (i = 0; i &lt; s_ps.len; i++) {
+</a><a href="#h0-3-452" id="h0-3-452" class="i">+        unsigned char ch = s_ps.p[i];
+</a><a href="#h0-3-453" id="h0-3-453" class="i">+        char b[8];
+</a><a href="#h0-3-454" id="h0-3-454" class="i">+        int n;
+</a><a href="#h0-3-455" id="h0-3-455" class="i">+        switch (ch) {
+</a><a href="#h0-3-456" id="h0-3-456" class="i">+        case &#39;\\&#39;: strcpy(b, &quot;\\\\&quot;); break;
+</a><a href="#h0-3-457" id="h0-3-457" class="i">+        case 7: strcpy(b, &quot;\\a&quot;); break;
+</a><a href="#h0-3-458" id="h0-3-458" class="i">+        case &#39;\b&#39;: strcpy(b, &quot;\\b&quot;); break;
+</a><a href="#h0-3-459" id="h0-3-459" class="i">+        case &#39;\f&#39;: strcpy(b, &quot;\\f&quot;); break;
+</a><a href="#h0-3-460" id="h0-3-460" class="i">+        case &#39;\n&#39;: strcpy(b, &quot;\\n&quot;); break;
+</a><a href="#h0-3-461" id="h0-3-461" class="i">+        case &#39;\r&#39;: strcpy(b, &quot;\\r&quot;); break;
+</a><a href="#h0-3-462" id="h0-3-462" class="i">+        case &#39;\t&#39;: strcpy(b, &quot;\\t&quot;); break;
+</a><a href="#h0-3-463" id="h0-3-463" class="i">+        case &#39;\v&#39;: strcpy(b, &quot;\\v&quot;); break;
+</a><a href="#h0-3-464" id="h0-3-464" class="i">+        default:
+</a><a href="#h0-3-465" id="h0-3-465" class="i">+            if (ch &gt;= 32 &amp;&amp; ch &lt; 127) { b[0] = ch; b[1] = 0; }
+</a><a href="#h0-3-466" id="h0-3-466" class="i">+            else snprintf(b, sizeof b, &quot;\\%03o&quot;, ch);
+</a><a href="#h0-3-467" id="h0-3-467" class="i">+        }
+</a><a href="#h0-3-468" id="h0-3-468" class="i">+        n = strlen(b);
+</a><a href="#h0-3-469" id="h0-3-469" class="i">+        if (width &gt; 0 &amp;&amp; col + n &gt; width - 1) { s_raw(s_out, &quot;\\\n&quot;, 2); col = 0; }
+</a><a href="#h0-3-470" id="h0-3-470" class="i">+        s_raw(s_out, b, n);
+</a><a href="#h0-3-471" id="h0-3-471" class="i">+        col += n;
+</a><a href="#h0-3-472" id="h0-3-472" class="i">+    }
+</a><a href="#h0-3-473" id="h0-3-473" class="i">+    s_raw(s_out, &quot;$\n&quot;, 2);
+</a><a href="#h0-3-474" id="h0-3-474" class="i">+}
+</a><a href="#h0-3-475" id="h0-3-475" class="i">+
+</a><a href="#h0-3-476" id="h0-3-476" class="i">+static void s_case(struct sbuf *b, const char *s, size_t n, int *mode, int *once)
+</a><a href="#h0-3-477" id="h0-3-477" class="i">+{
+</a><a href="#h0-3-478" id="h0-3-478" class="i">+    size_t i;
+</a><a href="#h0-3-479" id="h0-3-479" class="i">+    for (i = 0; i &lt; n; i++) {
+</a><a href="#h0-3-480" id="h0-3-480" class="i">+        unsigned char ch = s[i];
+</a><a href="#h0-3-481" id="h0-3-481" class="i">+        if (*once) { ch = *once == &#39;u&#39; ? toupper(ch) : tolower(ch); *once = 0; }
+</a><a href="#h0-3-482" id="h0-3-482" class="i">+        else if (*mode) ch = *mode == &#39;U&#39; ? toupper(ch) : tolower(ch);
+</a><a href="#h0-3-483" id="h0-3-483" class="i">+        sb_add(b, (char *)&amp;ch, 1);
+</a><a href="#h0-3-484" id="h0-3-484" class="i">+    }
+</a><a href="#h0-3-485" id="h0-3-485" class="i">+}
+</a><a href="#h0-3-486" id="h0-3-486" class="i">+
+</a><a href="#h0-3-487" id="h0-3-487" class="i">+static int s_subst(struct scmd *c)
+</a><a href="#h0-3-488" id="h0-3-488" class="i">+{
+</a><a href="#h0-3-489" id="h0-3-489" class="i">+    struct regex *re = c-&gt;re ? c-&gt;re : s_lastre;
+</a><a href="#h0-3-490" id="h0-3-490" class="i">+    struct sbuf out = { 0 };
+</a><a href="#h0-3-491" id="h0-3-491" class="i">+    size_t pos = 0, copied = 0;
+</a><a href="#h0-3-492" id="h0-3-492" class="i">+    long prev = -1, count = 0;
+</a><a href="#h0-3-493" id="h0-3-493" class="i">+    int did = 0, nth = c-&gt;nth ? c-&gt;nth : 1;
+</a><a href="#h0-3-494" id="h0-3-494" class="i">+    if (!re) die(1, &quot;no previous regular expression&quot;);
+</a><a href="#h0-3-495" id="h0-3-495" class="i">+    s_lastre = re;
+</a><a href="#h0-3-496" id="h0-3-496" class="i">+    while (pos &lt;= s_ps.len &amp;&amp; re_exec(re, s_ps.p, s_ps.len, pos, 1, s_caps)) {
+</a><a href="#h0-3-497" id="h0-3-497" class="i">+        long ms = s_caps[0], me = s_caps[1];
+</a><a href="#h0-3-498" id="h0-3-498" class="i">+        int i, mode = 0, once = 0;
+</a><a href="#h0-3-499" id="h0-3-499" class="i">+        if (me == ms &amp;&amp; ms == prev) {
+</a><a href="#h0-3-500" id="h0-3-500" class="i">+            if ((size_t)ms &gt;= s_ps.len) break;
+</a><a href="#h0-3-501" id="h0-3-501" class="i">+            pos = ms + 1;
+</a><a href="#h0-3-502" id="h0-3-502" class="i">+            continue;
+</a><a href="#h0-3-503" id="h0-3-503" class="i">+        }
+</a><a href="#h0-3-504" id="h0-3-504" class="i">+        count++;
+</a><a href="#h0-3-505" id="h0-3-505" class="i">+        if (count &gt;= nth) {
+</a><a href="#h0-3-506" id="h0-3-506" class="i">+            sb_add(&amp;out, s_ps.p + copied, ms - copied);
+</a><a href="#h0-3-507" id="h0-3-507" class="i">+            for (i = 0; i &lt; c-&gt;nrep; i++) {
+</a><a href="#h0-3-508" id="h0-3-508" class="i">+                struct srep *r = &amp;c-&gt;rep[i];
+</a><a href="#h0-3-509" id="h0-3-509" class="i">+                if (r-&gt;kind == 0) s_case(&amp;out, r-&gt;s, r-&gt;len, &amp;mode, &amp;once);
+</a><a href="#h0-3-510" id="h0-3-510" class="i">+                else if (r-&gt;kind == 1) {
+</a><a href="#h0-3-511" id="h0-3-511" class="i">+                    if (r-&gt;n &lt;= re-&gt;ngrp &amp;&amp; s_caps[2 * r-&gt;n] &gt;= 0) s_case(&amp;out, s_ps.p + s_caps[2 * r-&gt;n], s_caps[2 * r-&gt;n + 1] - s_caps[2 * r-&gt;n], &amp;mode, &amp;once);
+</a><a href="#h0-3-512" id="h0-3-512" class="i">+                } else if (r-&gt;n == &#39;E&#39;) mode = once = 0;
+</a><a href="#h0-3-513" id="h0-3-513" class="i">+                else if (r-&gt;n == &#39;U&#39; || r-&gt;n == &#39;L&#39;) mode = r-&gt;n;
+</a><a href="#h0-3-514" id="h0-3-514" class="i">+                else once = r-&gt;n;
+</a><a href="#h0-3-515" id="h0-3-515" class="i">+            }
+</a><a href="#h0-3-516" id="h0-3-516" class="i">+            copied = me; did = 1;
+</a><a href="#h0-3-517" id="h0-3-517" class="i">+            if (!c-&gt;g) break;
+</a><a href="#h0-3-518" id="h0-3-518" class="i">+        }
+</a><a href="#h0-3-519" id="h0-3-519" class="i">+        prev = me;
+</a><a href="#h0-3-520" id="h0-3-520" class="i">+        if (me == ms) { if ((size_t)ms &gt;= s_ps.len) break; pos = me + 1; } else pos = me;
+</a><a href="#h0-3-521" id="h0-3-521" class="i">+    }
+</a><a href="#h0-3-522" id="h0-3-522" class="i">+    if (!did) { free(out.p); return 0; }
+</a><a href="#h0-3-523" id="h0-3-523" class="i">+    sb_add(&amp;out, s_ps.p + copied, s_ps.len - copied);
+</a><a href="#h0-3-524" id="h0-3-524" class="i">+    out.chomped = s_ps.chomped;
+</a><a href="#h0-3-525" id="h0-3-525" class="i">+    free(s_ps.p);
+</a><a href="#h0-3-526" id="h0-3-526" class="i">+    s_ps = out;
+</a><a href="#h0-3-527" id="h0-3-527" class="i">+    return 1;
+</a><a href="#h0-3-528" id="h0-3-528" class="i">+}
+</a><a href="#h0-3-529" id="h0-3-529" class="i">+
+</a><a href="#h0-3-530" id="h0-3-530" class="i">+static void s_print(struct sbuf *b) { s_put(s_out, b-&gt;p, b-&gt;len, b-&gt;chomped); }
+</a><a href="#h0-3-531" id="h0-3-531" class="i">+
+</a><a href="#h0-3-532" id="h0-3-532" class="i">+/* one pass of the script over the pattern space. returns 1 to go on with the next line, 0 once sed should stop */
+</a><a href="#h0-3-533" id="h0-3-533" class="i">+static int s_cycle(void)
+</a><a href="#h0-3-534" id="h0-3-534" class="i">+{
+</a><a href="#h0-3-535" id="h0-3-535" class="i">+    int pc = 0, replay;
+</a><a href="#h0-3-536" id="h0-3-536" class="i">+    do {
+</a><a href="#h0-3-537" id="h0-3-537" class="i">+        replay = 0;
+</a><a href="#h0-3-538" id="h0-3-538" class="i">+        pc = 0;
+</a><a href="#h0-3-539" id="h0-3-539" class="i">+        while (pc &lt; nsc) {
+</a><a href="#h0-3-540" id="h0-3-540" class="i">+            struct scmd *c = &amp;sc[pc];
+</a><a href="#h0-3-541" id="h0-3-541" class="i">+            int hit = s_match(c) != c-&gt;neg;
+</a><a href="#h0-3-542" id="h0-3-542" class="i">+            if (!hit) { pc = c-&gt;c == &#39;{&#39; ? c-&gt;jump + 1 : pc + 1; continue; }
+</a><a href="#h0-3-543" id="h0-3-543" class="i">+            pc++;
+</a><a href="#h0-3-544" id="h0-3-544" class="i">+            switch (c-&gt;c) {
+</a><a href="#h0-3-545" id="h0-3-545" class="i">+            case &#39;{&#39;: case &#39;}&#39;: case &#39;:&#39;: break;
+</a><a href="#h0-3-546" id="h0-3-546" class="i">+            case &#39;=&#39;: { char b[24]; int n = snprintf(b, sizeof b, &quot;%ld\n&quot;, s_lineno); s_raw(s_out, b, n); break; }
+</a><a href="#h0-3-547" id="h0-3-547" class="i">+            case &#39;a&#39;: s_queue(0, c-&gt;text, c-&gt;tlen); break;
+</a><a href="#h0-3-548" id="h0-3-548" class="i">+            case &#39;i&#39;: s_raw(s_out, c-&gt;text, c-&gt;tlen); break;
+</a><a href="#h0-3-549" id="h0-3-549" class="i">+            case &#39;c&#39;:
+</a><a href="#h0-3-550" id="h0-3-550" class="i">+                if (!c-&gt;a2.t || c-&gt;neg || !c-&gt;active) s_raw(s_out, c-&gt;text, c-&gt;tlen);
+</a><a href="#h0-3-551" id="h0-3-551" class="i">+                goto delete;
+</a><a href="#h0-3-552" id="h0-3-552" class="i">+            case &#39;b&#39;: pc = c-&gt;jump; break;
+</a><a href="#h0-3-553" id="h0-3-553" class="i">+            case &#39;t&#39;: if (replaced) { replaced = 0; pc = c-&gt;jump; } break;
+</a><a href="#h0-3-554" id="h0-3-554" class="i">+            case &#39;T&#39;: if (!replaced) pc = c-&gt;jump; else replaced = 0; break;
+</a><a href="#h0-3-555" id="h0-3-555" class="i">+            case &#39;d&#39;: delete: s_ps.len = 0; s_flush_app(); return 1;
+</a><a href="#h0-3-556" id="h0-3-556" class="i">+            case &#39;D&#39;: {
+</a><a href="#h0-3-557" id="h0-3-557" class="i">+                char *nlp = memchr(s_ps.p, &#39;\n&#39;, s_ps.len);
+</a><a href="#h0-3-558" id="h0-3-558" class="i">+                if (!nlp) goto delete;
+</a><a href="#h0-3-559" id="h0-3-559" class="i">+                s_ps.len -= nlp + 1 - s_ps.p;
+</a><a href="#h0-3-560" id="h0-3-560" class="i">+                memmove(s_ps.p, nlp + 1, s_ps.len);
+</a><a href="#h0-3-561" id="h0-3-561" class="i">+                s_flush_app();
+</a><a href="#h0-3-562" id="h0-3-562" class="i">+                replay = 1;
+</a><a href="#h0-3-563" id="h0-3-563" class="i">+                pc = nsc;
+</a><a href="#h0-3-564" id="h0-3-564" class="i">+                break;
+</a><a href="#h0-3-565" id="h0-3-565" class="i">+            }
+</a><a href="#h0-3-566" id="h0-3-566" class="i">+            case &#39;F&#39;: s_put(s_out, s_fname, strlen(s_fname), 1); break;
+</a><a href="#h0-3-567" id="h0-3-567" class="i">+            case &#39;g&#39;: s_ps.len = 0; sb_add(&amp;s_ps, s_hs.p, s_hs.len); s_ps.chomped = s_hs.chomped; break;
+</a><a href="#h0-3-568" id="h0-3-568" class="i">+            case &#39;G&#39;: sb_add(&amp;s_ps, &quot;\n&quot;, 1); sb_add(&amp;s_ps, s_hs.p, s_hs.len); s_ps.chomped = s_hs.chomped; break;
+</a><a href="#h0-3-569" id="h0-3-569" class="i">+            case &#39;h&#39;: s_hs.len = 0; sb_add(&amp;s_hs, s_ps.p, s_ps.len); s_hs.chomped = s_ps.chomped; break;
+</a><a href="#h0-3-570" id="h0-3-570" class="i">+            case &#39;H&#39;: sb_add(&amp;s_hs, &quot;\n&quot;, 1); sb_add(&amp;s_hs, s_ps.p, s_ps.len); s_hs.chomped = s_ps.chomped; break;
+</a><a href="#h0-3-571" id="h0-3-571" class="i">+            case &#39;x&#39;: { struct sbuf t = s_ps; s_ps = s_hs; s_hs = t; break; }
+</a><a href="#h0-3-572" id="h0-3-572" class="i">+            case &#39;l&#39;: s_list(c-&gt;num &gt;= 0 ? c-&gt;num : s_wrap); break;
+</a><a href="#h0-3-573" id="h0-3-573" class="i">+            case &#39;n&#39;:
+</a><a href="#h0-3-574" id="h0-3-574" class="i">+                if (s_islast()) { if (!nflag) s_print(&amp;s_ps); s_flush_app(); return 0; }
+</a><a href="#h0-3-575" id="h0-3-575" class="i">+                if (!nflag) s_print(&amp;s_ps);
+</a><a href="#h0-3-576" id="h0-3-576" class="i">+                s_flush_app();
+</a><a href="#h0-3-577" id="h0-3-577" class="i">+                s_getline();
+</a><a href="#h0-3-578" id="h0-3-578" class="i">+                break;
+</a><a href="#h0-3-579" id="h0-3-579" class="i">+            case &#39;N&#39;:
+</a><a href="#h0-3-580" id="h0-3-580" class="i">+                if (s_islast()) { if (!nflag) s_print(&amp;s_ps); s_flush_app(); return 0; }
+</a><a href="#h0-3-581" id="h0-3-581" class="i">+                s_flush_app();
+</a><a href="#h0-3-582" id="h0-3-582" class="i">+                {
+</a><a href="#h0-3-583" id="h0-3-583" class="i">+                    struct sbuf keep = s_ps;
+</a><a href="#h0-3-584" id="h0-3-584" class="i">+                    memset(&amp;s_ps, 0, sizeof s_ps);
+</a><a href="#h0-3-585" id="h0-3-585" class="i">+                    s_getline();
+</a><a href="#h0-3-586" id="h0-3-586" class="i">+                    sb_add(&amp;keep, &quot;\n&quot;, 1);
+</a><a href="#h0-3-587" id="h0-3-587" class="i">+                    sb_add(&amp;keep, s_ps.p, s_ps.len);
+</a><a href="#h0-3-588" id="h0-3-588" class="i">+                    keep.chomped = s_ps.chomped;
+</a><a href="#h0-3-589" id="h0-3-589" class="i">+                    free(s_ps.p);
+</a><a href="#h0-3-590" id="h0-3-590" class="i">+                    s_ps = keep;
+</a><a href="#h0-3-591" id="h0-3-591" class="i">+                }
+</a><a href="#h0-3-592" id="h0-3-592" class="i">+                break;
+</a><a href="#h0-3-593" id="h0-3-593" class="i">+            case &#39;p&#39;: s_print(&amp;s_ps); break;
+</a><a href="#h0-3-594" id="h0-3-594" class="i">+            case &#39;P&#39;: { char *nlp = memchr(s_ps.p, &#39;\n&#39;, s_ps.len); s_put(s_out, s_ps.p, nlp ? (size_t)(nlp - s_ps.p) : s_ps.len, 1); break; }
+</a><a href="#h0-3-595" id="h0-3-595" class="i">+            case &#39;q&#39;: if (!nflag) s_print(&amp;s_ps); s_flush_app(); quit_now = 1; s_status = c-&gt;num &gt;= 0 ? c-&gt;num : s_status; return 0;
+</a><a href="#h0-3-596" id="h0-3-596" class="i">+            case &#39;Q&#39;: quit_now = 1; s_status = c-&gt;num &gt;= 0 ? c-&gt;num : s_status; return 0;
+</a><a href="#h0-3-597" id="h0-3-597" class="i">+            case &#39;r&#39;: s_queue(1, c-&gt;text, 0); break;
+</a><a href="#h0-3-598" id="h0-3-598" class="i">+            case &#39;s&#39;:
+</a><a href="#h0-3-599" id="h0-3-599" class="i">+                if (s_subst(c)) {
+</a><a href="#h0-3-600" id="h0-3-600" class="i">+                    replaced = 1;
+</a><a href="#h0-3-601" id="h0-3-601" class="i">+                    if (c-&gt;p) s_print(&amp;s_ps);
+</a><a href="#h0-3-602" id="h0-3-602" class="i">+                    if (c-&gt;wf &gt;= 0) { struct sout *o = s_wfile(c-&gt;text); s_put(o, s_ps.p, s_ps.len, s_ps.chomped); }
+</a><a href="#h0-3-603" id="h0-3-603" class="i">+                }
+</a><a href="#h0-3-604" id="h0-3-604" class="i">+                break;
+</a><a href="#h0-3-605" id="h0-3-605" class="i">+            case &#39;w&#39;: { struct sout *o = s_wfile(c-&gt;text); s_put(o, s_ps.p, s_ps.len, s_ps.chomped); break; }
+</a><a href="#h0-3-606" id="h0-3-606" class="i">+            case &#39;y&#39;: { size_t i; for (i = 0; i &lt; s_ps.len; i++) s_ps.p[i] = c-&gt;text[(unsigned char)s_ps.p[i]]; break; }
+</a><a href="#h0-3-607" id="h0-3-607" class="i">+            case &#39;z&#39;: s_ps.len = 0; break;
+</a><a href="#h0-3-608" id="h0-3-608" class="i">+            }
+</a><a href="#h0-3-609" id="h0-3-609" class="i">+        }
+</a><a href="#h0-3-610" id="h0-3-610" class="i">+    } while (replay);
+</a><a href="#h0-3-611" id="h0-3-611" class="i">+    if (!nflag) s_print(&amp;s_ps);
+</a><a href="#h0-3-612" id="h0-3-612" class="i">+    s_flush_app();
+</a><a href="#h0-3-613" id="h0-3-613" class="i">+    return 1;
+</a><a href="#h0-3-614" id="h0-3-614" class="i">+}
+</a><a href="#h0-3-615" id="h0-3-615" class="i">+
+</a><a href="#h0-3-616" id="h0-3-616" class="i">+static void s_run(void)
+</a><a href="#h0-3-617" id="h0-3-617" class="i">+{
+</a><a href="#h0-3-618" id="h0-3-618" class="i">+    int i;
+</a><a href="#h0-3-619" id="h0-3-619" class="i">+    for (i = 0; i &lt; nsc; i++) sc[i].active = sc[i].a1.t == &#39;n&#39; &amp;&amp; sc[i].a1.n == 0 &amp;&amp; sc[i].a2.t == &#39;r&#39;;
+</a><a href="#h0-3-620" id="h0-3-620" class="i">+    s_lineno = 0;
+</a><a href="#h0-3-621" id="h0-3-621" class="i">+    while (s_getline()) if (!s_cycle()) break;
+</a><a href="#h0-3-622" id="h0-3-622" class="i">+}
+</a><a href="#h0-3-623" id="h0-3-623" class="i">+
+</a><a href="#h0-3-624" id="h0-3-624" class="i">+/* -i: the output goes to a file beside the original, which is then replaced by it */
+</a><a href="#h0-3-625" id="h0-3-625" class="i">+static char *s_ip_tmp;
+</a><a href="#h0-3-626" id="h0-3-626" class="i">+static struct sout s_ip_o;
+</a><a href="#h0-3-627" id="h0-3-627" class="i">+
+</a><a href="#h0-3-628" id="h0-3-628" class="i">+static int s_inplace_open(const char *name)
+</a><a href="#h0-3-629" id="h0-3-629" class="i">+{
+</a><a href="#h0-3-630" id="h0-3-630" class="i">+    struct stat st;
+</a><a href="#h0-3-631" id="h0-3-631" class="i">+    const char *slash = strrchr(name, &#39;/&#39;);
+</a><a href="#h0-3-632" id="h0-3-632" class="i">+    size_t dl = slash ? slash - name + 1 : 0;
+</a><a href="#h0-3-633" id="h0-3-633" class="i">+    int fd;
+</a><a href="#h0-3-634" id="h0-3-634" class="i">+    if (stat(name, &amp;st) &lt; 0) { say(&quot;can&#39;t read %s: %s&quot;, name, strerror(errno)); s_status = 2; return 1; }
+</a><a href="#h0-3-635" id="h0-3-635" class="i">+    if (!S_ISREG(st.st_mode)) { say(&quot;couldn&#39;t edit %s: not a regular file&quot;, name); s_status = 4; return 1; }
+</a><a href="#h0-3-636" id="h0-3-636" class="i">+    s_ip_tmp = xmalloc(dl + 32);
+</a><a href="#h0-3-637" id="h0-3-637" class="i">+    memcpy(s_ip_tmp, name, dl);
+</a><a href="#h0-3-638" id="h0-3-638" class="i">+    snprintf(s_ip_tmp + dl, 32, &quot;sed%ld&quot;, (long)getpid());
+</a><a href="#h0-3-639" id="h0-3-639" class="i">+    fd = open(s_ip_tmp, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+</a><a href="#h0-3-640" id="h0-3-640" class="i">+    if (fd &lt; 0) die(4, &quot;couldn&#39;t open temporary file %s: %s&quot;, s_ip_tmp, strerror(errno));
+</a><a href="#h0-3-641" id="h0-3-641" class="i">+    fchmod(fd, st.st_mode &amp; 07777);
+</a><a href="#h0-3-642" id="h0-3-642" class="i">+    fchown(fd, st.st_uid, st.st_gid);
+</a><a href="#h0-3-643" id="h0-3-643" class="i">+    s_ip_o.f = fdopen(fd, &quot;w&quot;); s_ip_o.missing = 0;
+</a><a href="#h0-3-644" id="h0-3-644" class="i">+    s_out = &amp;s_ip_o;
+</a><a href="#h0-3-645" id="h0-3-645" class="i">+    return 0;
+</a><a href="#h0-3-646" id="h0-3-646" class="i">+}
+</a><a href="#h0-3-647" id="h0-3-647" class="i">+
+</a><a href="#h0-3-648" id="h0-3-648" class="i">+static void s_inplace_close(const char *name)
+</a><a href="#h0-3-649" id="h0-3-649" class="i">+{
+</a><a href="#h0-3-650" id="h0-3-650" class="i">+    if (fclose(s_ip_o.f)) die(4, &quot;couldn&#39;t flush %s: %s&quot;, s_ip_tmp, strerror(errno));
+</a><a href="#h0-3-651" id="h0-3-651" class="i">+    if (inplace_suffix &amp;&amp; *inplace_suffix) {
+</a><a href="#h0-3-652" id="h0-3-652" class="i">+        const char *base = base_of(name), *p;
+</a><a href="#h0-3-653" id="h0-3-653" class="i">+        size_t dl = base - name;
+</a><a href="#h0-3-654" id="h0-3-654" class="i">+        char *bak = xmalloc(dl + strlen(inplace_suffix) * (strlen(base) + 1) + strlen(base) + 2), *o = bak;
+</a><a href="#h0-3-655" id="h0-3-655" class="i">+        if (!strchr(inplace_suffix, &#39;/&#39;)) { memcpy(o, name, dl); o += dl; }
+</a><a href="#h0-3-656" id="h0-3-656" class="i">+        if (strchr(inplace_suffix, &#39;*&#39;)) {
+</a><a href="#h0-3-657" id="h0-3-657" class="i">+            for (p = inplace_suffix; *p; p++) { if (*p == &#39;*&#39;) { strcpy(o, base); o += strlen(base); } else *o++ = *p; }
+</a><a href="#h0-3-658" id="h0-3-658" class="i">+            *o = 0;
+</a><a href="#h0-3-659" id="h0-3-659" class="i">+        } else sprintf(o, &quot;%s%s&quot;, base, inplace_suffix);
+</a><a href="#h0-3-660" id="h0-3-660" class="i">+        if (rename(name, bak) &lt; 0) die(4, &quot;cannot rename %s: %s&quot;, name, strerror(errno));
+</a><a href="#h0-3-661" id="h0-3-661" class="i">+    }
+</a><a href="#h0-3-662" id="h0-3-662" class="i">+    if (rename(s_ip_tmp, name) &lt; 0) die(4, &quot;cannot rename %s: %s&quot;, s_ip_tmp, strerror(errno));
+</a><a href="#h0-3-663" id="h0-3-663" class="i">+    free(s_ip_tmp);
+</a><a href="#h0-3-664" id="h0-3-664" class="i">+    s_out = &amp;s_stdout;
+</a><a href="#h0-3-665" id="h0-3-665" class="i">+}
+</a><a href="#h0-3-666" id="h0-3-666" class="i">+
+</a><a href="#h0-3-667" id="h0-3-667" class="i">+static int t_sed(int argc, char **argv)
+</a><a href="#h0-3-668" id="h0-3-668" class="i">+{
+</a><a href="#h0-3-669" id="h0-3-669" class="i">+    static const struct opt lo[] = {
+</a><a href="#h0-3-670" id="h0-3-670" class="i">+        { &quot;quiet&quot;, 0, &#39;n&#39; }, { &quot;silent&quot;, 0, &#39;n&#39; }, { &quot;expression&quot;, 1, &#39;e&#39; }, { &quot;file&quot;, 1, &#39;f&#39; }, { &quot;regexp-extended&quot;, 0, &#39;E&#39; },
+</a><a href="#h0-3-671" id="h0-3-671" class="i">+        { &quot;in-place&quot;, 2, &#39;i&#39; }, { &quot;separate&quot;, 0, &#39;s&#39; }, { &quot;line-length&quot;, 1, &#39;l&#39; }, { &quot;unbuffered&quot;, 0, &#39;u&#39; }, { &quot;posix&quot;, 0, &#39;u&#39; },
+</a><a href="#h0-3-672" id="h0-3-672" class="i">+        { &quot;binary&quot;, 0, &#39;u&#39; }, { &quot;follow-symlinks&quot;, 0, &#39;u&#39; }, { &quot;sandbox&quot;, 0, &#39;u&#39; }, { NULL, 0, 0 } };
+</a><a href="#h0-3-673" id="h0-3-673" class="i">+    int c, have = 0;
+</a><a href="#h0-3-674" id="h0-3-674" class="i">+    struct sbuf script = { 0 };
+</a><a href="#h0-3-675" id="h0-3-675" class="i">+    opts_reset();
+</a><a href="#h0-3-676" id="h0-3-676" class="i">+    while ((c = getopts(argc, argv, &quot;nEre:f:i::sl:u&quot;, lo)))
+</a><a href="#h0-3-677" id="h0-3-677" class="i">+        switch (c) {
+</a><a href="#h0-3-678" id="h0-3-678" class="i">+        case &#39;n&#39;: nflag = 1; break;
+</a><a href="#h0-3-679" id="h0-3-679" class="i">+        case &#39;E&#39;: case &#39;r&#39;: ere_sed = 1; break;
+</a><a href="#h0-3-680" id="h0-3-680" class="i">+        case &#39;e&#39;: sb_add(&amp;script, optarg, strlen(optarg)); sb_add(&amp;script, &quot;\n&quot;, 1); have = 1; break;
+</a><a href="#h0-3-681" id="h0-3-681" class="i">+        case &#39;f&#39;: {
+</a><a href="#h0-3-682" id="h0-3-682" class="i">+            int fd = open_input(optarg);
+</a><a href="#h0-3-683" id="h0-3-683" class="i">+            char *d; size_t n;
+</a><a href="#h0-3-684" id="h0-3-684" class="i">+            if (fd &lt; 0 || read_all(fd, &amp;d, &amp;n) &lt; 0) die(1, &quot;couldn&#39;t open file %s: %s&quot;, optarg, strerror(errno));
+</a><a href="#h0-3-685" id="h0-3-685" class="i">+            if (fd) close(fd);
+</a><a href="#h0-3-686" id="h0-3-686" class="i">+            sb_add(&amp;script, d, n);
+</a><a href="#h0-3-687" id="h0-3-687" class="i">+            if (n &amp;&amp; d[n - 1] != &#39;\n&#39;) sb_add(&amp;script, &quot;\n&quot;, 1);
+</a><a href="#h0-3-688" id="h0-3-688" class="i">+            free(d);
+</a><a href="#h0-3-689" id="h0-3-689" class="i">+            have = 1;
+</a><a href="#h0-3-690" id="h0-3-690" class="i">+            break;
+</a><a href="#h0-3-691" id="h0-3-691" class="i">+        }
+</a><a href="#h0-3-692" id="h0-3-692" class="i">+        case &#39;i&#39;: inplace = sep_files = 1; inplace_suffix = optarg; break;
+</a><a href="#h0-3-693" id="h0-3-693" class="i">+        case &#39;s&#39;: sep_files = 1; break;
+</a><a href="#h0-3-694" id="h0-3-694" class="i">+        case &#39;l&#39;: { unsigned long w; if (!parse_ulong(optarg, &amp;w)) die(1, &quot;invalid line length&quot;); s_wrap = w; break; }
+</a><a href="#h0-3-695" id="h0-3-695" class="i">+        }
+</a><a href="#h0-3-696" id="h0-3-696" class="i">+    if (!have) {
+</a><a href="#h0-3-697" id="h0-3-697" class="i">+        if (!nops) { fputs(&quot;Usage: sed [OPTION]... {script-only-if-no-other-script} [input-file]...\n&quot;, stderr); return 1; }
+</a><a href="#h0-3-698" id="h0-3-698" class="i">+        sb_add(&amp;script, ops[0], strlen(ops[0]));
+</a><a href="#h0-3-699" id="h0-3-699" class="i">+        ops++; nops--;
+</a><a href="#h0-3-700" id="h0-3-700" class="i">+    }
+</a><a href="#h0-3-701" id="h0-3-701" class="i">+    re_exit = 1;
+</a><a href="#h0-3-702" id="h0-3-702" class="i">+    if (script.len &gt;= 2 &amp;&amp; script.p[0] == &#39;#&#39; &amp;&amp; script.p[1] == &#39;n&#39; &amp;&amp; (script.len == 2 || script.p[2] == &#39;\n&#39;)) nflag = 1;
+</a><a href="#h0-3-703" id="h0-3-703" class="i">+    s_parse(script.p ? script.p : &quot;&quot;, script.len);
+</a><a href="#h0-3-704" id="h0-3-704" class="i">+    s_stdout.f = stdout;
+</a><a href="#h0-3-705" id="h0-3-705" class="i">+    s_hs.chomped = 1;
+</a><a href="#h0-3-706" id="h0-3-706" class="i">+    s_out = &amp;s_stdout;
+</a><a href="#h0-3-707" id="h0-3-707" class="i">+    if (!nops) { static char *dash[] = { &quot;-&quot;, NULL }; if (inplace) die(4, &quot;no input files&quot;); s_files = dash; s_next = 0; s_end = 1; }
+</a><a href="#h0-3-708" id="h0-3-708" class="i">+    else { s_files = ops; s_next = 0; s_end = nops; }
+</a><a href="#h0-3-709" id="h0-3-709" class="i">+    if (!sep_files) s_run();
+</a><a href="#h0-3-710" id="h0-3-710" class="i">+    else {
+</a><a href="#h0-3-711" id="h0-3-711" class="i">+        int i, n = s_end;
+</a><a href="#h0-3-712" id="h0-3-712" class="i">+        for (i = 0; i &lt; n &amp;&amp; !quit_now; i++) {
+</a><a href="#h0-3-713" id="h0-3-713" class="i">+            s_next = i; s_end = i + 1;
+</a><a href="#h0-3-714" id="h0-3-714" class="i">+            if (inplace &amp;&amp; s_inplace_open(s_files[i])) continue;
+</a><a href="#h0-3-715" id="h0-3-715" class="i">+            s_run();
+</a><a href="#h0-3-716" id="h0-3-716" class="i">+            if (inplace) s_inplace_close(s_files[i]);
+</a><a href="#h0-3-717" id="h0-3-717" class="i">+        }
+</a><a href="#h0-3-718" id="h0-3-718" class="i">+    }
+</a><a href="#h0-3-719" id="h0-3-719" class="i">+    {
+</a><a href="#h0-3-720" id="h0-3-720" class="i">+        int i;
+</a><a href="#h0-3-721" id="h0-3-721" class="i">+        for (i = 0; i &lt; s_nwfiles; i++) if (s_wfiles[i].o.f != stderr) fclose(s_wfiles[i].o.f);
+</a><a href="#h0-3-722" id="h0-3-722" class="i">+    }
+</a><a href="#h0-3-723" id="h0-3-723" class="i">+    return finish_stdout() ? 4 : s_status;
+</a><a href="#h0-3-724" id="h0-3-724" class="i">+}
+</a><a href="#h0-3-725" id="h0-3-725" class="i">+
+</a> /* ---- the table and main ---- */
+ 
+ struct applet { const char *name; int (*fn)(int, char **); const char *usage; const char *about; };
+<a href="#h0-4" id="h0-4" class="h">@@ -7952,6 +8677,7 @@ static const struct applet applets[] = {
+</a>     { &quot;realpath&quot;, t_realpath, &quot;[OPTION]... FILE...&quot;, &quot;Print the resolved absolute file name.&quot; },
+     { &quot;rm&quot;, t_rm, &quot;[OPTION]... [FILE]...&quot;, &quot;Remove (unlink) the FILE(s).&quot; },
+     { &quot;rmdir&quot;, t_rmdir, &quot;[OPTION]... DIRECTORY...&quot;, &quot;Remove the DIRECTORY(ies), if they are empty.&quot; },
+<a href="#h0-4-3" id="h0-4-3" class="i">+    { &quot;sed&quot;, t_sed, &quot;[OPTION]... {script-only-if-no-other-script} [input-file]...&quot;, &quot;Edit streams of text, line by line.&quot; },
+</a>     { &quot;seq&quot;, t_seq, &quot;[OPTION]... [FIRST [INCREMENT]] LAST&quot;, &quot;Print numbers from FIRST to LAST in steps of INCREMENT.&quot; },
+     { &quot;sleep&quot;, t_sleep, &quot;NUMBER[SUFFIX]...&quot;, &quot;Pause for NUMBER seconds. SUFFIX may be s, m, h or d.&quot; },
+     { &quot;sort&quot;, t_sort, &quot;[OPTION]... [FILE]...&quot;, &quot;Write the sorted concatenation of all FILEs to standard output.&quot; },
+<b>diff --git a/<a id="h1" href="../file/tests/cases.html">tests/cases</a> b/<a href="../file/tests/cases.html">tests/cases</a></b>
+<a href="#h1-0" id="h1-0" class="h">@@ -1101,3 +1101,329 @@ echo &#39;ABab&#39; &gt; f; $X grep -iE &#39;(a)(b)\1\2&#39; f
+</a> echo &#39;ABab&#39; &gt; f; $X grep -iw &#39;abab&#39; f
+ echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaac &gt; f; $X grep -E &#39;(a*)*b&#39; f
+ echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaac &gt; f; $X grep -cE &#39;(a|aa)+$&#39; f
+<a href="#h1-0-3" id="h1-0-3" class="i">+# sed
+</a><a href="#h1-0-4" id="h1-0-4" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed p f
+</a><a href="#h1-0-5" id="h1-0-5" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed -n p f
+</a><a href="#h1-0-6" id="h1-0-6" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed -n 2p f
+</a><a href="#h1-0-7" id="h1-0-7" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed -n &#39;2,4p&#39; f
+</a><a href="#h1-0-8" id="h1-0-8" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed -n &#39;$p&#39; f
+</a><a href="#h1-0-9" id="h1-0-9" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed &#39;2d&#39; f
+</a><a href="#h1-0-10" id="h1-0-10" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed &#39;2,3d&#39; f
+</a><a href="#h1-0-11" id="h1-0-11" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed &#39;2!d&#39; f
+</a><a href="#h1-0-12" id="h1-0-12" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed &#39;$!d&#39; f
+</a><a href="#h1-0-13" id="h1-0-13" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed &#39;1~2d&#39; f
+</a><a href="#h1-0-14" id="h1-0-14" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed -n &#39;2~2p&#39; f
+</a><a href="#h1-0-15" id="h1-0-15" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed -n &#39;0~3p&#39; f
+</a><a href="#h1-0-16" id="h1-0-16" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed -n &#39;2,~2p&#39; f
+</a><a href="#h1-0-17" id="h1-0-17" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed -n &#39;2,+1p&#39; f
+</a><a href="#h1-0-18" id="h1-0-18" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed -n &#39;4,2p&#39; f
+</a><a href="#h1-0-19" id="h1-0-19" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed -n &#39;2,2p&#39; f
+</a><a href="#h1-0-20" id="h1-0-20" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed -n &#39;/2/,/4/p&#39; f
+</a><a href="#h1-0-21" id="h1-0-21" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed -n &#39;/2/,3p&#39; f
+</a><a href="#h1-0-22" id="h1-0-22" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed -n &#39;2,/[0-9]/p&#39; f
+</a><a href="#h1-0-23" id="h1-0-23" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed -n &#39;0,/1/p&#39; f
+</a><a href="#h1-0-24" id="h1-0-24" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed -n &#39;1,/1/p&#39; f
+</a><a href="#h1-0-25" id="h1-0-25" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed -n &#39;/[24]/,+1p&#39; f
+</a><a href="#h1-0-26" id="h1-0-26" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed -n &#39;/2/,/nomatch/p&#39; f
+</a><a href="#h1-0-27" id="h1-0-27" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed -n &#39;/2/!p&#39; f
+</a><a href="#h1-0-28" id="h1-0-28" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed -n &#39;2,4!p&#39; f
+</a><a href="#h1-0-29" id="h1-0-29" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed -n &#39;\,3,p&#39; f
+</a><a href="#h1-0-30" id="h1-0-30" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed -n &#39;\|3|p&#39; f
+</a><a href="#h1-0-31" id="h1-0-31" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed -n &#39;$=&#39; f
+</a><a href="#h1-0-32" id="h1-0-32" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed = f
+</a><a href="#h1-0-33" id="h1-0-33" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed -n &#39;/3/=&#39; f
+</a><a href="#h1-0-34" id="h1-0-34" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed 3q f
+</a><a href="#h1-0-35" id="h1-0-35" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed 3Q f
+</a><a href="#h1-0-36" id="h1-0-36" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed 3q5 f
+</a><a href="#h1-0-37" id="h1-0-37" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed -n &#39;3{p;q}&#39; f
+</a><a href="#h1-0-38" id="h1-0-38" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed -n &#39;2,4{/3/!p}&#39; f
+</a><a href="#h1-0-39" id="h1-0-39" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed -n &#39;2,4{/3/{p}}&#39; f
+</a><a href="#h1-0-40" id="h1-0-40" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed &#39;2{n;d}&#39; f
+</a><a href="#h1-0-41" id="h1-0-41" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed &#39;n;d&#39; f
+</a><a href="#h1-0-42" id="h1-0-42" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed &#39;$!N;s/\n/-/&#39; f
+</a><a href="#h1-0-43" id="h1-0-43" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed &#39;N;N;s/\n/+/g&#39; f
+</a><a href="#h1-0-44" id="h1-0-44" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed -n &#39;N;N;p&#39; f
+</a><a href="#h1-0-45" id="h1-0-45" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed &#39;:a;N;$!ba;s/\n/,/g&#39; f
+</a><a href="#h1-0-46" id="h1-0-46" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed -n &#39;$!{h;d};H;x;p&#39; f
+</a><a href="#h1-0-47" id="h1-0-47" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed &#39;1!G;h;$!d&#39; f
+</a><a href="#h1-0-48" id="h1-0-48" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed -n &#39;1!G;h;$p&#39; f
+</a><a href="#h1-0-49" id="h1-0-49" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed &#39;x;$G&#39; f
+</a><a href="#h1-0-50" id="h1-0-50" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed &#39;G&#39; f
+</a><a href="#h1-0-51" id="h1-0-51" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed -n &#39;H;${x;s/\n/ /g;p}&#39; f
+</a><a href="#h1-0-52" id="h1-0-52" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed -n &#39;h;n;G;p&#39; f
+</a><a href="#h1-0-53" id="h1-0-53" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed &#39;$!N;P;D&#39; f
+</a><a href="#h1-0-54" id="h1-0-54" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed &#39;N;P;D&#39; f
+</a><a href="#h1-0-55" id="h1-0-55" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed &#39;$!N;$!D&#39; f
+</a><a href="#h1-0-56" id="h1-0-56" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed -e :a -e &#39;$q;N;3,$D;ba&#39; f
+</a><a href="#h1-0-57" id="h1-0-57" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed &#39;2z&#39; f
+</a><a href="#h1-0-58" id="h1-0-58" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed &#39;y/12345/abcde/&#39; f
+</a><a href="#h1-0-59" id="h1-0-59" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed &#39;3y/3/\n/&#39; f
+</a><a href="#h1-0-60" id="h1-0-60" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed &#39;y,12,\,x,&#39; f
+</a><a href="#h1-0-61" id="h1-0-61" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed &#39;y/12/a/&#39; f
+</a><a href="#h1-0-62" id="h1-0-62" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed &#39;3a added&#39; f
+</a><a href="#h1-0-63" id="h1-0-63" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed &#39;3i inserted&#39; f
+</a><a href="#h1-0-64" id="h1-0-64" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed &#39;3c changed&#39; f
+</a><a href="#h1-0-65" id="h1-0-65" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed &#39;2,4c changed&#39; f
+</a><a href="#h1-0-66" id="h1-0-66" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed &#39;2,4!c changed&#39; f
+</a><a href="#h1-0-67" id="h1-0-67" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed &#39;$a end&#39; f
+</a><a href="#h1-0-68" id="h1-0-68" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed &#39;1i\
+</a><a href="#h1-0-69" id="h1-0-69" class="i">+first\
+</a><a href="#h1-0-70" id="h1-0-70" class="i">+second&#39; f
+</a><a href="#h1-0-71" id="h1-0-71" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed &#39;1a\  indented&#39; f
+</a><a href="#h1-0-72" id="h1-0-72" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed &#39;1a one\ntwo&#39; f
+</a><a href="#h1-0-73" id="h1-0-73" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed -e &#39;1a\&#39; -e &#39;foo&#39; f
+</a><a href="#h1-0-74" id="h1-0-74" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed -n &#39;2{a x
+</a><a href="#h1-0-75" id="h1-0-75" class="i">+p}&#39; f
+</a><a href="#h1-0-76" id="h1-0-76" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed &#39;2{a x
+</a><a href="#h1-0-77" id="h1-0-77" class="i">+n}&#39; f
+</a><a href="#h1-0-78" id="h1-0-78" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed &#39;/3/{i\
+</a><a href="#h1-0-79" id="h1-0-79" class="i">+before
+</a><a href="#h1-0-80" id="h1-0-80" class="i">+a\
+</a><a href="#h1-0-81" id="h1-0-81" class="i">+after
+</a><a href="#h1-0-82" id="h1-0-82" class="i">+}&#39; f
+</a><a href="#h1-0-83" id="h1-0-83" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed -n &#39;3{a x
+</a><a href="#h1-0-84" id="h1-0-84" class="i">+}&#39; f
+</a><a href="#h1-0-85" id="h1-0-85" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed &#39;1~2c\X&#39; f
+</a><a href="#h1-0-86" id="h1-0-86" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed &#39;s/[0-9]/&lt;&amp;&gt;/&#39; f
+</a><a href="#h1-0-87" id="h1-0-87" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed -n &#39;s/3/three/p&#39; f
+</a><a href="#h1-0-88" id="h1-0-88" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed -n &#39;s/3/three/;T;p&#39; f
+</a><a href="#h1-0-89" id="h1-0-89" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed &#39;s/3/three/;t;s/$/!/&#39; f
+</a><a href="#h1-0-90" id="h1-0-90" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed &#39;s/[24]/x/;ta;s/$/ -/;:a&#39; f
+</a><a href="#h1-0-91" id="h1-0-91" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed -s -n &#39;$p&#39; f f
+</a><a href="#h1-0-92" id="h1-0-92" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed -n &#39;$p&#39; f f
+</a><a href="#h1-0-93" id="h1-0-93" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed -n &#39;1p;$p&#39; f f
+</a><a href="#h1-0-94" id="h1-0-94" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed -s -n &#39;1p;$p&#39; f f
+</a><a href="#h1-0-95" id="h1-0-95" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed -s &#39;1F&#39; f f
+</a><a href="#h1-0-96" id="h1-0-96" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed -n &#39;$=&#39; f f
+</a><a href="#h1-0-97" id="h1-0-97" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed -s -n &#39;$=&#39; f f
+</a><a href="#h1-0-98" id="h1-0-98" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed p - &lt; f
+</a><a href="#h1-0-99" id="h1-0-99" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed -n p nope f
+</a><a href="#h1-0-100" id="h1-0-100" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed -n p nope
+</a><a href="#h1-0-101" id="h1-0-101" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed
+</a><a href="#h1-0-102" id="h1-0-102" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed &#39;k&#39; f
+</a><a href="#h1-0-103" id="h1-0-103" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed &#39;p;p;&#39; f | head -4
+</a><a href="#h1-0-104" id="h1-0-104" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed -n &#39;2{p&#39; f
+</a><a href="#h1-0-105" id="h1-0-105" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed -n &#39;p}&#39; f
+</a><a href="#h1-0-106" id="h1-0-106" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed &#39;bnone&#39; f
+</a><a href="#h1-0-107" id="h1-0-107" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed &#39;s/1/2&#39; f
+</a><a href="#h1-0-108" id="h1-0-108" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed &#39;s/\(1/2/&#39; f
+</a><a href="#h1-0-109" id="h1-0-109" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed &#39;s/1/\1/&#39; f
+</a><a href="#h1-0-110" id="h1-0-110" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed -n &#39;0p&#39; f
+</a><a href="#h1-0-111" id="h1-0-111" class="i">+printf &#39;1\n2\n3\n4\n5\n&#39; &gt; f; $X sed -f /dev/null f
+</a><a href="#h1-0-112" id="h1-0-112" class="i">+printf &#39;2p\n$d\n&#39; &gt; s; printf &#39;1\n2\n3\n&#39; &gt; f; $X sed -f s f
+</a><a href="#h1-0-113" id="h1-0-113" class="i">+printf &#39;2p\n$d\n&#39; &gt; s; printf &#39;1\n2\n3\n&#39; &gt; f; $X sed -n -f s -e &#39;1p&#39; f
+</a><a href="#h1-0-114" id="h1-0-114" class="i">+printf &#39;#n\n2p\n&#39; &gt; s; printf &#39;1\n2\n3\n&#39; &gt; f; $X sed -f s f
+</a><a href="#h1-0-115" id="h1-0-115" class="i">+printf &#39;1\n2\n3\n&#39; &gt; f; $X sed &#39;#n
+</a><a href="#h1-0-116" id="h1-0-116" class="i">+2p&#39; f
+</a><a href="#h1-0-117" id="h1-0-117" class="i">+printf &#39;1\n2\n3\n&#39; &gt; f; $X sed -e &#39;# comment&#39; -e 2d f
+</a><a href="#h1-0-118" id="h1-0-118" class="i">+printf &#39;1\n2\n3\n&#39; &gt; f; $X sed &#39;2d # trailing&#39; f
+</a><a href="#h1-0-119" id="h1-0-119" class="i">+printf &#39;1\n2\n3\n&#39; &gt; f; $X sed -e 2d -e 3d f
+</a><a href="#h1-0-120" id="h1-0-120" class="i">+printf &#39;1\n2\n3\n&#39; &gt; f; $X sed --expression=2d --quiet --expression=p f
+</a><a href="#h1-0-121" id="h1-0-121" class="i">+printf &#39;1\n2\n3\n&#39; &gt; f; $X sed --silent -e p f
+</a><a href="#h1-0-122" id="h1-0-122" class="i">+printf &#39;1\n2\n3&#39; &gt; f; $X sed p f
+</a><a href="#h1-0-123" id="h1-0-123" class="i">+printf &#39;1\n2\n3&#39; &gt; f; $X sed -n &#39;$p&#39; f
+</a><a href="#h1-0-124" id="h1-0-124" class="i">+printf &#39;1\n2\n3&#39; &gt; f; $X sed &#39;$a x&#39; f
+</a><a href="#h1-0-125" id="h1-0-125" class="i">+printf &#39;1\n2\n3&#39; &gt; f; $X sed &#39;$i x&#39; f
+</a><a href="#h1-0-126" id="h1-0-126" class="i">+printf &#39;1\n2\n3&#39; &gt; f; $X sed &#39;$d&#39; f
+</a><a href="#h1-0-127" id="h1-0-127" class="i">+printf &#39;1\n2\n3&#39; &gt; f; $X sed &#39;N;s/\n/+/&#39; f
+</a><a href="#h1-0-128" id="h1-0-128" class="i">+printf &#39;1\n2\n3&#39; &gt; f; cp f g; $X sed p f g
+</a><a href="#h1-0-129" id="h1-0-129" class="i">+printf &#39;1\n2\n3&#39; &gt; f; $X sed -n &#39;p;p&#39; f
+</a><a href="#h1-0-130" id="h1-0-130" class="i">+printf &#39;1\n2\n3&#39; &gt; f; $X sed G f
+</a><a href="#h1-0-131" id="h1-0-131" class="i">+printf &#39;1\n2\n3&#39; &gt; f; $X sed &#39;$!d;G&#39; f
+</a><a href="#h1-0-132" id="h1-0-132" class="i">+printf &#39;&#39; &gt; f; $X sed p f
+</a><a href="#h1-0-133" id="h1-0-133" class="i">+printf &#39;&#39; &gt; f; $X sed -n &#39;$p&#39; f
+</a><a href="#h1-0-134" id="h1-0-134" class="i">+printf &#39;\n&#39; &gt; f; $X sed p f
+</a><a href="#h1-0-135" id="h1-0-135" class="i">+printf &#39;a\n&#39; &gt; f; : &gt; g; $X sed -n &#39;$p&#39; f g
+</a><a href="#h1-0-136" id="h1-0-136" class="i">+printf &#39;a\n&#39; &gt; f; : &gt; g; $X sed -n &#39;$p&#39; g f g
+</a><a href="#h1-0-137" id="h1-0-137" class="i">+printf &#39;hello world\n&#39; &gt; f; $X sed &#39;s/o/0/&#39; f
+</a><a href="#h1-0-138" id="h1-0-138" class="i">+printf &#39;hello world\n&#39; &gt; f; $X sed &#39;s/o/0/g&#39; f
+</a><a href="#h1-0-139" id="h1-0-139" class="i">+printf &#39;hello world\n&#39; &gt; f; $X sed &#39;s/o/0/2&#39; f
+</a><a href="#h1-0-140" id="h1-0-140" class="i">+printf &#39;hello world\n&#39; &gt; f; $X sed &#39;s/o/0/2g&#39; f
+</a><a href="#h1-0-141" id="h1-0-141" class="i">+printf &#39;hello world\n&#39; &gt; f; $X sed &#39;s/O/0/I&#39; f
+</a><a href="#h1-0-142" id="h1-0-142" class="i">+printf &#39;hello world\n&#39; &gt; f; $X sed &#39;s/O/0/Ig&#39; f
+</a><a href="#h1-0-143" id="h1-0-143" class="i">+printf &#39;hello world\n&#39; &gt; f; $X sed &#39;s/O/0/ig&#39; f
+</a><a href="#h1-0-144" id="h1-0-144" class="i">+printf &#39;hello world\n&#39; &gt; f; $X sed &#39;s/\(hello\) \(world\)/\2 \1/&#39; f
+</a><a href="#h1-0-145" id="h1-0-145" class="i">+printf &#39;hello world\n&#39; &gt; f; $X sed -E &#39;s/(hello) (world)/\2 \1/&#39; f
+</a><a href="#h1-0-146" id="h1-0-146" class="i">+printf &#39;hello world\n&#39; &gt; f; $X sed -r &#39;s/(hello) (world)/\2 \1/&#39; f
+</a><a href="#h1-0-147" id="h1-0-147" class="i">+printf &#39;hello world\n&#39; &gt; f; $X sed &#39;s/\w\+/[&amp;]/g&#39; f
+</a><a href="#h1-0-148" id="h1-0-148" class="i">+printf &#39;hello world\n&#39; &gt; f; $X sed -E &#39;s/\w+/[&amp;]/g&#39; f
+</a><a href="#h1-0-149" id="h1-0-149" class="i">+printf &#39;hello world\n&#39; &gt; f; $X sed &#39;s/\&lt;./\u&amp;/g&#39; f
+</a><a href="#h1-0-150" id="h1-0-150" class="i">+printf &#39;hello world\n&#39; &gt; f; $X sed &#39;s/.*/\U&amp;/&#39; f
+</a><a href="#h1-0-151" id="h1-0-151" class="i">+printf &#39;hello world\n&#39; &gt; f; $X sed &#39;s/\(.\)\(.*\)/\U\1\E\2/&#39; f
+</a><a href="#h1-0-152" id="h1-0-152" class="i">+printf &#39;hello world\n&#39; &gt; f; $X sed &#39;s/\(.\)\(.*\)/\u\1\L\2/&#39; f
+</a><a href="#h1-0-153" id="h1-0-153" class="i">+printf &#39;hello world\n&#39; &gt; f; $X sed &#39;s/\(h\)\(.*\)\(d\)/\U\1\L\2\U\3/&#39; f
+</a><a href="#h1-0-154" id="h1-0-154" class="i">+printf &#39;hello world\n&#39; &gt; f; $X sed &#39;s/hello/\n/&#39; f
+</a><a href="#h1-0-155" id="h1-0-155" class="i">+printf &#39;hello world\n&#39; &gt; f; $X sed &#39;s/ /\
+</a><a href="#h1-0-156" id="h1-0-156" class="i">+/&#39; f
+</a><a href="#h1-0-157" id="h1-0-157" class="i">+printf &#39;hello world\n&#39; &gt; f; $X sed &#39;s/ /\t/&#39; f
+</a><a href="#h1-0-158" id="h1-0-158" class="i">+printf &#39;hello world\n&#39; &gt; f; $X sed &#39;s/o/\&amp;/&#39; f
+</a><a href="#h1-0-159" id="h1-0-159" class="i">+printf &#39;hello world\n&#39; &gt; f; $X sed &#39;s/o/\\/&#39; f
+</a><a href="#h1-0-160" id="h1-0-160" class="i">+printf &#39;hello world\n&#39; &gt; f; $X sed &#39;s/o/\//&#39; f
+</a><a href="#h1-0-161" id="h1-0-161" class="i">+printf &#39;hello world\n&#39; &gt; f; $X sed &#39;s|o|/|g&#39; f
+</a><a href="#h1-0-162" id="h1-0-162" class="i">+printf &#39;hello world\n&#39; &gt; f; $X sed &#39;s,o,\,,&#39; f
+</a><a href="#h1-0-163" id="h1-0-163" class="i">+printf &#39;hello world\n&#39; &gt; f; $X sed &#39;s/o/&amp;&amp;/2&#39; f
+</a><a href="#h1-0-164" id="h1-0-164" class="i">+printf &#39;hello world\n&#39; &gt; f; $X sed &#39;s/^/&gt; /&#39; f
+</a><a href="#h1-0-165" id="h1-0-165" class="i">+printf &#39;hello world\n&#39; &gt; f; $X sed &#39;s/$/ &lt;/&#39; f
+</a><a href="#h1-0-166" id="h1-0-166" class="i">+printf &#39;hello world\n&#39; &gt; f; $X sed &#39;s/^hello //;s/ world$//&#39; f
+</a><a href="#h1-0-167" id="h1-0-167" class="i">+printf &#39;hello world\n&#39; &gt; f; $X sed &#39;s/x*/-/g&#39; f
+</a><a href="#h1-0-168" id="h1-0-168" class="i">+printf &#39;hello world\n&#39; &gt; f; $X sed &#39;s/l*/-/g&#39; f
+</a><a href="#h1-0-169" id="h1-0-169" class="i">+printf &#39;hello world\n&#39; &gt; f; $X sed &#39;s/o*/-/2&#39; f
+</a><a href="#h1-0-170" id="h1-0-170" class="i">+printf &#39;hello world\n&#39; &gt; f; $X sed &#39;s/\b/|/g&#39; f
+</a><a href="#h1-0-171" id="h1-0-171" class="i">+printf &#39;hello world\n&#39; &gt; f; $X sed &#39;s/\B/|/g&#39; f
+</a><a href="#h1-0-172" id="h1-0-172" class="i">+printf &#39;hello world\n&#39; &gt; f; $X sed &#39;s/\&gt;/|/g&#39; f
+</a><a href="#h1-0-173" id="h1-0-173" class="i">+printf &#39;hello world\n&#39; &gt; f; $X sed &#39;s/[aeiou]/(&amp;)/g&#39; f
+</a><a href="#h1-0-174" id="h1-0-174" class="i">+printf &#39;hello world\n&#39; &gt; f; $X sed &#39;s/[^aeiou ]//g&#39; f
+</a><a href="#h1-0-175" id="h1-0-175" class="i">+printf &#39;hello world\n&#39; &gt; f; $X sed &#39;s/[[:space:]]\+/_/&#39; f
+</a><a href="#h1-0-176" id="h1-0-176" class="i">+printf &#39;hello world\n&#39; &gt; f; $X sed -E &#39;s/(l+)|(o)/&lt;\1\2&gt;/g&#39; f
+</a><a href="#h1-0-177" id="h1-0-177" class="i">+printf &#39;hello world\n&#39; &gt; f; $X sed -E &#39;s/(a)?hello/[\1]/&#39; f
+</a><a href="#h1-0-178" id="h1-0-178" class="i">+printf &#39;hello world\n&#39; &gt; f; $X sed -E &#39;s/l{2}/LL/&#39; f
+</a><a href="#h1-0-179" id="h1-0-179" class="i">+printf &#39;hello world\n&#39; &gt; f; $X sed &#39;s/l\{2\}/LL/&#39; f
+</a><a href="#h1-0-180" id="h1-0-180" class="i">+printf &#39;hello world\n&#39; &gt; f; $X sed -E &#39;s/o|r/0/g&#39; f
+</a><a href="#h1-0-181" id="h1-0-181" class="i">+printf &#39;hello world\n&#39; &gt; f; $X sed -E &#39;s/(o).*\1/X/&#39; f
+</a><a href="#h1-0-182" id="h1-0-182" class="i">+printf &#39;hello world\n&#39; &gt; f; $X sed &#39;s/o.*o/X/&#39; f
+</a><a href="#h1-0-183" id="h1-0-183" class="i">+printf &#39;hello world\n&#39; &gt; f; $X sed -n &#39;/hello/{s//bye/;p}&#39; f
+</a><a href="#h1-0-184" id="h1-0-184" class="i">+printf &#39;hello world\n&#39; &gt; f; $X sed -n &#39;/hello/s//bye/p&#39; f
+</a><a href="#h1-0-185" id="h1-0-185" class="i">+printf &#39;hello world\n&#39; &gt; f; $X sed &#39;s/o/0/w out&#39; f; cat out
+</a><a href="#h1-0-186" id="h1-0-186" class="i">+printf &#39;hello world\n&#39; &gt; f; $X sed -n &#39;s/o/0/gpw out&#39; f; cat out
+</a><a href="#h1-0-187" id="h1-0-187" class="i">+printf &#39;hello world\n&#39; &gt; f; $X sed -n &#39;w out&#39; f; cat out
+</a><a href="#h1-0-188" id="h1-0-188" class="i">+printf &#39;hello world\n&#39; &gt; f; $X sed &#39;w /dev/stdout&#39; f
+</a><a href="#h1-0-189" id="h1-0-189" class="i">+printf &#39;hello world\n&#39; &gt; f; $X sed -n &#39;/o/w a
+</a><a href="#h1-0-190" id="h1-0-190" class="i">+/w/w b&#39; f; cat a b
+</a><a href="#h1-0-191" id="h1-0-191" class="i">+printf &#39;hello world\n&#39; &gt; f; printf &#39;R1\nR2\n&#39; &gt; r; $X sed &#39;r r&#39; f
+</a><a href="#h1-0-192" id="h1-0-192" class="i">+printf &#39;hello world\n&#39; &gt; f; printf &#39;R1\nR2\n&#39; &gt; r; $X sed &#39;1r r&#39; f f
+</a><a href="#h1-0-193" id="h1-0-193" class="i">+printf &#39;hello world\n&#39; &gt; f; $X sed &#39;r nope&#39; f
+</a><a href="#h1-0-194" id="h1-0-194" class="i">+printf &#39;hello world\n&#39; &gt; f; printf &#39;R1\nR2\n&#39; &gt; r; $X sed -n &#39;r r&#39; f
+</a><a href="#h1-0-195" id="h1-0-195" class="i">+printf &#39;a\tb\\c\001\n&#39; &gt; f; $X sed -n l f
+</a><a href="#h1-0-196" id="h1-0-196" class="i">+printf &#39;aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n&#39; &gt; f; $X sed -n l f
+</a><a href="#h1-0-197" id="h1-0-197" class="i">+printf &#39;aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n&#39; &gt; f; $X sed -n &#39;l 0&#39; f
+</a><a href="#h1-0-198" id="h1-0-198" class="i">+printf &#39;abcdefghij\n&#39; &gt; f; $X sed -n &#39;l 5&#39; f
+</a><a href="#h1-0-199" id="h1-0-199" class="i">+printf &#39;abcdefghij\n&#39; &gt; f; $X sed -n -l 5 l f
+</a><a href="#h1-0-200" id="h1-0-200" class="i">+printf &#39;abcdefghij\n&#39; &gt; f; $X sed -n &#39;l 1&#39; f
+</a><a href="#h1-0-201" id="h1-0-201" class="i">+printf &#39;abcdefghij\n&#39; &gt; f; $X sed -n &#39;l 2&#39; f
+</a><a href="#h1-0-202" id="h1-0-202" class="i">+printf &#39;a\303\251b\n&#39; &gt; f; $X sed -n l f
+</a><a href="#h1-0-203" id="h1-0-203" class="i">+printf &#39;a\nb\n&#39; &gt; f; $X sed &#39;N;l&#39; f
+</a><a href="#h1-0-204" id="h1-0-204" class="i">+printf &#39;a b c\n&#39; &gt; f; $X sed &#39;s/ /\n/g&#39; f
+</a><a href="#h1-0-205" id="h1-0-205" class="i">+printf &#39;a b c\n&#39; &gt; f; $X sed &#39;s/ /\n/g;P;D&#39; f
+</a><a href="#h1-0-206" id="h1-0-206" class="i">+printf &#39;a b c\n&#39; &gt; f; $X sed &#39;s/ /\n/;P;D&#39; f
+</a><a href="#h1-0-207" id="h1-0-207" class="i">+printf &#39;a b c\n&#39; &gt; f; $X sed &#39;N;s/\n//&#39; f
+</a><a href="#h1-0-208" id="h1-0-208" class="i">+printf &#39;a\nb\nc\n&#39; &gt; f; $X sed &#39;N;s/^b/X/M&#39; f
+</a><a href="#h1-0-209" id="h1-0-209" class="i">+printf &#39;a\nb\nc\n&#39; &gt; f; $X sed -n &#39;N;N;s/^/&gt;/Mg;p&#39; f
+</a><a href="#h1-0-210" id="h1-0-210" class="i">+printf &#39;a\nb\nc\n&#39; &gt; f; $X sed -n &#39;N;N;s/$/&lt;/Mg;p&#39; f
+</a><a href="#h1-0-211" id="h1-0-211" class="i">+printf &#39;a\nb\nc\n&#39; &gt; f; $X sed -n &#39;N;N;s/\`a/X/M;s/c\&#39;&quot;&#39;&quot;&#39;/Y/M;p&#39; f
+</a><a href="#h1-0-212" id="h1-0-212" class="i">+printf &#39;a\nb\nc\n&#39; &gt; f; $X sed -n &#39;N;N;s/b.c/X/;p&#39; f
+</a><a href="#h1-0-213" id="h1-0-213" class="i">+printf &#39;a\nb\nc\n&#39; &gt; f; $X sed -n &#39;N;N;s/[\n]/_/g;p&#39; f
+</a><a href="#h1-0-214" id="h1-0-214" class="i">+printf &#39;a\nb\nc\n&#39; &gt; f; $X sed -n &#39;N;N;s/a.b/X/p&#39; f
+</a><a href="#h1-0-215" id="h1-0-215" class="i">+printf &#39;a\nb\nc\n&#39; &gt; f; $X sed &#39;/b/{x;p;x}&#39; f
+</a><a href="#h1-0-216" id="h1-0-216" class="i">+printf &#39;a\nb\nc\n&#39; &gt; f; $X sed &#39;/b/{x;p;x;G}&#39; f
+</a><a href="#h1-0-217" id="h1-0-217" class="i">+printf &#39;a\nb\nc\n&#39; &gt; f; $X sed -n &#39;/a/,/b/{/b/!p}&#39; f
+</a><a href="#h1-0-218" id="h1-0-218" class="i">+printf &#39;a\nb\nc\n&#39; &gt; f; $X sed &#39;/a/,/b/{s/$/!/}&#39; f
+</a><a href="#h1-0-219" id="h1-0-219" class="i">+printf &#39;a\nb\nc\n&#39; &gt; f; $X sed -n &#39;2{p;p}&#39; f
+</a><a href="#h1-0-220" id="h1-0-220" class="i">+printf &#39;a\nb\nc\n&#39; &gt; f; $X sed &#39;2{s/b/B/;s/B/BB/}&#39; f
+</a><a href="#h1-0-221" id="h1-0-221" class="i">+printf &#39;a\nb\nc\n&#39; &gt; f; $X sed &#39;{;p;}&#39; f
+</a><a href="#h1-0-222" id="h1-0-222" class="i">+printf &#39;a\nb\nc\n&#39; &gt; f; $X sed -n &#39;{p};{p}&#39; f
+</a><a href="#h1-0-223" id="h1-0-223" class="i">+printf &#39;a\nb\nc\n&#39; &gt; f; $X sed -n &#39;2!{p}&#39; f
+</a><a href="#h1-0-224" id="h1-0-224" class="i">+printf &#39;a\nb\nc\n&#39; &gt; f; $X sed -n &#39;2 ! p&#39; f
+</a><a href="#h1-0-225" id="h1-0-225" class="i">+printf &#39;a\nb\nc\n&#39; &gt; f; $X sed -n &#39;2,3 p&#39; f
+</a><a href="#h1-0-226" id="h1-0-226" class="i">+printf &#39;a\nb\nc\n&#39; &gt; f; $X sed -n &#39;2 , 3p&#39; f
+</a><a href="#h1-0-227" id="h1-0-227" class="i">+printf &#39;a\nb\nc\n&#39; &gt; f; $X sed -n &#39;2,3 !p&#39; f
+</a><a href="#h1-0-228" id="h1-0-228" class="i">+printf &#39;a\nb\nc\n&#39; &gt; f; $X sed -n &#39;/a/I,/B/Ip&#39; f
+</a><a href="#h1-0-229" id="h1-0-229" class="i">+printf &#39;a\nb\nc\n&#39; &gt; f; $X sed -n &#39;/A/Ip&#39; f
+</a><a href="#h1-0-230" id="h1-0-230" class="i">+printf &#39;a\nb\nc\n&#39; &gt; f; $X sed -n &#39;/\(a\|b\)/p&#39; f
+</a><a href="#h1-0-231" id="h1-0-231" class="i">+printf &#39;a\nb\nc\n&#39; &gt; f; $X sed -nE &#39;/(a|b)/p&#39; f
+</a><a href="#h1-0-232" id="h1-0-232" class="i">+printf &#39;a\nb\nc\n&#39; &gt; f; $X sed -n &#39;/a\|c/p&#39; f
+</a><a href="#h1-0-233" id="h1-0-233" class="i">+printf &#39;a\nb\nc\n&#39; &gt; f; $X sed -n &#39;$!p&#39; f
+</a><a href="#h1-0-234" id="h1-0-234" class="i">+printf &#39;a\nb\nc\n&#39; &gt; f; $X sed &#39;1d;$d&#39; f
+</a><a href="#h1-0-235" id="h1-0-235" class="i">+printf &#39;a\nb\nc\n&#39; &gt; f; $X sed -e &#39;/b/ba&#39; -e &#39;s/$/!/&#39; -e &#39;:a&#39; f
+</a><a href="#h1-0-236" id="h1-0-236" class="i">+printf &#39;a\nb\nc\n&#39; &gt; f; $X sed -e &#39;:x;s/^\(.\{1,3\}\)$/ \1/;tx&#39; f
+</a><a href="#h1-0-237" id="h1-0-237" class="i">+printf &#39;a\nb\nc\n&#39; &gt; f; $X sed -e &#39;:a;s/^.\{1,4\}$/ &amp;/;ta&#39; f
+</a><a href="#h1-0-238" id="h1-0-238" class="i">+printf &#39;a,b,c\n&#39; &gt; f; $X sed &#39;:a;s/,/;/;ta&#39; f
+</a><a href="#h1-0-239" id="h1-0-239" class="i">+printf &#39;a,b,c\n&#39; &gt; f; $X sed -e &#39;:a&#39; -e &#39;s/,/;/&#39; -e &#39;ta&#39; f
+</a><a href="#h1-0-240" id="h1-0-240" class="i">+printf &#39;a,b,c\n&#39; &gt; f; $X sed -n &#39;s/,/;/gp&#39; f
+</a><a href="#h1-0-241" id="h1-0-241" class="i">+printf &#39;a,b,c\n&#39; &gt; f; $X sed &#39;s/[^,]*$//&#39; f
+</a><a href="#h1-0-242" id="h1-0-242" class="i">+printf &#39;a,b,c\n&#39; &gt; f; $X sed &#39;s/^\([^,]*\),\(.*\)$/\2,\1/&#39; f
+</a><a href="#h1-0-243" id="h1-0-243" class="i">+printf &#39;one two\n&#39; &gt; f; $X sed -E &#39;s/(\w+) (\w+)/\2 \1/&#39; f
+</a><a href="#h1-0-244" id="h1-0-244" class="i">+printf &#39;one two\n&#39; &gt; f; $X sed -E &#39;s/\s+/_/&#39; f
+</a><a href="#h1-0-245" id="h1-0-245" class="i">+printf &#39;one two\n&#39; &gt; f; $X sed -E &#39;s/\S+/X/g&#39; f
+</a><a href="#h1-0-246" id="h1-0-246" class="i">+printf &#39;one two\n&#39; &gt; f; $X sed -E &#39;s/\W/_/&#39; f
+</a><a href="#h1-0-247" id="h1-0-247" class="i">+printf &#39;one two\n&#39; &gt; f; $X sed &#39;s/one/\x41/&#39; f
+</a><a href="#h1-0-248" id="h1-0-248" class="i">+printf &#39;one two\n&#39; &gt; f; $X sed &#39;s/\x6fne/1/&#39; f
+</a><a href="#h1-0-249" id="h1-0-249" class="i">+printf &#39;x\n&#39; &gt; f; $X sed &#39;s/x/a\
+</a><a href="#h1-0-250" id="h1-0-250" class="i">+b/&#39; f
+</a><a href="#h1-0-251" id="h1-0-251" class="i">+printf &#39;x\n&#39; &gt; f; $X sed &#39;s/x/[&amp;]/;s/\[/(/;s/\]/)/&#39; f
+</a><a href="#h1-0-252" id="h1-0-252" class="i">+printf &#39;x\n&#39; &gt; f; $X sed &#39;s/x/\//&#39; f
+</a><a href="#h1-0-253" id="h1-0-253" class="i">+printf &#39;x\n&#39; &gt; f; $X sed &#39;s/x/\n\t\\/&#39; f | od -c
+</a><a href="#h1-0-254" id="h1-0-254" class="i">+printf &#39;x y\n&#39; &gt; f; $X sed &#39;s/\(x\) \(y\)/\2\n\1/&#39; f
+</a><a href="#h1-0-255" id="h1-0-255" class="i">+printf &#39;x y\n&#39; &gt; f; $X sed &#39;s/x\|y/Z/g&#39; f
+</a><a href="#h1-0-256" id="h1-0-256" class="i">+printf &#39;x y\n&#39; &gt; f; $X sed -E &#39;s/x|y/Z/g&#39; f
+</a><a href="#h1-0-257" id="h1-0-257" class="i">+printf &#39;x y\n&#39; &gt; f; $X sed -E &#39;s/x\|y/Z/g&#39; f
+</a><a href="#h1-0-258" id="h1-0-258" class="i">+printf &#39;x|y\n&#39; &gt; f; $X sed -E &#39;s/x\|y/Z/g&#39; f
+</a><a href="#h1-0-259" id="h1-0-259" class="i">+printf &#39;x|y\n&#39; &gt; f; $X sed &#39;s/x|y/Z/g&#39; f
+</a><a href="#h1-0-260" id="h1-0-260" class="i">+printf &#39;x+y\n&#39; &gt; f; $X sed &#39;s/x+y/Z/&#39; f
+</a><a href="#h1-0-261" id="h1-0-261" class="i">+printf &#39;x+y\n&#39; &gt; f; $X sed &#39;s/x\+/Z/&#39; f
+</a><a href="#h1-0-262" id="h1-0-262" class="i">+printf &#39;x+y\n&#39; &gt; f; $X sed -E &#39;s/x\+y/Z/&#39; f
+</a><a href="#h1-0-263" id="h1-0-263" class="i">+printf &#39;x?y\n&#39; &gt; f; $X sed &#39;s/x?y/Z/&#39; f
+</a><a href="#h1-0-264" id="h1-0-264" class="i">+printf &#39;a.b\n&#39; &gt; f; $X sed &#39;s/a\.b/Z/&#39; f
+</a><a href="#h1-0-265" id="h1-0-265" class="i">+printf &#39;a.b\n&#39; &gt; f; $X sed &#39;s/a[.]b/Z/&#39; f
+</a><a href="#h1-0-266" id="h1-0-266" class="i">+printf &#39;a*b\n&#39; &gt; f; $X sed &#39;s/a\*b/Z/&#39; f
+</a><a href="#h1-0-267" id="h1-0-267" class="i">+printf &#39;a*b\n&#39; &gt; f; $X sed &#39;s/*b/Z/&#39; f
+</a><a href="#h1-0-268" id="h1-0-268" class="i">+printf &#39;ab\n&#39; &gt; f; $X sed &#39;s/a*/X/g&#39; f
+</a><a href="#h1-0-269" id="h1-0-269" class="i">+printf &#39;aab\n&#39; &gt; f; $X sed &#39;s/a*/X/2&#39; f
+</a><a href="#h1-0-270" id="h1-0-270" class="i">+printf &#39;abc\n&#39; &gt; f; $X sed &#39;s/b*/X/g&#39; f
+</a><a href="#h1-0-271" id="h1-0-271" class="i">+printf &#39;abc\n&#39; &gt; f; $X sed &#39;s/\(b\)*/[\1]/g&#39; f
+</a><a href="#h1-0-272" id="h1-0-272" class="i">+printf &#39;abc\n&#39; &gt; f; $X sed -E &#39;s/(b|)/[\1]/g&#39; f
+</a><a href="#h1-0-273" id="h1-0-273" class="i">+printf &#39;abc\n&#39; &gt; f; $X sed &#39;s/$/X/g&#39; f
+</a><a href="#h1-0-274" id="h1-0-274" class="i">+printf &#39;abc\n&#39; &gt; f; $X sed &#39;s/^/X/g&#39; f
+</a><a href="#h1-0-275" id="h1-0-275" class="i">+printf &#39;abc\n&#39; &gt; f; $X sed &#39;s/^a/X/g&#39; f
+</a><a href="#h1-0-276" id="h1-0-276" class="i">+printf &#39;abc\n&#39; &gt; f; $X sed &#39;s/.$/X/&#39; f
+</a><a href="#h1-0-277" id="h1-0-277" class="i">+printf &#39;abc\n&#39; &gt; f; $X sed &#39;s/./X/3&#39; f
+</a><a href="#h1-0-278" id="h1-0-278" class="i">+printf &#39;abc\n&#39; &gt; f; $X sed &#39;s/./X/4&#39; f
+</a><a href="#h1-0-279" id="h1-0-279" class="i">+printf &#39;abc\n&#39; &gt; f; $X sed -n &#39;s/./X/3p&#39; f
+</a><a href="#h1-0-280" id="h1-0-280" class="i">+printf &#39;abc\n&#39; &gt; f; $X sed &#39;s/a/x/;s/b/y/;s/c/z/&#39; f
+</a><a href="#h1-0-281" id="h1-0-281" class="i">+printf &#39;abc\n&#39; &gt; f; $X sed -e &#39;s/a/x/&#39; -e &#39;s/x/y/&#39; f
+</a><a href="#h1-0-282" id="h1-0-282" class="i">+printf &#39;abc\n&#39; &gt; f; $X sed &#39;s/a/x/ ; s/b/y/&#39; f
+</a><a href="#h1-0-283" id="h1-0-283" class="i">+printf &#39;abc\n&#39; &gt; f; $X sed &#39;s/a/x/g;&#39; f
+</a><a href="#h1-0-284" id="h1-0-284" class="i">+printf &#39;abc\n&#39; &gt; f; $X sed &#39;s/a/x/;;s/b/y/&#39; f
+</a><a href="#h1-0-285" id="h1-0-285" class="i">+printf &#39;abc\n&#39; &gt; f; $X sed &#39;s/a/x/gg&#39; f
+</a><a href="#h1-0-286" id="h1-0-286" class="i">+printf &#39;abc\n&#39; &gt; f; $X sed &#39;s/a/x/0&#39; f
+</a><a href="#h1-0-287" id="h1-0-287" class="i">+printf &#39;abc\n&#39; &gt; f; $X sed &#39;s/a/x/z&#39; f
+</a><a href="#h1-0-288" id="h1-0-288" class="i">+printf &#39;abc\n&#39; &gt; f; cp f g; $X sed -i &#39;s/b/B/&#39; f; cat f
+</a><a href="#h1-0-289" id="h1-0-289" class="i">+printf &#39;abc\n&#39; &gt; f; cp f g; $X sed -i.bak &#39;s/b/B/&#39; f; cat f f.bak
+</a><a href="#h1-0-290" id="h1-0-290" class="i">+printf &#39;abc\n&#39; &gt; f; cp f g; $X sed -i -e &#39;s/b/B/&#39; f g; cat f g
+</a><a href="#h1-0-291" id="h1-0-291" class="i">+printf &#39;abc\n&#39; &gt; f; cp f g; $X sed -n -i p f g; cat f g
+</a><a href="#h1-0-292" id="h1-0-292" class="i">+printf &#39;abc\nabd\n&#39; &gt; f; cp f g; $X sed -i &#39;$d&#39; f g; cat f g
+</a><a href="#h1-0-293" id="h1-0-293" class="i">+printf &#39;abc\nabd\n&#39; &gt; f; cp f g; $X sed -i 1d f g; cat f g
+</a><a href="#h1-0-294" id="h1-0-294" class="i">+printf &#39;abc\nabd\n&#39; &gt; f; cp f g; $X sed -i &#39;$!d&#39; f g; cat f g
+</a><a href="#h1-0-295" id="h1-0-295" class="i">+printf &#39;abc\nabd\n&#39; &gt; f; cp f g; $X sed -i -n &#39;$=&#39; f g; cat f g
+</a><a href="#h1-0-296" id="h1-0-296" class="i">+printf &#39;abc\nabd\n&#39; &gt; f; cp f g; $X sed -i 1q f g; cat f g
+</a><a href="#h1-0-297" id="h1-0-297" class="i">+printf &#39;abc\nabd\n&#39; &gt; f; cp f g; $X sed -i.orig &#39;s/a/A/&#39; f g; cat f g f.orig g.orig
+</a><a href="#h1-0-298" id="h1-0-298" class="i">+printf &#39;abc\nabd\n&#39; &gt; f; mkdir bk; $X sed -i&#39;bk/*.old&#39; &#39;s/a/A/&#39; f; cat f bk/f.old
+</a><a href="#h1-0-299" id="h1-0-299" class="i">+printf &#39;abc\nabd\n&#39; &gt; f; $X sed --in-place=.b &#39;s/a/A/&#39; f; cat f f.b
+</a><a href="#h1-0-300" id="h1-0-300" class="i">+printf &#39;abc\nabd\n&#39; &gt; f; chmod 640 f; $X sed -i &#39;s/a/A/&#39; f; stat -c %a f
+</a><a href="#h1-0-301" id="h1-0-301" class="i">+printf &#39;abc\nabd\n&#39; &gt; f; $X sed -i &#39;s/a/A/&#39; nope; echo $?
+</a><a href="#h1-0-302" id="h1-0-302" class="i">+printf &#39;abc\nabd\n&#39; &gt; f; $X sed -i &#39;s/a/A/&#39;; echo $?
+</a><a href="#h1-0-303" id="h1-0-303" class="i">+printf &#39;abc\nabd\n&#39; &gt; f; $X sed -i &#39;w /dev/stdout&#39; f; cat f
+</a><a href="#h1-0-304" id="h1-0-304" class="i">+printf &#39;abc\nabd&#39; &gt; f; $X sed -i &#39;s/a/A/&#39; f; od -c f
+</a><a href="#h1-0-305" id="h1-0-305" class="i">+printf &#39;abc\nabd\n&#39; &gt; f; mkdir d; $X sed -i &#39;s/a/A/&#39; d; echo $?
+</a><a href="#h1-0-306" id="h1-0-306" class="i">+printf &#39;abc\nabd\n&#39; &gt; f; $X sed -s -n &#39;$p;1p&#39; f f
+</a><a href="#h1-0-307" id="h1-0-307" class="i">+printf &#39;abc\nabd\n&#39; &gt; f; $X sed -n -s F f f
+</a><a href="#h1-0-308" id="h1-0-308" class="i">+printf &#39;abc\nabd\n&#39; &gt; f; $X sed -n F &lt; f
+</a><a href="#h1-0-309" id="h1-0-309" class="i">+printf &#39;abc\nabd\n&#39; &gt; f; $X sed --help | head -1
+</a><a href="#h1-0-310" id="h1-0-310" class="i">+printf &#39;abc\nabd\n&#39; &gt; f; $X sed -n -e &#39;l;d&#39; f
+</a><a href="#h1-0-311" id="h1-0-311" class="i">+printf &#39;abc\nabd\n&#39; &gt; f; $X sed -u p f
+</a><a href="#h1-0-312" id="h1-0-312" class="i">+printf &#39;abc\nabd\n&#39; &gt; f; $X sed --posix p f
+</a><a href="#h1-0-313" id="h1-0-313" class="i">+printf &#39;abc\nabd\n&#39; &gt; f; $X sed -n p -- f
+</a><a href="#h1-0-314" id="h1-0-314" class="i">+printf &#39;abc\nabd\n&#39; &gt; f; $X sed p -n f
+</a><a href="#h1-0-315" id="h1-0-315" class="i">+printf &#39;abc\nabd\n&#39; &gt; f; $X sed -ne 2p f
+</a><a href="#h1-0-316" id="h1-0-316" class="i">+printf &#39;abc\nabd\n&#39; &gt; f; $X sed -n -e2p f
+</a><a href="#h1-0-317" id="h1-0-317" class="i">+printf &#39;abc\nabd\n&#39; &gt; f; $X sed -nf /dev/stdin f &lt; /dev/null
+</a><a href="#h1-0-318" id="h1-0-318" class="i">+seq 12 | sed &#39;s/$/ foo bar/&#39; &gt; f; $X sed &#39;/1/{s/1/one/;b};s/$/ other/&#39; f
+</a><a href="#h1-0-319" id="h1-0-319" class="i">+seq 12 | sed &#39;s/$/ foo bar/&#39; &gt; f; $X sed -n &#39;/3/,/5/{=;p}&#39; f
+</a><a href="#h1-0-320" id="h1-0-320" class="i">+seq 12 | sed &#39;s/$/ foo bar/&#39; &gt; f; $X sed &#39;3,5{s/foo/X/;n;s/bar/Y/}&#39; f
+</a><a href="#h1-0-321" id="h1-0-321" class="i">+seq 12 | sed &#39;s/$/ foo bar/&#39; &gt; f; $X sed &#39;$!{N;N};P;D&#39; f
+</a><a href="#h1-0-322" id="h1-0-322" class="i">+seq 12 | sed &#39;s/$/ foo bar/&#39; &gt; f; $X sed &#39;0~4{N;d}&#39; f
+</a><a href="#h1-0-323" id="h1-0-323" class="i">+seq 12 | sed &#39;s/$/ foo bar/&#39; &gt; f; $X sed -n &#39;/2/,/4/{//!p}&#39; f
+</a><a href="#h1-0-324" id="h1-0-324" class="i">+seq 12 | sed &#39;s/$/ foo bar/&#39; &gt; f; $X sed &#39;1~3a\
+</a><a href="#h1-0-325" id="h1-0-325" class="i">+--&#39; f
+</a><a href="#h1-0-326" id="h1-0-326" class="i">+seq 12 | sed &#39;s/$/ foo bar/&#39; &gt; f; $X sed &#39;s/foo/a&amp;b/;s//Q/&#39; f
+</a><a href="#h1-0-327" id="h1-0-327" class="i">+seq 12 | sed &#39;s/$/ foo bar/&#39; &gt; f; $X sed -E &#39;s/^(.)(.)?/\2\1/&#39; f
+</a><a href="#h1-0-328" id="h1-0-328" class="i">+seq 12 | sed &#39;s/$/ foo bar/&#39; &gt; f; $X sed -n &#39;2{n;n;p}&#39; f
+</a></pre>
+</div>
+</body>
+</html>

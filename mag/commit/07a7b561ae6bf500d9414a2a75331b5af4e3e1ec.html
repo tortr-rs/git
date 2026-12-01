@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>mag 0.7: asks before it installs or removes, with sizes; fetches packages in parallel - mag - a package manager in one C file that reads NetBSD pkgsrc
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="mag.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="mag.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>mag</h1><span class="desc">a package manager in one C file that reads NetBSD pkgsrc
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/mag">https://github.com/tortr-rs/mag</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<pre><b>commit</b> <a href="../commit/07a7b561ae6bf500d9414a2a75331b5af4e3e1ec.html">07a7b561ae6bf500d9414a2a75331b5af4e3e1ec</a>
+<b>parent</b> <a href="../commit/bbae7e73cd0b2881094c6d16498b661a1cceae2d.html">bbae7e73cd0b2881094c6d16498b661a1cceae2d</a>
+<b>Author:</b> torter &lt;<a href="mailto:koubbamohamedrayan@gmail.com">koubbamohamedrayan@gmail.com</a>&gt;
+<b>Date:</b>   Mon, 23 Nov 2026 16:18:40 +0000
+
+mag 0.7: asks before it installs or removes, with sizes; fetches packages in parallel
+
+-y or MAG_YES=1 says yes. pacman indexes keep CSIZE and ISIZE now, so a mag update after this gets the sizes.
+
+<b>Diffstat:</b>
+<table><tr><td class="M">M</td><td><a href="#h0">README.md</a></td><td> | </td><td class="num">2</td><td><span class="i">+</span><span class="d">-</span></td></tr>
+<tr><td class="M">M</td><td><a href="#h1">mag.c</a></td><td> | </td><td class="num">152</td><td><span class="i">++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++</span><span class="d">---------------</span></td></tr>
+</table></pre><pre>2 files changed, 124 insertions(+), 30 deletions(-)
+<hr/><b>diff --git a/<a id="h0" href="../file/README.md.html">README.md</a> b/<a href="../file/README.md.html">README.md</a></b>
+<a href="#h0-0" id="h0-0" class="h">@@ -10,7 +10,7 @@ download command (curl, else wget, else ftp).
+</a>     cc -DLIBC -static mag.c  builds it on a libc, for any other cpu
+ 
+     mag update               gets the index of every repo
+<a href="#h0-0-3" id="h0-0-3" class="d">-    mag install tmux         tmux and what it needs
+</a><a href="#h0-0-4" id="h0-0-4" class="i">+    mag install tmux         tmux and what it needs, after a y
+</a>     mag remove tmux          mag help has the rest
+ 
+ `/etc/mag/repos` has one repo a line (the url above the arch directory), `/etc/mag/keys` the public keys the
+<b>diff --git a/<a id="h1" href="../file/mag.c.html">mag.c</a> b/<a href="../file/mag.c.html">mag.c</a></b>
+<a href="#h1-0" id="h1-0" class="h">@@ -22,12 +22,12 @@
+</a> #include &lt;sys/wait.h&gt;
+ #endif
+ 
+<a href="#h1-0-3" id="h1-0-3" class="d">-#define VERSION &quot;0.6&quot;
+</a><a href="#h1-0-4" id="h1-0-4" class="i">+#define VERSION &quot;0.7&quot;
+</a> 
+ static const char *prog = &quot;mag&quot;;
+ static const char *root = &quot;&quot;;                   /* MAG_ROOT without the trailing slash, &quot;&quot; is / */
+ static const char *arch;
+<a href="#h1-0-9" id="h1-0-9" class="d">-static int dry, force;
+</a><a href="#h1-0-10" id="h1-0-10" class="i">+static int dry, force, yes;
+</a> 
+ static void say(const char *fmt, ...)
+ {
+<a href="#h1-1" id="h1-1" class="h">@@ -1644,7 +1644,7 @@ static int ed25519_ok(const unsigned char *sig, const unsigned char *pk, const c
+</a> 
+ /* ---- the repos ---- */
+ 
+<a href="#h1-1-3" id="h1-1-3" class="d">-struct pkg { char *name, *ver, *desc, *csum, *deps, *prov, *size, *iif, *file, *sig, *mdeps, *base; int prio, repo; };
+</a><a href="#h1-1-4" id="h1-1-4" class="i">+struct pkg { char *name, *ver, *desc, *csum, *deps, *prov, *size, *isize, *iif, *file, *sig, *mdeps, *base; int prio, repo; };
+</a> struct prov { char *key, *ver; struct pkg *p; };
+ 
+ static struct pkg *pkgs;
+<a href="#h1-2" id="h1-2" class="h">@@ -1771,6 +1771,31 @@ static int download(const char *url, const char *file)
+</a>     return rc;
+ }
+ 
+<a href="#h1-2-3" id="h1-2-3" class="i">+static void db_put_file(const char *f, const char *text);
+</a><a href="#h1-2-4" id="h1-2-4" class="i">+
+</a><a href="#h1-2-5" id="h1-2-5" class="i">+/* many at once when it is curl; what did not come is fetched again one by one where it is used */
+</a><a href="#h1-2-6" id="h1-2-6" class="i">+static void fetch_all(const struct list *urls, const struct list *files, const char *dir)
+</a><a href="#h1-2-7" id="h1-2-7" class="i">+{
+</a><a href="#h1-2-8" id="h1-2-8" class="i">+    const char *dl = downloader();
+</a><a href="#h1-2-9" id="h1-2-9" class="i">+    int k;
+</a><a href="#h1-2-10" id="h1-2-10" class="i">+    if (urls-&gt;n &amp;&amp; !strncmp(dl, &quot;curl &quot;, 5) &amp;&amp; !getenv(&quot;MAG_FETCH&quot;)) {
+</a><a href="#h1-2-11" id="h1-2-11" class="i">+        char *cfg = fmt(&quot;%s/fetch&quot;, dir), *cmd = xstrndup(dl, strlen(dl) - 3);
+</a><a href="#h1-2-12" id="h1-2-12" class="i">+        struct buf c = { 0 };
+</a><a href="#h1-2-13" id="h1-2-13" class="i">+        char *av[] = { &quot;/bin/sh&quot;, &quot;-c&quot;, &quot;set -f; $0 --create-dirs --parallel --parallel-max 8 -K \&quot;$1\&quot;&quot;, cmd, cfg, NULL };
+</a><a href="#h1-2-14" id="h1-2-14" class="i">+        buf_add(&amp;c, &quot;&quot;, 0);
+</a><a href="#h1-2-15" id="h1-2-15" class="i">+        for (k = 0; k &lt; urls-&gt;n; k++) {
+</a><a href="#h1-2-16" id="h1-2-16" class="i">+            char *s = fmt(&quot;url = \&quot;%s\&quot;\noutput = \&quot;%s\&quot;\n&quot;, urls-&gt;v[k], files-&gt;v[k]);
+</a><a href="#h1-2-17" id="h1-2-17" class="i">+            buf_add(&amp;c, s, strlen(s));
+</a><a href="#h1-2-18" id="h1-2-18" class="i">+            free(s);
+</a><a href="#h1-2-19" id="h1-2-19" class="i">+        }
+</a><a href="#h1-2-20" id="h1-2-20" class="i">+        mkpath(dir, 0755);
+</a><a href="#h1-2-21" id="h1-2-21" class="i">+        db_put_file(cfg, (char *)c.p);
+</a><a href="#h1-2-22" id="h1-2-22" class="i">+        run(av);
+</a><a href="#h1-2-23" id="h1-2-23" class="i">+        unlink(cfg);
+</a><a href="#h1-2-24" id="h1-2-24" class="i">+        free(cfg); free(cmd); free(c.p);
+</a><a href="#h1-2-25" id="h1-2-25" class="i">+    } else for (k = 0; k &lt; urls-&gt;n; k++) download(urls-&gt;v[k], files-&gt;v[k]);
+</a><a href="#h1-2-26" id="h1-2-26" class="i">+}
+</a><a href="#h1-2-27" id="h1-2-27" class="i">+
+</a> /* a signed file starts with a gzip member holding .SIGN.RSA.key or .SIGN.RSA256.key, over the rest of the file */
+ static int check_signed(const char *file)
+ {
+<a href="#h1-3" id="h1-3" class="h">@@ -1844,6 +1869,7 @@ static void parse_index(char *t, int repo)
+</a>         case &#39;D&#39;: p.deps = line + 2; break;
+         case &#39;p&#39;: p.prov = line + 2; break;
+         case &#39;S&#39;: p.size = line + 2; break;
+<a href="#h1-3-3" id="h1-3-3" class="i">+        case &#39;I&#39;: p.isize = line + 2; break;
+</a>         case &#39;i&#39;: p.iif = line + 2; break;
+         case &#39;k&#39;: p.prio = atoi(line + 2); break;
+         case &#39;F&#39;: p.file = line + 2; break;
+<a href="#h1-4" id="h1-4" class="h">@@ -2738,7 +2764,7 @@ static void port_entry(struct buf *b, const char *dir, const char *port)
+</a> static int sync_tree(int i)
+ {
+     char *dir = tree_dir(i), *repo = fmt(&quot;%s/REPO&quot;, dir), *tmp = fmt(&quot;%s/REPO.new&quot;, dir), *url = fmt(&quot;%s/REPO&quot;, repo_urls.v[i]), *idx = fmt(&quot;%s/INDEX&quot;, dir);
+<a href="#h1-4-3" id="h1-4-3" class="d">-    char *old = NULL, *t = NULL, *line, *next, *dl = (char *)downloader();
+</a><a href="#h1-4-4" id="h1-4-4" class="i">+    char *old = NULL, *t = NULL, *line, *next;
+</a>     struct list urls = { 0 }, files = { 0 }, keep = { 0 }, have = { 0 }, dirs = { 0 };
+     struct buf b = { 0 }, r = { 0 };
+     int bad = 0, k, lost = 0;
+<a href="#h1-5" id="h1-5" class="h">@@ -2763,21 +2789,7 @@ static int sync_tree(int i)
+</a>         else free(full);
+     }
+     if (urls.n) printf(&quot;==&gt; %d files\n&quot;, urls.n);
+<a href="#h1-5-3" id="h1-5-3" class="d">-    if (urls.n &amp;&amp; !strncmp(dl, &quot;curl &quot;, 5) &amp;&amp; !getenv(&quot;MAG_FETCH&quot;)) {
+</a><a href="#h1-5-4" id="h1-5-4" class="d">-        char *cfg = fmt(&quot;%s/fetch&quot;, dir), *cmd = xstrndup(dl, strlen(dl) - 3);
+</a><a href="#h1-5-5" id="h1-5-5" class="d">-        struct buf c = { 0 };
+</a><a href="#h1-5-6" id="h1-5-6" class="d">-        char *av[] = { &quot;/bin/sh&quot;, &quot;-c&quot;, &quot;set -f; $0 --create-dirs --parallel --parallel-max 8 -K \&quot;$1\&quot;&quot;, cmd, cfg, NULL };
+</a><a href="#h1-5-7" id="h1-5-7" class="d">-        buf_add(&amp;c, &quot;&quot;, 0);
+</a><a href="#h1-5-8" id="h1-5-8" class="d">-        for (k = 0; k &lt; urls.n; k++) {
+</a><a href="#h1-5-9" id="h1-5-9" class="d">-            char *s = fmt(&quot;url = \&quot;%s\&quot;\noutput = \&quot;%s\&quot;\n&quot;, urls.v[k], files.v[k]);
+</a><a href="#h1-5-10" id="h1-5-10" class="d">-            buf_add(&amp;c, s, strlen(s));
+</a><a href="#h1-5-11" id="h1-5-11" class="d">-            free(s);
+</a><a href="#h1-5-12" id="h1-5-12" class="d">-        }
+</a><a href="#h1-5-13" id="h1-5-13" class="d">-        db_put_file(cfg, (char *)c.p);
+</a><a href="#h1-5-14" id="h1-5-14" class="d">-        run(av);
+</a><a href="#h1-5-15" id="h1-5-15" class="d">-        unlink(cfg);
+</a><a href="#h1-5-16" id="h1-5-16" class="d">-        free(cfg); free(cmd); free(c.p);
+</a><a href="#h1-5-17" id="h1-5-17" class="d">-    } else for (k = 0; k &lt; urls.n; k++) download(urls.v[k], files.v[k]);
+</a><a href="#h1-5-18" id="h1-5-18" class="i">+    fetch_all(&amp;urls, &amp;files, dir);
+</a>     for (k = 0; k &lt; files.n; k++) lost += !exists(files.v[k]);
+     if (lost) { say(&quot;%d files of %s did not come, mag update tries again&quot;, lost, repo_urls.v[i]); bad = 1; }
+     free(t);
+<a href="#h1-6" id="h1-6" class="h">@@ -3742,8 +3754,8 @@ static void field(struct buf *b, int k, const char *v)
+</a> 
+ static void pac_entry(struct buf *b, char *t)
+ {
+<a href="#h1-6-3" id="h1-6-3" class="d">-    static const char *const keys[] = { &quot;%NAME%&quot;, &quot;%VERSION%&quot;, &quot;%DESC%&quot;, &quot;%FILENAME%&quot;, &quot;%SHA256SUM%&quot;, &quot;%PGPSIG%&quot;, &quot;%ISIZE%&quot;, &quot;%BASE%&quot; };
+</a><a href="#h1-6-4" id="h1-6-4" class="d">-    char *line, *next, *key = &quot;&quot;, *v[8] = { 0 };
+</a><a href="#h1-6-5" id="h1-6-5" class="i">+    static const char *const keys[] = { &quot;%NAME%&quot;, &quot;%VERSION%&quot;, &quot;%DESC%&quot;, &quot;%FILENAME%&quot;, &quot;%SHA256SUM%&quot;, &quot;%PGPSIG%&quot;, &quot;%CSIZE%&quot;, &quot;%BASE%&quot;, &quot;%ISIZE%&quot; };
+</a><a href="#h1-6-6" id="h1-6-6" class="i">+    char *line, *next, *key = &quot;&quot;, *v[9] = { 0 };
+</a>     struct buf deps = { 0 }, prov = { 0 };
+     int k;
+     for (line = t; line; line = next) {
+<a href="#h1-7" id="h1-7" class="h">@@ -3751,15 +3763,15 @@ static void pac_entry(struct buf *b, char *t)
+</a>         if (next) *next++ = 0;
+         if (*line == &#39;%&#39;) { key = line; continue; }
+         if (!*line) continue;
+<a href="#h1-7-3" id="h1-7-3" class="d">-        for (k = 0; k &lt; 8 &amp;&amp; strcmp(key, keys[k]); k++) {}
+</a><a href="#h1-7-4" id="h1-7-4" class="d">-        if (k &lt; 8) { if (!v[k]) v[k] = line; }
+</a><a href="#h1-7-5" id="h1-7-5" class="i">+        for (k = 0; k &lt; 9 &amp;&amp; strcmp(key, keys[k]); k++) {}
+</a><a href="#h1-7-6" id="h1-7-6" class="i">+        if (k &lt; 9) { if (!v[k]) v[k] = line; }
+</a>         else if (!strcmp(key, &quot;%DEPENDS%&quot;)) { buf_add(&amp;deps, &quot; &quot;, 1); buf_add(&amp;deps, line, strlen(line)); }
+         else if (!strcmp(key, &quot;%CONFLICTS%&quot;)) { buf_add(&amp;deps, &quot; !&quot;, 2); buf_add(&amp;deps, line, strlen(line)); }
+         else if (!strcmp(key, &quot;%PROVIDES%&quot;)) { buf_add(&amp;prov, &quot; &quot;, 1); buf_add(&amp;prov, line, strlen(line)); }
+     }
+     if (v[0] &amp;&amp; v[1] &amp;&amp; v[3] &amp;&amp; v[4]) {
+         field(b, &#39;P&#39;, v[0]); field(b, &#39;V&#39;, v[1]); field(b, &#39;T&#39;, v[2]); field(b, &#39;F&#39;, v[3]); field(b, &#39;C&#39;, v[4]);
+<a href="#h1-7-13" id="h1-7-13" class="d">-        field(b, &#39;G&#39;, v[5]); field(b, &#39;S&#39;, v[6]); field(b, &#39;B&#39;, v[7]);
+</a><a href="#h1-7-14" id="h1-7-14" class="i">+        field(b, &#39;G&#39;, v[5]); field(b, &#39;S&#39;, v[6]); field(b, &#39;B&#39;, v[7]); field(b, &#39;I&#39;, v[8]);
+</a>         if (deps.n) field(b, &#39;D&#39;, (char *)deps.p + 1);
+         if (prov.n) field(b, &#39;p&#39;, (char *)prov.p + 1);
+         buf_add(b, &quot;\n&quot;, 1);
+<a href="#h1-8" id="h1-8" class="h">@@ -4440,6 +4452,43 @@ static void pending_load(void)
+</a>     free(t); free(f);
+ }
+ 
+<a href="#h1-8-3" id="h1-8-3" class="i">+static const char *bold(void) { return isatty(1) ? &quot;\033[1m&quot; : &quot;&quot;; }
+</a><a href="#h1-8-4" id="h1-8-4" class="i">+static const char *plain(void) { return isatty(1) ? &quot;\033[0m&quot; : &quot;&quot;; }
+</a><a href="#h1-8-5" id="h1-8-5" class="i">+
+</a><a href="#h1-8-6" id="h1-8-6" class="i">+static const char *hsize(double b)
+</a><a href="#h1-8-7" id="h1-8-7" class="i">+{
+</a><a href="#h1-8-8" id="h1-8-8" class="i">+    static char s[2][32];
+</a><a href="#h1-8-9" id="h1-8-9" class="i">+    static int k;
+</a><a href="#h1-8-10" id="h1-8-10" class="i">+    const char *u[] = { &quot;B&quot;, &quot;KiB&quot;, &quot;MiB&quot;, &quot;GiB&quot; };
+</a><a href="#h1-8-11" id="h1-8-11" class="i">+    int i = 0;
+</a><a href="#h1-8-12" id="h1-8-12" class="i">+    for (; b &gt;= 1024 &amp;&amp; i &lt; 3; i++) b /= 1024;
+</a><a href="#h1-8-13" id="h1-8-13" class="i">+    k ^= 1;
+</a><a href="#h1-8-14" id="h1-8-14" class="i">+    snprintf(s[k], sizeof s[k], i ? &quot;%.1f %s&quot; : &quot;%.0f %s&quot;, b, u[i]);
+</a><a href="#h1-8-15" id="h1-8-15" class="i">+    return s[k];
+</a><a href="#h1-8-16" id="h1-8-16" class="i">+}
+</a><a href="#h1-8-17" id="h1-8-17" class="i">+
+</a><a href="#h1-8-18" id="h1-8-18" class="i">+static char *repo_label(int i)
+</a><a href="#h1-8-19" id="h1-8-19" class="i">+{
+</a><a href="#h1-8-20" id="h1-8-20" class="i">+    const char *u = repo_urls.v[i], *s;
+</a><a href="#h1-8-21" id="h1-8-21" class="i">+    if (kinds[i] == PACMAN) return pac_name(i);
+</a><a href="#h1-8-22" id="h1-8-22" class="i">+    if (kinds[i] == AUR) return xstrdup(&quot;aur&quot;);
+</a><a href="#h1-8-23" id="h1-8-23" class="i">+    s = strrchr(u, &#39;/&#39;);
+</a><a href="#h1-8-24" id="h1-8-24" class="i">+    return xstrdup(s &amp;&amp; s[1] ? s + 1 : u);
+</a><a href="#h1-8-25" id="h1-8-25" class="i">+}
+</a><a href="#h1-8-26" id="h1-8-26" class="i">+
+</a><a href="#h1-8-27" id="h1-8-27" class="i">+/* y/n on a terminal; -y or MAG_YES says yes without asking */
+</a><a href="#h1-8-28" id="h1-8-28" class="i">+static int ask(const char *what)
+</a><a href="#h1-8-29" id="h1-8-29" class="i">+{
+</a><a href="#h1-8-30" id="h1-8-30" class="i">+    char c[16];
+</a><a href="#h1-8-31" id="h1-8-31" class="i">+    ssize_t n;
+</a><a href="#h1-8-32" id="h1-8-32" class="i">+    const char *e = getenv(&quot;MAG_YES&quot;);
+</a><a href="#h1-8-33" id="h1-8-33" class="i">+    if (yes || (e &amp;&amp; *e) || !isatty(0)) return 1;
+</a><a href="#h1-8-34" id="h1-8-34" class="i">+    printf(&quot;%s? [Y/n] &quot;, what);
+</a><a href="#h1-8-35" id="h1-8-35" class="i">+    fflush(stdout);
+</a><a href="#h1-8-36" id="h1-8-36" class="i">+    if ((n = read(0, c, sizeof c - 1)) &lt;= 0) { putchar(&#39;\n&#39;); return 0; }
+</a><a href="#h1-8-37" id="h1-8-37" class="i">+    return *c == &#39;\n&#39; || *c == &#39;y&#39; || *c == &#39;Y&#39;;
+</a><a href="#h1-8-38" id="h1-8-38" class="i">+}
+</a><a href="#h1-8-39" id="h1-8-39" class="i">+
+</a> static int apply(const struct list *order, const struct list *want)
+ {
+     int i;
+<a href="#h1-9" id="h1-9" class="h">@@ -4453,16 +4502,54 @@ static int apply(const struct list *order, const struct list *want)
+</a>         }
+     }
+     if (!order-&gt;n) return 0;
+<a href="#h1-9-3" id="h1-9-3" class="d">-    printf(&quot;will install:&quot;);
+</a><a href="#h1-9-4" id="h1-9-4" class="d">-    for (i = 0; i &lt; order-&gt;n; i++) printf(&quot; %s%s&quot;, order-&gt;v[i], BUILT(kinds[newest(order-&gt;v[i])-&gt;repo]) ? &quot; (built here)&quot; : &quot;&quot;);
+</a><a href="#h1-9-5" id="h1-9-5" class="d">-    putchar(&#39;\n&#39;);
+</a><a href="#h1-9-6" id="h1-9-6" class="i">+    {
+</a><a href="#h1-9-7" id="h1-9-7" class="i">+        double dl = 0, in = 0;
+</a><a href="#h1-9-8" id="h1-9-8" class="i">+        int w = 0, wv = 0;
+</a><a href="#h1-9-9" id="h1-9-9" class="i">+        for (i = 0; i &lt; order-&gt;n; i++) {
+</a><a href="#h1-9-10" id="h1-9-10" class="i">+            struct pkg *p = newest(order-&gt;v[i]);
+</a><a href="#h1-9-11" id="h1-9-11" class="i">+            if ((int)strlen(p-&gt;name) &gt; w) w = strlen(p-&gt;name);
+</a><a href="#h1-9-12" id="h1-9-12" class="i">+            if ((int)strlen(p-&gt;ver) &gt; wv) wv = strlen(p-&gt;ver);
+</a><a href="#h1-9-13" id="h1-9-13" class="i">+        }
+</a><a href="#h1-9-14" id="h1-9-14" class="i">+        printf(&quot;%sinstall (%d)%s\n&quot;, bold(), order-&gt;n, plain());
+</a><a href="#h1-9-15" id="h1-9-15" class="i">+        for (i = 0; i &lt; order-&gt;n; i++) {
+</a><a href="#h1-9-16" id="h1-9-16" class="i">+            struct pkg *p = newest(order-&gt;v[i]);
+</a><a href="#h1-9-17" id="h1-9-17" class="i">+            char *old = db_get(p-&gt;name, &quot;version&quot;), *from = repo_label(p-&gt;repo);
+</a><a href="#h1-9-18" id="h1-9-18" class="i">+            printf(&quot;  %-*s  %-*s  %s&quot;, w, p-&gt;name, wv, p-&gt;ver, from);
+</a><a href="#h1-9-19" id="h1-9-19" class="i">+            if (BUILT(kinds[p-&gt;repo])) printf(&quot;, built here&quot;);
+</a><a href="#h1-9-20" id="h1-9-20" class="i">+            if (old) printf(&quot;, was %s&quot;, old);
+</a><a href="#h1-9-21" id="h1-9-21" class="i">+            putchar(&#39;\n&#39;);
+</a><a href="#h1-9-22" id="h1-9-22" class="i">+            if (!BUILT(kinds[p-&gt;repo]) &amp;&amp; p-&gt;size) dl += atof(p-&gt;size);
+</a><a href="#h1-9-23" id="h1-9-23" class="i">+            if (p-&gt;isize) in += atof(p-&gt;isize);
+</a><a href="#h1-9-24" id="h1-9-24" class="i">+            free(old); free(from);
+</a><a href="#h1-9-25" id="h1-9-25" class="i">+        }
+</a><a href="#h1-9-26" id="h1-9-26" class="i">+        printf(&quot;\ndownload %s&quot;, hsize(dl));
+</a><a href="#h1-9-27" id="h1-9-27" class="i">+        printf(&quot;, installed %s\n&quot;, hsize(in));
+</a><a href="#h1-9-28" id="h1-9-28" class="i">+    }
+</a>     if (dry) return 0;
+     if (geteuid()) die(&quot;this needs root&quot;);
+<a href="#h1-9-31" id="h1-9-31" class="i">+    if (!ask(&quot;install&quot;)) return 1;
+</a>     {
+         char *f = fmt(&quot;%s/etc/mag/arch&quot;, root);
+         if (!exists(f)) { mkparent(f); db_put_file(f, arch); }
+         free(f);
+     }
+<a href="#h1-9-37" id="h1-9-37" class="i">+    {
+</a><a href="#h1-9-38" id="h1-9-38" class="i">+        struct list urls = { 0 }, files = { 0 };
+</a><a href="#h1-9-39" id="h1-9-39" class="i">+        char *dir = NULL;
+</a><a href="#h1-9-40" id="h1-9-40" class="i">+        for (i = 0; i &lt; order-&gt;n; i++) {
+</a><a href="#h1-9-41" id="h1-9-41" class="i">+            struct pkg *p = newest(order-&gt;v[i]);
+</a><a href="#h1-9-42" id="h1-9-42" class="i">+            char *file, *base;
+</a><a href="#h1-9-43" id="h1-9-43" class="i">+            if (BUILT(kinds[p-&gt;repo]) || exists(file = pkg_file(p))) continue;
+</a><a href="#h1-9-44" id="h1-9-44" class="i">+            base = repo_base(p-&gt;repo);
+</a><a href="#h1-9-45" id="h1-9-45" class="i">+            if (!dir) { dir = xstrdup(file); *strrchr(dir, &#39;/&#39;) = 0; }
+</a><a href="#h1-9-46" id="h1-9-46" class="i">+            push(&amp;urls, kinds[p-&gt;repo] == PACMAN ? fmt(&quot;%s/%s&quot;, base, p-&gt;file) : fmt(&quot;%s/%s-%s.apk&quot;, base, p-&gt;name, p-&gt;ver));
+</a><a href="#h1-9-47" id="h1-9-47" class="i">+            push(&amp;files, file);
+</a><a href="#h1-9-48" id="h1-9-48" class="i">+            if (kinds[p-&gt;repo] == PACMAN &amp;&amp; !p-&gt;sig) { push(&amp;urls, fmt(&quot;%s/%s.sig&quot;, base, p-&gt;file)); push(&amp;files, fmt(&quot;%s.sig&quot;, file)); }
+</a><a href="#h1-9-49" id="h1-9-49" class="i">+            free(base);
+</a><a href="#h1-9-50" id="h1-9-50" class="i">+        }
+</a><a href="#h1-9-51" id="h1-9-51" class="i">+        if (urls.n &gt; 1) { printf(&quot;==&gt; fetching %d files\n&quot;, urls.n); fetch_all(&amp;urls, &amp;files, dir); }
+</a><a href="#h1-9-52" id="h1-9-52" class="i">+        list_free(&amp;urls); list_free(&amp;files); free(dir);
+</a><a href="#h1-9-53" id="h1-9-53" class="i">+    }
+</a>     for (i = 0; i &lt; order-&gt;n; i++) {
+         struct pkg *p = newest(order-&gt;v[i]);
+         install_one(p, has(want, p-&gt;name), order);
+<a href="#h1-10" id="h1-10" class="h">@@ -4578,6 +4665,12 @@ static int cmd_remove(int n, char **names)
+</a>         push(&amp;did_pkgs, fmt(&quot;R %s&quot;, names[i]));
+         list_free(&amp;files);
+     }
+<a href="#h1-10-3" id="h1-10-3" class="i">+    if (!dry) {
+</a><a href="#h1-10-4" id="h1-10-4" class="i">+        printf(&quot;%sremove (%d)%s\n &quot;, bold(), n, plain());
+</a><a href="#h1-10-5" id="h1-10-5" class="i">+        for (i = 0; i &lt; n; i++) printf(&quot; %s&quot;, names[i]);
+</a><a href="#h1-10-6" id="h1-10-6" class="i">+        putchar(&#39;\n&#39;);
+</a><a href="#h1-10-7" id="h1-10-7" class="i">+        if (!ask(&quot;remove&quot;)) return 1;
+</a><a href="#h1-10-8" id="h1-10-8" class="i">+    }
+</a>     run_hooks(0);
+     for (i = 0; i &lt; n; i++) {
+         struct list rd, files;
+<a href="#h1-11" id="h1-11" class="h">@@ -4739,7 +4832,7 @@ static int cmd_fetch(int n, char **names)
+</a> 
+ static void usage(void)
+ {
+<a href="#h1-11-3" id="h1-11-3" class="d">-    puts(&quot;Usage: mag [-nf] COMMAND [PACKAGE]...\n&quot;
+</a><a href="#h1-11-4" id="h1-11-4" class="i">+    puts(&quot;Usage: mag [-nfy] COMMAND [PACKAGE]...\n&quot;
+</a>          &quot;\n&quot;
+          &quot;  update            get the index of every repo, checked against the keys\n&quot;
+          &quot;  install PKG...    install packages and what they need\n&quot;
+<a href="#h1-12" id="h1-12" class="h">@@ -4756,6 +4849,7 @@ static void usage(void)
+</a>          &quot;  fetch PKG...      only download them\n&quot;
+          &quot;\n&quot;
+          &quot;  -n  only say what would happen    -f  go on when files clash or something needs the package\n&quot;
+<a href="#h1-12-3" id="h1-12-3" class="i">+         &quot;  -y  do not ask before installing or removing\n&quot;
+</a>          &quot;\n&quot;
+          &quot;/etc/mag/repos has one repo url a line, /etc/mag/keys the public keys they are signed with, /etc/mag/arch\n&quot;
+          &quot;which builds to get (written on the first install, the machine&#39;s own if it is not there). A line \&quot;crux URL\&quot; is a\n&quot;
+<a href="#h1-13" id="h1-13" class="h">@@ -4782,7 +4876,7 @@ int main(int argc, char **argv)
+</a>         if (!strcmp(argv[i], &quot;--help&quot;)) { usage(); return 0; }
+         if (!strcmp(argv[i], &quot;--version&quot;)) { puts(&quot;mag &quot; VERSION); return 0; }
+         for (o = argv[i] + 1; *o; o++) {
+<a href="#h1-13-3" id="h1-13-3" class="d">-            if (*o == &#39;n&#39;) dry = 1; else if (*o == &#39;f&#39;) force = 1;
+</a><a href="#h1-13-4" id="h1-13-4" class="i">+            if (*o == &#39;n&#39;) dry = 1; else if (*o == &#39;f&#39;) force = 1; else if (*o == &#39;y&#39;) yes = 1;
+</a>             else { say(&quot;unknown option -%c&quot;, *o); return 1; }
+         }
+     }
+</pre>
+</div>
+</body>
+</html>

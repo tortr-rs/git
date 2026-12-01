@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>chamesle-disk - system - the Chamesle handbook, init, live ISO and install helpers
+</title>
+<link rel="icon" type="image/png" href="../../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="system.git Atom Feed" href="../../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="system.git Atom Feed (tags)" href="../../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../../"><img src="../../logo.png" alt="" width="32" height="32" /></a></td><td><h1>system</h1><span class="desc">the Chamesle handbook, init, live ISO and install helpers
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/system">https://github.com/tortr-rs/system</a></td></tr><tr><td></td><td>
+<a href="../../log.html">Log</a> | <a href="../../files.html">Files</a> | <a href="../../refs.html">Refs</a> | <a href="../../file/README.md.html">README</a> | <a href="../../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> chamesle-disk (6119B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> #!/bin/sh
+<a href="#l2" class="line" id="l2">      2</a> # chamesle-disk [-t ext4|btrfs|zfs] [-y] DISK: erases a disk and sets it up for Chamesle. the boot partition becomes vfat,
+<a href="#l3" class="line" id="l3">      3</a> # the root partition ext4, btrfs (subvolumes @ and @home) or a ZFS pool (the default), all mounted under /mnt with a
+<a href="#l4" class="line" id="l4">      4</a> # fstab written. you lay out the partitions in cfdisk; -y skips the questions and takes the whole disk: a gpt label on
+<a href="#l5" class="line" id="l5">      5</a> # UEFI (BIOS boot, 512M EFI /boot, the rest root), a dos label on BIOS (bootable 512M /boot, the rest root, no BIOS boot part).
+<a href="#l6" class="line" id="l6">      6</a> #   chamesle-disk /dev/nvme0n1
+<a href="#l7" class="line" id="l7">      7</a> #   chamesle-disk -t btrfs -y /dev/sda
+<a href="#l8" class="line" id="l8">      8</a> die() { echo &quot;chamesle-disk: $*&quot; &gt;&amp;2; exit 1; }
+<a href="#l9" class="line" id="l9">      9</a> usage() { echo &quot;usage: chamesle-disk [-t ext4|btrfs|zfs] [-y] DISK&quot; &gt;&amp;2; exit 2; }
+<a href="#l10" class="line" id="l10">     10</a> fs=zfs yes=
+<a href="#l11" class="line" id="l11">     11</a> while getopts t:y o; do
+<a href="#l12" class="line" id="l12">     12</a> 	case $o in
+<a href="#l13" class="line" id="l13">     13</a> 	t) fs=$OPTARG;;
+<a href="#l14" class="line" id="l14">     14</a> 	y) yes=1;;
+<a href="#l15" class="line" id="l15">     15</a> 	*) usage;;
+<a href="#l16" class="line" id="l16">     16</a> 	esac
+<a href="#l17" class="line" id="l17">     17</a> done
+<a href="#l18" class="line" id="l18">     18</a> shift $((OPTIND - 1))
+<a href="#l19" class="line" id="l19">     19</a> [ $# = 1 ] || usage
+<a href="#l20" class="line" id="l20">     20</a> case $fs in ext4|btrfs|zfs) ;; *) die &quot;-t is ext4, btrfs or zfs&quot;;; esac
+<a href="#l21" class="line" id="l21">     21</a> [ &quot;$(id -u)&quot; = 0 ] || die &quot;needs root&quot;
+<a href="#l22" class="line" id="l22">     22</a> disk=$1
+<a href="#l23" class="line" id="l23">     23</a> [ -b &quot;$disk&quot; ] || die &quot;$disk is not a block device&quot;
+<a href="#l24" class="line" id="l24">     24</a> need=&quot;mkfs.fat blkid lsblk wipefs&quot;
+<a href="#l25" class="line" id="l25">     25</a> [ -n &quot;$yes&quot; ] &amp;&amp; need=&quot;$need sfdisk&quot; || need=&quot;$need cfdisk&quot;
+<a href="#l26" class="line" id="l26">     26</a> case $fs in
+<a href="#l27" class="line" id="l27">     27</a> ext4) need=&quot;$need mkfs.ext4&quot;;;
+<a href="#l28" class="line" id="l28">     28</a> btrfs) need=&quot;$need mkfs.btrfs btrfs&quot;;;
+<a href="#l29" class="line" id="l29">     29</a> zfs) need=&quot;$need zpool zfs&quot;;;
+<a href="#l30" class="line" id="l30">     30</a> esac
+<a href="#l31" class="line" id="l31">     31</a> for t in $need; do command -v $t &gt;/dev/null || die &quot;$t is not installed&quot;; done
+<a href="#l32" class="line" id="l32">     32</a> mountpoint -q /mnt &amp;&amp; die &quot;/mnt is in use, unmount it first&quot;
+<a href="#l33" class="line" id="l33">     33</a> [ $fs = zfs ] &amp;&amp; zpool list rpool &gt;/dev/null 2&gt;&amp;1 &amp;&amp; die &quot;a pool called rpool is already imported (zpool export -f rpool to let go of it)&quot;
+<a href="#l34" class="line" id="l34">     34</a> 
+<a href="#l35" class="line" id="l35">     35</a> # part N: the Nth partition of the disk, nvme0n1p2 as well as sda2
+<a href="#l36" class="line" id="l36">     36</a> part() { case $disk in *[0-9]) echo &quot;${disk}p$1&quot;;; *) echo &quot;$disk$1&quot;;; esac; }
+<a href="#l37" class="line" id="l37">     37</a> 
+<a href="#l38" class="line" id="l38">     38</a> if [ -n &quot;$yes&quot; ]; then
+<a href="#l39" class="line" id="l39">     39</a> 	wipefs -aq &quot;$disk&quot;
+<a href="#l40" class="line" id="l40">     40</a> 	if [ -d /sys/firmware/efi ]; then
+<a href="#l41" class="line" id="l41">     41</a> 		# UEFI: gpt with a BIOS boot partition (so it boots by BIOS too), the EFI system partition and the root
+<a href="#l42" class="line" id="l42">     42</a> 		sfdisk -q &quot;$disk&quot; &lt;&lt;P || die &quot;sfdisk failed&quot;
+<a href="#l43" class="line" id="l43">     43</a> label: gpt
+<a href="#l44" class="line" id="l44">     44</a> size=1M, type=21686148-6449-6E6F-744E-656564454649
+<a href="#l45" class="line" id="l45">     45</a> size=512M, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B
+<a href="#l46" class="line" id="l46">     46</a> type=0FC63DAF-8483-4772-8E79-3D69D8477DE4
+<a href="#l47" class="line" id="l47">     47</a> P
+<a href="#l48" class="line" id="l48">     48</a> 		boot=$(part 2) root=$(part 3)
+<a href="#l49" class="line" id="l49">     49</a> 	else
+<a href="#l50" class="line" id="l50">     50</a> 		# BIOS: a dos label wants no BIOS boot partition and limine goes straight on the MBR
+<a href="#l51" class="line" id="l51">     51</a> 		sfdisk -q &quot;$disk&quot; &lt;&lt;P || die &quot;sfdisk failed&quot;
+<a href="#l52" class="line" id="l52">     52</a> label: dos
+<a href="#l53" class="line" id="l53">     53</a> size=512M, type=c, bootable
+<a href="#l54" class="line" id="l54">     54</a> type=83
+<a href="#l55" class="line" id="l55">     55</a> P
+<a href="#l56" class="line" id="l56">     56</a> 		boot=$(part 1) root=$(part 2)
+<a href="#l57" class="line" id="l57">     57</a> 	fi
+<a href="#l58" class="line" id="l58">     58</a> 	command -v udevadm &gt;/dev/null &amp;&amp; udevadm settle
+<a href="#l59" class="line" id="l59">     59</a> 	sleep 1
+<a href="#l60" class="line" id="l60">     60</a> 	[ -b &quot;$boot&quot; ] &amp;&amp; [ -b &quot;$root&quot; ] || die &quot;the new partitions $boot and $root are not there&quot;
+<a href="#l61" class="line" id="l61">     61</a> else
+<a href="#l62" class="line" id="l62">     62</a> 	lsblk &quot;$disk&quot;
+<a href="#l63" class="line" id="l63">     63</a> 	echo &quot;Everything on $disk will be erased.&quot;
+<a href="#l64" class="line" id="l64">     64</a> 	printf &#39;Type the name of the disk (%s) to go on: &#39; &quot;${disk##*/}&quot;
+<a href="#l65" class="line" id="l65">     65</a> 	read -r answer
+<a href="#l66" class="line" id="l66">     66</a> 	[ &quot;$answer&quot; = &quot;${disk##*/}&quot; ] || [ &quot;$answer&quot; = &quot;$disk&quot; ] || die &quot;not confirmed, nothing was changed&quot;
+<a href="#l67" class="line" id="l67">     67</a> 	[ -d /sys/firmware/efi ] || echo &quot;This machine boots by BIOS: on a gpt label, make a 1M partition of type BIOS boot, or pick dos.&quot;
+<a href="#l68" class="line" id="l68">     68</a> 	cfdisk &quot;$disk&quot; || die &quot;cfdisk failed&quot;
+<a href="#l69" class="line" id="l69">     69</a> 	sleep 1
+<a href="#l70" class="line" id="l70">     70</a> 	echo
+<a href="#l71" class="line" id="l71">     71</a> 	lsblk &quot;$disk&quot;
+<a href="#l72" class="line" id="l72">     72</a> 	ask() {
+<a href="#l73" class="line" id="l73">     73</a> 		printf &#39;%s: &#39; &quot;$1&quot; &gt;&amp;2
+<a href="#l74" class="line" id="l74">     74</a> 		read -r p
+<a href="#l75" class="line" id="l75">     75</a> 		case $p in /dev/*) ;; *) p=/dev/$p;; esac
+<a href="#l76" class="line" id="l76">     76</a> 		[ -b &quot;$p&quot; ] || die &quot;$p is not a block device&quot;
+<a href="#l77" class="line" id="l77">     77</a> 		case $p in &quot;$disk&quot;?*) ;; *) die &quot;$p is not a partition of $disk&quot;;; esac
+<a href="#l78" class="line" id="l78">     78</a> 		echo &quot;$p&quot;
+<a href="#l79" class="line" id="l79">     79</a> 	}
+<a href="#l80" class="line" id="l80">     80</a> 	boot=$(ask &quot;Which partition is the boot partition (vfat, the EFI system partition)&quot;) || exit 1
+<a href="#l81" class="line" id="l81">     81</a> 	root=$(ask &quot;Which partition is the root ($fs)&quot;) || exit 1
+<a href="#l82" class="line" id="l82">     82</a> 	[ &quot;$boot&quot; != &quot;$root&quot; ] || die &quot;boot and root cannot be the same partition&quot;
+<a href="#l83" class="line" id="l83">     83</a> 	if [ ! -d /sys/firmware/efi ] &amp;&amp; [ &quot;$(lsblk -dno PTTYPE &quot;$disk&quot;)&quot; = gpt ] &amp;&amp; ! lsblk -no PARTTYPE &quot;$disk&quot; | grep -qi 21686148-6449-6e6f-744e-656564454649; then
+<a href="#l84" class="line" id="l84">     84</a> 		die &quot;this machine boots by BIOS and $disk is GPT with no BIOS boot partition: add a 1M one (type BIOS boot) in cfdisk, or use dos&quot;
+<a href="#l85" class="line" id="l85">     85</a> 	fi
+<a href="#l86" class="line" id="l86">     86</a> fi
+<a href="#l87" class="line" id="l87">     87</a> 
+<a href="#l88" class="line" id="l88">     88</a> wipefs -aq &quot;$boot&quot; &quot;$root&quot;
+<a href="#l89" class="line" id="l89">     89</a> modprobe vfat 2&gt;/dev/null; modprobe nls_utf8 2&gt;/dev/null
+<a href="#l90" class="line" id="l90">     90</a> mkfs.fat -F32 &quot;$boot&quot; &gt;/dev/null || die &quot;mkfs.fat failed&quot;
+<a href="#l91" class="line" id="l91">     91</a> case $fs in
+<a href="#l92" class="line" id="l92">     92</a> zfs)
+<a href="#l93" class="line" id="l93">     93</a> 	[ -e /dev/zfs ] || modprobe zfs || die &quot;the zfs module is not there&quot;
+<a href="#l94" class="line" id="l94">     94</a> 	undo() { umount /mnt/boot 2&gt;/dev/null; zpool export -f rpool 2&gt;/dev/null; die &quot;$1, rpool was exported again, run chamesle-disk again&quot;; }
+<a href="#l95" class="line" id="l95">     95</a> 	zpool create -f -o ashift=12 -O compression=zstd -O acltype=posixacl -O xattr=sa -O mountpoint=none -R /mnt rpool &quot;$root&quot; || die &quot;zpool create failed&quot;
+<a href="#l96" class="line" id="l96">     96</a> 	zfs create -o mountpoint=/ -o canmount=noauto rpool/root || undo &quot;zfs create failed&quot;
+<a href="#l97" class="line" id="l97">     97</a> 	zfs mount rpool/root || undo &quot;cannot mount rpool/root&quot;
+<a href="#l98" class="line" id="l98">     98</a> 	zfs create -o mountpoint=/home rpool/home
+<a href="#l99" class="line" id="l99">     99</a> 	zfs create -o mountpoint=/var rpool/var
+<a href="#l100" class="line" id="l100">    100</a> 	zpool set bootfs=rpool/root rpool
+<a href="#l101" class="line" id="l101">    101</a> 	;;
+<a href="#l102" class="line" id="l102">    102</a> ext4)
+<a href="#l103" class="line" id="l103">    103</a> 	undo() { umount -R /mnt 2&gt;/dev/null; die &quot;$1&quot;; }
+<a href="#l104" class="line" id="l104">    104</a> 	mkfs.ext4 -F -q &quot;$root&quot; || die &quot;mkfs.ext4 failed&quot;
+<a href="#l105" class="line" id="l105">    105</a> 	mount -t ext4 &quot;$root&quot; /mnt || die &quot;cannot mount $root&quot;
+<a href="#l106" class="line" id="l106">    106</a> 	;;
+<a href="#l107" class="line" id="l107">    107</a> btrfs)
+<a href="#l108" class="line" id="l108">    108</a> 	undo() { umount -R /mnt 2&gt;/dev/null; die &quot;$1&quot;; }
+<a href="#l109" class="line" id="l109">    109</a> 	modprobe btrfs 2&gt;/dev/null
+<a href="#l110" class="line" id="l110">    110</a> 	mkfs.btrfs -f -q &quot;$root&quot; &gt;/dev/null || die &quot;mkfs.btrfs failed&quot;
+<a href="#l111" class="line" id="l111">    111</a> 	mount -t btrfs &quot;$root&quot; /mnt || die &quot;cannot mount $root&quot;
+<a href="#l112" class="line" id="l112">    112</a> 	btrfs -q subvolume create /mnt/@ &amp;&amp; btrfs -q subvolume create /mnt/@home || undo &quot;cannot make the subvolumes&quot;
+<a href="#l113" class="line" id="l113">    113</a> 	umount /mnt
+<a href="#l114" class="line" id="l114">    114</a> 	mount -t btrfs -o subvol=@,compress=zstd,noatime &quot;$root&quot; /mnt || die &quot;cannot mount $root&quot;
+<a href="#l115" class="line" id="l115">    115</a> 	mkdir -p /mnt/home
+<a href="#l116" class="line" id="l116">    116</a> 	mount -t btrfs -o subvol=@home,compress=zstd,noatime &quot;$root&quot; /mnt/home || undo &quot;cannot mount @home&quot;
+<a href="#l117" class="line" id="l117">    117</a> 	;;
+<a href="#l118" class="line" id="l118">    118</a> esac
+<a href="#l119" class="line" id="l119">    119</a> mkdir -p /mnt/boot /mnt/etc
+<a href="#l120" class="line" id="l120">    120</a> mount -t vfat &quot;$boot&quot; /mnt/boot || undo &quot;cannot mount $boot&quot;
+<a href="#l121" class="line" id="l121">    121</a> 
+<a href="#l122" class="line" id="l122">    122</a> if [ -e /mnt/etc/fstab ]; then
+<a href="#l123" class="line" id="l123">    123</a> 	echo &quot;/mnt/etc/fstab is there already, left alone&quot;
+<a href="#l124" class="line" id="l124">    124</a> else
+<a href="#l125" class="line" id="l125">    125</a> 	r=$(blkid -s UUID -o value &quot;$root&quot;)
+<a href="#l126" class="line" id="l126">    126</a> 	{
+<a href="#l127" class="line" id="l127">    127</a> 		echo &quot;# device  mount  type  options  dump pass&quot;
+<a href="#l128" class="line" id="l128">    128</a> 		case $fs in
+<a href="#l129" class="line" id="l129">    129</a> 		zfs) echo &quot;# the zfs datasets mount themselves, so they are not listed here&quot;;;
+<a href="#l130" class="line" id="l130">    130</a> 		ext4) echo &quot;UUID=$r / ext4 rw,noatime 0 1&quot;;;
+<a href="#l131" class="line" id="l131">    131</a> 		btrfs)
+<a href="#l132" class="line" id="l132">    132</a> 			echo &quot;UUID=$r / btrfs rw,noatime,compress=zstd,subvol=@ 0 0&quot;
+<a href="#l133" class="line" id="l133">    133</a> 			echo &quot;UUID=$r /home btrfs rw,noatime,compress=zstd,subvol=@home 0 0&quot;;;
+<a href="#l134" class="line" id="l134">    134</a> 		esac
+<a href="#l135" class="line" id="l135">    135</a> 		echo &quot;UUID=$(blkid -s UUID -o value &quot;$boot&quot;) /boot vfat rw,noatime 0 2&quot;
+<a href="#l136" class="line" id="l136">    136</a> 		echo &quot;proc /proc proc defaults 0 0&quot;
+<a href="#l137" class="line" id="l137">    137</a> 		echo &quot;sysfs /sys sysfs defaults 0 0&quot;
+<a href="#l138" class="line" id="l138">    138</a> 		echo &quot;tmpfs /tmp tmpfs mode=1777,nosuid,nodev 0 0&quot;
+<a href="#l139" class="line" id="l139">    139</a> 	} &gt; /mnt/etc/fstab
+<a href="#l140" class="line" id="l140">    140</a> fi
+<a href="#l141" class="line" id="l141">    141</a> 
+<a href="#l142" class="line" id="l142">    142</a> echo
+<a href="#l143" class="line" id="l143">    143</a> echo &quot;$boot is vfat on /mnt/boot, $root is $fs on /mnt.&quot;
+<a href="#l144" class="line" id="l144">    144</a> [ -n &quot;$yes&quot; ] || echo &quot;Now install the system into /mnt: chapter 3 of the handbook, section 3.3 onwards.&quot;
+</pre>
+</div>
+</body>
+</html>

@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>sfproxy.py - chamesle - Chamesle Linux: a Void-based desktop for people switching from Windows. Latest: 0.7 &quot;Be Kool&quot;
+</title>
+<link rel="icon" type="image/png" href="../../../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="chamesle.git Atom Feed" href="../../../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="chamesle.git Atom Feed (tags)" href="../../../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../../../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../../../"><img src="../../../logo.png" alt="" width="32" height="32" /></a></td><td><h1>chamesle</h1><span class="desc">Chamesle Linux: a Void-based desktop for people switching from Windows. Latest: 0.7 &quot;Be Kool&quot;
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/chamesle">https://github.com/tortr-rs/chamesle</a></td></tr><tr><td></td><td>
+<a href="../../../log.html">Log</a> | <a href="../../../files.html">Files</a> | <a href="../../../refs.html">Refs</a> | <a href="../../../file/README.md.html">README</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> sfproxy.py (3477B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> #!/usr/bin/env python3
+<a href="#l2" class="line" id="l2">      2</a> # a local cache in front of the public repo on sourceforge, for builds.
+<a href="#l3" class="line" id="l3">      3</a> #
+<a href="#l4" class="line" id="l4">      4</a> #   tools/repo/sfproxy.py [PORT]      (8091 if you don&#39;t say)
+<a href="#l5" class="line" id="l5">      5</a> #   PULL=http://127.0.0.1:8091 tools/pkg/build.sh tyrmel
+<a href="#l6" class="line" id="l6">      6</a> #   sudo REPO=http://127.0.0.1:8091 EDITION=xfce ./build.sh
+<a href="#l7" class="line" id="l7">      7</a> #
+<a href="#l8" class="line" id="l8">      8</a> # sourceforge sends every file to a random mirror now, with a token in the link, so there&#39;s
+<a href="#l9" class="line" id="l9">      9</a> # no fast mirror to pin, and some of them crawl or stall and apk waits on them forever.
+<a href="#l10" class="line" id="l10">     10</a> # this fetches each file once with curl, gives up on a mirror that&#39;s slower than 50 KB/s for
+<a href="#l11" class="line" id="l11">     11</a> # 15 seconds and asks again (which gets a different one), and keeps what it got in
+<a href="#l12" class="line" id="l12">     12</a> # ~/.cache/chamesle-sf. apk checks every package&#39;s signature itself, so the cache can&#39;t
+<a href="#l13" class="line" id="l13">     13</a> # hand it anything it wouldn&#39;t take from sourceforge.
+<a href="#l14" class="line" id="l14">     14</a> import os, subprocess, sys, threading, time
+<a href="#l15" class="line" id="l15">     15</a> from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+<a href="#l16" class="line" id="l16">     16</a> 
+<a href="#l17" class="line" id="l17">     17</a> UPSTREAM = os.environ.get(&#39;UPSTREAM&#39;, &#39;https://downloads.sourceforge.net/project/chameslerepos&#39;)
+<a href="#l18" class="line" id="l18">     18</a> CACHE = os.environ.get(&#39;SF_CACHE&#39;, os.path.expanduser(&#39;~/.cache/chamesle-sf&#39;))
+<a href="#l19" class="line" id="l19">     19</a> PORT = int(sys.argv[1]) if len(sys.argv) &gt; 1 else 8091
+<a href="#l20" class="line" id="l20">     20</a> INDEX_AGE = 600     # the index changes, packages don&#39;t: refetch it after ten minutes
+<a href="#l21" class="line" id="l21">     21</a> locks = {}
+<a href="#l22" class="line" id="l22">     22</a> locks_lock = threading.Lock()
+<a href="#l23" class="line" id="l23">     23</a> 
+<a href="#l24" class="line" id="l24">     24</a> 
+<a href="#l25" class="line" id="l25">     25</a> def lock_for(path):
+<a href="#l26" class="line" id="l26">     26</a>     with locks_lock:
+<a href="#l27" class="line" id="l27">     27</a>         return locks.setdefault(path, threading.Lock())
+<a href="#l28" class="line" id="l28">     28</a> 
+<a href="#l29" class="line" id="l29">     29</a> 
+<a href="#l30" class="line" id="l30">     30</a> def fetch(rel, dest):
+<a href="#l31" class="line" id="l31">     31</a>     tmp = dest + &#39;.part&#39;
+<a href="#l32" class="line" id="l32">     32</a>     for attempt in range(8):
+<a href="#l33" class="line" id="l33">     33</a>         r = subprocess.run([&#39;curl&#39;, &#39;-fsSL&#39;, &#39;--connect-timeout&#39;, &#39;15&#39;, &#39;--speed-limit&#39;, &#39;51200&#39;,
+<a href="#l34" class="line" id="l34">     34</a>                             &#39;--speed-time&#39;, &#39;15&#39;, &#39;-o&#39;, tmp, UPSTREAM + &#39;/&#39; + rel])
+<a href="#l35" class="line" id="l35">     35</a>         if r.returncode == 0:
+<a href="#l36" class="line" id="l36">     36</a>             os.replace(tmp, dest)
+<a href="#l37" class="line" id="l37">     37</a>             return True
+<a href="#l38" class="line" id="l38">     38</a>         # 22 is a 404 or similar: asking again won&#39;t help
+<a href="#l39" class="line" id="l39">     39</a>         if r.returncode == 22:
+<a href="#l40" class="line" id="l40">     40</a>             break
+<a href="#l41" class="line" id="l41">     41</a>         print(&#39;sfproxy: %s: try %d failed (curl %d), again&#39; % (rel, attempt + 1, r.returncode), flush=True)
+<a href="#l42" class="line" id="l42">     42</a>         time.sleep(min(2 * (attempt + 1), 10))
+<a href="#l43" class="line" id="l43">     43</a>     if os.path.exists(tmp):
+<a href="#l44" class="line" id="l44">     44</a>         os.remove(tmp)
+<a href="#l45" class="line" id="l45">     45</a>     return False
+<a href="#l46" class="line" id="l46">     46</a> 
+<a href="#l47" class="line" id="l47">     47</a> 
+<a href="#l48" class="line" id="l48">     48</a> class Handler(BaseHTTPRequestHandler):
+<a href="#l49" class="line" id="l49">     49</a>     def do_GET(self):
+<a href="#l50" class="line" id="l50">     50</a>         self.serve(True)
+<a href="#l51" class="line" id="l51">     51</a> 
+<a href="#l52" class="line" id="l52">     52</a>     def do_HEAD(self):
+<a href="#l53" class="line" id="l53">     53</a>         self.serve(False)
+<a href="#l54" class="line" id="l54">     54</a> 
+<a href="#l55" class="line" id="l55">     55</a>     def serve(self, body):
+<a href="#l56" class="line" id="l56">     56</a>         rel = self.path.split(&#39;?&#39;, 1)[0].lstrip(&#39;/&#39;)
+<a href="#l57" class="line" id="l57">     57</a>         if not rel or &#39;..&#39; in rel.split(&#39;/&#39;):
+<a href="#l58" class="line" id="l58">     58</a>             self.send_error(404)
+<a href="#l59" class="line" id="l59">     59</a>             return
+<a href="#l60" class="line" id="l60">     60</a>         dest = os.path.join(CACHE, rel)
+<a href="#l61" class="line" id="l61">     61</a>         os.makedirs(os.path.dirname(dest), exist_ok=True)
+<a href="#l62" class="line" id="l62">     62</a>         with lock_for(dest):
+<a href="#l63" class="line" id="l63">     63</a>             fresh = os.path.exists(dest) and (not rel.endswith(&#39;.adb&#39;) or time.time() - os.path.getmtime(dest) &lt; INDEX_AGE)
+<a href="#l64" class="line" id="l64">     64</a>             if not fresh and not fetch(rel, dest) and not os.path.exists(dest):
+<a href="#l65" class="line" id="l65">     65</a>                 self.send_error(404)
+<a href="#l66" class="line" id="l66">     66</a>                 return
+<a href="#l67" class="line" id="l67">     67</a>         size = os.path.getsize(dest)
+<a href="#l68" class="line" id="l68">     68</a>         self.send_response(200)
+<a href="#l69" class="line" id="l69">     69</a>         self.send_header(&#39;Content-Length&#39;, str(size))
+<a href="#l70" class="line" id="l70">     70</a>         self.send_header(&#39;Content-Type&#39;, &#39;application/octet-stream&#39;)
+<a href="#l71" class="line" id="l71">     71</a>         self.end_headers()
+<a href="#l72" class="line" id="l72">     72</a>         if body:
+<a href="#l73" class="line" id="l73">     73</a>             with open(dest, &#39;rb&#39;) as f:
+<a href="#l74" class="line" id="l74">     74</a>                 while True:
+<a href="#l75" class="line" id="l75">     75</a>                     chunk = f.read(1 &lt;&lt; 20)
+<a href="#l76" class="line" id="l76">     76</a>                     if not chunk:
+<a href="#l77" class="line" id="l77">     77</a>                         break
+<a href="#l78" class="line" id="l78">     78</a>                     self.wfile.write(chunk)
+<a href="#l79" class="line" id="l79">     79</a> 
+<a href="#l80" class="line" id="l80">     80</a>     def log_message(self, fmt, *args):
+<a href="#l81" class="line" id="l81">     81</a>         pass
+<a href="#l82" class="line" id="l82">     82</a> 
+<a href="#l83" class="line" id="l83">     83</a> 
+<a href="#l84" class="line" id="l84">     84</a> if __name__ == &#39;__main__&#39;:
+<a href="#l85" class="line" id="l85">     85</a>     os.makedirs(CACHE, exist_ok=True)
+<a href="#l86" class="line" id="l86">     86</a>     print(&#39;sfproxy: http://127.0.0.1:%d -&gt; %s, cache in %s&#39; % (PORT, UPSTREAM, CACHE), flush=True)
+<a href="#l87" class="line" id="l87">     87</a>     ThreadingHTTPServer((&#39;127.0.0.1&#39;, PORT), Handler).serve_forever()
+</pre>
+</div>
+</body>
+</html>

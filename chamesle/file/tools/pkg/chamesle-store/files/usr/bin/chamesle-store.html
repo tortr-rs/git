@@ -1,0 +1,1035 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>chamesle-store - chamesle - Chamesle Linux: a Void-based desktop for people switching from Windows. Latest: 0.7 &quot;Be Kool&quot;
+</title>
+<link rel="icon" type="image/png" href="../../../../../../../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="chamesle.git Atom Feed" href="../../../../../../../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="chamesle.git Atom Feed (tags)" href="../../../../../../../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../../../../../../../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../../../../../../../"><img src="../../../../../../../logo.png" alt="" width="32" height="32" /></a></td><td><h1>chamesle</h1><span class="desc">Chamesle Linux: a Void-based desktop for people switching from Windows. Latest: 0.7 &quot;Be Kool&quot;
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/chamesle">https://github.com/tortr-rs/chamesle</a></td></tr><tr><td></td><td>
+<a href="../../../../../../../log.html">Log</a> | <a href="../../../../../../../files.html">Files</a> | <a href="../../../../../../../refs.html">Refs</a> | <a href="../../../../../../../file/README.md.html">README</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> chamesle-store (46847B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> #!/usr/bin/python3
+<a href="#l2" class="line" id="l2">      2</a> # Chamesle Store: apps from Flathub and from the Chamesle repo in one place, plus .deb/.rpm files through pkgimport,
+<a href="#l3" class="line" id="l3">      3</a> # firmware through fwupd. ratings and reviews are gnome&#39;s odrs, the ones gnome software shows
+<a href="#l4" class="line" id="l4">      4</a> import gettext, gzip, hashlib, json, os, re, subprocess, sys, threading, time, urllib.request
+<a href="#l5" class="line" id="l5">      5</a> import xml.etree.ElementTree as ET
+<a href="#l6" class="line" id="l6">      6</a> 
+<a href="#l7" class="line" id="l7">      7</a> import gi
+<a href="#l8" class="line" id="l8">      8</a> gi.require_version(&quot;Gtk&quot;, &quot;4.0&quot;)
+<a href="#l9" class="line" id="l9">      9</a> gi.require_version(&quot;Adw&quot;, &quot;1&quot;)
+<a href="#l10" class="line" id="l10">     10</a> from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk, Pango
+<a href="#l11" class="line" id="l11">     11</a> 
+<a href="#l12" class="line" id="l12">     12</a> gettext.textdomain(&quot;chamesle&quot;)
+<a href="#l13" class="line" id="l13">     13</a> _, ngettext = gettext.gettext, gettext.ngettext
+<a href="#l14" class="line" id="l14">     14</a> 
+<a href="#l15" class="line" id="l15">     15</a> APPSTREAM = &quot;/var/lib/flatpak/appstream/flathub/x86_64/active&quot;
+<a href="#l16" class="line" id="l16">     16</a> CACHE = os.path.join(GLib.get_user_cache_dir(), &quot;chamesle-store&quot;)
+<a href="#l17" class="line" id="l17">     17</a> HELPER = &quot;/usr/libexec/chamesle-store-helper&quot;
+<a href="#l18" class="line" id="l18">     18</a> ODRS = &quot;https://odrs.gnome.org/1.0/reviews/api&quot;
+<a href="#l19" class="line" id="l19">     19</a> AUTO_CONF = &quot;/etc/chamesle/updates.conf&quot;
+<a href="#l20" class="line" id="l20">     20</a> AUTO_STATE = &quot;/var/lib/chamesle/auto-update&quot;
+<a href="#l21" class="line" id="l21">     21</a> # bump when the flathub cache gets new fields
+<a href="#l22" class="line" id="l22">     22</a> CACHE_V = 2
+<a href="#l23" class="line" id="l23">     23</a> # de_DE from de_DE.UTF-8, what odrs wants
+<a href="#l24" class="line" id="l24">     24</a> LANG = next((l for l in GLib.get_language_names() if &quot;.&quot; not in l and &quot;@&quot; not in l and l != &quot;C&quot;), &quot;en_US&quot;)
+<a href="#l25" class="line" id="l25">     25</a> XML_LANG = &quot;{http://www.w3.org/XML/1998/namespace}lang&quot;
+<a href="#l26" class="line" id="l26">     26</a> 
+<a href="#l27" class="line" id="l27">     27</a> CSS = b&quot;&quot;&quot;
+<a href="#l28" class="line" id="l28">     28</a> .stars { color: #e5a50a; }
+<a href="#l29" class="line" id="l29">     29</a> .stars-off { color: alpha(currentColor, .25); }
+<a href="#l30" class="line" id="l30">     30</a> .shot { border-radius: 8px; }
+<a href="#l31" class="line" id="l31">     31</a> &quot;&quot;&quot;
+<a href="#l32" class="line" id="l32">     32</a> 
+<a href="#l33" class="line" id="l33">     33</a> FEATURED = [&quot;com.spotify.Client&quot;, &quot;com.discordapp.Discord&quot;, &quot;com.valvesoftware.Steam&quot;, &quot;com.obsproject.Studio&quot;,
+<a href="#l34" class="line" id="l34">     34</a>             &quot;org.gimp.GIMP&quot;, &quot;org.libreoffice.LibreOffice&quot;, &quot;org.videolan.VLC&quot;, &quot;org.telegram.desktop&quot;,
+<a href="#l35" class="line" id="l35">     35</a>             &quot;org.kde.krita&quot;, &quot;org.blender.Blender&quot;, &quot;com.visualstudio.code&quot;, &quot;org.inkscape.Inkscape&quot;]
+<a href="#l36" class="line" id="l36">     36</a> 
+<a href="#l37" class="line" id="l37">     37</a> # freedesktop categories -&gt; what the store shows
+<a href="#l38" class="line" id="l38">     38</a> CATEGORIES = [
+<a href="#l39" class="line" id="l39">     39</a>     (_(&quot;Games&quot;), &quot;Game&quot;, &quot;applications-games-symbolic&quot;),
+<a href="#l40" class="line" id="l40">     40</a>     (_(&quot;Internet&quot;), &quot;Network&quot;, &quot;applications-internet-symbolic&quot;),
+<a href="#l41" class="line" id="l41">     41</a>     (_(&quot;Music &amp; Video&quot;), &quot;AudioVideo&quot;, &quot;applications-multimedia-symbolic&quot;),
+<a href="#l42" class="line" id="l42">     42</a>     (_(&quot;Graphics &amp; Photos&quot;), &quot;Graphics&quot;, &quot;applications-graphics-symbolic&quot;),
+<a href="#l43" class="line" id="l43">     43</a>     (_(&quot;Office&quot;), &quot;Office&quot;, &quot;x-office-document-symbolic&quot;),
+<a href="#l44" class="line" id="l44">     44</a>     (_(&quot;Development&quot;), &quot;Development&quot;, &quot;applications-engineering-symbolic&quot;),
+<a href="#l45" class="line" id="l45">     45</a>     (_(&quot;Education &amp; Science&quot;), &quot;Education&quot;, &quot;applications-science-symbolic&quot;),
+<a href="#l46" class="line" id="l46">     46</a>     (_(&quot;Utilities&quot;), &quot;Utility&quot;, &quot;applications-utilities-symbolic&quot;),
+<a href="#l47" class="line" id="l47">     47</a>     (_(&quot;System&quot;), &quot;System&quot;, &quot;applications-system-symbolic&quot;),
+<a href="#l48" class="line" id="l48">     48</a> ]
+<a href="#l49" class="line" id="l49">     49</a> 
+<a href="#l50" class="line" id="l50">     50</a> 
+<a href="#l51" class="line" id="l51">     51</a> class Source:
+<a href="#l52" class="line" id="l52">     52</a>     def __init__(self, kind, ref, summary=&quot;&quot;, description=&quot;&quot;, icon=None, shots=None, version=&quot;&quot;):
+<a href="#l53" class="line" id="l53">     53</a>         self.kind, self.ref, self.summary, self.description, self.icon = kind, ref, summary, description, icon
+<a href="#l54" class="line" id="l54">     54</a>         self.shots, self.version = shots or [], version
+<a href="#l55" class="line" id="l55">     55</a> 
+<a href="#l56" class="line" id="l56">     56</a>     @property
+<a href="#l57" class="line" id="l57">     57</a>     def label(self):
+<a href="#l58" class="line" id="l58">     58</a>         return &quot;Flathub&quot; if self.kind == &quot;flathub&quot; else &quot;Chamesle&quot;
+<a href="#l59" class="line" id="l59">     59</a> 
+<a href="#l60" class="line" id="l60">     60</a> 
+<a href="#l61" class="line" id="l61">     61</a> class App:
+<a href="#l62" class="line" id="l62">     62</a>     def __init__(self, name):
+<a href="#l63" class="line" id="l63">     63</a>         self.name, self.sources, self.categories = name, [], set()
+<a href="#l64" class="line" id="l64">     64</a> 
+<a href="#l65" class="line" id="l65">     65</a>     def source(self, kind):
+<a href="#l66" class="line" id="l66">     66</a>         return next((s for s in self.sources if s.kind == kind), None)
+<a href="#l67" class="line" id="l67">     67</a> 
+<a href="#l68" class="line" id="l68">     68</a>     @property
+<a href="#l69" class="line" id="l69">     69</a>     def summary(self):
+<a href="#l70" class="line" id="l70">     70</a>         return next((s.summary for s in self.sources if s.summary), &quot;&quot;)
+<a href="#l71" class="line" id="l71">     71</a> 
+<a href="#l72" class="line" id="l72">     72</a>     @property
+<a href="#l73" class="line" id="l73">     73</a>     def icon(self):
+<a href="#l74" class="line" id="l74">     74</a>         return next((s.icon for s in self.sources if s.icon), None)
+<a href="#l75" class="line" id="l75">     75</a> 
+<a href="#l76" class="line" id="l76">     76</a>     @property
+<a href="#l77" class="line" id="l77">     77</a>     def flathub(self):
+<a href="#l78" class="line" id="l78">     78</a>         return self.source(&quot;flathub&quot;)
+<a href="#l79" class="line" id="l79">     79</a> 
+<a href="#l80" class="line" id="l80">     80</a> 
+<a href="#l81" class="line" id="l81">     81</a> def run(cmd):
+<a href="#l82" class="line" id="l82">     82</a>     return subprocess.run(cmd, capture_output=True, text=True)
+<a href="#l83" class="line" id="l83">     83</a> 
+<a href="#l84" class="line" id="l84">     84</a> 
+<a href="#l85" class="line" id="l85">     85</a> def repo_url():
+<a href="#l86" class="line" id="l86">     86</a>     try:
+<a href="#l87" class="line" id="l87">     87</a>         for line in open(&quot;/etc/apk/repositories&quot;):
+<a href="#l88" class="line" id="l88">     88</a>             parts = line.split()
+<a href="#l89" class="line" id="l89">     89</a>             if parts and not line.startswith(&quot;#&quot;):
+<a href="#l90" class="line" id="l90">     90</a>                 url = parts[-1]
+<a href="#l91" class="line" id="l91">     91</a>                 if url.startswith(&quot;http&quot;):
+<a href="#l92" class="line" id="l92">     92</a>                     return url.rstrip(&quot;/&quot;) + &quot;/x86_64&quot;
+<a href="#l93" class="line" id="l93">     93</a>     except OSError:
+<a href="#l94" class="line" id="l94">     94</a>         pass
+<a href="#l95" class="line" id="l95">     95</a>     return None
+<a href="#l96" class="line" id="l96">     96</a> 
+<a href="#l97" class="line" id="l97">     97</a> 
+<a href="#l98" class="line" id="l98">     98</a> def localized(comp, tag):
+<a href="#l99" class="line" id="l99">     99</a>     # the element in the user&#39;s language, or the untranslated one
+<a href="#l100" class="line" id="l100">    100</a>     els = {e.get(XML_LANG): e for e in comp.findall(tag)}
+<a href="#l101" class="line" id="l101">    101</a>     return next((els[l] for l in GLib.get_language_names() if l in els), els.get(None))
+<a href="#l102" class="line" id="l102">    102</a> 
+<a href="#l103" class="line" id="l103">    103</a> 
+<a href="#l104" class="line" id="l104">    104</a> def text_of(el):
+<a href="#l105" class="line" id="l105">    105</a>     # appstream descriptions: &lt;p&gt; and &lt;li&gt;, as plain paragraphs
+<a href="#l106" class="line" id="l106">    106</a>     out = []
+<a href="#l107" class="line" id="l107">    107</a>     for c in el:
+<a href="#l108" class="line" id="l108">    108</a>         if c.get(XML_LANG):
+<a href="#l109" class="line" id="l109">    109</a>             continue
+<a href="#l110" class="line" id="l110">    110</a>         if c.tag == &quot;p&quot;:
+<a href="#l111" class="line" id="l111">    111</a>             out.append(&quot;&quot;.join(c.itertext()).strip())
+<a href="#l112" class="line" id="l112">    112</a>         elif c.tag in (&quot;ul&quot;, &quot;ol&quot;):
+<a href="#l113" class="line" id="l113">    113</a>             out += [&quot;• &quot; + &quot;&quot;.join(li.itertext()).strip() for li in c]
+<a href="#l114" class="line" id="l114">    114</a>     return &quot;\n\n&quot;.join(x for x in out if x)
+<a href="#l115" class="line" id="l115">    115</a> 
+<a href="#l116" class="line" id="l116">    116</a> 
+<a href="#l117" class="line" id="l117">    117</a> def user_hash():
+<a href="#l118" class="line" id="l118">    118</a>     # odrs knows a reviewer by this, never by name: the same on every run, different on every machine
+<a href="#l119" class="line" id="l119">    119</a>     try:
+<a href="#l120" class="line" id="l120">    120</a>         mid = open(&quot;/etc/machine-id&quot;).read().strip()
+<a href="#l121" class="line" id="l121">    121</a>     except OSError:
+<a href="#l122" class="line" id="l122">    122</a>         mid = &quot;&quot;
+<a href="#l123" class="line" id="l123">    123</a>     return hashlib.sha1((&quot;chamesle-store[%s:%s]&quot; % (GLib.get_user_name(), mid)).encode()).hexdigest()
+<a href="#l124" class="line" id="l124">    124</a> 
+<a href="#l125" class="line" id="l125">    125</a> 
+<a href="#l126" class="line" id="l126">    126</a> def post(url, data):
+<a href="#l127" class="line" id="l127">    127</a>     req = urllib.request.Request(url, json.dumps(data).encode(), {&quot;Content-Type&quot;: &quot;application/json&quot;})
+<a href="#l128" class="line" id="l128">    128</a>     return json.load(urllib.request.urlopen(req, timeout=20))
+<a href="#l129" class="line" id="l129">    129</a> 
+<a href="#l130" class="line" id="l130">    130</a> 
+<a href="#l131" class="line" id="l131">    131</a> def stars(avg, size=None):
+<a href="#l132" class="line" id="l132">    132</a>     # five stars, the filled ones gold
+<a href="#l133" class="line" id="l133">    133</a>     box = Gtk.Box(spacing=1)
+<a href="#l134" class="line" id="l134">    134</a>     for i in range(5):
+<a href="#l135" class="line" id="l135">    135</a>         l = Gtk.Label(label=&quot;★&quot;, css_classes=[&quot;stars&quot; if avg &gt;= i + 0.5 else &quot;stars-off&quot;])
+<a href="#l136" class="line" id="l136">    136</a>         if size:
+<a href="#l137" class="line" id="l137">    137</a>             l.add_css_class(size)
+<a href="#l138" class="line" id="l138">    138</a>         box.append(l)
+<a href="#l139" class="line" id="l139">    139</a>     return box
+<a href="#l140" class="line" id="l140">    140</a> 
+<a href="#l141" class="line" id="l141">    141</a> 
+<a href="#l142" class="line" id="l142">    142</a> class Catalog:
+<a href="#l143" class="line" id="l143">    143</a>     def __init__(self):
+<a href="#l144" class="line" id="l144">    144</a>         self.apps = {}
+<a href="#l145" class="line" id="l145">    145</a>         self.ratings = {}
+<a href="#l146" class="line" id="l146">    146</a>         self.by_flathub, self.by_pkg = {}, {}
+<a href="#l147" class="line" id="l147">    147</a>         self.installed_apk, self.installed_flatpak = set(), set()
+<a href="#l148" class="line" id="l148">    148</a> 
+<a href="#l149" class="line" id="l149">    149</a>     def add(self, name, source, categories):
+<a href="#l150" class="line" id="l150">    150</a>         key = name.lower()
+<a href="#l151" class="line" id="l151">    151</a>         app = self.apps.setdefault(key, App(name))
+<a href="#l152" class="line" id="l152">    152</a>         if not app.source(source.kind):
+<a href="#l153" class="line" id="l153">    153</a>             app.sources.append(source)
+<a href="#l154" class="line" id="l154">    154</a>         app.categories |= set(categories)
+<a href="#l155" class="line" id="l155">    155</a>         (self.by_flathub if source.kind == &quot;flathub&quot; else self.by_pkg)[source.ref] = app
+<a href="#l156" class="line" id="l156">    156</a> 
+<a href="#l157" class="line" id="l157">    157</a>     def load_flathub(self):
+<a href="#l158" class="line" id="l158">    158</a>         path = None
+<a href="#l159" class="line" id="l159">    159</a>         for p in (&quot;appstream.xml.gz&quot;, &quot;appstream.xml&quot;):
+<a href="#l160" class="line" id="l160">    160</a>             if os.path.exists(os.path.join(APPSTREAM, p)):
+<a href="#l161" class="line" id="l161">    161</a>                 path = os.path.join(APPSTREAM, p)
+<a href="#l162" class="line" id="l162">    162</a>                 break
+<a href="#l163" class="line" id="l163">    163</a>         if not path:
+<a href="#l164" class="line" id="l164">    164</a>             run([&quot;flatpak&quot;, &quot;update&quot;, &quot;--appstream&quot;, &quot;flathub&quot;])
+<a href="#l165" class="line" id="l165">    165</a>             return self.load_flathub() if os.path.exists(os.path.join(APPSTREAM, &quot;appstream.xml.gz&quot;)) else None
+<a href="#l166" class="line" id="l166">    166</a>         # parsing flathub&#39;s list takes a while: keep the result until flatpak downloads a new one
+<a href="#l167" class="line" id="l167">    167</a>         cached = os.path.join(CACHE, &quot;flathub.json&quot;)
+<a href="#l168" class="line" id="l168">    168</a>         stamp = os.path.getmtime(path)
+<a href="#l169" class="line" id="l169">    169</a>         try:
+<a href="#l170" class="line" id="l170">    170</a>             c = json.load(open(cached))
+<a href="#l171" class="line" id="l171">    171</a>             if c[&quot;stamp&quot;] == stamp and c.get(&quot;v&quot;) == CACHE_V and c.get(&quot;lang&quot;) == LANG:
+<a href="#l172" class="line" id="l172">    172</a>                 for a in c[&quot;apps&quot;]:
+<a href="#l173" class="line" id="l173">    173</a>                     self.add(a[0], Source(&quot;flathub&quot;, a[1], a[2], a[3], a[4], a[6], a[7]), a[5])
+<a href="#l174" class="line" id="l174">    174</a>                 return
+<a href="#l175" class="line" id="l175">    175</a>         except (OSError, ValueError, KeyError):
+<a href="#l176" class="line" id="l176">    176</a>             pass
+<a href="#l177" class="line" id="l177">    177</a>         keep = []
+<a href="#l178" class="line" id="l178">    178</a>         data = gzip.open(path).read() if path.endswith(&quot;.gz&quot;) else open(path, &quot;rb&quot;).read()
+<a href="#l179" class="line" id="l179">    179</a>         for comp in ET.fromstring(data).iter(&quot;component&quot;):
+<a href="#l180" class="line" id="l180">    180</a>             if comp.get(&quot;type&quot;) not in (&quot;desktop-application&quot;, &quot;desktop&quot;):
+<a href="#l181" class="line" id="l181">    181</a>                 continue
+<a href="#l182" class="line" id="l182">    182</a>             cid = comp.findtext(&quot;id&quot;)
+<a href="#l183" class="line" id="l183">    183</a>             name = next((n.text for n in comp.findall(&quot;name&quot;) if not n.get(XML_LANG)), None)
+<a href="#l184" class="line" id="l184">    184</a>             if not cid or not name:
+<a href="#l185" class="line" id="l185">    185</a>                 continue
+<a href="#l186" class="line" id="l186">    186</a>             summary = localized(comp, &quot;summary&quot;)
+<a href="#l187" class="line" id="l187">    187</a>             summary = summary.text or &quot;&quot; if summary is not None else &quot;&quot;
+<a href="#l188" class="line" id="l188">    188</a>             desc = localized(comp, &quot;description&quot;)
+<a href="#l189" class="line" id="l189">    189</a>             icon = None
+<a href="#l190" class="line" id="l190">    190</a>             for ic in comp.findall(&quot;icon&quot;):
+<a href="#l191" class="line" id="l191">    191</a>                 if ic.get(&quot;type&quot;) == &quot;cached&quot;:
+<a href="#l192" class="line" id="l192">    192</a>                     for size in (&quot;128x128&quot;, &quot;64x64&quot;):
+<a href="#l193" class="line" id="l193">    193</a>                         p = os.path.join(APPSTREAM, &quot;icons&quot;, size, ic.text)
+<a href="#l194" class="line" id="l194">    194</a>                         if os.path.exists(p):
+<a href="#l195" class="line" id="l195">    195</a>                             icon = p
+<a href="#l196" class="line" id="l196">    196</a>                             break
+<a href="#l197" class="line" id="l197">    197</a>                 if icon:
+<a href="#l198" class="line" id="l198">    198</a>                     break
+<a href="#l199" class="line" id="l199">    199</a>             cats = [c.text for c in comp.iter(&quot;category&quot;) if c.text]
+<a href="#l200" class="line" id="l200">    200</a>             desc = text_of(desc) if desc is not None else &quot;&quot;
+<a href="#l201" class="line" id="l201">    201</a>             # screenshots: flathub&#39;s 624 wide thumbnails, or the closest it has
+<a href="#l202" class="line" id="l202">    202</a>             shots = []
+<a href="#l203" class="line" id="l203">    203</a>             for sh in comp.iter(&quot;screenshot&quot;):
+<a href="#l204" class="line" id="l204">    204</a>                 imgs = [(int(i.get(&quot;width&quot;) or 0), i.text) for i in sh.findall(&quot;image&quot;) if i.text]
+<a href="#l205" class="line" id="l205">    205</a>                 thumbs = [x for x in imgs if 500 &lt;= x[0] &lt;= 800] or sorted(imgs)
+<a href="#l206" class="line" id="l206">    206</a>                 if thumbs:
+<a href="#l207" class="line" id="l207">    207</a>                     shots.append(thumbs[0][1].strip())
+<a href="#l208" class="line" id="l208">    208</a>             rel = comp.find(&quot;releases/release&quot;)
+<a href="#l209" class="line" id="l209">    209</a>             version = rel.get(&quot;version&quot;, &quot;&quot;) if rel is not None else &quot;&quot;
+<a href="#l210" class="line" id="l210">    210</a>             self.add(name, Source(&quot;flathub&quot;, cid, summary, desc, icon, shots[:6], version), cats)
+<a href="#l211" class="line" id="l211">    211</a>             keep.append([name, cid, summary, desc, icon, cats, shots[:6], version])
+<a href="#l212" class="line" id="l212">    212</a>         os.makedirs(CACHE, exist_ok=True)
+<a href="#l213" class="line" id="l213">    213</a>         json.dump({&quot;stamp&quot;: stamp, &quot;v&quot;: CACHE_V, &quot;lang&quot;: LANG, &quot;apps&quot;: keep}, open(cached, &quot;w&quot;))
+<a href="#l214" class="line" id="l214">    214</a> 
+<a href="#l215" class="line" id="l215">    215</a>     def load_repo(self):
+<a href="#l216" class="line" id="l216">    216</a>         url = repo_url()
+<a href="#l217" class="line" id="l217">    217</a>         os.makedirs(os.path.join(CACHE, &quot;icons&quot;), exist_ok=True)
+<a href="#l218" class="line" id="l218">    218</a>         local = os.path.join(CACHE, &quot;apps.json&quot;)
+<a href="#l219" class="line" id="l219">    219</a>         try:
+<a href="#l220" class="line" id="l220">    220</a>             urllib.request.urlretrieve(url + &quot;/apps.json&quot;, local)
+<a href="#l221" class="line" id="l221">    221</a>         except Exception:
+<a href="#l222" class="line" id="l222">    222</a>             pass
+<a href="#l223" class="line" id="l223">    223</a>         if not os.path.exists(local):
+<a href="#l224" class="line" id="l224">    224</a>             return
+<a href="#l225" class="line" id="l225">    225</a>         for a in json.load(open(local)):
+<a href="#l226" class="line" id="l226">    226</a>             icon = (&quot;repo&quot;, a[&quot;icon&quot;]) if a.get(&quot;icon&quot;) else None
+<a href="#l227" class="line" id="l227">    227</a>             self.add(a[&quot;name&quot;], Source(&quot;apk&quot;, a[&quot;pkg&quot;], a.get(&quot;summary&quot;, &quot;&quot;), &quot;&quot;, icon), a.get(&quot;categories&quot;, []))
+<a href="#l228" class="line" id="l228">    228</a> 
+<a href="#l229" class="line" id="l229">    229</a>     def load_ratings(self):
+<a href="#l230" class="line" id="l230">    230</a>         # every app&#39;s star counts in one 2 MB file, fetched again once a day
+<a href="#l231" class="line" id="l231">    231</a>         path = os.path.join(CACHE, &quot;ratings.json&quot;)
+<a href="#l232" class="line" id="l232">    232</a>         try:
+<a href="#l233" class="line" id="l233">    233</a>             if not os.path.exists(path) or time.time() - os.path.getmtime(path) &gt; 86400:
+<a href="#l234" class="line" id="l234">    234</a>                 urllib.request.urlretrieve(ODRS + &quot;/ratings&quot;, path + &quot;.new&quot;)
+<a href="#l235" class="line" id="l235">    235</a>                 os.replace(path + &quot;.new&quot;, path)
+<a href="#l236" class="line" id="l236">    236</a>             self.ratings = json.load(open(path))
+<a href="#l237" class="line" id="l237">    237</a>         except Exception:
+<a href="#l238" class="line" id="l238">    238</a>             pass
+<a href="#l239" class="line" id="l239">    239</a> 
+<a href="#l240" class="line" id="l240">    240</a>     def rating(self, app):
+<a href="#l241" class="line" id="l241">    241</a>         # (average out of 5, how many), or None
+<a href="#l242" class="line" id="l242">    242</a>         f = app.flathub
+<a href="#l243" class="line" id="l243">    243</a>         r = f and (self.ratings.get(f.ref) or self.ratings.get(f.ref + &quot;.desktop&quot;))
+<a href="#l244" class="line" id="l244">    244</a>         if not r or not r.get(&quot;total&quot;):
+<a href="#l245" class="line" id="l245">    245</a>             return None
+<a href="#l246" class="line" id="l246">    246</a>         n = sum(r.get(&quot;star%d&quot; % i, 0) for i in range(1, 6))
+<a href="#l247" class="line" id="l247">    247</a>         if not n:
+<a href="#l248" class="line" id="l248">    248</a>             return None
+<a href="#l249" class="line" id="l249">    249</a>         return sum(i * r.get(&quot;star%d&quot; % i, 0) for i in range(1, 6)) / n, n
+<a href="#l250" class="line" id="l250">    250</a> 
+<a href="#l251" class="line" id="l251">    251</a>     def load_installed(self):
+<a href="#l252" class="line" id="l252">    252</a>         self.installed_apk = set(run([&quot;apk&quot;, &quot;info&quot;, &quot;--quiet&quot;]).stdout.split())
+<a href="#l253" class="line" id="l253">    253</a>         self.installed_flatpak = set(run([&quot;flatpak&quot;, &quot;list&quot;, &quot;--app&quot;, &quot;--columns=application&quot;]).stdout.split())
+<a href="#l254" class="line" id="l254">    254</a> 
+<a href="#l255" class="line" id="l255">    255</a>     def installed(self, app):
+<a href="#l256" class="line" id="l256">    256</a>         return [s for s in app.sources if (s.kind == &quot;apk&quot; and s.ref in self.installed_apk) or
+<a href="#l257" class="line" id="l257">    257</a>                 (s.kind == &quot;flathub&quot; and s.ref in self.installed_flatpak)]
+<a href="#l258" class="line" id="l258">    258</a> 
+<a href="#l259" class="line" id="l259">    259</a>     def updates(self):
+<a href="#l260" class="line" id="l260">    260</a>         # &quot;bash-5.3-r2   &lt; 5.3-r3&quot;: installed, newer one in the repo (works without root)
+<a href="#l261" class="line" id="l261">    261</a>         apk = []
+<a href="#l262" class="line" id="l262">    262</a>         for line in run([&quot;apk&quot;, &quot;version&quot;, &quot;-l&quot;, &quot;&lt;&quot;]).stdout.splitlines():
+<a href="#l263" class="line" id="l263">    263</a>             m = re.match(r&quot;(\S+)-([^-\s]+-r\d+)\s+&lt;\s+(\S+)&quot;, line)
+<a href="#l264" class="line" id="l264">    264</a>             if m:
+<a href="#l265" class="line" id="l265">    265</a>                 apk.append(m.groups())
+<a href="#l266" class="line" id="l266">    266</a>         flat = run([&quot;flatpak&quot;, &quot;remote-ls&quot;, &quot;--updates&quot;, &quot;--app&quot;, &quot;--columns=application&quot;]).stdout.split()
+<a href="#l267" class="line" id="l267">    267</a>         return apk, flat
+<a href="#l268" class="line" id="l268">    268</a> 
+<a href="#l269" class="line" id="l269">    269</a>     def firmware(self):
+<a href="#l270" class="line" id="l270">    270</a>         # devices fwupd has a newer firmware for: [(device id, name, version now, release)], None without fwupd
+<a href="#l271" class="line" id="l271">    271</a>         if not os.path.exists(&quot;/usr/bin/fwupdmgr&quot;):
+<a href="#l272" class="line" id="l272">    272</a>             return None
+<a href="#l273" class="line" id="l273">    273</a>         p = run([&quot;fwupdmgr&quot;, &quot;get-updates&quot;, &quot;--json&quot;])
+<a href="#l274" class="line" id="l274">    274</a>         try:
+<a href="#l275" class="line" id="l275">    275</a>             devs = json.loads(p.stdout).get(&quot;Devices&quot;, [])
+<a href="#l276" class="line" id="l276">    276</a>         except ValueError:
+<a href="#l277" class="line" id="l277">    277</a>             return []
+<a href="#l278" class="line" id="l278">    278</a>         out = []
+<a href="#l279" class="line" id="l279">    279</a>         for d in devs:
+<a href="#l280" class="line" id="l280">    280</a>             rels = d.get(&quot;Releases&quot;) or []
+<a href="#l281" class="line" id="l281">    281</a>             if rels and d.get(&quot;DeviceId&quot;):
+<a href="#l282" class="line" id="l282">    282</a>                 out.append((d[&quot;DeviceId&quot;], d.get(&quot;Name&quot;, _(&quot;Device&quot;)), d.get(&quot;Version&quot;, &quot;&quot;), rels[0]))
+<a href="#l283" class="line" id="l283">    283</a>         return out
+<a href="#l284" class="line" id="l284">    284</a> 
+<a href="#l285" class="line" id="l285">    285</a>     def needs_reboot(self):
+<a href="#l286" class="line" id="l286">    286</a>         try:
+<a href="#l287" class="line" id="l287">    287</a>             devs = json.loads(run([&quot;fwupdmgr&quot;, &quot;get-devices&quot;, &quot;--json&quot;]).stdout).get(&quot;Devices&quot;, [])
+<a href="#l288" class="line" id="l288">    288</a>         except ValueError:
+<a href="#l289" class="line" id="l289">    289</a>             return False
+<a href="#l290" class="line" id="l290">    290</a>         return any(&quot;needs-reboot&quot; in (d.get(&quot;Flags&quot;) or []) for d in devs)
+<a href="#l291" class="line" id="l291">    291</a> 
+<a href="#l292" class="line" id="l292">    292</a> 
+<a href="#l293" class="line" id="l293">    293</a> def icon_widget(app, size):
+<a href="#l294" class="line" id="l294">    294</a>     img = Gtk.Image(pixel_size=size)
+<a href="#l295" class="line" id="l295">    295</a>     icon = app.icon
+<a href="#l296" class="line" id="l296">    296</a>     if icon is None:
+<a href="#l297" class="line" id="l297">    297</a>         img.set_from_icon_name(&quot;application-x-executable&quot;)
+<a href="#l298" class="line" id="l298">    298</a>     elif isinstance(icon, tuple):
+<a href="#l299" class="line" id="l299">    299</a>         # our repo&#39;s icons are fetched the first time they&#39;re shown
+<a href="#l300" class="line" id="l300">    300</a>         name = icon[1]
+<a href="#l301" class="line" id="l301">    301</a>         path = os.path.join(CACHE, &quot;icons&quot;, name)
+<a href="#l302" class="line" id="l302">    302</a>         if os.path.exists(path):
+<a href="#l303" class="line" id="l303">    303</a>             img.set_from_file(path)
+<a href="#l304" class="line" id="l304">    304</a>         else:
+<a href="#l305" class="line" id="l305">    305</a>             img.set_from_icon_name(&quot;application-x-executable&quot;)
+<a href="#l306" class="line" id="l306">    306</a> 
+<a href="#l307" class="line" id="l307">    307</a>             def fetch():
+<a href="#l308" class="line" id="l308">    308</a>                 try:
+<a href="#l309" class="line" id="l309">    309</a>                     urllib.request.urlretrieve(repo_url() + &quot;/icons/&quot; + name, path)
+<a href="#l310" class="line" id="l310">    310</a>                     GLib.idle_add(img.set_from_file, path)
+<a href="#l311" class="line" id="l311">    311</a>                 except Exception:
+<a href="#l312" class="line" id="l312">    312</a>                     pass
+<a href="#l313" class="line" id="l313">    313</a>             threading.Thread(target=fetch, daemon=True).start()
+<a href="#l314" class="line" id="l314">    314</a>     else:
+<a href="#l315" class="line" id="l315">    315</a>         img.set_from_file(icon)
+<a href="#l316" class="line" id="l316">    316</a>     return img
+<a href="#l317" class="line" id="l317">    317</a> 
+<a href="#l318" class="line" id="l318">    318</a> 
+<a href="#l319" class="line" id="l319">    319</a> class Store(Adw.Application):
+<a href="#l320" class="line" id="l320">    320</a>     def __init__(self, updates=False):
+<a href="#l321" class="line" id="l321">    321</a>         super().__init__(application_id=&quot;org.chamesle.Store&quot;, flags=Gio.ApplicationFlags.HANDLES_OPEN)
+<a href="#l322" class="line" id="l322">    322</a>         self.catalog = Catalog()
+<a href="#l323" class="line" id="l323">    323</a>         self.busy = False
+<a href="#l324" class="line" id="l324">    324</a>         self.start_on_updates = updates
+<a href="#l325" class="line" id="l325">    325</a> 
+<a href="#l326" class="line" id="l326">    326</a>     # ---- window
+<a href="#l327" class="line" id="l327">    327</a> 
+<a href="#l328" class="line" id="l328">    328</a>     def do_activate(self):
+<a href="#l329" class="line" id="l329">    329</a>         win = self.get_active_window()
+<a href="#l330" class="line" id="l330">    330</a>         if win:
+<a href="#l331" class="line" id="l331">    331</a>             win.present()
+<a href="#l332" class="line" id="l332">    332</a>             return
+<a href="#l333" class="line" id="l333">    333</a>         css = Gtk.CssProvider()
+<a href="#l334" class="line" id="l334">    334</a>         css.load_from_data(CSS, -1)
+<a href="#l335" class="line" id="l335">    335</a>         Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+<a href="#l336" class="line" id="l336">    336</a>         self.win = Adw.ApplicationWindow(application=self, title=_(&quot;Store&quot;), default_width=1000, default_height=720)
+<a href="#l337" class="line" id="l337">    337</a>         self.toasts = Adw.ToastOverlay()
+<a href="#l338" class="line" id="l338">    338</a>         self.nav = Adw.NavigationView()
+<a href="#l339" class="line" id="l339">    339</a>         self.prog = Gtk.ProgressBar(hexpand=True, valign=Gtk.Align.CENTER)
+<a href="#l340" class="line" id="l340">    340</a>         self.prog_label = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.END, width_chars=30)
+<a href="#l341" class="line" id="l341">    341</a>         bar = Gtk.Box(spacing=12, margin_top=8, margin_bottom=8, margin_start=12, margin_end=12)
+<a href="#l342" class="line" id="l342">    342</a>         bar.append(Gtk.Spinner(spinning=True))
+<a href="#l343" class="line" id="l343">    343</a>         bar.append(self.prog_label)
+<a href="#l344" class="line" id="l344">    344</a>         bar.append(self.prog)
+<a href="#l345" class="line" id="l345">    345</a>         inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+<a href="#l346" class="line" id="l346">    346</a>         inner.append(Gtk.Separator())
+<a href="#l347" class="line" id="l347">    347</a>         inner.append(bar)
+<a href="#l348" class="line" id="l348">    348</a>         self.prog_bar = Gtk.Revealer(child=inner, transition_type=Gtk.RevealerTransitionType.SLIDE_UP)
+<a href="#l349" class="line" id="l349">    349</a>         outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+<a href="#l350" class="line" id="l350">    350</a>         self.nav.set_vexpand(True)
+<a href="#l351" class="line" id="l351">    351</a>         outer.append(self.nav)
+<a href="#l352" class="line" id="l352">    352</a>         outer.append(self.prog_bar)
+<a href="#l353" class="line" id="l353">    353</a>         self.toasts.set_child(outer)
+<a href="#l354" class="line" id="l354">    354</a>         self.win.set_content(self.toasts)
+<a href="#l355" class="line" id="l355">    355</a> 
+<a href="#l356" class="line" id="l356">    356</a>         self.stack = Adw.ViewStack()
+<a href="#l357" class="line" id="l357">    357</a>         self.explore = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+<a href="#l358" class="line" id="l358">    358</a>         self.installed_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+<a href="#l359" class="line" id="l359">    359</a>         self.updates_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+<a href="#l360" class="line" id="l360">    360</a>         self.stack.add_titled_with_icon(self.scrolled(self.explore), &quot;explore&quot;, _(&quot;Explore&quot;), &quot;system-search-symbolic&quot;)
+<a href="#l361" class="line" id="l361">    361</a>         self.stack.add_titled_with_icon(self.scrolled(self.installed_page), &quot;installed&quot;, _(&quot;Installed&quot;), &quot;emblem-ok-symbolic&quot;)
+<a href="#l362" class="line" id="l362">    362</a>         self.updates_title = self.stack.add_titled_with_icon(self.scrolled(self.updates_page), &quot;updates&quot;, _(&quot;Updates&quot;),
+<a href="#l363" class="line" id="l363">    363</a>                                                              &quot;software-update-available-symbolic&quot;)
+<a href="#l364" class="line" id="l364">    364</a>         self.stack.connect(&quot;notify::visible-child-name&quot;, lambda *a: self.refresh_tab())
+<a href="#l365" class="line" id="l365">    365</a> 
+<a href="#l366" class="line" id="l366">    366</a>         header = Adw.HeaderBar()
+<a href="#l367" class="line" id="l367">    367</a>         header.set_title_widget(Adw.ViewSwitcher(stack=self.stack, policy=Adw.ViewSwitcherPolicy.WIDE))
+<a href="#l368" class="line" id="l368">    368</a>         self.search_button = Gtk.ToggleButton(icon_name=&quot;system-search-symbolic&quot;, tooltip_text=_(&quot;Search&quot;))
+<a href="#l369" class="line" id="l369">    369</a>         header.pack_start(self.search_button)
+<a href="#l370" class="line" id="l370">    370</a>         menu = Gio.Menu()
+<a href="#l371" class="line" id="l371">    371</a>         menu.append(_(&quot;Install a .deb or .rpm file…&quot;), &quot;app.import&quot;)
+<a href="#l372" class="line" id="l372">    372</a>         header.pack_end(Gtk.MenuButton(icon_name=&quot;open-menu-symbolic&quot;, menu_model=menu))
+<a href="#l373" class="line" id="l373">    373</a>         act = Gio.SimpleAction.new(&quot;import&quot;, None)
+<a href="#l374" class="line" id="l374">    374</a>         act.connect(&quot;activate&quot;, lambda *a: self.pick_file())
+<a href="#l375" class="line" id="l375">    375</a>         self.add_action(act)
+<a href="#l376" class="line" id="l376">    376</a> 
+<a href="#l377" class="line" id="l377">    377</a>         self.search = Gtk.SearchEntry(placeholder_text=_(&quot;Search apps&quot;), hexpand=True)
+<a href="#l378" class="line" id="l378">    378</a>         bar = Gtk.SearchBar(child=Adw.Clamp(child=self.search, maximum_size=600))
+<a href="#l379" class="line" id="l379">    379</a>         bar.connect_entry(self.search)
+<a href="#l380" class="line" id="l380">    380</a>         bar.set_key_capture_widget(self.win)
+<a href="#l381" class="line" id="l381">    381</a>         self.search_button.bind_property(&quot;active&quot;, bar, &quot;search-mode-enabled&quot;,
+<a href="#l382" class="line" id="l382">    382</a>                                          GObject.BindingFlags.BIDIRECTIONAL)
+<a href="#l383" class="line" id="l383">    383</a>         self.search.connect(&quot;search-changed&quot;, lambda e: self.do_search(e.get_text()))
+<a href="#l384" class="line" id="l384">    384</a> 
+<a href="#l385" class="line" id="l385">    385</a>         self.results = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+<a href="#l386" class="line" id="l386">    386</a>         self.main_stack = Gtk.Stack()
+<a href="#l387" class="line" id="l387">    387</a>         self.main_stack.add_named(self.stack, &quot;tabs&quot;)
+<a href="#l388" class="line" id="l388">    388</a>         self.main_stack.add_named(self.scrolled(self.results), &quot;search&quot;)
+<a href="#l389" class="line" id="l389">    389</a>         self.loading = Adw.StatusPage(title=_(&quot;Getting the app lists ready&quot;), description=_(&quot;This takes a moment the first time.&quot;))
+<a href="#l390" class="line" id="l390">    390</a>         self.loading.set_child(Gtk.Spinner(spinning=True, width_request=32, height_request=32))
+<a href="#l391" class="line" id="l391">    391</a>         self.main_stack.add_named(self.loading, &quot;loading&quot;)
+<a href="#l392" class="line" id="l392">    392</a>         self.main_stack.set_visible_child_name(&quot;loading&quot;)
+<a href="#l393" class="line" id="l393">    393</a> 
+<a href="#l394" class="line" id="l394">    394</a>         view = Adw.ToolbarView()
+<a href="#l395" class="line" id="l395">    395</a>         view.add_top_bar(header)
+<a href="#l396" class="line" id="l396">    396</a>         view.add_top_bar(bar)
+<a href="#l397" class="line" id="l397">    397</a>         view.set_content(self.main_stack)
+<a href="#l398" class="line" id="l398">    398</a>         self.nav.add(Adw.NavigationPage(child=view, title=_(&quot;Store&quot;), tag=&quot;main&quot;))
+<a href="#l399" class="line" id="l399">    399</a>         self.win.present()
+<a href="#l400" class="line" id="l400">    400</a>         threading.Thread(target=self.load, daemon=True).start()
+<a href="#l401" class="line" id="l401">    401</a> 
+<a href="#l402" class="line" id="l402">    402</a>     def do_open(self, files, n, hint):
+<a href="#l403" class="line" id="l403">    403</a>         # double-clicked .deb/.rpm files can be opened with the store too
+<a href="#l404" class="line" id="l404">    404</a>         self.activate()
+<a href="#l405" class="line" id="l405">    405</a>         for f in files:
+<a href="#l406" class="line" id="l406">    406</a>             self.import_file(f.get_path())
+<a href="#l407" class="line" id="l407">    407</a> 
+<a href="#l408" class="line" id="l408">    408</a>     def scrolled(self, child):
+<a href="#l409" class="line" id="l409">    409</a>         clamp = Adw.Clamp(child=child, maximum_size=1000, margin_top=18, margin_bottom=24, margin_start=12, margin_end=12)
+<a href="#l410" class="line" id="l410">    410</a>         return Gtk.ScrolledWindow(child=clamp, vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
+<a href="#l411" class="line" id="l411">    411</a> 
+<a href="#l412" class="line" id="l412">    412</a>     def toast(self, text):
+<a href="#l413" class="line" id="l413">    413</a>         self.toasts.add_toast(Adw.Toast(title=text, timeout=4))
+<a href="#l414" class="line" id="l414">    414</a> 
+<a href="#l415" class="line" id="l415">    415</a>     # ---- data
+<a href="#l416" class="line" id="l416">    416</a> 
+<a href="#l417" class="line" id="l417">    417</a>     def load(self):
+<a href="#l418" class="line" id="l418">    418</a>         self.catalog.load_flathub()
+<a href="#l419" class="line" id="l419">    419</a>         self.catalog.load_repo()
+<a href="#l420" class="line" id="l420">    420</a>         self.catalog.load_ratings()
+<a href="#l421" class="line" id="l421">    421</a>         self.catalog.load_installed()
+<a href="#l422" class="line" id="l422">    422</a>         GLib.idle_add(self.loaded)
+<a href="#l423" class="line" id="l423">    423</a> 
+<a href="#l424" class="line" id="l424">    424</a>     def loaded(self):
+<a href="#l425" class="line" id="l425">    425</a>         self.main_stack.set_visible_child_name(&quot;tabs&quot;)
+<a href="#l426" class="line" id="l426">    426</a>         if self.start_on_updates:
+<a href="#l427" class="line" id="l427">    427</a>             self.stack.set_visible_child_name(&quot;updates&quot;)
+<a href="#l428" class="line" id="l428">    428</a>         self.fill_explore()
+<a href="#l429" class="line" id="l429">    429</a>         self.refresh_tab()
+<a href="#l430" class="line" id="l430">    430</a>         threading.Thread(target=self.check_updates, daemon=True).start()
+<a href="#l431" class="line" id="l431">    431</a> 
+<a href="#l432" class="line" id="l432">    432</a>     def check_updates(self):
+<a href="#l433" class="line" id="l433">    433</a>         apk, flat = self.catalog.updates()
+<a href="#l434" class="line" id="l434">    434</a>         GLib.idle_add(self.show_updates, apk, flat, None)
+<a href="#l435" class="line" id="l435">    435</a>         fw = self.catalog.firmware()
+<a href="#l436" class="line" id="l436">    436</a>         GLib.idle_add(self.show_updates, apk, flat, fw)
+<a href="#l437" class="line" id="l437">    437</a> 
+<a href="#l438" class="line" id="l438">    438</a>     # ---- pages
+<a href="#l439" class="line" id="l439">    439</a> 
+<a href="#l440" class="line" id="l440">    440</a>     def clear(self, box):
+<a href="#l441" class="line" id="l441">    441</a>         while box.get_first_child():
+<a href="#l442" class="line" id="l442">    442</a>             box.remove(box.get_first_child())
+<a href="#l443" class="line" id="l443">    443</a> 
+<a href="#l444" class="line" id="l444">    444</a>     def heading(self, text):
+<a href="#l445" class="line" id="l445">    445</a>         return Gtk.Label(label=text, xalign=0, css_classes=[&quot;title-2&quot;], margin_top=18, margin_bottom=10)
+<a href="#l446" class="line" id="l446">    446</a> 
+<a href="#l447" class="line" id="l447">    447</a>     def tile(self, app):
+<a href="#l448" class="line" id="l448">    448</a>         b = Gtk.Button(css_classes=[&quot;card&quot;], width_request=220)
+<a href="#l449" class="line" id="l449">    449</a>         box = Gtk.Box(spacing=12, margin_top=12, margin_bottom=12, margin_start=12, margin_end=12)
+<a href="#l450" class="line" id="l450">    450</a>         box.append(icon_widget(app, 48))
+<a href="#l451" class="line" id="l451">    451</a>         text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER)
+<a href="#l452" class="line" id="l452">    452</a>         text.append(Gtk.Label(label=app.name, xalign=0, css_classes=[&quot;heading&quot;], ellipsize=Pango.EllipsizeMode.END))
+<a href="#l453" class="line" id="l453">    453</a>         text.append(Gtk.Label(label=app.summary, xalign=0, css_classes=[&quot;dim-label&quot;, &quot;caption&quot;],
+<a href="#l454" class="line" id="l454">    454</a>                               ellipsize=Pango.EllipsizeMode.END, max_width_chars=28))
+<a href="#l455" class="line" id="l455">    455</a>         r = self.catalog.rating(app)
+<a href="#l456" class="line" id="l456">    456</a>         if r and r[1] &gt;= 5:
+<a href="#l457" class="line" id="l457">    457</a>             line = Gtk.Box(spacing=6)
+<a href="#l458" class="line" id="l458">    458</a>             line.append(stars(r[0], &quot;caption&quot;))
+<a href="#l459" class="line" id="l459">    459</a>             line.append(Gtk.Label(label=str(r[1]), css_classes=[&quot;dim-label&quot;, &quot;caption&quot;]))
+<a href="#l460" class="line" id="l460">    460</a>             text.append(line)
+<a href="#l461" class="line" id="l461">    461</a>         box.append(text)
+<a href="#l462" class="line" id="l462">    462</a>         b.set_child(box)
+<a href="#l463" class="line" id="l463">    463</a>         b.connect(&quot;clicked&quot;, lambda *a: self.show_app(app))
+<a href="#l464" class="line" id="l464">    464</a>         return b
+<a href="#l465" class="line" id="l465">    465</a> 
+<a href="#l466" class="line" id="l466">    466</a>     def grid(self, apps):
+<a href="#l467" class="line" id="l467">    467</a>         flow = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True, max_children_per_line=4,
+<a href="#l468" class="line" id="l468">    468</a>                            column_spacing=12, row_spacing=12)
+<a href="#l469" class="line" id="l469">    469</a>         for a in apps:
+<a href="#l470" class="line" id="l470">    470</a>             flow.append(self.tile(a))
+<a href="#l471" class="line" id="l471">    471</a>         return flow
+<a href="#l472" class="line" id="l472">    472</a> 
+<a href="#l473" class="line" id="l473">    473</a>     def fill_explore(self):
+<a href="#l474" class="line" id="l474">    474</a>         self.clear(self.explore)
+<a href="#l475" class="line" id="l475">    475</a>         featured = [self.catalog.by_flathub[i] for i in FEATURED if i in self.catalog.by_flathub]
+<a href="#l476" class="line" id="l476">    476</a>         if featured:
+<a href="#l477" class="line" id="l477">    477</a>             self.explore.append(self.heading(_(&quot;Popular&quot;)))
+<a href="#l478" class="line" id="l478">    478</a>             self.explore.append(self.grid(featured))
+<a href="#l479" class="line" id="l479">    479</a>         self.explore.append(self.heading(_(&quot;Categories&quot;)))
+<a href="#l480" class="line" id="l480">    480</a>         flow = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True, max_children_per_line=3,
+<a href="#l481" class="line" id="l481">    481</a>                            column_spacing=12, row_spacing=12)
+<a href="#l482" class="line" id="l482">    482</a>         for title, cat, icon in CATEGORIES:
+<a href="#l483" class="line" id="l483">    483</a>             b = Gtk.Button(css_classes=[&quot;card&quot;])
+<a href="#l484" class="line" id="l484">    484</a>             box = Gtk.Box(spacing=10, margin_top=16, margin_bottom=16, margin_start=16, margin_end=16)
+<a href="#l485" class="line" id="l485">    485</a>             box.append(Gtk.Image(icon_name=icon, pixel_size=24))
+<a href="#l486" class="line" id="l486">    486</a>             box.append(Gtk.Label(label=title, css_classes=[&quot;heading&quot;]))
+<a href="#l487" class="line" id="l487">    487</a>             b.set_child(box)
+<a href="#l488" class="line" id="l488">    488</a>             b.connect(&quot;clicked&quot;, lambda w, t=title, c=cat: self.show_category(t, c))
+<a href="#l489" class="line" id="l489">    489</a>             flow.append(b)
+<a href="#l490" class="line" id="l490">    490</a>         self.explore.append(flow)
+<a href="#l491" class="line" id="l491">    491</a>         n = len(self.catalog.apps)
+<a href="#l492" class="line" id="l492">    492</a>         self.explore.append(Gtk.Label(label=ngettext(&quot;%d app from Flathub and the Chamesle repo&quot;, &quot;%d apps from Flathub and the Chamesle repo&quot;, n) % n,
+<a href="#l493" class="line" id="l493">    493</a>                                       css_classes=[&quot;dim-label&quot;, &quot;caption&quot;], margin_top=24))
+<a href="#l494" class="line" id="l494">    494</a> 
+<a href="#l495" class="line" id="l495">    495</a>     def show_category(self, title, cat):
+<a href="#l496" class="line" id="l496">    496</a>         apps = sorted((a for a in self.catalog.apps.values() if cat in a.categories), key=lambda a: a.name.lower())
+<a href="#l497" class="line" id="l497">    497</a>         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+<a href="#l498" class="line" id="l498">    498</a>         box.append(self.grid(apps[:300]))
+<a href="#l499" class="line" id="l499">    499</a>         view = Adw.ToolbarView()
+<a href="#l500" class="line" id="l500">    500</a>         view.add_top_bar(Adw.HeaderBar())
+<a href="#l501" class="line" id="l501">    501</a>         view.set_content(self.scrolled(box))
+<a href="#l502" class="line" id="l502">    502</a>         self.nav.push(Adw.NavigationPage(child=view, title=title))
+<a href="#l503" class="line" id="l503">    503</a> 
+<a href="#l504" class="line" id="l504">    504</a>     def do_search(self, text):
+<a href="#l505" class="line" id="l505">    505</a>         text = text.strip().lower()
+<a href="#l506" class="line" id="l506">    506</a>         if not text:
+<a href="#l507" class="line" id="l507">    507</a>             self.main_stack.set_visible_child_name(&quot;tabs&quot;)
+<a href="#l508" class="line" id="l508">    508</a>             return
+<a href="#l509" class="line" id="l509">    509</a>         self.main_stack.set_visible_child_name(&quot;search&quot;)
+<a href="#l510" class="line" id="l510">    510</a>         self.clear(self.results)
+<a href="#l511" class="line" id="l511">    511</a>         hits = [a for a in self.catalog.apps.values() if text in a.name.lower() or text in a.summary.lower()]
+<a href="#l512" class="line" id="l512">    512</a>         hits.sort(key=lambda a: (not a.name.lower().startswith(text), text not in a.name.lower(), a.name.lower()))
+<a href="#l513" class="line" id="l513">    513</a>         if not hits:
+<a href="#l514" class="line" id="l514">    514</a>             self.results.append(Adw.StatusPage(icon_name=&quot;system-search-symbolic&quot;, title=_(&quot;Nothing found&quot;),
+<a href="#l515" class="line" id="l515">    515</a>                                                description=_(&quot;Try another word, or install a .deb or .rpm file from the menu.&quot;)))
+<a href="#l516" class="line" id="l516">    516</a>             return
+<a href="#l517" class="line" id="l517">    517</a>         self.results.append(self.grid(hits[:120]))
+<a href="#l518" class="line" id="l518">    518</a> 
+<a href="#l519" class="line" id="l519">    519</a>     def refresh_tab(self):
+<a href="#l520" class="line" id="l520">    520</a>         name = self.stack.get_visible_child_name()
+<a href="#l521" class="line" id="l521">    521</a>         if name == &quot;installed&quot;:
+<a href="#l522" class="line" id="l522">    522</a>             self.clear(self.installed_page)
+<a href="#l523" class="line" id="l523">    523</a>             apps = sorted((a for a in self.catalog.apps.values() if self.catalog.installed(a)), key=lambda a: a.name.lower())
+<a href="#l524" class="line" id="l524">    524</a>             self.installed_page.append(self.heading(_(&quot;Installed apps&quot;)))
+<a href="#l525" class="line" id="l525">    525</a>             group = Adw.PreferencesGroup()
+<a href="#l526" class="line" id="l526">    526</a>             for a in apps:
+<a href="#l527" class="line" id="l527">    527</a>                 row = Adw.ActionRow(title=GLib.markup_escape_text(a.name),
+<a href="#l528" class="line" id="l528">    528</a>                                     subtitle=&quot;, &quot;.join(s.label for s in self.catalog.installed(a)), activatable=True)
+<a href="#l529" class="line" id="l529">    529</a>                 row.add_prefix(icon_widget(a, 32))
+<a href="#l530" class="line" id="l530">    530</a>                 row.connect(&quot;activated&quot;, lambda r, a=a: self.show_app(a))
+<a href="#l531" class="line" id="l531">    531</a>                 group.add(row)
+<a href="#l532" class="line" id="l532">    532</a>             self.installed_page.append(group)
+<a href="#l533" class="line" id="l533">    533</a> 
+<a href="#l534" class="line" id="l534">    534</a>     def auto_group(self):
+<a href="#l535" class="line" id="l535">    535</a>         # updates on their own, and when they last happened
+<a href="#l536" class="line" id="l536">    536</a>         group = Adw.PreferencesGroup(margin_bottom=18)
+<a href="#l537" class="line" id="l537">    537</a>         on = True
+<a href="#l538" class="line" id="l538">    538</a>         try:
+<a href="#l539" class="line" id="l539">    539</a>             on = not any(l.strip() == &quot;auto=no&quot; for l in open(AUTO_CONF))
+<a href="#l540" class="line" id="l540">    540</a>         except OSError:
+<a href="#l541" class="line" id="l541">    541</a>             pass
+<a href="#l542" class="line" id="l542">    542</a>         row = Adw.SwitchRow(title=_(&quot;Install updates automatically&quot;), active=on,
+<a href="#l543" class="line" id="l543">    543</a>                             subtitle=_(&quot;Once a day while plugged in. A snapshot is taken first, so an update can be &quot;
+<a href="#l544" class="line" id="l544">    544</a>                                        &quot;undone from the boot menu.&quot;))
+<a href="#l545" class="line" id="l545">    545</a>         row.connect(&quot;notify::active&quot;, lambda r, *a: self.set_auto(r))
+<a href="#l546" class="line" id="l546">    546</a>         group.add(row)
+<a href="#l547" class="line" id="l547">    547</a>         try:
+<a href="#l548" class="line" id="l548">    548</a>             when, n = open(AUTO_STATE).read().split()[:2]
+<a href="#l549" class="line" id="l549">    549</a>             last = GLib.DateTime.new_from_unix_local(int(when)).format(&quot;%c&quot;)
+<a href="#l550" class="line" id="l550">    550</a>             group.add(Adw.ActionRow(title=_(&quot;Last automatic update&quot;), subtitle=ngettext(
+<a href="#l551" class="line" id="l551">    551</a>                 &quot;%(when)s, %(n)d update&quot;, &quot;%(when)s, %(n)d updates&quot;, int(n)) % {&quot;when&quot;: last, &quot;n&quot;: int(n)}))
+<a href="#l552" class="line" id="l552">    552</a>         except (OSError, ValueError):
+<a href="#l553" class="line" id="l553">    553</a>             pass
+<a href="#l554" class="line" id="l554">    554</a>         return group
+<a href="#l555" class="line" id="l555">    555</a> 
+<a href="#l556" class="line" id="l556">    556</a>     def set_auto(self, row):
+<a href="#l557" class="line" id="l557">    557</a>         # the switch flipping back after a cancelled password asks nothing
+<a href="#l558" class="line" id="l558">    558</a>         if getattr(self, &quot;reverting&quot;, False):
+<a href="#l559" class="line" id="l559">    559</a>             self.reverting = False
+<a href="#l560" class="line" id="l560">    560</a>             return
+<a href="#l561" class="line" id="l561">    561</a>         want = row.get_active()
+<a href="#l562" class="line" id="l562">    562</a> 
+<a href="#l563" class="line" id="l563">    563</a>         def go():
+<a href="#l564" class="line" id="l564">    564</a>             ok = subprocess.run([&quot;pkexec&quot;, HELPER, &quot;auto&quot;, &quot;on&quot; if want else &quot;off&quot;], capture_output=True).returncode == 0
+<a href="#l565" class="line" id="l565">    565</a>             GLib.idle_add(done, ok)
+<a href="#l566" class="line" id="l566">    566</a> 
+<a href="#l567" class="line" id="l567">    567</a>         def done(ok):
+<a href="#l568" class="line" id="l568">    568</a>             if ok:
+<a href="#l569" class="line" id="l569">    569</a>                 self.toast(_(&quot;Updates will install automatically&quot;) if want else _(&quot;Updates wait for you now&quot;))
+<a href="#l570" class="line" id="l570">    570</a>             else:
+<a href="#l571" class="line" id="l571">    571</a>                 self.reverting = True
+<a href="#l572" class="line" id="l572">    572</a>                 row.set_active(not want)
+<a href="#l573" class="line" id="l573">    573</a>         threading.Thread(target=go, daemon=True).start()
+<a href="#l574" class="line" id="l574">    574</a> 
+<a href="#l575" class="line" id="l575">    575</a>     def show_updates(self, apk, flat, fw):
+<a href="#l576" class="line" id="l576">    576</a>         self.clear(self.updates_page)
+<a href="#l577" class="line" id="l577">    577</a>         self.updates_page.append(self.auto_group())
+<a href="#l578" class="line" id="l578">    578</a>         total = len(apk) + len(flat) + len(fw or [])
+<a href="#l579" class="line" id="l579">    579</a>         self.updates_title.set_needs_attention(total &gt; 0)
+<a href="#l580" class="line" id="l580">    580</a>         self.updates_title.set_badge_number(total)
+<a href="#l581" class="line" id="l581">    581</a>         if not len(apk) + len(flat):
+<a href="#l582" class="line" id="l582">    582</a>             self.updates_page.append(Adw.StatusPage(icon_name=&quot;emblem-ok-symbolic&quot;, title=_(&quot;Everything is up to date&quot;),
+<a href="#l583" class="line" id="l583">    583</a>                                                     vexpand=False))
+<a href="#l584" class="line" id="l584">    584</a>         else:
+<a href="#l585" class="line" id="l585">    585</a>             top = Gtk.Box(spacing=12, margin_top=6, margin_bottom=12)
+<a href="#l586" class="line" id="l586">    586</a>             n = len(apk) + len(flat)
+<a href="#l587" class="line" id="l587">    587</a>             top.append(Gtk.Label(label=ngettext(&quot;%d update&quot;, &quot;%d updates&quot;, n) % n, xalign=0, hexpand=True,
+<a href="#l588" class="line" id="l588">    588</a>                                  css_classes=[&quot;title-2&quot;]))
+<a href="#l589" class="line" id="l589">    589</a>             go = Gtk.Button(label=_(&quot;Update all&quot;), css_classes=[&quot;suggested-action&quot;, &quot;pill&quot;])
+<a href="#l590" class="line" id="l590">    590</a>             go.connect(&quot;clicked&quot;, lambda *a: self.update_all())
+<a href="#l591" class="line" id="l591">    591</a>             top.append(go)
+<a href="#l592" class="line" id="l592">    592</a>             self.updates_page.append(top)
+<a href="#l593" class="line" id="l593">    593</a>             group = Adw.PreferencesGroup()
+<a href="#l594" class="line" id="l594">    594</a>             for name, old, new in apk:
+<a href="#l595" class="line" id="l595">    595</a>                 group.add(Adw.ActionRow(title=name, subtitle=&quot;%s → %s&quot; % (old, new)))
+<a href="#l596" class="line" id="l596">    596</a>             for ref in flat:
+<a href="#l597" class="line" id="l597">    597</a>                 app = self.catalog.by_flathub.get(ref)
+<a href="#l598" class="line" id="l598">    598</a>                 group.add(Adw.ActionRow(title=GLib.markup_escape_text(app.name if app else ref), subtitle=&quot;Flathub&quot;))
+<a href="#l599" class="line" id="l599">    599</a>             self.updates_page.append(group)
+<a href="#l600" class="line" id="l600">    600</a>         self.updates_page.append(self.firmware_group(fw))
+<a href="#l601" class="line" id="l601">    601</a> 
+<a href="#l602" class="line" id="l602">    602</a>     def firmware_group(self, fw):
+<a href="#l603" class="line" id="l603">    603</a>         # the computer&#39;s own firmware: bios, ssd, docks, touchpads... from the vendors, through lvfs
+<a href="#l604" class="line" id="l604">    604</a>         group = Adw.PreferencesGroup(title=_(&quot;Firmware&quot;), margin_top=24,
+<a href="#l605" class="line" id="l605">    605</a>                                      description=_(&quot;Updates for the BIOS, the SSD and other parts, from the people &quot;
+<a href="#l606" class="line" id="l606">    606</a>                                                    &quot;who made them.&quot;))
+<a href="#l607" class="line" id="l607">    607</a>         if fw is None and not os.path.exists(&quot;/usr/bin/fwupdmgr&quot;):
+<a href="#l608" class="line" id="l608">    608</a>             group.add(Adw.ActionRow(title=_(&quot;Firmware updates aren&#39;t installed&quot;), subtitle=&quot;sudo apk add fwupd&quot;))
+<a href="#l609" class="line" id="l609">    609</a>         elif fw is None:
+<a href="#l610" class="line" id="l610">    610</a>             row = Adw.ActionRow(title=_(&quot;Checking for firmware updates…&quot;))
+<a href="#l611" class="line" id="l611">    611</a>             row.add_suffix(Gtk.Spinner(spinning=True))
+<a href="#l612" class="line" id="l612">    612</a>             group.add(row)
+<a href="#l613" class="line" id="l613">    613</a>         elif not fw:
+<a href="#l614" class="line" id="l614">    614</a>             group.add(Adw.ActionRow(title=_(&quot;Your firmware is up to date&quot;)))
+<a href="#l615" class="line" id="l615">    615</a>         for dev, name, now, rel in fw or []:
+<a href="#l616" class="line" id="l616">    616</a>             row = Adw.ActionRow(title=GLib.markup_escape_text(name),
+<a href="#l617" class="line" id="l617">    617</a>                                 subtitle=GLib.markup_escape_text(&quot;%s → %s%s&quot; % (
+<a href="#l618" class="line" id="l618">    618</a>                                     now, rel.get(&quot;Version&quot;, &quot;?&quot;),
+<a href="#l619" class="line" id="l619">    619</a>                                     (&quot; · &quot; + rel[&quot;Summary&quot;]) if rel.get(&quot;Summary&quot;) else &quot;&quot;)))
+<a href="#l620" class="line" id="l620">    620</a>             b = Gtk.Button(label=_(&quot;Update&quot;), valign=Gtk.Align.CENTER, css_classes=[&quot;pill&quot;])
+<a href="#l621" class="line" id="l621">    621</a>             b.connect(&quot;clicked&quot;, lambda w, d=dev, n=name: self.update_firmware(d, n))
+<a href="#l622" class="line" id="l622">    622</a>             row.add_suffix(b)
+<a href="#l623" class="line" id="l623">    623</a>             group.add(row)
+<a href="#l624" class="line" id="l624">    624</a>         return group
+<a href="#l625" class="line" id="l625">    625</a> 
+<a href="#l626" class="line" id="l626">    626</a>     def update_firmware(self, dev, name):
+<a href="#l627" class="line" id="l627">    627</a>         d = Adw.AlertDialog(heading=_(&quot;Update the firmware of %s?&quot;) % name,
+<a href="#l628" class="line" id="l628">    628</a>                             body=_(&quot;Keep the computer plugged in. Some firmware is installed while the computer &quot;
+<a href="#l629" class="line" id="l629">    629</a>                                    &quot;restarts: don&#39;t turn it off until it&#39;s back.&quot;))
+<a href="#l630" class="line" id="l630">    630</a>         d.add_response(&quot;cancel&quot;, _(&quot;Cancel&quot;))
+<a href="#l631" class="line" id="l631">    631</a>         d.add_response(&quot;go&quot;, _(&quot;Update&quot;))
+<a href="#l632" class="line" id="l632">    632</a>         d.set_response_appearance(&quot;go&quot;, Adw.ResponseAppearance.SUGGESTED)
+<a href="#l633" class="line" id="l633">    633</a> 
+<a href="#l634" class="line" id="l634">    634</a>         def answered(d, r):
+<a href="#l635" class="line" id="l635">    635</a>             if r != &quot;go&quot;:
+<a href="#l636" class="line" id="l636">    636</a>                 return
+<a href="#l637" class="line" id="l637">    637</a>             title = _(&quot;Updating the firmware of %s&quot;) % name
+<a href="#l638" class="line" id="l638">    638</a> 
+<a href="#l639" class="line" id="l639">    639</a>             def after():
+<a href="#l640" class="line" id="l640">    640</a>                 if self.catalog.needs_reboot():
+<a href="#l641" class="line" id="l641">    641</a>                     self.toast(_(&quot;Restart the computer to finish the firmware update&quot;))
+<a href="#l642" class="line" id="l642">    642</a>             self.job(title, self.apk_job([&quot;firmware&quot;, dev], title), _(&quot;Firmware updated&quot;), after)
+<a href="#l643" class="line" id="l643">    643</a>         d.connect(&quot;response&quot;, answered)
+<a href="#l644" class="line" id="l644">    644</a>         d.present(self.win)
+<a href="#l645" class="line" id="l645">    645</a> 
+<a href="#l646" class="line" id="l646">    646</a>     def show_app(self, app):
+<a href="#l647" class="line" id="l647">    647</a>         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+<a href="#l648" class="line" id="l648">    648</a>         top = Gtk.Box(spacing=18)
+<a href="#l649" class="line" id="l649">    649</a>         top.append(icon_widget(app, 96))
+<a href="#l650" class="line" id="l650">    650</a>         info = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER, hexpand=True, spacing=4)
+<a href="#l651" class="line" id="l651">    651</a>         info.append(Gtk.Label(label=app.name, xalign=0, css_classes=[&quot;title-1&quot;], wrap=True))
+<a href="#l652" class="line" id="l652">    652</a>         info.append(Gtk.Label(label=app.summary, xalign=0, wrap=True, css_classes=[&quot;dim-label&quot;]))
+<a href="#l653" class="line" id="l653">    653</a>         top.append(info)
+<a href="#l654" class="line" id="l654">    654</a>         page.append(top)
+<a href="#l655" class="line" id="l655">    655</a> 
+<a href="#l656" class="line" id="l656">    656</a>         # where to get it from, flathub first when both have it
+<a href="#l657" class="line" id="l657">    657</a>         sources = sorted(app.sources, key=lambda s: s.kind != &quot;flathub&quot;)
+<a href="#l658" class="line" id="l658">    658</a>         choice = Gtk.DropDown.new_from_strings([s.label for s in sources])
+<a href="#l659" class="line" id="l659">    659</a>         row = Gtk.Box(spacing=12)
+<a href="#l660" class="line" id="l660">    660</a>         if len(sources) &gt; 1:
+<a href="#l661" class="line" id="l661">    661</a>             row.append(Gtk.Label(label=_(&quot;From&quot;)))
+<a href="#l662" class="line" id="l662">    662</a>             row.append(choice)
+<a href="#l663" class="line" id="l663">    663</a>         else:
+<a href="#l664" class="line" id="l664">    664</a>             row.append(Gtk.Label(label=_(&quot;From %s&quot;) % sources[0].label, css_classes=[&quot;dim-label&quot;]))
+<a href="#l665" class="line" id="l665">    665</a>         spacer = Gtk.Box(hexpand=True)
+<a href="#l666" class="line" id="l666">    666</a>         row.append(spacer)
+<a href="#l667" class="line" id="l667">    667</a>         button = Gtk.Button(css_classes=[&quot;pill&quot;])
+<a href="#l668" class="line" id="l668">    668</a>         row.append(button)
+<a href="#l669" class="line" id="l669">    669</a>         page.append(row)
+<a href="#l670" class="line" id="l670">    670</a>         r = self.catalog.rating(app)
+<a href="#l671" class="line" id="l671">    671</a>         if r:
+<a href="#l672" class="line" id="l672">    672</a>             line = Gtk.Box(spacing=8)
+<a href="#l673" class="line" id="l673">    673</a>             line.append(Gtk.Label(label=&quot;%.1f&quot; % r[0], css_classes=[&quot;title-3&quot;]))
+<a href="#l674" class="line" id="l674">    674</a>             line.append(stars(r[0]))
+<a href="#l675" class="line" id="l675">    675</a>             line.append(Gtk.Label(label=ngettext(&quot;%d rating&quot;, &quot;%d ratings&quot;, r[1]) % r[1], css_classes=[&quot;dim-label&quot;]))
+<a href="#l676" class="line" id="l676">    676</a>             info.append(line)
+<a href="#l677" class="line" id="l677">    677</a>         f = app.flathub
+<a href="#l678" class="line" id="l678">    678</a>         if f and f.shots:
+<a href="#l679" class="line" id="l679">    679</a>             page.append(self.screenshots(f.shots))
+<a href="#l680" class="line" id="l680">    680</a>         desc = Gtk.Label(xalign=0, wrap=True, selectable=True, margin_top=12)
+<a href="#l681" class="line" id="l681">    681</a>         page.append(desc)
+<a href="#l682" class="line" id="l682">    682</a>         if f:
+<a href="#l683" class="line" id="l683">    683</a>             page.append(self.reviews(app, f))
+<a href="#l684" class="line" id="l684">    684</a> 
+<a href="#l685" class="line" id="l685">    685</a>         def update(*a):
+<a href="#l686" class="line" id="l686">    686</a>             s = sources[choice.get_selected()]
+<a href="#l687" class="line" id="l687">    687</a>             inst = s in self.catalog.installed(app)
+<a href="#l688" class="line" id="l688">    688</a>             button.set_label(_(&quot;Remove&quot;) if inst else _(&quot;Install&quot;))
+<a href="#l689" class="line" id="l689">    689</a>             button.set_css_classes([&quot;pill&quot;, &quot;destructive-action&quot; if inst else &quot;suggested-action&quot;])
+<a href="#l690" class="line" id="l690">    690</a>             desc.set_label(s.description or s.summary or &quot;&quot;)
+<a href="#l691" class="line" id="l691">    691</a>         choice.connect(&quot;notify::selected&quot;, update)
+<a href="#l692" class="line" id="l692">    692</a>         button.connect(&quot;clicked&quot;, lambda *a: self.install_or_remove(app, sources[choice.get_selected()], update))
+<a href="#l693" class="line" id="l693">    693</a>         update()
+<a href="#l694" class="line" id="l694">    694</a> 
+<a href="#l695" class="line" id="l695">    695</a>         view = Adw.ToolbarView()
+<a href="#l696" class="line" id="l696">    696</a>         view.add_top_bar(Adw.HeaderBar())
+<a href="#l697" class="line" id="l697">    697</a>         view.set_content(self.scrolled(page))
+<a href="#l698" class="line" id="l698">    698</a>         self.nav.push(Adw.NavigationPage(child=view, title=app.name))
+<a href="#l699" class="line" id="l699">    699</a> 
+<a href="#l700" class="line" id="l700">    700</a>     def screenshots(self, urls):
+<a href="#l701" class="line" id="l701">    701</a>         # a row you swipe or click through, each picture fetched once into the cache
+<a href="#l702" class="line" id="l702">    702</a>         car = Adw.Carousel(allow_scroll_wheel=False, spacing=12, height_request=360)
+<a href="#l703" class="line" id="l703">    703</a>         os.makedirs(os.path.join(CACHE, &quot;shots&quot;), exist_ok=True)
+<a href="#l704" class="line" id="l704">    704</a>         for url in urls:
+<a href="#l705" class="line" id="l705">    705</a>             pic = Gtk.Picture(content_fit=Gtk.ContentFit.CONTAIN, hexpand=True, css_classes=[&quot;shot&quot;])
+<a href="#l706" class="line" id="l706">    706</a>             path = os.path.join(CACHE, &quot;shots&quot;, hashlib.sha1(url.encode()).hexdigest() + &quot;.png&quot;)
+<a href="#l707" class="line" id="l707">    707</a> 
+<a href="#l708" class="line" id="l708">    708</a>             def fetch(url=url, path=path, pic=pic):
+<a href="#l709" class="line" id="l709">    709</a>                 try:
+<a href="#l710" class="line" id="l710">    710</a>                     if not os.path.exists(path):
+<a href="#l711" class="line" id="l711">    711</a>                         urllib.request.urlretrieve(url, path + &quot;.part&quot;)
+<a href="#l712" class="line" id="l712">    712</a>                         os.replace(path + &quot;.part&quot;, path)
+<a href="#l713" class="line" id="l713">    713</a>                     GLib.idle_add(pic.set_filename, path)
+<a href="#l714" class="line" id="l714">    714</a>                 except Exception:
+<a href="#l715" class="line" id="l715">    715</a>                     pass
+<a href="#l716" class="line" id="l716">    716</a>             threading.Thread(target=fetch, daemon=True).start()
+<a href="#l717" class="line" id="l717">    717</a>             car.append(pic)
+<a href="#l718" class="line" id="l718">    718</a>         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_top=12)
+<a href="#l719" class="line" id="l719">    719</a>         over = Gtk.Overlay(child=car)
+<a href="#l720" class="line" id="l720">    720</a>         for icon, step, align in ((&quot;go-previous-symbolic&quot;, -1, Gtk.Align.START), (&quot;go-next-symbolic&quot;, 1, Gtk.Align.END)):
+<a href="#l721" class="line" id="l721">    721</a>             b = Gtk.Button(icon_name=icon, halign=align, valign=Gtk.Align.CENTER, margin_start=6, margin_end=6,
+<a href="#l722" class="line" id="l722">    722</a>                            css_classes=[&quot;circular&quot;, &quot;osd&quot;], visible=len(urls) &gt; 1)
+<a href="#l723" class="line" id="l723">    723</a> 
+<a href="#l724" class="line" id="l724">    724</a>             def go(b, step=step):
+<a href="#l725" class="line" id="l725">    725</a>                 i = int(round(car.get_position())) + step
+<a href="#l726" class="line" id="l726">    726</a>                 if 0 &lt;= i &lt; car.get_n_pages():
+<a href="#l727" class="line" id="l727">    727</a>                     car.scroll_to(car.get_nth_page(i), True)
+<a href="#l728" class="line" id="l728">    728</a>             b.connect(&quot;clicked&quot;, go)
+<a href="#l729" class="line" id="l729">    729</a>             over.add_overlay(b)
+<a href="#l730" class="line" id="l730">    730</a>         box.append(over)
+<a href="#l731" class="line" id="l731">    731</a>         if len(urls) &gt; 1:
+<a href="#l732" class="line" id="l732">    732</a>             box.append(Adw.CarouselIndicatorDots(carousel=car))
+<a href="#l733" class="line" id="l733">    733</a>         return box
+<a href="#l734" class="line" id="l734">    734</a> 
+<a href="#l735" class="line" id="l735">    735</a>     def reviews(self, app, src):
+<a href="#l736" class="line" id="l736">    736</a>         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+<a href="#l737" class="line" id="l737">    737</a>         top = Gtk.Box(spacing=12, margin_top=18)
+<a href="#l738" class="line" id="l738">    738</a>         top.append(Gtk.Label(label=_(&quot;Reviews&quot;), xalign=0, hexpand=True, css_classes=[&quot;title-2&quot;]))
+<a href="#l739" class="line" id="l739">    739</a>         write = Gtk.Button(label=_(&quot;Write a review&quot;), css_classes=[&quot;pill&quot;])
+<a href="#l740" class="line" id="l740">    740</a>         write.connect(&quot;clicked&quot;, lambda *a: self.write_review(app, src))
+<a href="#l741" class="line" id="l741">    741</a>         write.set_sensitive(src in self.catalog.installed(app))
+<a href="#l742" class="line" id="l742">    742</a>         write.set_tooltip_text(None if write.get_sensitive() else _(&quot;Install it first, then tell people what you think&quot;))
+<a href="#l743" class="line" id="l743">    743</a>         top.append(write)
+<a href="#l744" class="line" id="l744">    744</a>         box.append(top)
+<a href="#l745" class="line" id="l745">    745</a>         group = Adw.PreferencesGroup()
+<a href="#l746" class="line" id="l746">    746</a>         box.append(group)
+<a href="#l747" class="line" id="l747">    747</a>         wait = Adw.ActionRow(title=_(&quot;Getting reviews…&quot;))
+<a href="#l748" class="line" id="l748">    748</a>         group.add(wait)
+<a href="#l749" class="line" id="l749">    749</a> 
+<a href="#l750" class="line" id="l750">    750</a>         def fetch():
+<a href="#l751" class="line" id="l751">    751</a>             try:
+<a href="#l752" class="line" id="l752">    752</a>                 got = post(ODRS + &quot;/fetch&quot;, {&quot;app_id&quot;: src.ref, &quot;locale&quot;: LANG, &quot;distro&quot;: &quot;Chamesle&quot;,
+<a href="#l753" class="line" id="l753">    753</a>                                              &quot;version&quot;: src.version or &quot;unknown&quot;, &quot;user_hash&quot;: user_hash(), &quot;limit&quot;: 5})
+<a href="#l754" class="line" id="l754">    754</a>             except Exception:
+<a href="#l755" class="line" id="l755">    755</a>                 got = None
+<a href="#l756" class="line" id="l756">    756</a>             GLib.idle_add(show, got)
+<a href="#l757" class="line" id="l757">    757</a> 
+<a href="#l758" class="line" id="l758">    758</a>         def show(got):
+<a href="#l759" class="line" id="l759">    759</a>             group.remove(wait)
+<a href="#l760" class="line" id="l760">    760</a>             got = [g for g in got or [] if isinstance(g, dict)]
+<a href="#l761" class="line" id="l761">    761</a>             # the key to write a review with. an app without reviews gets it alone, in an empty one
+<a href="#l762" class="line" id="l762">    762</a>             if got:
+<a href="#l763" class="line" id="l763">    763</a>                 self.skeys = getattr(self, &quot;skeys&quot;, {})
+<a href="#l764" class="line" id="l764">    764</a>                 self.skeys[src.ref] = got[0].get(&quot;user_skey&quot;)
+<a href="#l765" class="line" id="l765">    765</a>             got = [g for g in got if g.get(&quot;summary&quot;)]
+<a href="#l766" class="line" id="l766">    766</a>             if not got:
+<a href="#l767" class="line" id="l767">    767</a>                 group.add(Adw.ActionRow(title=_(&quot;No reviews yet&quot;)))
+<a href="#l768" class="line" id="l768">    768</a>                 return
+<a href="#l769" class="line" id="l769">    769</a>             for g in got[:5]:
+<a href="#l770" class="line" id="l770">    770</a>                 r = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, margin_top=12, margin_bottom=12,
+<a href="#l771" class="line" id="l771">    771</a>                             margin_start=12, margin_end=12)
+<a href="#l772" class="line" id="l772">    772</a>                 head = Gtk.Box(spacing=8)
+<a href="#l773" class="line" id="l773">    773</a>                 head.append(stars(g.get(&quot;rating&quot;, 0) / 20))
+<a href="#l774" class="line" id="l774">    774</a>                 head.append(Gtk.Label(label=g[&quot;summary&quot;], xalign=0, css_classes=[&quot;heading&quot;], wrap=True))
+<a href="#l775" class="line" id="l775">    775</a>                 r.append(head)
+<a href="#l776" class="line" id="l776">    776</a>                 when = GLib.DateTime.new_from_unix_local(int(g.get(&quot;date_created&quot;, 0))).format(&quot;%x&quot;)
+<a href="#l777" class="line" id="l777">    777</a>                 r.append(Gtk.Label(label=&quot;%s · %s&quot; % (g.get(&quot;user_display&quot;) or _(&quot;Someone&quot;), when), xalign=0,
+<a href="#l778" class="line" id="l778">    778</a>                                    css_classes=[&quot;dim-label&quot;, &quot;caption&quot;]))
+<a href="#l779" class="line" id="l779">    779</a>                 r.append(Gtk.Label(label=g.get(&quot;description&quot;, &quot;&quot;), xalign=0, wrap=True, selectable=True))
+<a href="#l780" class="line" id="l780">    780</a>                 group.add(r)
+<a href="#l781" class="line" id="l781">    781</a>         threading.Thread(target=fetch, daemon=True).start()
+<a href="#l782" class="line" id="l782">    782</a>         return box
+<a href="#l783" class="line" id="l783">    783</a> 
+<a href="#l784" class="line" id="l784">    784</a>     def write_review(self, app, src):
+<a href="#l785" class="line" id="l785">    785</a>         d = Adw.AlertDialog(heading=_(&quot;Review %s&quot;) % app.name,
+<a href="#l786" class="line" id="l786">    786</a>                             body=_(&quot;Your review is shared with everyone who uses GNOME Software or the Chamesle Store.&quot;))
+<a href="#l787" class="line" id="l787">    787</a>         form = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+<a href="#l788" class="line" id="l788">    788</a>         picked = {&quot;n&quot;: 0}
+<a href="#l789" class="line" id="l789">    789</a>         row = Gtk.Box(spacing=2, halign=Gtk.Align.CENTER)
+<a href="#l790" class="line" id="l790">    790</a>         btns = []
+<a href="#l791" class="line" id="l791">    791</a> 
+<a href="#l792" class="line" id="l792">    792</a>         def pick(b, n):
+<a href="#l793" class="line" id="l793">    793</a>             picked[&quot;n&quot;] = n
+<a href="#l794" class="line" id="l794">    794</a>             for i, x in enumerate(btns):
+<a href="#l795" class="line" id="l795">    795</a>                 x.get_child().set_css_classes([&quot;title-1&quot;, &quot;stars&quot; if i &lt; n else &quot;stars-off&quot;])
+<a href="#l796" class="line" id="l796">    796</a>             d.set_response_enabled(&quot;send&quot;, ready())
+<a href="#l797" class="line" id="l797">    797</a>         for i in range(5):
+<a href="#l798" class="line" id="l798">    798</a>             b = Gtk.Button(child=Gtk.Label(label=&quot;★&quot;, css_classes=[&quot;title-1&quot;, &quot;stars-off&quot;]), css_classes=[&quot;flat&quot;])
+<a href="#l799" class="line" id="l799">    799</a>             b.connect(&quot;clicked&quot;, pick, i + 1)
+<a href="#l800" class="line" id="l800">    800</a>             btns.append(b)
+<a href="#l801" class="line" id="l801">    801</a>             row.append(b)
+<a href="#l802" class="line" id="l802">    802</a>         form.append(row)
+<a href="#l803" class="line" id="l803">    803</a>         name = Gtk.Entry(placeholder_text=_(&quot;Your name (shown with the review)&quot;), text=GLib.get_real_name())
+<a href="#l804" class="line" id="l804">    804</a>         summary = Gtk.Entry(placeholder_text=_(&quot;In a few words&quot;))
+<a href="#l805" class="line" id="l805">    805</a>         text = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR, top_margin=6, bottom_margin=6, left_margin=6,
+<a href="#l806" class="line" id="l806">    806</a>                             right_margin=6)
+<a href="#l807" class="line" id="l807">    807</a>         form.append(name)
+<a href="#l808" class="line" id="l808">    808</a>         form.append(summary)
+<a href="#l809" class="line" id="l809">    809</a>         form.append(Gtk.Frame(child=Gtk.ScrolledWindow(child=text, min_content_height=120)))
+<a href="#l810" class="line" id="l810">    810</a> 
+<a href="#l811" class="line" id="l811">    811</a>         def ready(*a):
+<a href="#l812" class="line" id="l812">    812</a>             b = text.get_buffer()
+<a href="#l813" class="line" id="l813">    813</a>             return bool(picked[&quot;n&quot;] and summary.get_text().strip() and
+<a href="#l814" class="line" id="l814">    814</a>                         b.get_text(b.get_start_iter(), b.get_end_iter(), False).strip())
+<a href="#l815" class="line" id="l815">    815</a>         summary.connect(&quot;changed&quot;, lambda *a: d.set_response_enabled(&quot;send&quot;, ready()))
+<a href="#l816" class="line" id="l816">    816</a>         text.get_buffer().connect(&quot;changed&quot;, lambda *a: d.set_response_enabled(&quot;send&quot;, ready()))
+<a href="#l817" class="line" id="l817">    817</a>         d.set_extra_child(form)
+<a href="#l818" class="line" id="l818">    818</a>         d.add_response(&quot;cancel&quot;, _(&quot;Cancel&quot;))
+<a href="#l819" class="line" id="l819">    819</a>         d.add_response(&quot;send&quot;, _(&quot;Send&quot;))
+<a href="#l820" class="line" id="l820">    820</a>         d.set_response_appearance(&quot;send&quot;, Adw.ResponseAppearance.SUGGESTED)
+<a href="#l821" class="line" id="l821">    821</a>         d.set_response_enabled(&quot;send&quot;, False)
+<a href="#l822" class="line" id="l822">    822</a> 
+<a href="#l823" class="line" id="l823">    823</a>         def answered(d, r):
+<a href="#l824" class="line" id="l824">    824</a>             if r != &quot;send&quot;:
+<a href="#l825" class="line" id="l825">    825</a>                 return
+<a href="#l826" class="line" id="l826">    826</a>             b = text.get_buffer()
+<a href="#l827" class="line" id="l827">    827</a>             body = {&quot;app_id&quot;: src.ref, &quot;locale&quot;: LANG, &quot;distro&quot;: &quot;Chamesle&quot;, &quot;version&quot;: src.version or &quot;unknown&quot;,
+<a href="#l828" class="line" id="l828">    828</a>                     &quot;user_hash&quot;: user_hash(), &quot;user_skey&quot;: getattr(self, &quot;skeys&quot;, {}).get(src.ref, &quot;&quot;),
+<a href="#l829" class="line" id="l829">    829</a>                     &quot;user_display&quot;: name.get_text().strip() or _(&quot;Someone&quot;), &quot;rating&quot;: picked[&quot;n&quot;] * 20,
+<a href="#l830" class="line" id="l830">    830</a>                     &quot;summary&quot;: summary.get_text().strip(),
+<a href="#l831" class="line" id="l831">    831</a>                     &quot;description&quot;: b.get_text(b.get_start_iter(), b.get_end_iter(), False).strip()}
+<a href="#l832" class="line" id="l832">    832</a> 
+<a href="#l833" class="line" id="l833">    833</a>             def send():
+<a href="#l834" class="line" id="l834">    834</a>                 try:
+<a href="#l835" class="line" id="l835">    835</a>                     got = post(ODRS + &quot;/submit&quot;, body)
+<a href="#l836" class="line" id="l836">    836</a>                     ok = got.get(&quot;success&quot;, False)
+<a href="#l837" class="line" id="l837">    837</a>                     msg = got.get(&quot;msg&quot;, &quot;&quot;)
+<a href="#l838" class="line" id="l838">    838</a>                 except Exception as e:
+<a href="#l839" class="line" id="l839">    839</a>                     ok, msg = False, str(e)
+<a href="#l840" class="line" id="l840">    840</a>                 GLib.idle_add(self.toast, _(&quot;Thanks, your review is sent&quot;) if ok else _(&quot;The review didn&#39;t go through: %s&quot;) % msg)
+<a href="#l841" class="line" id="l841">    841</a>             threading.Thread(target=send, daemon=True).start()
+<a href="#l842" class="line" id="l842">    842</a>         d.connect(&quot;response&quot;, answered)
+<a href="#l843" class="line" id="l843">    843</a>         d.present(self.win)
+<a href="#l844" class="line" id="l844">    844</a> 
+<a href="#l845" class="line" id="l845">    845</a>     # ---- doing things
+<a href="#l846" class="line" id="l846">    846</a> 
+<a href="#l847" class="line" id="l847">    847</a>     def show_progress(self, text, frac):
+<a href="#l848" class="line" id="l848">    848</a>         # frac None: no numbers yet, just keep the bar moving
+<a href="#l849" class="line" id="l849">    849</a>         self.prog_label.set_label(text)
+<a href="#l850" class="line" id="l850">    850</a>         if frac is None:
+<a href="#l851" class="line" id="l851">    851</a>             self.prog.pulse()
+<a href="#l852" class="line" id="l852">    852</a>         else:
+<a href="#l853" class="line" id="l853">    853</a>             self.prog.set_fraction(max(0.0, min(1.0, frac)))
+<a href="#l854" class="line" id="l854">    854</a>         self.prog_bar.set_reveal_child(True)
+<a href="#l855" class="line" id="l855">    855</a> 
+<a href="#l856" class="line" id="l856">    856</a>     def job(self, title, work, done_text, then=None):
+<a href="#l857" class="line" id="l857">    857</a>         &quot;&quot;&quot;run work(report) in a thread; report(text, fraction) moves the bar; work returns an error or None&quot;&quot;&quot;
+<a href="#l858" class="line" id="l858">    858</a>         if self.busy:
+<a href="#l859" class="line" id="l859">    859</a>             self.toast(_(&quot;One thing at a time, the last one is still going&quot;))
+<a href="#l860" class="line" id="l860">    860</a>             return
+<a href="#l861" class="line" id="l861">    861</a>         self.busy = True
+<a href="#l862" class="line" id="l862">    862</a>         self.show_progress(title, 0.0)
+<a href="#l863" class="line" id="l863">    863</a>         pulse = GLib.timeout_add(250, lambda: (self.prog.get_fraction() == 0 and self.prog.pulse(), True)[1])
+<a href="#l864" class="line" id="l864">    864</a> 
+<a href="#l865" class="line" id="l865">    865</a>         def report(text, frac):
+<a href="#l866" class="line" id="l866">    866</a>             GLib.idle_add(self.show_progress, text, frac)
+<a href="#l867" class="line" id="l867">    867</a> 
+<a href="#l868" class="line" id="l868">    868</a>         def go():
+<a href="#l869" class="line" id="l869">    869</a>             try:
+<a href="#l870" class="line" id="l870">    870</a>                 err = work(report)
+<a href="#l871" class="line" id="l871">    871</a>             except Exception as e:
+<a href="#l872" class="line" id="l872">    872</a>                 err = str(e)
+<a href="#l873" class="line" id="l873">    873</a>             GLib.idle_add(finish, err)
+<a href="#l874" class="line" id="l874">    874</a> 
+<a href="#l875" class="line" id="l875">    875</a>         def finish(err):
+<a href="#l876" class="line" id="l876">    876</a>             self.busy = False
+<a href="#l877" class="line" id="l877">    877</a>             GLib.source_remove(pulse)
+<a href="#l878" class="line" id="l878">    878</a>             self.prog_bar.set_reveal_child(False)
+<a href="#l879" class="line" id="l879">    879</a>             if not err:
+<a href="#l880" class="line" id="l880">    880</a>                 self.toast(done_text)
+<a href="#l881" class="line" id="l881">    881</a>             elif err == &quot;cancelled&quot;:
+<a href="#l882" class="line" id="l882">    882</a>                 self.toast(_(&quot;Cancelled&quot;))
+<a href="#l883" class="line" id="l883">    883</a>             else:
+<a href="#l884" class="line" id="l884">    884</a>                 # the whole error, scrollable and copyable, and kept in a file to send to someone
+<a href="#l885" class="line" id="l885">    885</a>                 log = os.path.join(CACHE, &quot;last-error.txt&quot;)
+<a href="#l886" class="line" id="l886">    886</a>                 os.makedirs(CACHE, exist_ok=True)
+<a href="#l887" class="line" id="l887">    887</a>                 with open(log, &quot;w&quot;) as f:
+<a href="#l888" class="line" id="l888">    888</a>                     f.write(title + &quot;\n\n&quot; + err + &quot;\n&quot;)
+<a href="#l889" class="line" id="l889">    889</a>                 text = Gtk.TextView(editable=False, monospace=True, wrap_mode=Gtk.WrapMode.WORD_CHAR,
+<a href="#l890" class="line" id="l890">    890</a>                                     top_margin=8, bottom_margin=8, left_margin=8, right_margin=8)
+<a href="#l891" class="line" id="l891">    891</a>                 text.get_buffer().set_text(err)
+<a href="#l892" class="line" id="l892">    892</a>                 box = Gtk.ScrolledWindow(child=text, min_content_height=220, min_content_width=480)
+<a href="#l893" class="line" id="l893">    893</a>                 d = Adw.AlertDialog(heading=_(&quot;That didn&#39;t work&quot;), body=_(&quot;The full error is also saved in %s&quot;) % log)
+<a href="#l894" class="line" id="l894">    894</a>                 d.set_extra_child(box)
+<a href="#l895" class="line" id="l895">    895</a>                 d.add_response(&quot;ok&quot;, _(&quot;OK&quot;))
+<a href="#l896" class="line" id="l896">    896</a>                 d.present(self.win)
+<a href="#l897" class="line" id="l897">    897</a>             self.catalog.load_installed()
+<a href="#l898" class="line" id="l898">    898</a>             self.refresh_tab()
+<a href="#l899" class="line" id="l899">    899</a>             if then:
+<a href="#l900" class="line" id="l900">    900</a>                 then()
+<a href="#l901" class="line" id="l901">    901</a>             threading.Thread(target=self.check_updates, daemon=True).start()
+<a href="#l902" class="line" id="l902">    902</a>         threading.Thread(target=go, daemon=True).start()
+<a href="#l903" class="line" id="l903">    903</a> 
+<a href="#l904" class="line" id="l904">    904</a>     def apk_job(self, args, title):
+<a href="#l905" class="line" id="l905">    905</a>         # the helper runs apk with --progress-fd 1: lines like &quot;1234/56789&quot; (bytes done/total) on stdout
+<a href="#l906" class="line" id="l906">    906</a>         def work(report):
+<a href="#l907" class="line" id="l907">    907</a>             p = subprocess.Popen([&quot;pkexec&quot;, HELPER] + args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+<a href="#l908" class="line" id="l908">    908</a>             err = []
+<a href="#l909" class="line" id="l909">    909</a>             t = threading.Thread(target=lambda: err.extend(p.stderr.readlines()), daemon=True)
+<a href="#l910" class="line" id="l910">    910</a>             t.start()
+<a href="#l911" class="line" id="l911">    911</a>             out, label = [], title
+<a href="#l912" class="line" id="l912">    912</a>             for line in p.stdout:
+<a href="#l913" class="line" id="l913">    913</a>                 # &quot;85973/14385942 install&quot; is progress, &quot;(2/9) Installing glibc (2.41-r1)&quot; says what it&#39;s on
+<a href="#l914" class="line" id="l914">    914</a>                 m = re.match(r&quot;(\d+)/(\d+)\b&quot;, line)
+<a href="#l915" class="line" id="l915">    915</a>                 step = re.match(r&quot;\((\d+)/(\d+)\) \w+ (\S+)&quot;, line)
+<a href="#l916" class="line" id="l916">    916</a>                 if m and int(m.group(2)):
+<a href="#l917" class="line" id="l917">    917</a>                     report(label, int(m.group(1)) / int(m.group(2)))
+<a href="#l918" class="line" id="l918">    918</a>                 elif step:
+<a href="#l919" class="line" id="l919">    919</a>                     label = _(&quot;%(what)s · %(pkg)s (%(n)s of %(total)s)&quot;) % {&quot;what&quot;: title, &quot;pkg&quot;: step.group(3), &quot;n&quot;: step.group(1),
+<a href="#l920" class="line" id="l920">    920</a>                                                                          &quot;total&quot;: step.group(2)}
+<a href="#l921" class="line" id="l921">    921</a>                     out.append(line)
+<a href="#l922" class="line" id="l922">    922</a>                 else:
+<a href="#l923" class="line" id="l923">    923</a>                     out.append(line)
+<a href="#l924" class="line" id="l924">    924</a>             p.wait()
+<a href="#l925" class="line" id="l925">    925</a>             t.join()
+<a href="#l926" class="line" id="l926">    926</a>             if p.returncode in (126, 127):
+<a href="#l927" class="line" id="l927">    927</a>                 return &quot;cancelled&quot;
+<a href="#l928" class="line" id="l928">    928</a>             return None if p.returncode == 0 else (&quot;&quot;.join(err) or &quot;&quot;.join(out)).strip()
+<a href="#l929" class="line" id="l929">    929</a>         return work
+<a href="#l930" class="line" id="l930">    930</a> 
+<a href="#l931" class="line" id="l931">    931</a>     def flatpak_job(self, refs, title, remove=False, update=False):
+<a href="#l932" class="line" id="l932">    932</a>         # through libflatpak, so there are real numbers to show
+<a href="#l933" class="line" id="l933">    933</a>         def work(report):
+<a href="#l934" class="line" id="l934">    934</a>             gi.require_version(&quot;Flatpak&quot;, &quot;1.0&quot;)
+<a href="#l935" class="line" id="l935">    935</a>             from gi.repository import Flatpak
+<a href="#l936" class="line" id="l936">    936</a>             inst = Flatpak.Installation.new_system(None)
+<a href="#l937" class="line" id="l937">    937</a>             t = Flatpak.Transaction.new_for_installation(inst, None)
+<a href="#l938" class="line" id="l938">    938</a>             arch = Flatpak.get_default_arch()
+<a href="#l939" class="line" id="l939">    939</a>             for ref in refs:
+<a href="#l940" class="line" id="l940">    940</a>                 full = ref if ref.startswith(&quot;app/&quot;) else &quot;app/%s/%s/stable&quot; % (ref, arch)
+<a href="#l941" class="line" id="l941">    941</a>                 if remove:
+<a href="#l942" class="line" id="l942">    942</a>                     t.add_uninstall(full)
+<a href="#l943" class="line" id="l943">    943</a>                 elif update:
+<a href="#l944" class="line" id="l944">    944</a>                     t.add_update(full, None, None)
+<a href="#l945" class="line" id="l945">    945</a>                 else:
+<a href="#l946" class="line" id="l946">    946</a>                     t.add_install(&quot;flathub&quot;, full, None)
+<a href="#l947" class="line" id="l947">    947</a>             state = {&quot;n&quot;: 0}
+<a href="#l948" class="line" id="l948">    948</a> 
+<a href="#l949" class="line" id="l949">    949</a>             def new_op(t, op, progress):
+<a href="#l950" class="line" id="l950">    950</a>                 state[&quot;n&quot;] += 1
+<a href="#l951" class="line" id="l951">    951</a>                 total = max(len(t.get_operations()), 1)
+<a href="#l952" class="line" id="l952">    952</a>                 name = op.get_ref().split(&quot;/&quot;)[1]
+<a href="#l953" class="line" id="l953">    953</a>                 progress.set_update_frequency(300)
+<a href="#l954" class="line" id="l954">    954</a> 
+<a href="#l955" class="line" id="l955">    955</a>                 def changed(progress):
+<a href="#l956" class="line" id="l956">    956</a>                     frac = (state[&quot;n&quot;] - 1 + progress.get_progress() / 100) / total
+<a href="#l957" class="line" id="l957">    957</a>                     report(_(&quot;%(what)s (%(n)d of %(total)d: %(name)s)&quot;) % {&quot;what&quot;: title, &quot;n&quot;: state[&quot;n&quot;], &quot;total&quot;: total, &quot;name&quot;: name}, frac)
+<a href="#l958" class="line" id="l958">    958</a>                 progress.connect(&quot;changed&quot;, changed)
+<a href="#l959" class="line" id="l959">    959</a>                 changed(progress)
+<a href="#l960" class="line" id="l960">    960</a>             t.connect(&quot;new-operation&quot;, new_op)
+<a href="#l961" class="line" id="l961">    961</a>             try:
+<a href="#l962" class="line" id="l962">    962</a>                 t.run(None)
+<a href="#l963" class="line" id="l963">    963</a>             except GLib.Error as e:
+<a href="#l964" class="line" id="l964">    964</a>                 return &quot;cancelled&quot; if &quot;cancel&quot; in e.message.lower() else e.message
+<a href="#l965" class="line" id="l965">    965</a>             return None
+<a href="#l966" class="line" id="l966">    966</a>         return work
+<a href="#l967" class="line" id="l967">    967</a> 
+<a href="#l968" class="line" id="l968">    968</a>     def install_or_remove(self, app, src, then):
+<a href="#l969" class="line" id="l969">    969</a>         inst = src in self.catalog.installed(app)
+<a href="#l970" class="line" id="l970">    970</a>         title = (_(&quot;Removing %s&quot;) if inst else _(&quot;Installing %s&quot;)) % app.name
+<a href="#l971" class="line" id="l971">    971</a>         if src.kind == &quot;flathub&quot;:
+<a href="#l972" class="line" id="l972">    972</a>             work = self.flatpak_job([src.ref], title, remove=inst)
+<a href="#l973" class="line" id="l973">    973</a>         else:
+<a href="#l974" class="line" id="l974">    974</a>             work = self.apk_job([&quot;del&quot; if inst else &quot;add&quot;, src.ref], title)
+<a href="#l975" class="line" id="l975">    975</a>         self.job(title, work, (_(&quot;%s removed&quot;) if inst else _(&quot;%s installed&quot;)) % app.name, then)
+<a href="#l976" class="line" id="l976">    976</a> 
+<a href="#l977" class="line" id="l977">    977</a>     def update_all(self):
+<a href="#l978" class="line" id="l978">    978</a>         def work(report):
+<a href="#l979" class="line" id="l979">    979</a>             err = self.apk_job([&quot;upgrade&quot;], _(&quot;Updating the system&quot;))(report)
+<a href="#l980" class="line" id="l980">    980</a>             if err:
+<a href="#l981" class="line" id="l981">    981</a>                 return err
+<a href="#l982" class="line" id="l982">    982</a>             from gi.repository import Flatpak
+<a href="#l983" class="line" id="l983">    983</a>             refs = [r.format_ref() for r in Flatpak.Installation.new_system(None).list_installed_refs_for_update(None)
+<a href="#l984" class="line" id="l984">    984</a>                     if r.get_kind() == Flatpak.RefKind.APP]
+<a href="#l985" class="line" id="l985">    985</a>             return self.flatpak_job(refs, _(&quot;Updating apps&quot;), update=True)(report) if refs else None
+<a href="#l986" class="line" id="l986">    986</a>         gi.require_version(&quot;Flatpak&quot;, &quot;1.0&quot;)
+<a href="#l987" class="line" id="l987">    987</a>         self.job(_(&quot;Updating everything&quot;), work, _(&quot;Everything is up to date&quot;))
+<a href="#l988" class="line" id="l988">    988</a> 
+<a href="#l989" class="line" id="l989">    989</a>     def pick_file(self):
+<a href="#l990" class="line" id="l990">    990</a>         f = Gtk.FileFilter(name=_(&quot;.deb and .rpm packages&quot;))
+<a href="#l991" class="line" id="l991">    991</a>         for p in (&quot;*.deb&quot;, &quot;*.rpm&quot;):
+<a href="#l992" class="line" id="l992">    992</a>             f.add_pattern(p)
+<a href="#l993" class="line" id="l993">    993</a>         filters = Gio.ListStore.new(Gtk.FileFilter)
+<a href="#l994" class="line" id="l994">    994</a>         filters.append(f)
+<a href="#l995" class="line" id="l995">    995</a>         d = Gtk.FileDialog(title=_(&quot;Install a .deb or .rpm file&quot;), filters=filters)
+<a href="#l996" class="line" id="l996">    996</a>         d.open(self.win, None, lambda d, res: self.picked(d, res))
+<a href="#l997" class="line" id="l997">    997</a> 
+<a href="#l998" class="line" id="l998">    998</a>     def picked(self, d, res):
+<a href="#l999" class="line" id="l999">    999</a>         try:
+<a href="#l1000" class="line" id="l1000">   1000</a>             self.import_file(d.open_finish(res).get_path())
+<a href="#l1001" class="line" id="l1001">   1001</a>         except GLib.Error:
+<a href="#l1002" class="line" id="l1002">   1002</a>             pass
+<a href="#l1003" class="line" id="l1003">   1003</a> 
+<a href="#l1004" class="line" id="l1004">   1004</a>     def import_file(self, path):
+<a href="#l1005" class="line" id="l1005">   1005</a>         title = _(&quot;Installing %s&quot;) % os.path.basename(path)
+<a href="#l1006" class="line" id="l1006">   1006</a>         self.job(title, self.apk_job([&quot;import&quot;, path], title), _(&quot;%s is installed&quot;) % os.path.basename(path))
+<a href="#l1007" class="line" id="l1007">   1007</a> 
+<a href="#l1008" class="line" id="l1008">   1008</a> 
+<a href="#l1009" class="line" id="l1009">   1009</a> if __name__ == &quot;__main__&quot;:
+<a href="#l1010" class="line" id="l1010">   1010</a>     # --updates: open on the updates tab (the update notifier does that)
+<a href="#l1011" class="line" id="l1011">   1011</a>     updates = &quot;--updates&quot; in sys.argv
+<a href="#l1012" class="line" id="l1012">   1012</a>     sys.exit(Store(updates).run([a for a in sys.argv if a != &quot;--updates&quot;]))
+</pre>
+</div>
+</body>
+</html>

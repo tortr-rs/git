@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>build-repo.sh - chamesle - Chamesle Linux: a Void-based desktop for people switching from Windows. Latest: 0.7 &quot;Be Kool&quot;
+</title>
+<link rel="icon" type="image/png" href="../../../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="chamesle.git Atom Feed" href="../../../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="chamesle.git Atom Feed (tags)" href="../../../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../../../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../../../"><img src="../../../logo.png" alt="" width="32" height="32" /></a></td><td><h1>chamesle</h1><span class="desc">Chamesle Linux: a Void-based desktop for people switching from Windows. Latest: 0.7 &quot;Be Kool&quot;
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/chamesle">https://github.com/tortr-rs/chamesle</a></td></tr><tr><td></td><td>
+<a href="../../../log.html">Log</a> | <a href="../../../files.html">Files</a> | <a href="../../../refs.html">Refs</a> | <a href="../../../file/README.md.html">README</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> build-repo.sh (3755B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> #!/bin/bash
+<a href="#l2" class="line" id="l2">      2</a> # build the chamesle apk repo from upstream xbps packages
+<a href="#l3" class="line" id="l3">      3</a> #   tools/repo/build-repo.sh                 everything the editions use (from the xbps cache)
+<a href="#l4" class="line" id="l4">      4</a> #   ALL=1 tools/repo/build-repo.sh           the whole upstream repo (big, ~50G)
+<a href="#l5" class="line" id="l5">      5</a> # needs apk-tools 3. the signing key lives outside the repo, in ~/.config/chamesle/
+<a href="#l6" class="line" id="l6">      6</a> set -euo pipefail
+<a href="#l7" class="line" id="l7">      7</a> HERE=$(cd &quot;$(dirname &quot;$0&quot;)&quot; &amp;&amp; pwd)
+<a href="#l8" class="line" id="l8">      8</a> APK=${APK:-apk}
+<a href="#l9" class="line" id="l9">      9</a> UPSTREAM=${UPSTREAM:-https://repo-default.voidlinux.org/current}
+<a href="#l10" class="line" id="l10">     10</a> CACHE=${XBPS_CACHE:-$HOME/.cache/chamesle-xbps}
+<a href="#l11" class="line" id="l11">     11</a> OUT=${OUT:-$HERE/../../work/repo}
+<a href="#l12" class="line" id="l12">     12</a> KEYDIR=${KEYDIR:-$HOME/.config/chamesle}
+<a href="#l13" class="line" id="l13">     13</a> JOBS=${JOBS:-$(nproc)}
+<a href="#l14" class="line" id="l14">     14</a> ARCH=x86_64
+<a href="#l15" class="line" id="l15">     15</a> export APK
+<a href="#l16" class="line" id="l16">     16</a> 
+<a href="#l17" class="line" id="l17">     17</a> KEY=$(ls &quot;$KEYDIR&quot;/chamesle-*.rsa 2&gt;/dev/null | head -n1 || true)
+<a href="#l18" class="line" id="l18">     18</a> if [ -z &quot;$KEY&quot; ]; then
+<a href="#l19" class="line" id="l19">     19</a>     mkdir -p &quot;$KEYDIR&quot;; chmod 700 &quot;$KEYDIR&quot;
+<a href="#l20" class="line" id="l20">     20</a>     KEY=$KEYDIR/chamesle-$(date +%Y%m%d).rsa
+<a href="#l21" class="line" id="l21">     21</a>     openssl genrsa -out &quot;$KEY&quot; 4096 2&gt;/dev/null
+<a href="#l22" class="line" id="l22">     22</a>     openssl rsa -in &quot;$KEY&quot; -pubout -out &quot;$KEY.pub&quot; 2&gt;/dev/null
+<a href="#l23" class="line" id="l23">     23</a>     echo &quot;new signing key: $KEY (back it up, don&#39;t commit it)&quot;
+<a href="#l24" class="line" id="l24">     24</a> fi
+<a href="#l25" class="line" id="l25">     25</a> mkdir -p &quot;$HERE/../../keys/apk&quot;
+<a href="#l26" class="line" id="l26">     26</a> cp &quot;$KEY.pub&quot; &quot;$HERE/../../keys/apk/&quot;
+<a href="#l27" class="line" id="l27">     27</a> export SIGN_KEY=$KEY
+<a href="#l28" class="line" id="l28">     28</a> 
+<a href="#l29" class="line" id="l29">     29</a> mkdir -p &quot;$OUT/$ARCH&quot; &quot;$CACHE&quot;
+<a href="#l30" class="line" id="l30">     30</a> if [ &quot;${ALL:-0}&quot; = 1 ]; then
+<a href="#l31" class="line" id="l31">     31</a>     # every package in the upstream index, fetched one by one (skips what&#39;s cached)
+<a href="#l32" class="line" id="l32">     32</a>     for r in &quot;$UPSTREAM&quot; &quot;$UPSTREAM/nonfree&quot;; do
+<a href="#l33" class="line" id="l33">     33</a>         f=$OUT/index-${r##*/}.plist
+<a href="#l34" class="line" id="l34">     34</a>         curl -sfL &quot;$r/$ARCH-repodata&quot; | tar -xO --zstd index.plist &gt; &quot;$f&quot; 2&gt;/dev/null
+<a href="#l35" class="line" id="l35">     35</a>         python3 -c &#39;
+<a href="#l36" class="line" id="l36">     36</a> import plistlib, sys
+<a href="#l37" class="line" id="l37">     37</a> r = sys.argv[1]
+<a href="#l38" class="line" id="l38">     38</a> for name, p in plistlib.load(open(sys.argv[2], &quot;rb&quot;)).items():
+<a href="#l39" class="line" id="l39">     39</a>     u = r + &quot;/&quot; + p[&quot;pkgver&quot;] + &quot;.&quot; + p[&quot;architecture&quot;] + &quot;.xbps&quot;
+<a href="#l40" class="line" id="l40">     40</a>     print(u); print(u + &quot;.sig2&quot;)&#39; &quot;$r&quot; &quot;$f&quot;
+<a href="#l41" class="line" id="l41">     41</a>     done &gt; &quot;$OUT/upstream.list&quot;
+<a href="#l42" class="line" id="l42">     42</a>     echo &quot;$(wc -l &lt; &quot;$OUT/upstream.list&quot;) packages upstream&quot;
+<a href="#l43" class="line" id="l43">     43</a>     while read -r u; do [ -e &quot;$CACHE/${u##*/}&quot; ] || echo &quot;$u&quot;; done &lt; &quot;$OUT/upstream.list&quot; &gt; &quot;$OUT/fetch.list&quot;
+<a href="#l44" class="line" id="l44">     44</a>     echo &quot;$(wc -l &lt; &quot;$OUT/fetch.list&quot;) to download&quot;
+<a href="#l45" class="line" id="l45">     45</a>     (cd &quot;$CACHE&quot; &amp;&amp; xargs -r -a &quot;$OUT/fetch.list&quot; -P 8 -n 20 curl -sfL --remote-name-all --retry 3) || true
+<a href="#l46" class="line" id="l46">     46</a> fi
+<a href="#l47" class="line" id="l47">     47</a> 
+<a href="#l48" class="line" id="l48">     48</a> # only convert what isn&#39;t there yet, what the editions need first
+<a href="#l49" class="line" id="l49">     49</a> todo=$OUT/todo.list
+<a href="#l50" class="line" id="l50">     50</a> FIRST=
+<a href="#l51" class="line" id="l51">     51</a> if ls &quot;$OUT&quot;/index-*.plist &gt;/dev/null 2&gt;&amp;1; then
+<a href="#l52" class="line" id="l52">     52</a>     FIRST=$OUT/first.list
+<a href="#l53" class="line" id="l53">     53</a>     # the editions&#39; packages and what our own packages (tools/pkg) depend on
+<a href="#l54" class="line" id="l54">     54</a>     { sed &#39;s/#.*//&#39; &quot;$HERE&quot;/../../editions/*.packages &quot;$HERE&quot;/../../editions/*/packages
+<a href="#l55" class="line" id="l55">     55</a>       sed -n &#39;s/^depends=&quot;\(.*\)&quot;/\1/p&#39; &quot;$HERE&quot;/../pkg/*/recipe; } | tr &#39; \t&#39; &#39;\n\n&#39; | grep -v &#39;^$&#39; |
+<a href="#l56" class="line" id="l56">     56</a>         python3 &quot;$HERE/xbps2apk.py&quot; --closure &quot;$OUT&quot;/index-*.plist &gt; &quot;$FIRST&quot;
+<a href="#l57" class="line" id="l57">     57</a> fi
+<a href="#l58" class="line" id="l58">     58</a> python3 &quot;$HERE/xbps2apk.py&quot; --todo &quot;$CACHE&quot; &quot;$OUT/$ARCH&quot; $FIRST &gt; &quot;$todo&quot;
+<a href="#l59" class="line" id="l59">     59</a> if ls &quot;$OUT&quot;/index-*.plist &gt;/dev/null 2&gt;&amp;1; then
+<a href="#l60" class="line" id="l60">     60</a>     python3 &quot;$HERE/xbps2apk.py&quot; --multi &quot;$OUT&quot;/index-*.plist &gt; &quot;$OUT/multi.list&quot;
+<a href="#l61" class="line" id="l61">     61</a> fi
+<a href="#l62" class="line" id="l62">     62</a> [ -s &quot;$OUT/multi.list&quot; ] &amp;&amp; export MULTI_PROVIDES=$OUT/multi.list
+<a href="#l63" class="line" id="l63">     63</a> echo &quot;$(wc -l &lt; &quot;$todo&quot;) packages to convert&quot;
+<a href="#l64" class="line" id="l64">     64</a> # big packages don&#39;t fit in a tmpfs /tmp
+<a href="#l65" class="line" id="l65">     65</a> export TMPDIR=$OUT/tmp
+<a href="#l66" class="line" id="l66">     66</a> mkdir -p &quot;$TMPDIR&quot;
+<a href="#l67" class="line" id="l67">     67</a> : &gt; &quot;$OUT/errors.log&quot;
+<a href="#l68" class="line" id="l68">     68</a> # as root of a user namespace, so files keep their real owners
+<a href="#l69" class="line" id="l69">     69</a> unshare --map-root-user --map-auto xargs -a &quot;$todo&quot; -P &quot;$JOBS&quot; -I{} python3 &quot;$HERE/xbps2apk.py&quot; {} &quot;$OUT/$ARCH&quot; \
+<a href="#l70" class="line" id="l70">     70</a>     2&gt;&gt; &quot;$OUT/errors.log&quot; || true
+<a href="#l71" class="line" id="l71">     71</a> 
+<a href="#l72" class="line" id="l72">     72</a> # drop old versions, then index
+<a href="#l73" class="line" id="l73">     73</a> python3 &quot;$HERE/xbps2apk.py&quot; --prune &quot;$OUT/$ARCH&quot;
+<a href="#l74" class="line" id="l74">     74</a> &quot;$APK&quot; mkndx --keys-dir &quot;$HERE/../../keys/apk&quot; --sign-key &quot;$KEY&quot; --description &quot;chamesle $(date +%Y-%m-%d)&quot; \
+<a href="#l75" class="line" id="l75">     75</a>     --output &quot;$OUT/$ARCH/Packages.adb&quot; &quot;$OUT/$ARCH&quot;/*.apk
+<a href="#l76" class="line" id="l76">     76</a> echo &quot;$(ls &quot;$OUT/$ARCH&quot;/*.apk | wc -l) packages in $OUT/$ARCH&quot;
+<a href="#l77" class="line" id="l77">     77</a> python3 &quot;$HERE/apps.py&quot; &quot;$OUT/$ARCH&quot;
+<a href="#l78" class="line" id="l78">     78</a> unshare --map-root-user --map-auto rm -rf &quot;$TMPDIR&quot;
+<a href="#l79" class="line" id="l79">     79</a> python3 &quot;$HERE/xbps2apk.py&quot; --todo &quot;$CACHE&quot; &quot;$OUT/$ARCH&quot; &gt; &quot;$OUT/failed.list&quot;
+<a href="#l80" class="line" id="l80">     80</a> n=$(wc -l &lt; &quot;$OUT/failed.list&quot;)
+<a href="#l81" class="line" id="l81">     81</a> [ &quot;$n&quot; -gt 0 ] &amp;&amp; echo &quot;$n failed (names in $OUT/failed.list, details in $OUT/errors.log)&quot;
+<a href="#l82" class="line" id="l82">     82</a> true
+</pre>
+</div>
+</body>
+</html>
