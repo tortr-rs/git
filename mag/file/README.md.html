@@ -16,11 +16,11 @@
 <a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
 <hr/>
 <div id="content">
-<p> README.md (3282B)</p><hr/><pre id="blob">
+<p> README.md (7139B)</p><hr/><pre id="blob">
 <a href="#l1" class="line" id="l1">      1</a> mag
 <a href="#l2" class="line" id="l2">      2</a> ===
 <a href="#l3" class="line" id="l3">      3</a> 
-<a href="#l4" class="line" id="l4">      4</a> The package manager, one C file. It installs prebuilt packages from apk and pacman repos: it reads their signed
+<a href="#l4" class="line" id="l4">      4</a> The package manager, and winchester, the service manager: one C file. It installs prebuilt packages from apk and pacman repos: it reads their signed
 <a href="#l5" class="line" id="l5">      5</a> index, works out what a package needs, checks every download against the index and its signature, and puts
 <a href="#l6" class="line" id="l6">      6</a> the files in place. gzip, zstd, tar, rsa, ed25519, OpenPGP and plain http are in mag itself; for https it runs a
 <a href="#l7" class="line" id="l7">      7</a> download command (curl, else wget, else ftp).
@@ -63,6 +63,57 @@
 <a href="#l44" class="line" id="l44">     44</a> `owns` and `autoremove` need nothing else.
 <a href="#l45" class="line" id="l45">     45</a> 
 <a href="#l46" class="line" id="l46">     46</a> `MAG_ROOT` installs somewhere else than /, `MAG_ARCH` overrides the arch, `MAG_FETCH` is the download command.
+<a href="#l47" class="line" id="l47">     47</a> 
+<a href="#l48" class="line" id="l48">     48</a> winchester
+<a href="#l49" class="line" id="l49">     49</a> ----------
+<a href="#l50" class="line" id="l50">     50</a> 
+<a href="#l51" class="line" id="l51">     51</a> mag is also Chamesle&#39;s PID 1 and service supervisor. Called as `init` (or running as PID 1) it boots the machine;
+<a href="#l52" class="line" id="l52">     52</a> called as `winchester` or `svc`, or as `mag svc` / `mag winchester`, it is the service manager&#39;s command:
+<a href="#l53" class="line" id="l53">     53</a> 
+<a href="#l54" class="line" id="l54">     54</a>     svc fire sshd            start, with what it needs (alias: start)
+<a href="#l55" class="line" id="l55">     55</a>     svc cease sshd           stop, and what needs it first (alias: stop)
+<a href="#l56" class="line" id="l56">     56</a>     svc reload sshd          stop and start again (alias: restart)
+<a href="#l57" class="line" id="l57">     57</a>     svc magdump sshd         kill -9 everything of it, no stop scripts, and start it cold
+<a href="#l58" class="line" id="l58">     58</a>     svc chamber sshd         start it at boot (alias: enable): a link in /etc/winchester/enabled
+<a href="#l59" class="line" id="l59">     59</a>     svc unchamber sshd       (alias: disable)
+<a href="#l60" class="line" id="l60">     60</a>     svc status [sshd]        svc list, svc logs [-f] sshd, svc show sshd
+<a href="#l61" class="line" id="l61">     61</a>     winchester --standalone  the supervisor without being PID 1, beside OpenRC or any init
+<a href="#l62" class="line" id="l62">     62</a> 
+<a href="#l63" class="line" id="l63">     63</a> It runs the four common service formats where they already are, side by side, and a dependency may name a
+<a href="#l64" class="line" id="l64">     64</a> service of any of them:
+<a href="#l65" class="line" id="l65">     65</a> 
+<a href="#l66" class="line" id="l66">     66</a> - OpenRC, `/etc/init.d/&lt;name&gt;`: sourced into `sh` with a small compat prelude, as openrc does, for `depend()`, the
+<a href="#l67" class="line" id="l67">     67</a>   variables (`command`, `command_args`, `command_background`, `supervisor=supervise-daemon`, `pidfile`,
+<a href="#l68" class="line" id="l68">     68</a>   `command_user`, `respawn_*`...), `/etc/conf.d/&lt;name&gt;` and the script&#39;s own `start()`, `stop()` and `*_pre`/`*_post`
+<a href="#l69" class="line" id="l69">     69</a> - runit, `/etc/sv/&lt;name&gt;/run`: `finish` with the exit code and signal, `log/run` fed its stdout, `down`
+<a href="#l70" class="line" id="l70">     70</a> - dinit, `/etc/dinit.d/&lt;name&gt;`: process, bgprocess, scripted and internal services, `depends-on`, `waits-for`,
+<a href="#l71" class="line" id="l71">     71</a>   `restart`, `restart-limit-*`, `logfile`, `pid-file`, `run-as`, `env-file`...
+<a href="#l72" class="line" id="l72">     72</a> - systemd, `/etc/systemd/system`, `/run/systemd/system`, `/usr/lib/systemd/system`, `/lib/systemd/system`: Requires,
+<a href="#l73" class="line" id="l73">     73</a>   Wants, After, Before, Type simple/exec/forking/oneshot (notify, dbus, idle as simple), the Exec lines with their
+<a href="#l74" class="line" id="l74">     74</a>   `- + ! : @` prefixes, PIDFile, User, Group, WorkingDirectory, Environment, EnvironmentFile, Restart, RestartSec,
+<a href="#l75" class="line" id="l75">     75</a>   TimeoutStopSec, KillSignal, KillMode, RemainAfterExit, drop-ins and templates (`foo@.service`, `%i %I %n %N %p`)
+<a href="#l76" class="line" id="l76">     76</a> 
+<a href="#l77" class="line" id="l77">     77</a> A service&#39;s output is in `/var/log/winchester/&lt;name&gt;.log`, with winchester&#39;s own lines about it. Restarts follow the
+<a href="#l78" class="line" id="l78">     78</a> format (runit always, a second later if it died fast; supervise-daemon&#39;s `respawn_max`; systemd&#39;s 5 in 10 seconds;
+<a href="#l79" class="line" id="l79">     79</a> dinit&#39;s `restart-limit-count`), and stopping sends TERM and CONT to the process group, then KILL after the timeout.
+<a href="#l80" class="line" id="l80">     80</a> 
+<a href="#l81" class="line" id="l81">     81</a> As PID 1 it mounts /proc, /sys, /dev, /dev/pts, /dev/shm, /run and /tmp, sets the hostname, runs
+<a href="#l82" class="line" id="l82">     82</a> `/etc/winchester/boot` (fsck, `mount -a`: what the machine needs), applies sysctl.d, starts what is chambered in
+<a href="#l83" class="line" id="l83">     83</a> dependency order and reaps orphans. `svc reboot | poweroff | halt`, or TERM and ctrl-alt-del to reboot, USR1 to
+<a href="#l84" class="line" id="l84">     84</a> halt, USR2 to power off: the services stop in reverse order, `/etc/winchester/shutdown` runs, then everything left
+<a href="#l85" class="line" id="l85">     85</a> gets TERM and KILL, the disks are unmounted and / goes read-only. With nothing chambered, or `single` on the kernel
+<a href="#l86" class="line" id="l86">     86</a> line, it gives a shell on the console. Called as `init` when it is not PID 1, it only takes `init 0` and `init 6`.
+<a href="#l87" class="line" id="l87">     87</a> 
+<a href="#l88" class="line" id="l88">     88</a> The mag package brings `/usr/bin/winchester` and `/usr/bin/svc`; `/sbin/init` becomes mag only with the
+<a href="#l89" class="line" id="l89">     89</a> winchester-init package (`mag -f install winchester-init`, `-f` because the old init&#39;s package owns the file), which
+<a href="#l90" class="line" id="l90">     90</a> remembers the old `/sbin/init` and puts it back when it is removed. `init=/usr/bin/winchester` on the kernel line
+<a href="#l91" class="line" id="l91">     91</a> tries it for one boot.
+<a href="#l92" class="line" id="l92">     92</a> 
+<a href="#l93" class="line" id="l93">     93</a>     tests/winchester.sh      winchester&#39;s tests: all four formats, dependency order, fire, cease, reload, magdump,
+<a href="#l94" class="line" id="l94">     94</a>                              crash restarts, and PID 1 inside unshare -Upfrmu
+<a href="#l95" class="line" id="l95">     95</a> 
+<a href="#l96" class="line" id="l96">     96</a> `WINCHESTER_ROOT` puts every path under a directory, `WINCHESTER_SOCK` moves the control socket
+<a href="#l97" class="line" id="l97">     97</a> (`/run/winchester.sock`), `WINCHESTER_SH` is the shell for OpenRC scripts.
 </pre>
 </div>
 </body>

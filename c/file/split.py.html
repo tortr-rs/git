@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>split.py - c - the libc of Chamesle in one header, x86_64 and i386
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="c.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="c.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>c</h1><span class="desc">the libc of Chamesle in one header, x86_64 and i386
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/c">https://github.com/tortr-rs/c</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> split.py (3635B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> # turns the one-file c.h into one that can also be only declarations: with C_DECLS_ONLY defined every function
+<a href="#l2" class="line" id="l2">      2</a> # body and static is left out, so a program with many .c files can include it and link against c.o (c.c)
+<a href="#l3" class="line" id="l3">      3</a> import re,sys
+<a href="#l4" class="line" id="l4">      4</a> t=open(sys.argv[1]).read()
+<a href="#l5" class="line" id="l5">      5</a> n=len(t); i=0; out=[]
+<a href="#l6" class="line" id="l6">      6</a> def skip_ws(i):
+<a href="#l7" class="line" id="l7">      7</a>     # copies whitespace, comments and preprocessor lines to out, returns position of the next unit
+<a href="#l8" class="line" id="l8">      8</a>     global out
+<a href="#l9" class="line" id="l9">      9</a>     while i&lt;n:
+<a href="#l10" class="line" id="l10">     10</a>         c=t[i]
+<a href="#l11" class="line" id="l11">     11</a>         if c in &#39; \t\r\n&#39;: out.append(c); i+=1
+<a href="#l12" class="line" id="l12">     12</a>         elif t.startswith(&#39;/*&#39;,i):
+<a href="#l13" class="line" id="l13">     13</a>             j=t.index(&#39;*/&#39;,i)+2; out.append(t[i:j]); i=j
+<a href="#l14" class="line" id="l14">     14</a>         elif t.startswith(&#39;//&#39;,i):
+<a href="#l15" class="line" id="l15">     15</a>             j=t.index(&#39;\n&#39;,i); out.append(t[i:j]); i=j
+<a href="#l16" class="line" id="l16">     16</a>         elif c==&#39;#&#39; and (i==0 or t[i-1]==&#39;\n&#39;):
+<a href="#l17" class="line" id="l17">     17</a>             j=i
+<a href="#l18" class="line" id="l18">     18</a>             while True:
+<a href="#l19" class="line" id="l19">     19</a>                 e=t.find(&#39;\n&#39;,j)
+<a href="#l20" class="line" id="l20">     20</a>                 if e&lt;0: e=n
+<a href="#l21" class="line" id="l21">     21</a>                 if t[e-1]==&#39;\\&#39; and e&lt;n: j=e+1; continue
+<a href="#l22" class="line" id="l22">     22</a>                 break
+<a href="#l23" class="line" id="l23">     23</a>             out.append(t[i:e]); i=e
+<a href="#l24" class="line" id="l24">     24</a>         else: break
+<a href="#l25" class="line" id="l25">     25</a>     return i
+<a href="#l26" class="line" id="l26">     26</a> def scan_unit(i):
+<a href="#l27" class="line" id="l27">     27</a>     # returns (end, kind) kind: &#39;func&#39; (ends at closing brace) or &#39;stmt&#39; (ends after ;)
+<a href="#l28" class="line" id="l28">     28</a>     j=i; paren=0
+<a href="#l29" class="line" id="l29">     29</a>     while j&lt;n:
+<a href="#l30" class="line" id="l30">     30</a>         c=t[j]
+<a href="#l31" class="line" id="l31">     31</a>         if t.startswith(&#39;/*&#39;,j): j=t.index(&#39;*/&#39;,j)+2; continue
+<a href="#l32" class="line" id="l32">     32</a>         if t.startswith(&#39;//&#39;,j): j=t.index(&#39;\n&#39;,j); continue
+<a href="#l33" class="line" id="l33">     33</a>         if c==&#39;&quot;&#39; or c==&quot;&#39;&quot;:
+<a href="#l34" class="line" id="l34">     34</a>             q=c; j+=1
+<a href="#l35" class="line" id="l35">     35</a>             while t[j]!=q:
+<a href="#l36" class="line" id="l36">     36</a>                 if t[j]==&#39;\\&#39;: j+=1
+<a href="#l37" class="line" id="l37">     37</a>                 j+=1
+<a href="#l38" class="line" id="l38">     38</a>             j+=1; continue
+<a href="#l39" class="line" id="l39">     39</a>         if c==&#39;(&#39;: paren+=1
+<a href="#l40" class="line" id="l40">     40</a>         elif c==&#39;)&#39;: paren-=1
+<a href="#l41" class="line" id="l41">     41</a>         elif c==&#39;;&#39; and paren==0: return j+1,&#39;stmt&#39;,None
+<a href="#l42" class="line" id="l42">     42</a>         elif c==&#39;{&#39; and paren==0:
+<a href="#l43" class="line" id="l43">     43</a>             head=re.sub(r&#39;/\*.*?\*/&#39;,&#39;&#39;,t[i:j],flags=re.S).rstrip()
+<a href="#l44" class="line" id="l44">     44</a>             isfunc=head.endswith(&#39;)&#39;) and not head.lstrip().startswith((&#39;typedef&#39;,&#39;struct&#39;,&#39;union&#39;,&#39;enum&#39;)) or (head.endswith(&#39;)&#39;) and &#39;(&#39; in head and not head.startswith((&#39;typedef&#39;,)) and not re.match(r&#39;\s*(struct|union|enum)\s+\w+\s*$&#39;,head))
+<a href="#l45" class="line" id="l45">     45</a>             d=0; k=j
+<a href="#l46" class="line" id="l46">     46</a>             while k&lt;n:
+<a href="#l47" class="line" id="l47">     47</a>                 if t.startswith(&#39;/*&#39;,k): k=t.index(&#39;*/&#39;,k)+2; continue
+<a href="#l48" class="line" id="l48">     48</a>                 if t.startswith(&#39;//&#39;,k): k=t.index(&#39;\n&#39;,k); continue
+<a href="#l49" class="line" id="l49">     49</a>                 if t[k] in &#39;&quot;\&#39;&#39;:
+<a href="#l50" class="line" id="l50">     50</a>                     q=t[k]; k+=1
+<a href="#l51" class="line" id="l51">     51</a>                     while t[k]!=q:
+<a href="#l52" class="line" id="l52">     52</a>                         if t[k]==&#39;\\&#39;: k+=1
+<a href="#l53" class="line" id="l53">     53</a>                         k+=1
+<a href="#l54" class="line" id="l54">     54</a>                     k+=1; continue
+<a href="#l55" class="line" id="l55">     55</a>                 if t[k]==&#39;{&#39;: d+=1
+<a href="#l56" class="line" id="l56">     56</a>                 elif t[k]==&#39;}&#39;:
+<a href="#l57" class="line" id="l57">     57</a>                     d-=1
+<a href="#l58" class="line" id="l58">     58</a>                     if d==0: k+=1; break
+<a href="#l59" class="line" id="l59">     59</a>                 k+=1
+<a href="#l60" class="line" id="l60">     60</a>             if isfunc: return k,&#39;func&#39;,j
+<a href="#l61" class="line" id="l61">     61</a>             j=k; continue
+<a href="#l62" class="line" id="l62">     62</a>         j+=1
+<a href="#l63" class="line" id="l63">     63</a>     return n,&#39;stmt&#39;,None
+<a href="#l64" class="line" id="l64">     64</a> while True:
+<a href="#l65" class="line" id="l65">     65</a>     i=skip_ws(i)
+<a href="#l66" class="line" id="l66">     66</a>     if i&gt;=n: break
+<a href="#l67" class="line" id="l67">     67</a>     e,kind,brace=scan_unit(i)
+<a href="#l68" class="line" id="l68">     68</a>     u=t[i:e]
+<a href="#l69" class="line" id="l69">     69</a>     head=re.sub(r&#39;/\*.*?\*/&#39;,&#39;&#39;,u,flags=re.S).lstrip()
+<a href="#l70" class="line" id="l70">     70</a>     static=head.startswith(&#39;static&#39;)
+<a href="#l71" class="line" id="l71">     71</a>     if &#39;/*nosplit*/&#39; in u:
+<a href="#l72" class="line" id="l72">     72</a>         out.append(u); i=e; continue
+<a href="#l73" class="line" id="l73">     73</a>     if kind==&#39;func&#39;:
+<a href="#l74" class="line" id="l74">     74</a>         k=brace-i
+<a href="#l75" class="line" id="l75">     75</a>         hdr,body=u[:k].rstrip(),u[k:]
+<a href="#l76" class="line" id="l76">     76</a>         if static: out.append(&#39;#ifndef C_DECLS_ONLY\n&#39;+u+&#39;\n#endif&#39;)
+<a href="#l77" class="line" id="l77">     77</a>         else: out.append(hdr+&#39;\n#ifdef C_DECLS_ONLY\n;\n#else\n&#39;+body+&#39;\n#endif&#39;)
+<a href="#l78" class="line" id="l78">     78</a>     else:
+<a href="#l79" class="line" id="l79">     79</a>         if head.startswith(&#39;__asm__&#39;): out.append(&#39;#ifndef C_DECLS_ONLY\n&#39;+u+&#39;\n#endif&#39;)
+<a href="#l80" class="line" id="l80">     80</a>         elif head.startswith((&#39;typedef&#39;,&#39;struct&#39;,&#39;union&#39;,&#39;enum&#39;,&#39;extern&#39;)) and not re.search(r&#39;\}\s*\w+(\[.*\])?\s*(=.*)?;$&#39;,u,flags=re.S) :
+<a href="#l81" class="line" id="l81">     81</a>             out.append(u)
+<a href="#l82" class="line" id="l82">     82</a>         elif static: out.append(&#39;#ifndef C_DECLS_ONLY\n&#39;+u+&#39;\n#endif&#39;)
+<a href="#l83" class="line" id="l83">     83</a>         elif head.startswith((&#39;typedef&#39;,&#39;struct&#39;,&#39;union&#39;,&#39;enum&#39;)): out.append(u)
+<a href="#l84" class="line" id="l84">     84</a>         else:
+<a href="#l85" class="line" id="l85">     85</a>             decl=re.split(r&#39;\s=\s&#39;,u,maxsplit=1)[0].rstrip(&#39;;&#39;).rstrip()
+<a href="#l86" class="line" id="l86">     86</a>             out.append(&#39;#ifdef C_DECLS_ONLY\nextern &#39;+decl+&#39;;\n#else\n&#39;+u+&#39;\n#endif&#39;)
+<a href="#l87" class="line" id="l87">     87</a>     i=e
+<a href="#l88" class="line" id="l88">     88</a> open(sys.argv[2],&#39;w&#39;).write(&#39;&#39;.join(out))
+</pre>
+</div>
+</body>
+</html>

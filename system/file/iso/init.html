@@ -16,7 +16,7 @@
 <a href="../../log.html">Log</a> | <a href="../../files.html">Files</a> | <a href="../../refs.html">Refs</a> | <a href="../../file/README.md.html">README</a> | <a href="../../file/LICENSE.html">LICENSE</a></td></tr></table>
 <hr/>
 <div id="content">
-<p> init (2138B)</p><hr/><pre id="blob">
+<p> init (2906B)</p><hr/><pre id="blob">
 <a href="#l1" class="line" id="l1">      1</a> #!/bin/sh
 <a href="#l2" class="line" id="l2">      2</a> # the first process in the initramfs. mounts the medium or the root named on the command line and hands over.
 <a href="#l3" class="line" id="l3">      3</a> export PATH=/bin
@@ -58,29 +58,42 @@
 <a href="#l39" class="line" id="l39">     39</a> 	[ -b &quot;$dev&quot; ] || fail &quot;root device not found&quot;
 <a href="#l40" class="line" id="l40">     40</a> 	mount -o ro &quot;$dev&quot; /mnt/root || fail &quot;cannot mount $dev&quot;
 <a href="#l41" class="line" id="l41">     41</a> else
-<a href="#l42" class="line" id="l42">     42</a> 	mkdir -p /mnt/medium /mnt/lower /mnt/rw
-<a href="#l43" class="line" id="l43">     43</a> 	n=0
-<a href="#l44" class="line" id="l44">     44</a> 	found=
-<a href="#l45" class="line" id="l45">     45</a> 	while [ -z &quot;$found&quot; ] &amp;&amp; [ $n -lt 20 ]; do
-<a href="#l46" class="line" id="l46">     46</a> 		for d in /dev/sr* /dev/sd* /dev/nvme*n*p* /dev/vd* /dev/mmcblk*; do
-<a href="#l47" class="line" id="l47">     47</a> 			[ -b &quot;$d&quot; ] || continue
-<a href="#l48" class="line" id="l48">     48</a> 			mount -o ro &quot;$d&quot; /mnt/medium 2&gt;/dev/null || continue
-<a href="#l49" class="line" id="l49">     49</a> 			[ -f /mnt/medium/LiveOS/rootfs.sfs ] &amp;&amp; { found=$d; break; }
-<a href="#l50" class="line" id="l50">     50</a> 			umount /mnt/medium
-<a href="#l51" class="line" id="l51">     51</a> 		done
-<a href="#l52" class="line" id="l52">     52</a> 		[ -n &quot;$found&quot; ] || { sleep 1; n=$((n + 1)); }
-<a href="#l53" class="line" id="l53">     53</a> 	done
-<a href="#l54" class="line" id="l54">     54</a> 	[ -n &quot;$found&quot; ] || fail &quot;no medium with LiveOS/rootfs.sfs&quot;
-<a href="#l55" class="line" id="l55">     55</a> 	mount -t squashfs -o loop,ro /mnt/medium/LiveOS/rootfs.sfs /mnt/lower || fail &quot;cannot mount the squashfs&quot;
-<a href="#l56" class="line" id="l56">     56</a> 	mount -t tmpfs tmpfs /mnt/rw
-<a href="#l57" class="line" id="l57">     57</a> 	mkdir -p /mnt/rw/up /mnt/rw/work
-<a href="#l58" class="line" id="l58">     58</a> 	mount -t overlay overlay -o lowerdir=/mnt/lower,upperdir=/mnt/rw/up,workdir=/mnt/rw/work /mnt/root || fail &quot;cannot mount the overlay&quot;
-<a href="#l59" class="line" id="l59">     59</a> 	mkdir -p /mnt/root/run/live/medium /mnt/root/run/live/rootfs
-<a href="#l60" class="line" id="l60">     60</a> 	mount --move /mnt/medium /mnt/root/run/live/medium
-<a href="#l61" class="line" id="l61">     61</a> 	mount --move /mnt/lower /mnt/root/run/live/rootfs
-<a href="#l62" class="line" id="l62">     62</a> fi
-<a href="#l63" class="line" id="l63">     63</a> 
-<a href="#l64" class="line" id="l64">     64</a> exec switch_root /mnt/root /sbin/init
+<a href="#l42" class="line" id="l42">     42</a> 	# the live medium: LiveOS/rootfs.sfs on a disk or partition (the ISO written to the stick), or inside an .iso
+<a href="#l43" class="line" id="l43">     43</a> 	# file on one (Ventoy, or the ISO copied onto a stick as a file)
+<a href="#l44" class="line" id="l44">     44</a> 	mkdir -p /mnt/host /mnt/medium /mnt/lower /mnt/rw
+<a href="#l45" class="line" id="l45">     45</a> 	n=0
+<a href="#l46" class="line" id="l46">     46</a> 	found= medium=
+<a href="#l47" class="line" id="l47">     47</a> 	while [ -z &quot;$found&quot; ] &amp;&amp; [ $n -lt 20 ]; do
+<a href="#l48" class="line" id="l48">     48</a> 		seen=
+<a href="#l49" class="line" id="l49">     49</a> 		for d in /dev/sr* /dev/sd* /dev/nvme*n* /dev/vd* /dev/mmcblk*; do
+<a href="#l50" class="line" id="l50">     50</a> 			[ -b &quot;$d&quot; ] || continue
+<a href="#l51" class="line" id="l51">     51</a> 			seen=&quot;$seen ${d#/dev/}&quot;
+<a href="#l52" class="line" id="l52">     52</a> 			mount -o ro &quot;$d&quot; /mnt/host 2&gt;/dev/null || continue
+<a href="#l53" class="line" id="l53">     53</a> 			if [ -f /mnt/host/LiveOS/rootfs.sfs ]; then found=$d medium=/mnt/host; break; fi
+<a href="#l54" class="line" id="l54">     54</a> 			for f in /mnt/host/*.iso /mnt/host/*/*.iso; do
+<a href="#l55" class="line" id="l55">     55</a> 				[ -f &quot;$f&quot; ] || continue
+<a href="#l56" class="line" id="l56">     56</a> 				mount -t iso9660 -o loop,ro &quot;$f&quot; /mnt/medium 2&gt;/dev/null || continue
+<a href="#l57" class="line" id="l57">     57</a> 				if [ -f /mnt/medium/LiveOS/rootfs.sfs ]; then found=&quot;${f#/mnt/host/} on $d&quot; medium=/mnt/medium; break; fi
+<a href="#l58" class="line" id="l58">     58</a> 				umount /mnt/medium
+<a href="#l59" class="line" id="l59">     59</a> 			done
+<a href="#l60" class="line" id="l60">     60</a> 			[ -n &quot;$found&quot; ] &amp;&amp; break
+<a href="#l61" class="line" id="l61">     61</a> 			umount /mnt/host
+<a href="#l62" class="line" id="l62">     62</a> 		done
+<a href="#l63" class="line" id="l63">     63</a> 		[ -n &quot;$found&quot; ] || { sleep 1; n=$((n + 1)); }
+<a href="#l64" class="line" id="l64">     64</a> 	done
+<a href="#l65" class="line" id="l65">     65</a> 	[ -n &quot;$found&quot; ] || fail &quot;no medium with LiveOS/rootfs.sfs, nor an .iso with it, on:${seen:- no disks at all}&quot;
+<a href="#l66" class="line" id="l66">     66</a> 	echo &quot;init: the live medium is $found&quot;
+<a href="#l67" class="line" id="l67">     67</a> 	mount -t squashfs -o loop,ro $medium/LiveOS/rootfs.sfs /mnt/lower || fail &quot;cannot mount the squashfs&quot;
+<a href="#l68" class="line" id="l68">     68</a> 	mount -t tmpfs tmpfs /mnt/rw
+<a href="#l69" class="line" id="l69">     69</a> 	mkdir -p /mnt/rw/up /mnt/rw/work
+<a href="#l70" class="line" id="l70">     70</a> 	mount -t overlay overlay -o lowerdir=/mnt/lower,upperdir=/mnt/rw/up,workdir=/mnt/rw/work /mnt/root || fail &quot;cannot mount the overlay&quot;
+<a href="#l71" class="line" id="l71">     71</a> 	mkdir -p /mnt/root/run/live/medium /mnt/root/run/live/rootfs
+<a href="#l72" class="line" id="l72">     72</a> 	mount --move $medium /mnt/root/run/live/medium
+<a href="#l73" class="line" id="l73">     73</a> 	mount --move /mnt/lower /mnt/root/run/live/rootfs
+<a href="#l74" class="line" id="l74">     74</a> 	if [ $medium = /mnt/medium ]; then mkdir -p /mnt/root/run/live/host; mount --move /mnt/host /mnt/root/run/live/host; fi
+<a href="#l75" class="line" id="l75">     75</a> fi
+<a href="#l76" class="line" id="l76">     76</a> 
+<a href="#l77" class="line" id="l77">     77</a> exec switch_root /mnt/root /sbin/init
 </pre>
 </div>
 </body>

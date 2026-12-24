@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>c.h: signal handlers return on i386 too - rifle - coreutils in one C file, 86 tools, no GNU
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="rifle.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="rifle.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>rifle</h1><span class="desc">coreutils in one C file, 86 tools, no GNU
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/rifle">https://github.com/tortr-rs/rifle</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<pre><b>commit</b> <a href="../commit/06553f07ffa921dae8db1a910a85e451f4fc7d1b.html">06553f07ffa921dae8db1a910a85e451f4fc7d1b</a>
+<b>parent</b> <a href="../commit/fac159ff0f6b626aca2d1d1d4ceb0979d8d69d7d.html">fac159ff0f6b626aca2d1d1d4ceb0979d8d69d7d</a>
+<b>Author:</b> torter &lt;<a href="mailto:koubbamohamedrayan@gmail.com">koubbamohamedrayan@gmail.com</a>&gt;
+<b>Date:</b>   Sun, 20 Dec 2026 00:08:49 +0000
+
+c.h: signal handlers return on i386 too
+
+the restorer is rt_sigreturn, and the i386 kernel only builds the rt frame it returns from when SA_SIGINFO is set:
+without it a handler that returned crashed the program (doas on Ctrl-C at the password, sh traps).
+
+<b>Diffstat:</b>
+<table><tr><td class="M">M</td><td><a href="#h0">c.h</a></td><td> | </td><td class="num">10</td><td><span class="i">++++++++</span><span class="d">--</span></td></tr>
+</table></pre><pre>1 file changed, 8 insertions(+), 2 deletions(-)
+<hr/><b>diff --git a/<a id="h0" href="../file/c.h.html">c.h</a> b/<a href="../file/c.h.html">c.h</a></b>
+<a href="#h0-0" id="h0-0" class="h">@@ -714,13 +714,19 @@ __asm__(&quot;.text\n.global c_restore_rt\nc_restore_rt:\n mov $173,%eax\n int $0x80\
+</a> __asm__(&quot;.text\n.global c_restore_rt\nc_restore_rt:\n mov $15,%rax\n syscall\n&quot;);
+ #endif
+ #endif
+<a href="#h0-0-3" id="h0-0-3" class="i">+/* SA_RESTORER, and on i386 SA_SIGINFO too: only then does it build the rt frame c_restore_rt returns from */
+</a><a href="#h0-0-4" id="h0-0-4" class="i">+#ifdef __i386__
+</a><a href="#h0-0-5" id="h0-0-5" class="i">+#define C_SA_RT (0x04000000 | 4)
+</a><a href="#h0-0-6" id="h0-0-6" class="i">+#else
+</a><a href="#h0-0-7" id="h0-0-7" class="i">+#define C_SA_RT 0x04000000
+</a><a href="#h0-0-8" id="h0-0-8" class="i">+#endif
+</a> struct c_sigaction { sighandler_t handler; unsigned long flags; void (*restorer)(void); unsigned long long mask; };
+ sighandler_t signal(int n, sighandler_t f)
+ #ifdef C_DECLS_ONLY
+ ;
+ #else
+ {
+<a href="#h0-0-15" id="h0-0-15" class="d">-    struct c_sigaction new = { f, 0x04000000 | 0x10000000 /* restorer, restart */, c_restore_rt, 0 }, old;
+</a><a href="#h0-0-16" id="h0-0-16" class="i">+    struct c_sigaction new = { f, C_SA_RT | 0x10000000 /* restorer, restart */, c_restore_rt, 0 }, old;
+</a>     if (fail(sys6(SYS_rt_sigaction, n, (long)&amp;new, (long)&amp;old, 8, 0, 0)) &lt; 0) return SIG_ERR;
+     return old.handler;
+ }
+<a href="#h0-1" id="h0-1" class="h">@@ -5482,7 +5488,7 @@ int sigaction(int n, const struct sigaction *act, struct sigaction *old)
+</a> {
+     struct c_sigaction k, ko;
+     long r;
+<a href="#h0-1-3" id="h0-1-3" class="d">-    if (act) { k.handler = act-&gt;sa_handler; k.flags = (unsigned long)(unsigned)act-&gt;sa_flags | 0x04000000; k.restorer = c_restore_rt; memcpy(&amp;k.mask, act-&gt;sa_mask.__bits, 8); }
+</a><a href="#h0-1-4" id="h0-1-4" class="i">+    if (act) { k.handler = act-&gt;sa_handler; k.flags = (unsigned long)(unsigned)act-&gt;sa_flags | C_SA_RT; k.restorer = c_restore_rt; memcpy(&amp;k.mask, act-&gt;sa_mask.__bits, 8); }
+</a>     r = fail(sys4(SYS_rt_sigaction, n, act ? &amp;k : NULL, old ? &amp;ko : NULL, 8));
+     if (r &lt; 0) return -1;
+     if (old) { memset(old, 0, sizeof *old); old-&gt;sa_handler = ko.handler; old-&gt;sa_flags = ko.flags &amp; ~0x04000000UL; memcpy(old-&gt;sa_mask.__bits, &amp;ko.mask, 8); }
+</pre>
+</div>
+</body>
+</html>

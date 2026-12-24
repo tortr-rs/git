@@ -1,0 +1,1782 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>0.8: deb and rpm repos and files, installed alone; Gentoo, pkgsrc, FreeBSD, DragonFly and OpenBSD listed, their recipes and distfiles fetched; its own xz - mag - a binary package manager in one C file: apk and pacman repos, CRUX, Void and Exherbo ports
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="mag.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="mag.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>mag</h1><span class="desc">a binary package manager in one C file: apk and pacman repos, CRUX, Void and Exherbo ports
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/mag">https://github.com/tortr-rs/mag</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<pre><b>commit</b> <a href="../commit/c3fc39ee41e48636ce803f6cec2d4ad5e97af600.html">c3fc39ee41e48636ce803f6cec2d4ad5e97af600</a>
+<b>parent</b> <a href="../commit/843d97b2834d8265cbb40e36478785d902a82499.html">843d97b2834d8265cbb40e36478785d902a82499</a>
+<b>Author:</b> torter &lt;<a href="mailto:koubbamohamedrayan@gmail.com">koubbamohamedrayan@gmail.com</a>&gt;
+<b>Date:</b>   Sat, 19 Dec 2026 18:33:30 +0000
+
+0.8: deb and rpm repos and files, installed alone; Gentoo, pkgsrc, FreeBSD, DragonFly and OpenBSD listed, their recipes and distfiles fetched; its own xz
+
+<b>Diffstat:</b>
+<table><tr><td class="M">M</td><td><a href="#h0">mag.c</a></td><td> | </td><td class="num">1490</td><td><span class="i">+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++</span><span class="d">--</span></td></tr>
+</table></pre><pre>1 file changed, 1460 insertions(+), 30 deletions(-)
+<hr/><b>diff --git a/<a id="h0" href="../file/mag.c.html">mag.c</a> b/<a href="../file/mag.c.html">mag.c</a></b>
+<a href="#h0-0" id="h0-0" class="h">@@ -26,7 +26,7 @@
+</a> #include &lt;sys/wait.h&gt;
+ #endif
+ 
+<a href="#h0-0-3" id="h0-0-3" class="d">-#define VERSION &quot;0.7.5&quot;
+</a><a href="#h0-0-4" id="h0-0-4" class="i">+#define VERSION &quot;0.8&quot;
+</a> 
+ static const char *prog = &quot;mag&quot;;
+ static const char *root = &quot;&quot;;                   /* MAG_ROOT without the trailing slash, &quot;&quot; is / */
+<a href="#h0-1" id="h0-1" class="h">@@ -888,6 +888,284 @@ out:
+</a>     return bad;
+ }
+ 
+<a href="#h0-1-3" id="h0-1-3" class="i">+/* ---- xz: LZMA2 in the .xz container, for Debian&#39;s and Fedora&#39;s packages and Gentoo&#39;s snapshot ---- */
+</a><a href="#h0-1-4" id="h0-1-4" class="i">+
+</a><a href="#h0-1-5" id="h0-1-5" class="i">+struct lzlen { uint16_t choice, choice2, low[16][8], mid[16][8], high[256]; };
+</a><a href="#h0-1-6" id="h0-1-6" class="i">+struct lzp {
+</a><a href="#h0-1-7" id="h0-1-7" class="i">+    uint16_t is_match[12][16], is_rep[12], is_rep0[12], is_rep1[12], is_rep2[12], is_rep0_long[12][16];
+</a><a href="#h0-1-8" id="h0-1-8" class="i">+    uint16_t slot[4][64], special[114], align[16];
+</a><a href="#h0-1-9" id="h0-1-9" class="i">+    struct lzlen mlen, rlen;
+</a><a href="#h0-1-10" id="h0-1-10" class="i">+    uint16_t lit[0x300 &lt;&lt; 4];
+</a><a href="#h0-1-11" id="h0-1-11" class="i">+};
+</a><a href="#h0-1-12" id="h0-1-12" class="i">+struct lz {
+</a><a href="#h0-1-13" id="h0-1-13" class="i">+    struct in *in;
+</a><a href="#h0-1-14" id="h0-1-14" class="i">+    uint32_t range, code, rep[4], pending;
+</a><a href="#h0-1-15" id="h0-1-15" class="i">+    int lc, lp, pb, state, bad;
+</a><a href="#h0-1-16" id="h0-1-16" class="i">+    unsigned char *dict;
+</a><a href="#h0-1-17" id="h0-1-17" class="i">+    size_t dsize, dpos, flushed;
+</a><a href="#h0-1-18" id="h0-1-18" class="i">+    uint64_t total;
+</a><a href="#h0-1-19" id="h0-1-19" class="i">+    outfn *out;
+</a><a href="#h0-1-20" id="h0-1-20" class="i">+    void *ctx;
+</a><a href="#h0-1-21" id="h0-1-21" class="i">+    struct lzp p;
+</a><a href="#h0-1-22" id="h0-1-22" class="i">+};
+</a><a href="#h0-1-23" id="h0-1-23" class="i">+
+</a><a href="#h0-1-24" id="h0-1-24" class="i">+static void lz_norm(struct lz *z)
+</a><a href="#h0-1-25" id="h0-1-25" class="i">+{
+</a><a href="#h0-1-26" id="h0-1-26" class="i">+    if (z-&gt;range &lt; 1u &lt;&lt; 24) {
+</a><a href="#h0-1-27" id="h0-1-27" class="i">+        int c = in_byte(z-&gt;in);
+</a><a href="#h0-1-28" id="h0-1-28" class="i">+        if (c &lt; 0) { z-&gt;bad = 1; c = 0; }
+</a><a href="#h0-1-29" id="h0-1-29" class="i">+        z-&gt;range &lt;&lt;= 8;
+</a><a href="#h0-1-30" id="h0-1-30" class="i">+        z-&gt;code = z-&gt;code &lt;&lt; 8 | c;
+</a><a href="#h0-1-31" id="h0-1-31" class="i">+    }
+</a><a href="#h0-1-32" id="h0-1-32" class="i">+}
+</a><a href="#h0-1-33" id="h0-1-33" class="i">+
+</a><a href="#h0-1-34" id="h0-1-34" class="i">+static int lz_bit(struct lz *z, uint16_t *p)
+</a><a href="#h0-1-35" id="h0-1-35" class="i">+{
+</a><a href="#h0-1-36" id="h0-1-36" class="i">+    uint32_t bound;
+</a><a href="#h0-1-37" id="h0-1-37" class="i">+    lz_norm(z);
+</a><a href="#h0-1-38" id="h0-1-38" class="i">+    bound = (z-&gt;range &gt;&gt; 11) * *p;
+</a><a href="#h0-1-39" id="h0-1-39" class="i">+    if (z-&gt;code &lt; bound) { z-&gt;range = bound; *p += (2048 - *p) &gt;&gt; 5; return 0; }
+</a><a href="#h0-1-40" id="h0-1-40" class="i">+    z-&gt;range -= bound; z-&gt;code -= bound; *p -= *p &gt;&gt; 5;
+</a><a href="#h0-1-41" id="h0-1-41" class="i">+    return 1;
+</a><a href="#h0-1-42" id="h0-1-42" class="i">+}
+</a><a href="#h0-1-43" id="h0-1-43" class="i">+
+</a><a href="#h0-1-44" id="h0-1-44" class="i">+static uint32_t lz_direct(struct lz *z, int n)
+</a><a href="#h0-1-45" id="h0-1-45" class="i">+{
+</a><a href="#h0-1-46" id="h0-1-46" class="i">+    uint32_t v = 0;
+</a><a href="#h0-1-47" id="h0-1-47" class="i">+    while (n-- &gt; 0) {
+</a><a href="#h0-1-48" id="h0-1-48" class="i">+        lz_norm(z);
+</a><a href="#h0-1-49" id="h0-1-49" class="i">+        z-&gt;range &gt;&gt;= 1;
+</a><a href="#h0-1-50" id="h0-1-50" class="i">+        v &lt;&lt;= 1;
+</a><a href="#h0-1-51" id="h0-1-51" class="i">+        if (z-&gt;code &gt;= z-&gt;range) { z-&gt;code -= z-&gt;range; v |= 1; }
+</a><a href="#h0-1-52" id="h0-1-52" class="i">+    }
+</a><a href="#h0-1-53" id="h0-1-53" class="i">+    return v;
+</a><a href="#h0-1-54" id="h0-1-54" class="i">+}
+</a><a href="#h0-1-55" id="h0-1-55" class="i">+
+</a><a href="#h0-1-56" id="h0-1-56" class="i">+static uint32_t lz_tree(struct lz *z, uint16_t *p, int n)
+</a><a href="#h0-1-57" id="h0-1-57" class="i">+{
+</a><a href="#h0-1-58" id="h0-1-58" class="i">+    uint32_t m = 1;
+</a><a href="#h0-1-59" id="h0-1-59" class="i">+    int i;
+</a><a href="#h0-1-60" id="h0-1-60" class="i">+    for (i = 0; i &lt; n; i++) m = m &lt;&lt; 1 | lz_bit(z, &amp;p[m]);
+</a><a href="#h0-1-61" id="h0-1-61" class="i">+    return m - (1u &lt;&lt; n);
+</a><a href="#h0-1-62" id="h0-1-62" class="i">+}
+</a><a href="#h0-1-63" id="h0-1-63" class="i">+
+</a><a href="#h0-1-64" id="h0-1-64" class="i">+static uint32_t lz_rtree(struct lz *z, uint16_t *p, int n)
+</a><a href="#h0-1-65" id="h0-1-65" class="i">+{
+</a><a href="#h0-1-66" id="h0-1-66" class="i">+    uint32_t m = 1, v = 0;
+</a><a href="#h0-1-67" id="h0-1-67" class="i">+    int i;
+</a><a href="#h0-1-68" id="h0-1-68" class="i">+    for (i = 0; i &lt; n; i++) { uint32_t b = lz_bit(z, &amp;p[m]); m = m &lt;&lt; 1 | b; v |= b &lt;&lt; i; }
+</a><a href="#h0-1-69" id="h0-1-69" class="i">+    return v;
+</a><a href="#h0-1-70" id="h0-1-70" class="i">+}
+</a><a href="#h0-1-71" id="h0-1-71" class="i">+
+</a><a href="#h0-1-72" id="h0-1-72" class="i">+static void lz_flush(struct lz *z)
+</a><a href="#h0-1-73" id="h0-1-73" class="i">+{
+</a><a href="#h0-1-74" id="h0-1-74" class="i">+    if (z-&gt;dpos &gt; z-&gt;flushed) z-&gt;out(z-&gt;ctx, z-&gt;dict + z-&gt;flushed, z-&gt;dpos - z-&gt;flushed);
+</a><a href="#h0-1-75" id="h0-1-75" class="i">+    z-&gt;flushed = z-&gt;dpos;
+</a><a href="#h0-1-76" id="h0-1-76" class="i">+}
+</a><a href="#h0-1-77" id="h0-1-77" class="i">+
+</a><a href="#h0-1-78" id="h0-1-78" class="i">+static void lz_put(struct lz *z, unsigned char c)
+</a><a href="#h0-1-79" id="h0-1-79" class="i">+{
+</a><a href="#h0-1-80" id="h0-1-80" class="i">+    z-&gt;dict[z-&gt;dpos++] = c;
+</a><a href="#h0-1-81" id="h0-1-81" class="i">+    z-&gt;total++;
+</a><a href="#h0-1-82" id="h0-1-82" class="i">+    if (z-&gt;dpos == z-&gt;dsize) { lz_flush(z); z-&gt;dpos = z-&gt;flushed = 0; }
+</a><a href="#h0-1-83" id="h0-1-83" class="i">+}
+</a><a href="#h0-1-84" id="h0-1-84" class="i">+
+</a><a href="#h0-1-85" id="h0-1-85" class="i">+/* the byte dist+1 back */
+</a><a href="#h0-1-86" id="h0-1-86" class="i">+static unsigned char lz_get(const struct lz *z, uint32_t dist)
+</a><a href="#h0-1-87" id="h0-1-87" class="i">+{
+</a><a href="#h0-1-88" id="h0-1-88" class="i">+    return z-&gt;dict[z-&gt;dpos &gt; dist ? z-&gt;dpos - dist - 1 : z-&gt;dpos + z-&gt;dsize - dist - 1];
+</a><a href="#h0-1-89" id="h0-1-89" class="i">+}
+</a><a href="#h0-1-90" id="h0-1-90" class="i">+
+</a><a href="#h0-1-91" id="h0-1-91" class="i">+static void lz_reset(struct lz *z)
+</a><a href="#h0-1-92" id="h0-1-92" class="i">+{
+</a><a href="#h0-1-93" id="h0-1-93" class="i">+    uint16_t *q = (uint16_t *)&amp;z-&gt;p;
+</a><a href="#h0-1-94" id="h0-1-94" class="i">+    size_t i;
+</a><a href="#h0-1-95" id="h0-1-95" class="i">+    for (i = 0; i &lt; sizeof z-&gt;p / sizeof *q; i++) q[i] = 1024;
+</a><a href="#h0-1-96" id="h0-1-96" class="i">+    z-&gt;state = 0; z-&gt;rep[0] = z-&gt;rep[1] = z-&gt;rep[2] = z-&gt;rep[3] = 0; z-&gt;pending = 0;
+</a><a href="#h0-1-97" id="h0-1-97" class="i">+}
+</a><a href="#h0-1-98" id="h0-1-98" class="i">+
+</a><a href="#h0-1-99" id="h0-1-99" class="i">+static uint32_t lz_len(struct lz *z, struct lzlen *l, uint32_t ps)
+</a><a href="#h0-1-100" id="h0-1-100" class="i">+{
+</a><a href="#h0-1-101" id="h0-1-101" class="i">+    if (!lz_bit(z, &amp;l-&gt;choice)) return 2 + lz_tree(z, l-&gt;low[ps], 3);
+</a><a href="#h0-1-102" id="h0-1-102" class="i">+    if (!lz_bit(z, &amp;l-&gt;choice2)) return 10 + lz_tree(z, l-&gt;mid[ps], 3);
+</a><a href="#h0-1-103" id="h0-1-103" class="i">+    return 18 + lz_tree(z, l-&gt;high, 8);
+</a><a href="#h0-1-104" id="h0-1-104" class="i">+}
+</a><a href="#h0-1-105" id="h0-1-105" class="i">+
+</a><a href="#h0-1-106" id="h0-1-106" class="i">+static void lz_copy(struct lz *z, uint32_t len, uint64_t *left)
+</a><a href="#h0-1-107" id="h0-1-107" class="i">+{
+</a><a href="#h0-1-108" id="h0-1-108" class="i">+    while (len &amp;&amp; *left) { lz_put(z, lz_get(z, z-&gt;rep[0])); len--; (*left)--; }
+</a><a href="#h0-1-109" id="h0-1-109" class="i">+    z-&gt;pending = len;
+</a><a href="#h0-1-110" id="h0-1-110" class="i">+}
+</a><a href="#h0-1-111" id="h0-1-111" class="i">+
+</a><a href="#h0-1-112" id="h0-1-112" class="i">+/* one LZMA chunk of LZMA2: its range coder starts afresh, the state goes on unless the chunk reset it */
+</a><a href="#h0-1-113" id="h0-1-113" class="i">+static int lz_chunk(struct lz *z, uint64_t unpacked)
+</a><a href="#h0-1-114" id="h0-1-114" class="i">+{
+</a><a href="#h0-1-115" id="h0-1-115" class="i">+    uint64_t left = unpacked;
+</a><a href="#h0-1-116" id="h0-1-116" class="i">+    int i;
+</a><a href="#h0-1-117" id="h0-1-117" class="i">+    if (in_byte(z-&gt;in) != 0) return -1;
+</a><a href="#h0-1-118" id="h0-1-118" class="i">+    z-&gt;code = 0; z-&gt;range = 0xffffffff;
+</a><a href="#h0-1-119" id="h0-1-119" class="i">+    for (i = 0; i &lt; 4; i++) { int c = in_byte(z-&gt;in); if (c &lt; 0) return -1; z-&gt;code = z-&gt;code &lt;&lt; 8 | c; }
+</a><a href="#h0-1-120" id="h0-1-120" class="i">+    if (z-&gt;pending) lz_copy(z, z-&gt;pending, &amp;left);
+</a><a href="#h0-1-121" id="h0-1-121" class="i">+    while (left &amp;&amp; !z-&gt;bad) {
+</a><a href="#h0-1-122" id="h0-1-122" class="i">+        uint32_t ps = z-&gt;total &amp; ((1u &lt;&lt; z-&gt;pb) - 1), len;
+</a><a href="#h0-1-123" id="h0-1-123" class="i">+        if (!lz_bit(z, &amp;z-&gt;p.is_match[z-&gt;state][ps])) {
+</a><a href="#h0-1-124" id="h0-1-124" class="i">+            unsigned prev = z-&gt;total ? lz_get(z, 0) : 0;
+</a><a href="#h0-1-125" id="h0-1-125" class="i">+            uint16_t *pr = z-&gt;p.lit + 0x300 * (((z-&gt;total &amp; ((1u &lt;&lt; z-&gt;lp) - 1)) &lt;&lt; z-&gt;lc) + (prev &gt;&gt; (8 - z-&gt;lc)));
+</a><a href="#h0-1-126" id="h0-1-126" class="i">+            uint32_t s = 1;
+</a><a href="#h0-1-127" id="h0-1-127" class="i">+            if (z-&gt;state &gt;= 7) {
+</a><a href="#h0-1-128" id="h0-1-128" class="i">+                uint32_t mb = z-&gt;rep[0] &lt; z-&gt;total ? lz_get(z, z-&gt;rep[0]) : 0;
+</a><a href="#h0-1-129" id="h0-1-129" class="i">+                do {
+</a><a href="#h0-1-130" id="h0-1-130" class="i">+                    uint32_t m = mb &gt;&gt; 7 &amp; 1, b;
+</a><a href="#h0-1-131" id="h0-1-131" class="i">+                    mb &lt;&lt;= 1;
+</a><a href="#h0-1-132" id="h0-1-132" class="i">+                    b = lz_bit(z, &amp;pr[0x100 + (m &lt;&lt; 8) + s]);
+</a><a href="#h0-1-133" id="h0-1-133" class="i">+                    s = s &lt;&lt; 1 | b;
+</a><a href="#h0-1-134" id="h0-1-134" class="i">+                    if (m != b) break;
+</a><a href="#h0-1-135" id="h0-1-135" class="i">+                } while (s &lt; 0x100);
+</a><a href="#h0-1-136" id="h0-1-136" class="i">+            }
+</a><a href="#h0-1-137" id="h0-1-137" class="i">+            while (s &lt; 0x100) s = s &lt;&lt; 1 | lz_bit(z, &amp;pr[s]);
+</a><a href="#h0-1-138" id="h0-1-138" class="i">+            lz_put(z, s &amp; 0xff);
+</a><a href="#h0-1-139" id="h0-1-139" class="i">+            left--;
+</a><a href="#h0-1-140" id="h0-1-140" class="i">+            z-&gt;state = z-&gt;state &lt; 4 ? 0 : z-&gt;state &lt; 10 ? z-&gt;state - 3 : z-&gt;state - 6;
+</a><a href="#h0-1-141" id="h0-1-141" class="i">+            continue;
+</a><a href="#h0-1-142" id="h0-1-142" class="i">+        }
+</a><a href="#h0-1-143" id="h0-1-143" class="i">+        if (!lz_bit(z, &amp;z-&gt;p.is_rep[z-&gt;state])) {
+</a><a href="#h0-1-144" id="h0-1-144" class="i">+            uint32_t lps, slot, d;
+</a><a href="#h0-1-145" id="h0-1-145" class="i">+            z-&gt;rep[3] = z-&gt;rep[2]; z-&gt;rep[2] = z-&gt;rep[1]; z-&gt;rep[1] = z-&gt;rep[0];
+</a><a href="#h0-1-146" id="h0-1-146" class="i">+            len = lz_len(z, &amp;z-&gt;p.mlen, ps);
+</a><a href="#h0-1-147" id="h0-1-147" class="i">+            z-&gt;state = z-&gt;state &lt; 7 ? 7 : 10;
+</a><a href="#h0-1-148" id="h0-1-148" class="i">+            lps = len - 2 &lt; 3 ? len - 2 : 3;
+</a><a href="#h0-1-149" id="h0-1-149" class="i">+            slot = lz_tree(z, z-&gt;p.slot[lps], 6);
+</a><a href="#h0-1-150" id="h0-1-150" class="i">+            if (slot &lt; 4) d = slot;
+</a><a href="#h0-1-151" id="h0-1-151" class="i">+            else {
+</a><a href="#h0-1-152" id="h0-1-152" class="i">+                int nb = (slot &gt;&gt; 1) - 1;
+</a><a href="#h0-1-153" id="h0-1-153" class="i">+                d = (2 | (slot &amp; 1)) &lt;&lt; nb;
+</a><a href="#h0-1-154" id="h0-1-154" class="i">+                if (slot &lt; 14) d += lz_rtree(z, z-&gt;p.special + d - slot - 1, nb);
+</a><a href="#h0-1-155" id="h0-1-155" class="i">+                else { d += lz_direct(z, nb - 4) &lt;&lt; 4; d += lz_rtree(z, z-&gt;p.align, 4); }
+</a><a href="#h0-1-156" id="h0-1-156" class="i">+            }
+</a><a href="#h0-1-157" id="h0-1-157" class="i">+            z-&gt;rep[0] = d;
+</a><a href="#h0-1-158" id="h0-1-158" class="i">+        } else {
+</a><a href="#h0-1-159" id="h0-1-159" class="i">+            if (!lz_bit(z, &amp;z-&gt;p.is_rep0[z-&gt;state])) {
+</a><a href="#h0-1-160" id="h0-1-160" class="i">+                if (!lz_bit(z, &amp;z-&gt;p.is_rep0_long[z-&gt;state][ps])) {
+</a><a href="#h0-1-161" id="h0-1-161" class="i">+                    z-&gt;state = z-&gt;state &lt; 7 ? 9 : 11;
+</a><a href="#h0-1-162" id="h0-1-162" class="i">+                    if (!z-&gt;total) return -1;
+</a><a href="#h0-1-163" id="h0-1-163" class="i">+                    lz_put(z, lz_get(z, z-&gt;rep[0]));
+</a><a href="#h0-1-164" id="h0-1-164" class="i">+                    left--;
+</a><a href="#h0-1-165" id="h0-1-165" class="i">+                    continue;
+</a><a href="#h0-1-166" id="h0-1-166" class="i">+                }
+</a><a href="#h0-1-167" id="h0-1-167" class="i">+            } else {
+</a><a href="#h0-1-168" id="h0-1-168" class="i">+                uint32_t d;
+</a><a href="#h0-1-169" id="h0-1-169" class="i">+                if (!lz_bit(z, &amp;z-&gt;p.is_rep1[z-&gt;state])) d = z-&gt;rep[1];
+</a><a href="#h0-1-170" id="h0-1-170" class="i">+                else {
+</a><a href="#h0-1-171" id="h0-1-171" class="i">+                    if (!lz_bit(z, &amp;z-&gt;p.is_rep2[z-&gt;state])) d = z-&gt;rep[2];
+</a><a href="#h0-1-172" id="h0-1-172" class="i">+                    else { d = z-&gt;rep[3]; z-&gt;rep[3] = z-&gt;rep[2]; }
+</a><a href="#h0-1-173" id="h0-1-173" class="i">+                    z-&gt;rep[2] = z-&gt;rep[1];
+</a><a href="#h0-1-174" id="h0-1-174" class="i">+                }
+</a><a href="#h0-1-175" id="h0-1-175" class="i">+                z-&gt;rep[1] = z-&gt;rep[0]; z-&gt;rep[0] = d;
+</a><a href="#h0-1-176" id="h0-1-176" class="i">+            }
+</a><a href="#h0-1-177" id="h0-1-177" class="i">+            len = lz_len(z, &amp;z-&gt;p.rlen, ps);
+</a><a href="#h0-1-178" id="h0-1-178" class="i">+            z-&gt;state = z-&gt;state &lt; 7 ? 8 : 11;
+</a><a href="#h0-1-179" id="h0-1-179" class="i">+        }
+</a><a href="#h0-1-180" id="h0-1-180" class="i">+        if (z-&gt;rep[0] &gt;= z-&gt;total || z-&gt;rep[0] &gt;= z-&gt;dsize) return -1;
+</a><a href="#h0-1-181" id="h0-1-181" class="i">+        lz_copy(z, len, &amp;left);
+</a><a href="#h0-1-182" id="h0-1-182" class="i">+    }
+</a><a href="#h0-1-183" id="h0-1-183" class="i">+    return z-&gt;bad ? -1 : 0;
+</a><a href="#h0-1-184" id="h0-1-184" class="i">+}
+</a><a href="#h0-1-185" id="h0-1-185" class="i">+
+</a><a href="#h0-1-186" id="h0-1-186" class="i">+static int xz_varint(struct in *r, uint64_t *v)
+</a><a href="#h0-1-187" id="h0-1-187" class="i">+{
+</a><a href="#h0-1-188" id="h0-1-188" class="i">+    int i, c;
+</a><a href="#h0-1-189" id="h0-1-189" class="i">+    *v = 0;
+</a><a href="#h0-1-190" id="h0-1-190" class="i">+    for (i = 0; i &lt; 9; i++) {
+</a><a href="#h0-1-191" id="h0-1-191" class="i">+        if ((c = in_byte(r)) &lt; 0) return -1;
+</a><a href="#h0-1-192" id="h0-1-192" class="i">+        *v |= (uint64_t)(c &amp; 0x7f) &lt;&lt; (7 * i);
+</a><a href="#h0-1-193" id="h0-1-193" class="i">+        if (!(c &amp; 0x80)) return 0;
+</a><a href="#h0-1-194" id="h0-1-194" class="i">+    }
+</a><a href="#h0-1-195" id="h0-1-195" class="i">+    return -1;
+</a><a href="#h0-1-196" id="h0-1-196" class="i">+}
+</a><a href="#h0-1-197" id="h0-1-197" class="i">+
+</a><a href="#h0-1-198" id="h0-1-198" class="i">+static int unxz(struct in *r, outfn *out, void *ctx)
+</a><a href="#h0-1-199" id="h0-1-199" class="i">+{
+</a><a href="#h0-1-200" id="h0-1-200" class="i">+    static const unsigned char magic[6] = { 0xfd, &#39;7&#39;, &#39;z&#39;, &#39;X&#39;, &#39;Z&#39;, 0 };
+</a><a href="#h0-1-201" id="h0-1-201" class="i">+    struct lz *z;
+</a><a href="#h0-1-202" id="h0-1-202" class="i">+    int i, c, check, bad = -1;
+</a><a href="#h0-1-203" id="h0-1-203" class="i">+    for (i = 0; i &lt; 6; i++) if (in_byte(r) != magic[i]) return -1;
+</a><a href="#h0-1-204" id="h0-1-204" class="i">+    in_byte(r);
+</a><a href="#h0-1-205" id="h0-1-205" class="i">+    check = in_byte(r) &amp; 15;
+</a><a href="#h0-1-206" id="h0-1-206" class="i">+    for (i = 0; i &lt; 4; i++) in_byte(r);
+</a><a href="#h0-1-207" id="h0-1-207" class="i">+    z = xmalloc(sizeof *z);
+</a><a href="#h0-1-208" id="h0-1-208" class="i">+    memset(z, 0, sizeof *z);
+</a><a href="#h0-1-209" id="h0-1-209" class="i">+    z-&gt;in = r; z-&gt;out = out; z-&gt;ctx = ctx;
+</a><a href="#h0-1-210" id="h0-1-210" class="i">+    for (;;) {
+</a><a href="#h0-1-211" id="h0-1-211" class="i">+        off_t start = in_tell(r), data;
+</a><a href="#h0-1-212" id="h0-1-212" class="i">+        int hs = in_byte(r), flags, nf, props = -1;
+</a><a href="#h0-1-213" id="h0-1-213" class="i">+        uint64_t v, dsize;
+</a><a href="#h0-1-214" id="h0-1-214" class="i">+        if (hs &lt; 0) goto done;
+</a><a href="#h0-1-215" id="h0-1-215" class="i">+        if (hs == 0) {                            /* the index, and the stream&#39;s footer after it */
+</a><a href="#h0-1-216" id="h0-1-216" class="i">+            uint64_t n, a, b;
+</a><a href="#h0-1-217" id="h0-1-217" class="i">+            if (xz_varint(r, &amp;n)) goto done;
+</a><a href="#h0-1-218" id="h0-1-218" class="i">+            while (n--) if (xz_varint(r, &amp;a) || xz_varint(r, &amp;b)) goto done;
+</a><a href="#h0-1-219" id="h0-1-219" class="i">+            while ((in_tell(r) - start) % 4) in_byte(r);
+</a><a href="#h0-1-220" id="h0-1-220" class="i">+            for (i = 0; i &lt; 4 + 12; i++) if (in_byte(r) &lt; 0) goto done;
+</a><a href="#h0-1-221" id="h0-1-221" class="i">+            bad = 0;
+</a><a href="#h0-1-222" id="h0-1-222" class="i">+            break;
+</a><a href="#h0-1-223" id="h0-1-223" class="i">+        }
+</a><a href="#h0-1-224" id="h0-1-224" class="i">+        hs = (hs + 1) * 4;
+</a><a href="#h0-1-225" id="h0-1-225" class="i">+        flags = in_byte(r);
+</a><a href="#h0-1-226" id="h0-1-226" class="i">+        nf = (flags &amp; 3) + 1;
+</a><a href="#h0-1-227" id="h0-1-227" class="i">+        if ((flags &amp; 0x40) &amp;&amp; xz_varint(r, &amp;v)) goto done;
+</a><a href="#h0-1-228" id="h0-1-228" class="i">+        if ((flags &amp; 0x80) &amp;&amp; xz_varint(r, &amp;v)) goto done;
+</a><a href="#h0-1-229" id="h0-1-229" class="i">+        for (i = 0; i &lt; nf; i++) {
+</a><a href="#h0-1-230" id="h0-1-230" class="i">+            uint64_t id, psz;
+</a><a href="#h0-1-231" id="h0-1-231" class="i">+            if (xz_varint(r, &amp;id) || xz_varint(r, &amp;psz)) goto done;
+</a><a href="#h0-1-232" id="h0-1-232" class="i">+            if (id == 0x21 &amp;&amp; psz == 1) props = in_byte(r);
+</a><a href="#h0-1-233" id="h0-1-233" class="i">+            else { say(&quot;xz: a filter mag does not have (%llu)&quot;, (unsigned long long)id); goto done; }
+</a><a href="#h0-1-234" id="h0-1-234" class="i">+        }
+</a><a href="#h0-1-235" id="h0-1-235" class="i">+        while (in_tell(r) &lt; start + hs) if (in_byte(r) &lt; 0) goto done;
+</a><a href="#h0-1-236" id="h0-1-236" class="i">+        if (props &lt; 0 || props &gt; 40) goto done;
+</a><a href="#h0-1-237" id="h0-1-237" class="i">+        dsize = props == 40 ? 0xffffffffu : (uint64_t)(2 | (props &amp; 1)) &lt;&lt; (props / 2 + 11);
+</a><a href="#h0-1-238" id="h0-1-238" class="i">+        if (dsize &gt; (uint64_t)1 &lt;&lt; 30) { say(&quot;xz: a dictionary of %llu MiB is too big&quot;, (unsigned long long)(dsize &gt;&gt; 20)); goto done; }
+</a><a href="#h0-1-239" id="h0-1-239" class="i">+        if (dsize &lt; 4096) dsize = 4096;
+</a><a href="#h0-1-240" id="h0-1-240" class="i">+        if (dsize &gt; z-&gt;dsize) { free(z-&gt;dict); z-&gt;dict = xmalloc(dsize); z-&gt;dsize = dsize; }
+</a><a href="#h0-1-241" id="h0-1-241" class="i">+        z-&gt;dpos = z-&gt;flushed = 0; z-&gt;total = 0;
+</a><a href="#h0-1-242" id="h0-1-242" class="i">+        data = in_tell(r);
+</a><a href="#h0-1-243" id="h0-1-243" class="i">+        while ((c = in_byte(r)) != 0) {
+</a><a href="#h0-1-244" id="h0-1-244" class="i">+            if (c &lt; 0) goto done;
+</a><a href="#h0-1-245" id="h0-1-245" class="i">+            if (c == 1 || c == 2) {               /* stored */
+</a><a href="#h0-1-246" id="h0-1-246" class="i">+                int h = in_byte(r), l = in_byte(r);
+</a><a href="#h0-1-247" id="h0-1-247" class="i">+                uint32_t n;
+</a><a href="#h0-1-248" id="h0-1-248" class="i">+                if (h &lt; 0 || l &lt; 0) goto done;
+</a><a href="#h0-1-249" id="h0-1-249" class="i">+                if (c == 1) { lz_flush(z); z-&gt;dpos = z-&gt;flushed = 0; z-&gt;total = 0; }
+</a><a href="#h0-1-250" id="h0-1-250" class="i">+                for (n = (h &lt;&lt; 8 | l) + 1; n; n--) { int b = in_byte(r); if (b &lt; 0) goto done; lz_put(z, b); }
+</a><a href="#h0-1-251" id="h0-1-251" class="i">+            } else if (c &gt;= 0x80) {
+</a><a href="#h0-1-252" id="h0-1-252" class="i">+                int u1 = in_byte(r), u2 = in_byte(r), p1 = in_byte(r), p2 = in_byte(r), reset = c &gt;&gt; 5 &amp; 3;
+</a><a href="#h0-1-253" id="h0-1-253" class="i">+                uint64_t unpacked = ((uint64_t)(c &amp; 0x1f) &lt;&lt; 16) + (u1 &lt;&lt; 8) + u2 + 1;
+</a><a href="#h0-1-254" id="h0-1-254" class="i">+                off_t at;
+</a><a href="#h0-1-255" id="h0-1-255" class="i">+                uint32_t packed = (p1 &lt;&lt; 8 | p2) + 1;
+</a><a href="#h0-1-256" id="h0-1-256" class="i">+                if (u2 &lt; 0 || p2 &lt; 0) goto done;
+</a><a href="#h0-1-257" id="h0-1-257" class="i">+                if (reset == 3) { lz_flush(z); z-&gt;dpos = z-&gt;flushed = 0; z-&gt;total = 0; }
+</a><a href="#h0-1-258" id="h0-1-258" class="i">+                if (reset &gt;= 2) {
+</a><a href="#h0-1-259" id="h0-1-259" class="i">+                    int pr = in_byte(r);
+</a><a href="#h0-1-260" id="h0-1-260" class="i">+                    if (pr &lt; 0 || pr &gt;= 9 * 5 * 5) goto done;
+</a><a href="#h0-1-261" id="h0-1-261" class="i">+                    z-&gt;lc = pr % 9; pr /= 9; z-&gt;lp = pr % 5; z-&gt;pb = pr / 5;
+</a><a href="#h0-1-262" id="h0-1-262" class="i">+                    if (z-&gt;lc + z-&gt;lp &gt; 4) goto done;
+</a><a href="#h0-1-263" id="h0-1-263" class="i">+                }
+</a><a href="#h0-1-264" id="h0-1-264" class="i">+                if (reset &gt;= 1) lz_reset(z);
+</a><a href="#h0-1-265" id="h0-1-265" class="i">+                at = in_tell(r);
+</a><a href="#h0-1-266" id="h0-1-266" class="i">+                if (lz_chunk(z, unpacked)) goto done;
+</a><a href="#h0-1-267" id="h0-1-267" class="i">+                if (in_tell(r) &gt; at + (off_t)packed) goto done;
+</a><a href="#h0-1-268" id="h0-1-268" class="i">+                while (in_tell(r) &lt; at + (off_t)packed) if (in_byte(r) &lt; 0) goto done;
+</a><a href="#h0-1-269" id="h0-1-269" class="i">+            } else goto done;
+</a><a href="#h0-1-270" id="h0-1-270" class="i">+        }
+</a><a href="#h0-1-271" id="h0-1-271" class="i">+        lz_flush(z);
+</a><a href="#h0-1-272" id="h0-1-272" class="i">+        while ((in_tell(r) - data) % 4) in_byte(r);
+</a><a href="#h0-1-273" id="h0-1-273" class="i">+        for (i = 0; i &lt; (check ? 4 &lt;&lt; ((check - 1) / 3) : 0); i++) if (in_byte(r) &lt; 0) goto done;
+</a><a href="#h0-1-274" id="h0-1-274" class="i">+    }
+</a><a href="#h0-1-275" id="h0-1-275" class="i">+done:
+</a><a href="#h0-1-276" id="h0-1-276" class="i">+    free(z-&gt;dict);
+</a><a href="#h0-1-277" id="h0-1-277" class="i">+    free(z);
+</a><a href="#h0-1-278" id="h0-1-278" class="i">+    return bad;
+</a><a href="#h0-1-279" id="h0-1-279" class="i">+}
+</a><a href="#h0-1-280" id="h0-1-280" class="i">+
+</a> struct buf { unsigned char *p; size_t n, cap; };
+ 
+ static void buf_add(struct buf *b, const void *d, size_t n)
+<a href="#h0-2" id="h0-2" class="h">@@ -913,6 +1191,7 @@ struct tar {
+</a>     unsigned mode, uid, gid;
+     char uname[33], gname[33];
+     const char *dir;            /* unpack here; NULL keeps the files in ents instead */
+<a href="#h0-2-3" id="h0-2-3" class="i">+    const char *keep;           /* with no dir: only the files with this in their name */
+</a>     struct ent *ents;
+     int nents;
+ };
+<a href="#h0-3" id="h0-3" class="h">@@ -994,7 +1273,7 @@ static void tar_entry(struct tar *t, const char *name, const char *ln)
+</a>     t-&gt;what = 0;
+     if (!rel) return;
+     if (!t-&gt;dir) {
+<a href="#h0-3-3" id="h0-3-3" class="d">-        if (file) {
+</a><a href="#h0-3-4" id="h0-3-4" class="i">+        if (file &amp;&amp; (!t-&gt;keep || strstr(rel, t-&gt;keep))) {
+</a>             t-&gt;ents = xrealloc(t-&gt;ents, (t-&gt;nents + 1) * sizeof *t-&gt;ents);
+             t-&gt;ents[t-&gt;nents].name = rel;
+             memset(&amp;t-&gt;ents[t-&gt;nents].data, 0, sizeof t-&gt;ents[t-&gt;nents].data);
+<a href="#h0-4" id="h0-4" class="h">@@ -1341,13 +1620,13 @@ static int ed25519_ok(const unsigned char *sig, const unsigned char *pk, const c
+</a> /* the .gpg keyrings in mag&#39;s keys and the ones packages put in /usr/share/pacman/keyrings, without the revoked keys */
+ static void pgp_load(void)
+ {
+<a href="#h0-4-3" id="h0-4-3" class="d">-    char *dirs[2], *rev = fmt(&quot;%s/usr/share/pacman/keyrings&quot;, root), *c = confdir();
+</a><a href="#h0-4-4" id="h0-4-4" class="i">+    char *dirs[3], *rev = fmt(&quot;%s/usr/share/pacman/keyrings&quot;, root), *c = confdir();
+</a>     struct list revoked = { 0 };
+     int i;
+     DIR *d;
+     struct dirent *e;
+     if (pgploaded++) return;
+<a href="#h0-4-10" id="h0-4-10" class="d">-    dirs[0] = fmt(&quot;%s/keys&quot;, c); dirs[1] = rev;
+</a><a href="#h0-4-11" id="h0-4-11" class="i">+    dirs[0] = fmt(&quot;%s/keys&quot;, c); dirs[1] = rev; dirs[2] = fmt(&quot;%s/usr/share/keyrings&quot;, root);   /* Debian&#39;s and Ubuntu&#39;s keyring packages put theirs there */
+</a>     free(c);
+     if ((d = opendir(rev))) {
+         while ((e = readdir(d))) {
+<a href="#h0-5" id="h0-5" class="h">@@ -1364,16 +1643,17 @@ static void pgp_load(void)
+</a>         }
+         closedir(d);
+     }
+<a href="#h0-5-3" id="h0-5-3" class="d">-    for (i = 0; i &lt; 2; i++) {
+</a><a href="#h0-5-4" id="h0-5-4" class="i">+    for (i = 0; i &lt; 3; i++) {
+</a>         if (!(d = opendir(dirs[i]))) continue;
+         while ((e = readdir(d))) {
+             size_t l = strlen(e-&gt;d_name);
+<a href="#h0-5-8" id="h0-5-8" class="d">-            if (l &gt; 4 &amp;&amp; !strcmp(e-&gt;d_name + l - 4, &quot;.gpg&quot;)) { char *f = fmt(&quot;%s/%s&quot;, dirs[i], e-&gt;d_name); pgp_keyring(f, &amp;revoked); free(f); }
+</a><a href="#h0-5-9" id="h0-5-9" class="i">+            /* a keyring of removed keys (Debian ships one next to the others) is the opposite of trust */
+</a><a href="#h0-5-10" id="h0-5-10" class="i">+            if (l &gt; 4 &amp;&amp; !strcmp(e-&gt;d_name + l - 4, &quot;.gpg&quot;) &amp;&amp; !strstr(e-&gt;d_name, &quot;removed&quot;)) { char *f = fmt(&quot;%s/%s&quot;, dirs[i], e-&gt;d_name); pgp_keyring(f, &amp;revoked); free(f); }
+</a>         }
+         closedir(d);
+     }
+     list_free(&amp;revoked);
+<a href="#h0-5-15" id="h0-5-15" class="d">-    free(dirs[0]); free(dirs[1]);
+</a><a href="#h0-5-16" id="h0-5-16" class="i">+    free(dirs[0]); free(dirs[1]); free(dirs[2]);
+</a> }
+ 
+ /* sig is a binary OpenPGP signature of the file: 0 good, -1 bad, 1 no key for it */
+<a href="#h0-6" id="h0-6" class="h">@@ -1648,7 +1928,7 @@ static int ed25519_ok(const unsigned char *sig, const unsigned char *pk, const c
+</a> 
+ /* ---- the repos ---- */
+ 
+<a href="#h0-6-3" id="h0-6-3" class="d">-struct pkg { char *name, *ver, *desc, *csum, *deps, *prov, *size, *isize, *iif, *file, *sig, *mdeps, *base; int prio, repo; };
+</a><a href="#h0-6-4" id="h0-6-4" class="i">+struct pkg { char *name, *ver, *desc, *csum, *deps, *prov, *size, *isize, *iif, *file, *sig, *mdeps, *base, *recipe, *urls; int prio, repo; };
+</a> struct prov { char *key, *ver; struct pkg *p; };
+ 
+ static struct pkg *pkgs;
+<a href="#h0-7" id="h0-7" class="h">@@ -1657,9 +1937,12 @@ static struct prov *provs;
+</a> static int nprovs;
+ static struct list repo_urls;
+ static int *kinds;
+<a href="#h0-7-3" id="h0-7-3" class="d">-enum { APK, CRUX, VOID, EXHERBO, PACMAN, AUR };
+</a><a href="#h0-7-4" id="h0-7-4" class="d">-static const char *const kind_name[] = { &quot;&quot;, &quot;crux&quot;, &quot;void&quot;, &quot;exherbo&quot;, &quot;pacman&quot;, &quot;aur&quot; };
+</a><a href="#h0-7-5" id="h0-7-5" class="d">-#define BUILT(k) ((k) != APK &amp;&amp; (k) != PACMAN)
+</a><a href="#h0-7-6" id="h0-7-6" class="i">+enum { APK, CRUX, VOID, EXHERBO, PACMAN, AUR, DEB, RPM, GENTOO, PKGSRC, FREEBSD, DFLY, OPENBSD, NKINDS };
+</a><a href="#h0-7-7" id="h0-7-7" class="i">+static const char *const kind_name[] = { &quot;&quot;, &quot;crux&quot;, &quot;void&quot;, &quot;exherbo&quot;, &quot;pacman&quot;, &quot;aur&quot;, &quot;deb&quot;, &quot;rpm&quot;, &quot;gentoo&quot;, &quot;pkgsrc&quot;, &quot;freebsd&quot;, &quot;dragonfly&quot;, &quot;openbsd&quot; };
+</a><a href="#h0-7-8" id="h0-7-8" class="i">+#define BUILT(k) ((k) == CRUX || (k) == VOID || (k) == EXHERBO || (k) == AUR)
+</a><a href="#h0-7-9" id="h0-7-9" class="i">+/* other systems&#39; packages: deb and rpm install alone when asked for by name, the rest is only listed */
+</a><a href="#h0-7-10" id="h0-7-10" class="i">+#define OTHER(k) ((k) &gt;= DEB)
+</a><a href="#h0-7-11" id="h0-7-11" class="i">+#define LISTED(k) ((k) &gt;= GENTOO)
+</a> /* pacman&#39;s version order once a repo is a pacman one: a machine is one or the other */
+ static int alpm_order;
+ 
+<a href="#h0-8" id="h0-8" class="h">@@ -1702,14 +1985,14 @@ static void load_repos(void)
+</a>         if (!*line || *line == &#39;#&#39;) continue;
+         kinds = xrealloc(kinds, (repo_urls.n + 1) * sizeof *kinds);
+         kinds[repo_urls.n] = APK;
+<a href="#h0-8-3" id="h0-8-3" class="d">-        for (k = CRUX; k &lt;= AUR; k++) {
+</a><a href="#h0-8-4" id="h0-8-4" class="i">+        for (k = CRUX; k &lt; NKINDS; k++) {
+</a>             size_t n = strlen(kind_name[k]);
+             if (!strncmp(line, kind_name[k], n) &amp;&amp; (line[n] == &#39; &#39; || line[n] == &#39;\t&#39;)) {
+                 for (kinds[repo_urls.n] = k, line += n; *line == &#39; &#39; || *line == &#39;\t&#39;; line++) {}
+                 break;
+             }
+         }
+<a href="#h0-8-11" id="h0-8-11" class="d">-        if (kinds[repo_urls.n] &gt;= PACMAN) alpm_order = 1;
+</a><a href="#h0-8-12" id="h0-8-12" class="i">+        if (kinds[repo_urls.n] == PACMAN || kinds[repo_urls.n] == AUR) alpm_order = 1;
+</a>         push(&amp;repo_urls, xstrdup(line));
+     }
+     free(t); free(f); free(d);
+<a href="#h0-9" id="h0-9" class="h">@@ -2030,6 +2313,8 @@ static void parse_index(char *t, int repo)
+</a>         case &#39;G&#39;: p.sig = line + 2; break;
+         case &#39;M&#39;: p.mdeps = line + 2; break;
+         case &#39;B&#39;: p.base = line + 2; break;
+<a href="#h0-9-3" id="h0-9-3" class="i">+        case &#39;R&#39;: p.recipe = line + 2; break;
+</a><a href="#h0-9-4" id="h0-9-4" class="i">+        case &#39;U&#39;: p.urls = line + 2; break;
+</a>         }
+     }
+ }
+<a href="#h0-10" id="h0-10" class="h">@@ -2248,6 +2533,11 @@ static void prefer_deps(const char *name)
+</a>     list_free(&amp;w);
+ }
+ 
+<a href="#h0-10-3" id="h0-10-3" class="i">+/* other systems&#39; packages only count when asked for by name, never for a dependency */
+</a><a href="#h0-10-4" id="h0-10-4" class="i">+static int allow_foreign;
+</a><a href="#h0-10-5" id="h0-10-5" class="i">+static struct pkg **forced;
+</a><a href="#h0-10-6" id="h0-10-6" class="i">+static int nforced;
+</a><a href="#h0-10-7" id="h0-10-7" class="i">+
+</a> static struct pkg *pick(const struct dep *d)
+ {
+     struct pkg *best = NULL;
+<a href="#h0-11" id="h0-11" class="h">@@ -2257,12 +2547,13 @@ static struct pkg *pick(const struct dep *d)
+</a>     for (i = lo; i &lt; hi; i++) {
+         struct pkg *p = provs[i].p;
+         int named, bnamed;
+<a href="#h0-11-3" id="h0-11-3" class="d">-        if (!dep_ok(d, provs[i].ver)) continue;
+</a><a href="#h0-11-4" id="h0-11-4" class="i">+        if (!dep_ok(d, provs[i].ver) || (OTHER(kinds[p-&gt;repo]) &amp;&amp; !allow_foreign)) continue;
+</a>         if (!best) { best = p; continue; }
+         named = !strcmp(p-&gt;name, d-&gt;key); bnamed = !strcmp(best-&gt;name, d-&gt;key);
+         if (named != bnamed) { if (named) best = p; continue; }
+         named = has(&amp;prefer, p-&gt;name) || installed(p-&gt;name); bnamed = has(&amp;prefer, best-&gt;name) || installed(best-&gt;name);
+         if (named != bnamed) { if (named) best = p; continue; }
+<a href="#h0-11-10" id="h0-11-10" class="i">+        if (LISTED(kinds[p-&gt;repo]) != LISTED(kinds[best-&gt;repo])) { if (!LISTED(kinds[p-&gt;repo])) best = p; continue; }
+</a>         if (p-&gt;prio != best-&gt;prio) { if (p-&gt;prio &gt; best-&gt;prio) best = p; continue; }
+         /* the same name in two repos: apk takes the newest, pacman the first repo that has it */
+         if (!strcmp(p-&gt;name, best-&gt;name) &amp;&amp; !alpm_order ? vercmp(p-&gt;ver, best-&gt;ver) &gt; 0 : p-&gt;repo &lt; best-&gt;repo) best = p;
+<a href="#h0-12" id="h0-12" class="h">@@ -2286,7 +2577,9 @@ static struct pkg *newest(const char *name)
+</a> {
+     struct dep d;
+     struct pkg *p;
+<a href="#h0-12-3" id="h0-12-3" class="i">+    int i;
+</a>     dep_parse(name, &amp;d);
+<a href="#h0-12-5" id="h0-12-5" class="i">+    for (i = 0; i &lt; nforced; i++) if (!strcmp(forced[i]-&gt;name, d.key)) return forced[i];
+</a>     if (has(&amp;from_ports, d.key) &amp;&amp; (p = port_of(d.key))) return p;
+     p = pick(&amp;d);
+     return p &amp;&amp; !strcmp(p-&gt;name, d.key) ? p : NULL;
+<a href="#h0-13" id="h0-13" class="h">@@ -3886,7 +4179,7 @@ static int unpack_any(struct in *r, outfn *out, void *ctx)
+</a>     int c = in_byte(r);
+     if (c &lt; 0) return -1;
+     r-&gt;pos--;
+<a href="#h0-13-3" id="h0-13-3" class="d">-    return c == 0x1f ? gunzip(r, out, ctx) : c == 0x28 ? unzstd(r, out, ctx) : -1;
+</a><a href="#h0-13-4" id="h0-13-4" class="i">+    return c == 0x1f ? gunzip(r, out, ctx) : c == 0x28 ? unzstd(r, out, ctx) : c == 0xfd ? unxz(r, out, ctx) : -1;
+</a> }
+ 
+ /* the database&#39;s name: .../system/os is system.db */
+<a href="#h0-14" id="h0-14" class="h">@@ -4192,14 +4485,1068 @@ static void build_aur(const struct pkg *p, const char *stage, struct tar *ctl)
+</a>     free(built); free(outd); free(top); free(dir); free(tgz); free(url); free(in);
+ }
+ 
+<a href="#h0-14-3" id="h0-14-3" class="i">+/* ---- other systems&#39; repos: Debian and Fedora packages installed whole and alone, Gentoo and the BSDs listed ---- */
+</a><a href="#h0-14-4" id="h0-14-4" class="i">+
+</a><a href="#h0-14-5" id="h0-14-5" class="i">+/* signatures in a file one after another, like Debian&#39;s Release.gpg: good if any is, armored or not */
+</a><a href="#h0-14-6" id="h0-14-6" class="i">+static int pgp_verify_any(const char *file, unsigned char *sig, size_t n)
+</a><a href="#h0-14-7" id="h0-14-7" class="i">+{
+</a><a href="#h0-14-8" id="h0-14-8" class="i">+    unsigned char *bin = NULL;
+</a><a href="#h0-14-9" id="h0-14-9" class="i">+    const unsigned char *p, *b, *s;
+</a><a href="#h0-14-10" id="h0-14-10" class="i">+    size_t len;
+</a><a href="#h0-14-11" id="h0-14-11" class="i">+    int res = 1, v;
+</a><a href="#h0-14-12" id="h0-14-12" class="i">+    if (n &gt; 10 &amp;&amp; !memcmp(sig, &quot;-----BEGIN&quot;, 10)) { bin = dearmor((char *)sig, &amp;n); sig = bin; }
+</a><a href="#h0-14-13" id="h0-14-13" class="i">+    for (p = sig; p &lt; sig + n; ) {
+</a><a href="#h0-14-14" id="h0-14-14" class="i">+        s = p;
+</a><a href="#h0-14-15" id="h0-14-15" class="i">+        if (pgp_packet(&amp;p, sig + n, &amp;b, &amp;len) &lt; 0 || p &lt;= s) break;
+</a><a href="#h0-14-16" id="h0-14-16" class="i">+        if ((v = pgp_verify(file, s, p - s)) == 0) { res = 0; break; }
+</a><a href="#h0-14-17" id="h0-14-17" class="i">+        if (v &lt; 0) res = -1;
+</a><a href="#h0-14-18" id="h0-14-18" class="i">+    }
+</a><a href="#h0-14-19" id="h0-14-19" class="i">+    free(bin);
+</a><a href="#h0-14-20" id="h0-14-20" class="i">+    return res;
+</a><a href="#h0-14-21" id="h0-14-21" class="i">+}
+</a><a href="#h0-14-22" id="h0-14-22" class="i">+
+</a><a href="#h0-14-23" id="h0-14-23" class="i">+static const char *deb_arch(void)
+</a><a href="#h0-14-24" id="h0-14-24" class="i">+{
+</a><a href="#h0-14-25" id="h0-14-25" class="i">+    static const char *map[][2] = { { &quot;x86_64&quot;, &quot;amd64&quot; }, { &quot;x86&quot;, &quot;i386&quot; }, { &quot;aarch64&quot;, &quot;arm64&quot; }, { &quot;armv7&quot;, &quot;armhf&quot; }, { &quot;ppc64le&quot;, &quot;ppc64el&quot; }, { NULL, NULL } };
+</a><a href="#h0-14-26" id="h0-14-26" class="i">+    int i;
+</a><a href="#h0-14-27" id="h0-14-27" class="i">+    for (i = 0; map[i][0]; i++) if (!strcmp(arch, map[i][0])) return map[i][1];
+</a><a href="#h0-14-28" id="h0-14-28" class="i">+    return arch;
+</a><a href="#h0-14-29" id="h0-14-29" class="i">+}
+</a><a href="#h0-14-30" id="h0-14-30" class="i">+
+</a><a href="#h0-14-31" id="h0-14-31" class="i">+static const char *rpm_arch(void) { return !strcmp(arch, &quot;x86&quot;) ? &quot;i686&quot; : arch; }
+</a><a href="#h0-14-32" id="h0-14-32" class="i">+
+</a><a href="#h0-14-33" id="h0-14-33" class="i">+/* a field of a Debian paragraph, its first line */
+</a><a href="#h0-14-34" id="h0-14-34" class="i">+static char *deb_field(const char *t, const char *key)
+</a><a href="#h0-14-35" id="h0-14-35" class="i">+{
+</a><a href="#h0-14-36" id="h0-14-36" class="i">+    size_t kl = strlen(key);
+</a><a href="#h0-14-37" id="h0-14-37" class="i">+    const char *s = t;
+</a><a href="#h0-14-38" id="h0-14-38" class="i">+    while (s &amp;&amp; *s) {
+</a><a href="#h0-14-39" id="h0-14-39" class="i">+        if (!strncmp(s, key, kl) &amp;&amp; s[kl] == &#39;:&#39;) {
+</a><a href="#h0-14-40" id="h0-14-40" class="i">+            s += kl + 1;
+</a><a href="#h0-14-41" id="h0-14-41" class="i">+            while (*s == &#39; &#39; || *s == &#39;\t&#39;) s++;
+</a><a href="#h0-14-42" id="h0-14-42" class="i">+            return xstrndup(s, strcspn(s, &quot;\n&quot;));
+</a><a href="#h0-14-43" id="h0-14-43" class="i">+        }
+</a><a href="#h0-14-44" id="h0-14-44" class="i">+        if ((s = strchr(s, &#39;\n&#39;))) s++;
+</a><a href="#h0-14-45" id="h0-14-45" class="i">+    }
+</a><a href="#h0-14-46" id="h0-14-46" class="i">+    return NULL;
+</a><a href="#h0-14-47" id="h0-14-47" class="i">+}
+</a><a href="#h0-14-48" id="h0-14-48" class="i">+
+</a><a href="#h0-14-49" id="h0-14-49" class="i">+/* &quot;libc6 (&gt;= 2.34), libfoo | libbar [amd64]&quot; as &quot;libc6 libfoo|libbar&quot;: the names, to show */
+</a><a href="#h0-14-50" id="h0-14-50" class="i">+static char *deb_deps(const char *a, const char *b)
+</a><a href="#h0-14-51" id="h0-14-51" class="i">+{
+</a><a href="#h0-14-52" id="h0-14-52" class="i">+    struct buf o = { 0 };
+</a><a href="#h0-14-53" id="h0-14-53" class="i">+    const char *srcs[2] = { a, b }, *s;
+</a><a href="#h0-14-54" id="h0-14-54" class="i">+    int i, sep = 0;
+</a><a href="#h0-14-55" id="h0-14-55" class="i">+    char c, skip = 0;
+</a><a href="#h0-14-56" id="h0-14-56" class="i">+    buf_add(&amp;o, &quot;&quot;, 0);
+</a><a href="#h0-14-57" id="h0-14-57" class="i">+    for (i = 0; i &lt; 2; i++) {
+</a><a href="#h0-14-58" id="h0-14-58" class="i">+        if (!srcs[i]) continue;
+</a><a href="#h0-14-59" id="h0-14-59" class="i">+        sep = o.n &gt; 0;
+</a><a href="#h0-14-60" id="h0-14-60" class="i">+        for (s = srcs[i]; (c = *s); s++) {
+</a><a href="#h0-14-61" id="h0-14-61" class="i">+            if (skip) { if (c == skip) skip = 0; continue; }
+</a><a href="#h0-14-62" id="h0-14-62" class="i">+            if (c == &#39;(&#39;) { skip = &#39;)&#39;; continue; }
+</a><a href="#h0-14-63" id="h0-14-63" class="i">+            if (c == &#39;[&#39;) { skip = &#39;]&#39;; continue; }
+</a><a href="#h0-14-64" id="h0-14-64" class="i">+            if (c == &#39;&lt;&#39;) { skip = &#39;&gt;&#39;; continue; }
+</a><a href="#h0-14-65" id="h0-14-65" class="i">+            if (c == &#39;,&#39;) { sep = 1; continue; }
+</a><a href="#h0-14-66" id="h0-14-66" class="i">+            if (c == &#39;|&#39;) { buf_add(&amp;o, &quot;|&quot;, 1); sep = 0; continue; }
+</a><a href="#h0-14-67" id="h0-14-67" class="i">+            if (c == &#39; &#39; || c == &#39;\t&#39; || c == &#39;\n&#39;) continue;
+</a><a href="#h0-14-68" id="h0-14-68" class="i">+            if (sep &amp;&amp; o.n) buf_add(&amp;o, &quot; &quot;, 1);
+</a><a href="#h0-14-69" id="h0-14-69" class="i">+            sep = 0;
+</a><a href="#h0-14-70" id="h0-14-70" class="i">+            buf_add(&amp;o, &amp;c, 1);
+</a><a href="#h0-14-71" id="h0-14-71" class="i">+        }
+</a><a href="#h0-14-72" id="h0-14-72" class="i">+    }
+</a><a href="#h0-14-73" id="h0-14-73" class="i">+    if (!o.n) { free(o.p); return NULL; }
+</a><a href="#h0-14-74" id="h0-14-74" class="i">+    return (char *)o.p;
+</a><a href="#h0-14-75" id="h0-14-75" class="i">+}
+</a><a href="#h0-14-76" id="h0-14-76" class="i">+
+</a><a href="#h0-14-77" id="h0-14-77" class="i">+static void deb_entry(struct buf *b, const char *t)
+</a><a href="#h0-14-78" id="h0-14-78" class="i">+{
+</a><a href="#h0-14-79" id="h0-14-79" class="i">+    char *name = deb_field(t, &quot;Package&quot;), *ver = deb_field(t, &quot;Version&quot;), *desc = deb_field(t, &quot;Description&quot;), *file = deb_field(t, &quot;Filename&quot;),
+</a><a href="#h0-14-80" id="h0-14-80" class="i">+         *sum = deb_field(t, &quot;SHA256&quot;), *size = deb_field(t, &quot;Size&quot;), *isz = deb_field(t, &quot;Installed-Size&quot;), *dep = deb_field(t, &quot;Depends&quot;),
+</a><a href="#h0-14-81" id="h0-14-81" class="i">+         *pre = deb_field(t, &quot;Pre-Depends&quot;), *prov = deb_field(t, &quot;Provides&quot;), *deps = deb_deps(pre, dep), *provs = deb_deps(prov, NULL), *is = NULL;
+</a><a href="#h0-14-82" id="h0-14-82" class="i">+    if (isz) is = fmt(&quot;%lld&quot;, atoll(isz) * 1024);
+</a><a href="#h0-14-83" id="h0-14-83" class="i">+    if (name &amp;&amp; ver &amp;&amp; file &amp;&amp; sum) {
+</a><a href="#h0-14-84" id="h0-14-84" class="i">+        field(b, &#39;P&#39;, name); field(b, &#39;V&#39;, ver); field(b, &#39;T&#39;, desc); field(b, &#39;F&#39;, file); field(b, &#39;C&#39;, sum);
+</a><a href="#h0-14-85" id="h0-14-85" class="i">+        field(b, &#39;S&#39;, size); field(b, &#39;I&#39;, is); field(b, &#39;D&#39;, deps); field(b, &#39;p&#39;, provs);
+</a><a href="#h0-14-86" id="h0-14-86" class="i">+        buf_add(b, &quot;\n&quot;, 1);
+</a><a href="#h0-14-87" id="h0-14-87" class="i">+    }
+</a><a href="#h0-14-88" id="h0-14-88" class="i">+    free(name); free(ver); free(desc); free(file); free(sum); free(size); free(isz); free(dep); free(pre); free(prov); free(deps); free(provs); free(is);
+</a><a href="#h0-14-89" id="h0-14-89" class="i">+}
+</a><a href="#h0-14-90" id="h0-14-90" class="i">+
+</a><a href="#h0-14-91" id="h0-14-91" class="i">+/* the sha256 Release gives for path */
+</a><a href="#h0-14-92" id="h0-14-92" class="i">+static char *release_sum(const char *rel, const char *path)
+</a><a href="#h0-14-93" id="h0-14-93" class="i">+{
+</a><a href="#h0-14-94" id="h0-14-94" class="i">+    const char *s = strstr(rel, &quot;\nSHA256:&quot;);
+</a><a href="#h0-14-95" id="h0-14-95" class="i">+    size_t pl = strlen(path);
+</a><a href="#h0-14-96" id="h0-14-96" class="i">+    if (!s) return NULL;
+</a><a href="#h0-14-97" id="h0-14-97" class="i">+    for (s = strchr(s + 1, &#39;\n&#39;); s &amp;&amp; s[1] == &#39; &#39;; s = strchr(s + 1, &#39;\n&#39;)) {
+</a><a href="#h0-14-98" id="h0-14-98" class="i">+        char h[65], sz[24], p[512];
+</a><a href="#h0-14-99" id="h0-14-99" class="i">+        if (sscanf(s + 1, &quot; %64s %23s %511s&quot;, h, sz, p) == 3 &amp;&amp; strlen(p) == pl &amp;&amp; !strcmp(p, path)) return xstrdup(h);
+</a><a href="#h0-14-100" id="h0-14-100" class="i">+    }
+</a><a href="#h0-14-101" id="h0-14-101" class="i">+    return NULL;
+</a><a href="#h0-14-102" id="h0-14-102" class="i">+}
+</a><a href="#h0-14-103" id="h0-14-103" class="i">+
+</a><a href="#h0-14-104" id="h0-14-104" class="i">+static int unpack_file(const char *file, outfn *out, void *ctx)
+</a><a href="#h0-14-105" id="h0-14-105" class="i">+{
+</a><a href="#h0-14-106" id="h0-14-106" class="i">+    struct in *r = xmalloc(sizeof *r);
+</a><a href="#h0-14-107" id="h0-14-107" class="i">+    int fd = open(file, O_RDONLY), bad = -1;
+</a><a href="#h0-14-108" id="h0-14-108" class="i">+    if (fd &gt;= 0) { in_open(r, fd, 0); bad = unpack_any(r, out, ctx); close(fd); }
+</a><a href="#h0-14-109" id="h0-14-109" class="i">+    free(r);
+</a><a href="#h0-14-110" id="h0-14-110" class="i">+    return bad;
+</a><a href="#h0-14-111" id="h0-14-111" class="i">+}
+</a><a href="#h0-14-112" id="h0-14-112" class="i">+
+</a><a href="#h0-14-113" id="h0-14-113" class="i">+static int write_index(int i, struct buf *b)
+</a><a href="#h0-14-114" id="h0-14-114" class="i">+{
+</a><a href="#h0-14-115" id="h0-14-115" class="i">+    char *d = tree_dir(i), *ix = fmt(&quot;%s/INDEX&quot;, d), *tmp = fmt(&quot;%s.new&quot;, ix);
+</a><a href="#h0-14-116" id="h0-14-116" class="i">+    int bad;
+</a><a href="#h0-14-117" id="h0-14-117" class="i">+    db_put_file(tmp, b-&gt;n ? (char *)b-&gt;p : &quot;&quot;);
+</a><a href="#h0-14-118" id="h0-14-118" class="i">+    bad = rename(tmp, ix) &lt; 0;
+</a><a href="#h0-14-119" id="h0-14-119" class="i">+    free(d); free(ix); free(tmp);
+</a><a href="#h0-14-120" id="h0-14-120" class="i">+    return bad;
+</a><a href="#h0-14-121" id="h0-14-121" class="i">+}
+</a><a href="#h0-14-122" id="h0-14-122" class="i">+
+</a><a href="#h0-14-123" id="h0-14-123" class="i">+/* &quot;deb URL SUITE COMPONENT...&quot;: Release is checked against its signature, the Packages lists against Release */
+</a><a href="#h0-14-124" id="h0-14-124" class="i">+static int sync_deb(int i)
+</a><a href="#h0-14-125" id="h0-14-125" class="i">+{
+</a><a href="#h0-14-126" id="h0-14-126" class="i">+    struct list w = words(repo_urls.v[i]);
+</a><a href="#h0-14-127" id="h0-14-127" class="i">+    char *d = tree_dir(i), *relf, *sigf, *url, *rel = NULL;
+</a><a href="#h0-14-128" id="h0-14-128" class="i">+    unsigned char *sig = NULL;
+</a><a href="#h0-14-129" id="h0-14-129" class="i">+    size_t sn = 0;
+</a><a href="#h0-14-130" id="h0-14-130" class="i">+    struct buf b = { 0 };
+</a><a href="#h0-14-131" id="h0-14-131" class="i">+    int bad = 1, v, c;
+</a><a href="#h0-14-132" id="h0-14-132" class="i">+    if (w.n &lt; 3) { say(&quot;a deb repo is: deb URL SUITE COMPONENT..., like deb https://deb.debian.org/debian trixie main&quot;); list_free(&amp;w); free(d); return 1; }
+</a><a href="#h0-14-133" id="h0-14-133" class="i">+    mkpath(d, 0755);
+</a><a href="#h0-14-134" id="h0-14-134" class="i">+    relf = fmt(&quot;%s/Release&quot;, d); sigf = fmt(&quot;%s/Release.gpg&quot;, d);
+</a><a href="#h0-14-135" id="h0-14-135" class="i">+    url = fmt(&quot;%s/dists/%s/Release&quot;, w.v[0], w.v[1]);
+</a><a href="#h0-14-136" id="h0-14-136" class="i">+    printf(&quot;==&gt; %s\n&quot;, url);
+</a><a href="#h0-14-137" id="h0-14-137" class="i">+    if (download(url, relf)) { say(&quot;could not fetch %s&quot;, url); goto out; }
+</a><a href="#h0-14-138" id="h0-14-138" class="i">+    free(url); url = fmt(&quot;%s/dists/%s/Release.gpg&quot;, w.v[0], w.v[1]);
+</a><a href="#h0-14-139" id="h0-14-139" class="i">+    if (download(url, sigf) || !(sig = (unsigned char *)slurp(sigf, &amp;sn))) { say(&quot;could not fetch %s&quot;, url); goto out; }
+</a><a href="#h0-14-140" id="h0-14-140" class="i">+    if ((v = pgp_verify_any(relf, sig, sn))) {
+</a><a href="#h0-14-141" id="h0-14-141" class="i">+        if (v &gt; 0) say(&quot;%s %s is signed by a key mag does not have: its keyring (.gpg) goes in /etc/mag/keys or /usr/share/keyrings&quot;, w.v[0], w.v[1]);
+</a><a href="#h0-14-142" id="h0-14-142" class="i">+        else say(&quot;%s %s: the signature of Release does not match, not using it&quot;, w.v[0], w.v[1]);
+</a><a href="#h0-14-143" id="h0-14-143" class="i">+        goto out;
+</a><a href="#h0-14-144" id="h0-14-144" class="i">+    }
+</a><a href="#h0-14-145" id="h0-14-145" class="i">+    rel = slurp(relf, NULL);
+</a><a href="#h0-14-146" id="h0-14-146" class="i">+    for (c = 2; c &lt; w.n; c++) {
+</a><a href="#h0-14-147" id="h0-14-147" class="i">+        static const char *const ext[] = { &quot;.xz&quot;, &quot;.gz&quot;, &quot;&quot; };
+</a><a href="#h0-14-148" id="h0-14-148" class="i">+        char *path = NULL, *want = NULL, *got, *pf;
+</a><a href="#h0-14-149" id="h0-14-149" class="i">+        struct buf t = { 0 };
+</a><a href="#h0-14-150" id="h0-14-150" class="i">+        int e;
+</a><a href="#h0-14-151" id="h0-14-151" class="i">+        for (e = 0; e &lt; 3 &amp;&amp; !want; e++) { free(path); path = fmt(&quot;%s/binary-%s/Packages%s&quot;, w.v[c], deb_arch(), ext[e]); want = release_sum(rel, path); }
+</a><a href="#h0-14-152" id="h0-14-152" class="i">+        if (!want) { say(&quot;%s %s has no %s for %s&quot;, w.v[0], w.v[1], w.v[c], deb_arch()); free(path); continue; }
+</a><a href="#h0-14-153" id="h0-14-153" class="i">+        free(url); url = fmt(&quot;%s/dists/%s/%s&quot;, w.v[0], w.v[1], path);
+</a><a href="#h0-14-154" id="h0-14-154" class="i">+        pf = fmt(&quot;%s/Packages-%s&quot;, d, w.v[c]);
+</a><a href="#h0-14-155" id="h0-14-155" class="i">+        printf(&quot;==&gt; %s\n&quot;, url);
+</a><a href="#h0-14-156" id="h0-14-156" class="i">+        if (download(url, pf)) { say(&quot;could not fetch %s&quot;, url); free(path); free(want); free(pf); goto out; }
+</a><a href="#h0-14-157" id="h0-14-157" class="i">+        got = sha256_file(pf);
+</a><a href="#h0-14-158" id="h0-14-158" class="i">+        if (!got || strcmp(got, want)) { say(&quot;%s does not match Release&quot;, url); free(got); free(path); free(want); free(pf); goto out; }
+</a><a href="#h0-14-159" id="h0-14-159" class="i">+        free(got);
+</a><a href="#h0-14-160" id="h0-14-160" class="i">+        buf_add(&amp;t, &quot;&quot;, 0);
+</a><a href="#h0-14-161" id="h0-14-161" class="i">+        if (e - 1 &lt; 2 ? unpack_file(pf, to_buf, &amp;t) : (t.p = (unsigned char *)slurp(pf, &amp;t.n)) == NULL) { say(&quot;%s is broken&quot;, url); free(t.p); free(path); free(want); free(pf); goto out; }
+</a><a href="#h0-14-162" id="h0-14-162" class="i">+        {
+</a><a href="#h0-14-163" id="h0-14-163" class="i">+            char *p = (char *)t.p, *next;
+</a><a href="#h0-14-164" id="h0-14-164" class="i">+            for (; p &amp;&amp; *p; p = next) {
+</a><a href="#h0-14-165" id="h0-14-165" class="i">+                next = strstr(p, &quot;\n\n&quot;);
+</a><a href="#h0-14-166" id="h0-14-166" class="i">+                if (next) { *next = 0; next += 2; }
+</a><a href="#h0-14-167" id="h0-14-167" class="i">+                deb_entry(&amp;b, p);
+</a><a href="#h0-14-168" id="h0-14-168" class="i">+            }
+</a><a href="#h0-14-169" id="h0-14-169" class="i">+        }
+</a><a href="#h0-14-170" id="h0-14-170" class="i">+        free(t.p); free(path); free(want); free(pf);
+</a><a href="#h0-14-171" id="h0-14-171" class="i">+    }
+</a><a href="#h0-14-172" id="h0-14-172" class="i">+    bad = write_index(i, &amp;b);
+</a><a href="#h0-14-173" id="h0-14-173" class="i">+out:
+</a><a href="#h0-14-174" id="h0-14-174" class="i">+    list_free(&amp;w); free(d); free(relf); free(sigf); free(url); free(rel); free(sig); free(b.p);
+</a><a href="#h0-14-175" id="h0-14-175" class="i">+    return bad;
+</a><a href="#h0-14-176" id="h0-14-176" class="i">+}
+</a><a href="#h0-14-177" id="h0-14-177" class="i">+
+</a><a href="#h0-14-178" id="h0-14-178" class="i">+/* ---- .deb: an ar archive holding control.tar and data.tar, gz, xz, zst or plain ---- */
+</a><a href="#h0-14-179" id="h0-14-179" class="i">+
+</a><a href="#h0-14-180" id="h0-14-180" class="i">+static int ar_member(int fd, const char *prefix, off_t *at, off_t *size)
+</a><a href="#h0-14-181" id="h0-14-181" class="i">+{
+</a><a href="#h0-14-182" id="h0-14-182" class="i">+    unsigned char h[60];
+</a><a href="#h0-14-183" id="h0-14-183" class="i">+    char m[8], sz[11];
+</a><a href="#h0-14-184" id="h0-14-184" class="i">+    off_t pos = 8;
+</a><a href="#h0-14-185" id="h0-14-185" class="i">+    if (pread(fd, m, 8, 0) != 8 || memcmp(m, &quot;!&lt;arch&gt;\n&quot;, 8)) return -1;
+</a><a href="#h0-14-186" id="h0-14-186" class="i">+    while (pread(fd, h, 60, pos) == 60) {
+</a><a href="#h0-14-187" id="h0-14-187" class="i">+        off_t n;
+</a><a href="#h0-14-188" id="h0-14-188" class="i">+        memcpy(sz, h + 48, 10); sz[10] = 0;
+</a><a href="#h0-14-189" id="h0-14-189" class="i">+        n = strtoll(sz, NULL, 10);
+</a><a href="#h0-14-190" id="h0-14-190" class="i">+        if (!strncmp((char *)h, prefix, strlen(prefix))) { *at = pos + 60; *size = n; return 0; }
+</a><a href="#h0-14-191" id="h0-14-191" class="i">+        pos += 60 + n + (n &amp; 1);
+</a><a href="#h0-14-192" id="h0-14-192" class="i">+    }
+</a><a href="#h0-14-193" id="h0-14-193" class="i">+    return -1;
+</a><a href="#h0-14-194" id="h0-14-194" class="i">+}
+</a><a href="#h0-14-195" id="h0-14-195" class="i">+
+</a><a href="#h0-14-196" id="h0-14-196" class="i">+static int ar_tar(int fd, off_t at, off_t size, outfn *out, void *ctx)
+</a><a href="#h0-14-197" id="h0-14-197" class="i">+{
+</a><a href="#h0-14-198" id="h0-14-198" class="i">+    unsigned char b[65536];
+</a><a href="#h0-14-199" id="h0-14-199" class="i">+    int bad = 0;
+</a><a href="#h0-14-200" id="h0-14-200" class="i">+    if (pread(fd, b, 1, at) != 1) return -1;
+</a><a href="#h0-14-201" id="h0-14-201" class="i">+    if (b[0] == 0x1f || b[0] == 0x28 || b[0] == 0xfd) {
+</a><a href="#h0-14-202" id="h0-14-202" class="i">+        struct in *r = xmalloc(sizeof *r);
+</a><a href="#h0-14-203" id="h0-14-203" class="i">+        in_open(r, fd, at);
+</a><a href="#h0-14-204" id="h0-14-204" class="i">+        bad = unpack_any(r, out, ctx);
+</a><a href="#h0-14-205" id="h0-14-205" class="i">+        free(r);
+</a><a href="#h0-14-206" id="h0-14-206" class="i">+        return bad;
+</a><a href="#h0-14-207" id="h0-14-207" class="i">+    }
+</a><a href="#h0-14-208" id="h0-14-208" class="i">+    while (size &gt; 0) {                            /* a plain data.tar */
+</a><a href="#h0-14-209" id="h0-14-209" class="i">+        ssize_t n = pread(fd, b, size &lt; (off_t)sizeof b ? (size_t)size : sizeof b, at);
+</a><a href="#h0-14-210" id="h0-14-210" class="i">+        if (n &lt;= 0) return -1;
+</a><a href="#h0-14-211" id="h0-14-211" class="i">+        out(ctx, b, n);
+</a><a href="#h0-14-212" id="h0-14-212" class="i">+        at += n; size -= n;
+</a><a href="#h0-14-213" id="h0-14-213" class="i">+    }
+</a><a href="#h0-14-214" id="h0-14-214" class="i">+    return 0;
+</a><a href="#h0-14-215" id="h0-14-215" class="i">+}
+</a><a href="#h0-14-216" id="h0-14-216" class="i">+
+</a><a href="#h0-14-217" id="h0-14-217" class="i">+static int local_repo(int kind)
+</a><a href="#h0-14-218" id="h0-14-218" class="i">+{
+</a><a href="#h0-14-219" id="h0-14-219" class="i">+    int i;
+</a><a href="#h0-14-220" id="h0-14-220" class="i">+    for (i = 0; i &lt; repo_urls.n; i++) if (kinds[i] == kind &amp;&amp; !strcmp(repo_urls.v[i], &quot;file&quot;)) return i;
+</a><a href="#h0-14-221" id="h0-14-221" class="i">+    kinds = xrealloc(kinds, (repo_urls.n + 1) * sizeof *kinds);
+</a><a href="#h0-14-222" id="h0-14-222" class="i">+    kinds[repo_urls.n] = kind;
+</a><a href="#h0-14-223" id="h0-14-223" class="i">+    push(&amp;repo_urls, xstrdup(&quot;file&quot;));
+</a><a href="#h0-14-224" id="h0-14-224" class="i">+    return repo_urls.n - 1;
+</a><a href="#h0-14-225" id="h0-14-225" class="i">+}
+</a><a href="#h0-14-226" id="h0-14-226" class="i">+
+</a><a href="#h0-14-227" id="h0-14-227" class="i">+static int is_local(const struct pkg *p) { return !strcmp(repo_urls.v[p-&gt;repo], &quot;file&quot;); }
+</a><a href="#h0-14-228" id="h0-14-228" class="i">+
+</a><a href="#h0-14-229" id="h0-14-229" class="i">+static struct pkg *deb_local(const char *path)
+</a><a href="#h0-14-230" id="h0-14-230" class="i">+{
+</a><a href="#h0-14-231" id="h0-14-231" class="i">+    int fd = open(path, O_RDONLY);
+</a><a href="#h0-14-232" id="h0-14-232" class="i">+    off_t at, sz;
+</a><a href="#h0-14-233" id="h0-14-233" class="i">+    struct tar t;
+</a><a href="#h0-14-234" id="h0-14-234" class="i">+    struct ent *e;
+</a><a href="#h0-14-235" id="h0-14-235" class="i">+    struct pkg *p;
+</a><a href="#h0-14-236" id="h0-14-236" class="i">+    char *c, *dep, *pre;
+</a><a href="#h0-14-237" id="h0-14-237" class="i">+    memset(&amp;t, 0, sizeof t);
+</a><a href="#h0-14-238" id="h0-14-238" class="i">+    if (fd &lt; 0 || ar_member(fd, &quot;control.tar&quot;, &amp;at, &amp;sz) || ar_tar(fd, at, sz, tar_out, &amp;t) || !(e = tar_find(&amp;t, &quot;control&quot;)))
+</a><a href="#h0-14-239" id="h0-14-239" class="i">+        die(&quot;%s is not a .deb mag can read&quot;, path);
+</a><a href="#h0-14-240" id="h0-14-240" class="i">+    close(fd);
+</a><a href="#h0-14-241" id="h0-14-241" class="i">+    c = (char *)e-&gt;data.p;
+</a><a href="#h0-14-242" id="h0-14-242" class="i">+    p = xmalloc(sizeof *p);
+</a><a href="#h0-14-243" id="h0-14-243" class="i">+    memset(p, 0, sizeof *p);
+</a><a href="#h0-14-244" id="h0-14-244" class="i">+    p-&gt;name = deb_field(c, &quot;Package&quot;); p-&gt;ver = deb_field(c, &quot;Version&quot;); p-&gt;desc = deb_field(c, &quot;Description&quot;);
+</a><a href="#h0-14-245" id="h0-14-245" class="i">+    dep = deb_field(c, &quot;Depends&quot;); pre = deb_field(c, &quot;Pre-Depends&quot;);
+</a><a href="#h0-14-246" id="h0-14-246" class="i">+    p-&gt;deps = deb_deps(pre, dep);
+</a><a href="#h0-14-247" id="h0-14-247" class="i">+    free(dep); free(pre);
+</a><a href="#h0-14-248" id="h0-14-248" class="i">+    if (!p-&gt;name || !p-&gt;ver) die(&quot;%s has no Package or Version&quot;, path);
+</a><a href="#h0-14-249" id="h0-14-249" class="i">+    p-&gt;file = realpath(path, NULL);
+</a><a href="#h0-14-250" id="h0-14-250" class="i">+    p-&gt;repo = local_repo(DEB);
+</a><a href="#h0-14-251" id="h0-14-251" class="i">+    tar_free(&amp;t);
+</a><a href="#h0-14-252" id="h0-14-252" class="i">+    return p;
+</a><a href="#h0-14-253" id="h0-14-253" class="i">+}
+</a><a href="#h0-14-254" id="h0-14-254" class="i">+
+</a><a href="#h0-14-255" id="h0-14-255" class="i">+static int deb_extract(const char *name, const char *file, const char *stage, struct tar *ctl)
+</a><a href="#h0-14-256" id="h0-14-256" class="i">+{
+</a><a href="#h0-14-257" id="h0-14-257" class="i">+    struct tar t;
+</a><a href="#h0-14-258" id="h0-14-258" class="i">+    off_t at, sz;
+</a><a href="#h0-14-259" id="h0-14-259" class="i">+    int fd = open(file, O_RDONLY), bad = -1;
+</a><a href="#h0-14-260" id="h0-14-260" class="i">+    memset(ctl, 0, sizeof *ctl);
+</a><a href="#h0-14-261" id="h0-14-261" class="i">+    memset(&amp;t, 0, sizeof t);
+</a><a href="#h0-14-262" id="h0-14-262" class="i">+    if (fd &lt; 0) return -1;
+</a><a href="#h0-14-263" id="h0-14-263" class="i">+    rmtree(stage);
+</a><a href="#h0-14-264" id="h0-14-264" class="i">+    mkpath(stage, 0755);
+</a><a href="#h0-14-265" id="h0-14-265" class="i">+    t.dir = stage;
+</a><a href="#h0-14-266" id="h0-14-266" class="i">+    if (ar_member(fd, &quot;data.tar&quot;, &amp;at, &amp;sz)) say(&quot;%s: no data.tar in it&quot;, name);
+</a><a href="#h0-14-267" id="h0-14-267" class="i">+    else if (ar_tar(fd, at, sz, tar_out, &amp;t) || t.bad) say(&quot;%s: cannot unpack it&quot;, name);
+</a><a href="#h0-14-268" id="h0-14-268" class="i">+    else bad = 0;
+</a><a href="#h0-14-269" id="h0-14-269" class="i">+    tar_free(&amp;t);
+</a><a href="#h0-14-270" id="h0-14-270" class="i">+    close(fd);
+</a><a href="#h0-14-271" id="h0-14-271" class="i">+    if (!bad) printf(&quot;==&gt; %s is Debian&#39;s: its maintainer scripts are not run, its dependencies are not installed with it\n&quot;, name);
+</a><a href="#h0-14-272" id="h0-14-272" class="i">+    return bad;
+</a><a href="#h0-14-273" id="h0-14-273" class="i">+}
+</a><a href="#h0-14-274" id="h0-14-274" class="i">+
+</a><a href="#h0-14-275" id="h0-14-275" class="i">+static int sum_ok(const struct pkg *p, const char *file)
+</a><a href="#h0-14-276" id="h0-14-276" class="i">+{
+</a><a href="#h0-14-277" id="h0-14-277" class="i">+    char *s;
+</a><a href="#h0-14-278" id="h0-14-278" class="i">+    int ok;
+</a><a href="#h0-14-279" id="h0-14-279" class="i">+    if (!p-&gt;csum) return 1;
+</a><a href="#h0-14-280" id="h0-14-280" class="i">+    s = sha256_file(file);
+</a><a href="#h0-14-281" id="h0-14-281" class="i">+    ok = s &amp;&amp; !strcmp(s, p-&gt;csum);
+</a><a href="#h0-14-282" id="h0-14-282" class="i">+    if (!ok) say(&quot;%s: the package does not match the index&quot;, p-&gt;name);
+</a><a href="#h0-14-283" id="h0-14-283" class="i">+    free(s);
+</a><a href="#h0-14-284" id="h0-14-284" class="i">+    return ok;
+</a><a href="#h0-14-285" id="h0-14-285" class="i">+}
+</a><a href="#h0-14-286" id="h0-14-286" class="i">+
+</a><a href="#h0-14-287" id="h0-14-287" class="i">+static int deb_unpack(const struct pkg *p, const char *file, const char *stage, struct tar *ctl)
+</a><a href="#h0-14-288" id="h0-14-288" class="i">+{
+</a><a href="#h0-14-289" id="h0-14-289" class="i">+    return sum_ok(p, file) ? deb_extract(p-&gt;name, file, stage, ctl) : -1;
+</a><a href="#h0-14-290" id="h0-14-290" class="i">+}
+</a><a href="#h0-14-291" id="h0-14-291" class="i">+
+</a><a href="#h0-14-292" id="h0-14-292" class="i">+/* ---- .rpm: a lead, a signature header, the header, then a cpio payload, gz, xz or zst ---- */
+</a><a href="#h0-14-293" id="h0-14-293" class="i">+
+</a><a href="#h0-14-294" id="h0-14-294" class="i">+struct rpmh { unsigned char *p; uint32_t n, dl; };
+</a><a href="#h0-14-295" id="h0-14-295" class="i">+
+</a><a href="#h0-14-296" id="h0-14-296" class="i">+static uint32_t be32(const unsigned char *p) { return (uint32_t)p[0] &lt;&lt; 24 | (uint32_t)p[1] &lt;&lt; 16 | (uint32_t)p[2] &lt;&lt; 8 | p[3]; }
+</a><a href="#h0-14-297" id="h0-14-297" class="i">+
+</a><a href="#h0-14-298" id="h0-14-298" class="i">+static int rpm_header(int fd, off_t *pos, struct rpmh *h)
+</a><a href="#h0-14-299" id="h0-14-299" class="i">+{
+</a><a href="#h0-14-300" id="h0-14-300" class="i">+    unsigned char b[16];
+</a><a href="#h0-14-301" id="h0-14-301" class="i">+    size_t len;
+</a><a href="#h0-14-302" id="h0-14-302" class="i">+    if (pread(fd, b, 16, *pos) != 16 || b[0] != 0x8e || b[1] != 0xad || b[2] != 0xe8) return -1;
+</a><a href="#h0-14-303" id="h0-14-303" class="i">+    h-&gt;n = be32(b + 8); h-&gt;dl = be32(b + 12);
+</a><a href="#h0-14-304" id="h0-14-304" class="i">+    if (h-&gt;n &gt; 65536 || h-&gt;dl &gt; 64u &lt;&lt; 20) return -1;
+</a><a href="#h0-14-305" id="h0-14-305" class="i">+    len = (size_t)h-&gt;n * 16 + h-&gt;dl;
+</a><a href="#h0-14-306" id="h0-14-306" class="i">+    h-&gt;p = xmalloc(len + 1);
+</a><a href="#h0-14-307" id="h0-14-307" class="i">+    if (pread(fd, h-&gt;p, len, *pos + 16) != (ssize_t)len) { free(h-&gt;p); h-&gt;p = NULL; return -1; }
+</a><a href="#h0-14-308" id="h0-14-308" class="i">+    h-&gt;p[len] = 0;
+</a><a href="#h0-14-309" id="h0-14-309" class="i">+    *pos += 16 + len;
+</a><a href="#h0-14-310" id="h0-14-310" class="i">+    return 0;
+</a><a href="#h0-14-311" id="h0-14-311" class="i">+}
+</a><a href="#h0-14-312" id="h0-14-312" class="i">+
+</a><a href="#h0-14-313" id="h0-14-313" class="i">+static const unsigned char *rpm_tag(const struct rpmh *h, uint32_t tag, uint32_t *type, uint32_t *count)
+</a><a href="#h0-14-314" id="h0-14-314" class="i">+{
+</a><a href="#h0-14-315" id="h0-14-315" class="i">+    uint32_t i;
+</a><a href="#h0-14-316" id="h0-14-316" class="i">+    for (i = 0; i &lt; h-&gt;n; i++) {
+</a><a href="#h0-14-317" id="h0-14-317" class="i">+        const unsigned char *e = h-&gt;p + i * 16;
+</a><a href="#h0-14-318" id="h0-14-318" class="i">+        if (be32(e) == tag) {
+</a><a href="#h0-14-319" id="h0-14-319" class="i">+            uint32_t off = be32(e + 8);
+</a><a href="#h0-14-320" id="h0-14-320" class="i">+            if (off &gt;= h-&gt;dl) return NULL;
+</a><a href="#h0-14-321" id="h0-14-321" class="i">+            *type = be32(e + 4); *count = be32(e + 12);
+</a><a href="#h0-14-322" id="h0-14-322" class="i">+            return h-&gt;p + h-&gt;n * 16 + off;
+</a><a href="#h0-14-323" id="h0-14-323" class="i">+        }
+</a><a href="#h0-14-324" id="h0-14-324" class="i">+    }
+</a><a href="#h0-14-325" id="h0-14-325" class="i">+    return NULL;
+</a><a href="#h0-14-326" id="h0-14-326" class="i">+}
+</a><a href="#h0-14-327" id="h0-14-327" class="i">+
+</a><a href="#h0-14-328" id="h0-14-328" class="i">+static char *rpm_str(const struct rpmh *h, uint32_t tag)
+</a><a href="#h0-14-329" id="h0-14-329" class="i">+{
+</a><a href="#h0-14-330" id="h0-14-330" class="i">+    uint32_t type, count;
+</a><a href="#h0-14-331" id="h0-14-331" class="i">+    const unsigned char *d = rpm_tag(h, tag, &amp;type, &amp;count);
+</a><a href="#h0-14-332" id="h0-14-332" class="i">+    return d &amp;&amp; (type == 6 || type == 8 || type == 9) ? xstrdup((const char *)d) : NULL;
+</a><a href="#h0-14-333" id="h0-14-333" class="i">+}
+</a><a href="#h0-14-334" id="h0-14-334" class="i">+
+</a><a href="#h0-14-335" id="h0-14-335" class="i">+/* a string array as words, without rpmlib()&#39;s own and the file paths */
+</a><a href="#h0-14-336" id="h0-14-336" class="i">+static char *rpm_strs(const struct rpmh *h, uint32_t tag)
+</a><a href="#h0-14-337" id="h0-14-337" class="i">+{
+</a><a href="#h0-14-338" id="h0-14-338" class="i">+    uint32_t type, count, i;
+</a><a href="#h0-14-339" id="h0-14-339" class="i">+    const char *d = (const char *)rpm_tag(h, tag, &amp;type, &amp;count), *end = (const char *)h-&gt;p + h-&gt;n * 16 + h-&gt;dl;
+</a><a href="#h0-14-340" id="h0-14-340" class="i">+    struct buf b = { 0 };
+</a><a href="#h0-14-341" id="h0-14-341" class="i">+    if (!d || type != 8) return NULL;
+</a><a href="#h0-14-342" id="h0-14-342" class="i">+    buf_add(&amp;b, &quot;&quot;, 0);
+</a><a href="#h0-14-343" id="h0-14-343" class="i">+    for (i = 0; i &lt; count &amp;&amp; d &lt; end; i++, d += strlen(d) + 1)
+</a><a href="#h0-14-344" id="h0-14-344" class="i">+        if (strncmp(d, &quot;rpmlib(&quot;, 7) &amp;&amp; *d != &#39;/&#39; &amp;&amp; !strchr(d, &#39; &#39;)) { if (b.n) buf_add(&amp;b, &quot; &quot;, 1); buf_add(&amp;b, d, strlen(d)); }
+</a><a href="#h0-14-345" id="h0-14-345" class="i">+    if (!b.n) { free(b.p); return NULL; }
+</a><a href="#h0-14-346" id="h0-14-346" class="i">+    return (char *)b.p;
+</a><a href="#h0-14-347" id="h0-14-347" class="i">+}
+</a><a href="#h0-14-348" id="h0-14-348" class="i">+
+</a><a href="#h0-14-349" id="h0-14-349" class="i">+/* the header, and where the payload starts */
+</a><a href="#h0-14-350" id="h0-14-350" class="i">+static int rpm_open(int fd, struct rpmh *h, off_t *payload)
+</a><a href="#h0-14-351" id="h0-14-351" class="i">+{
+</a><a href="#h0-14-352" id="h0-14-352" class="i">+    unsigned char lead[4];
+</a><a href="#h0-14-353" id="h0-14-353" class="i">+    struct rpmh sig = { 0 };
+</a><a href="#h0-14-354" id="h0-14-354" class="i">+    off_t pos = 96;
+</a><a href="#h0-14-355" id="h0-14-355" class="i">+    if (pread(fd, lead, 4, 0) != 4 || lead[0] != 0xed || lead[1] != 0xab || lead[2] != 0xee || lead[3] != 0xdb) return -1;
+</a><a href="#h0-14-356" id="h0-14-356" class="i">+    if (rpm_header(fd, &amp;pos, &amp;sig)) return -1;
+</a><a href="#h0-14-357" id="h0-14-357" class="i">+    free(sig.p);
+</a><a href="#h0-14-358" id="h0-14-358" class="i">+    pos = (pos + 7) &amp; ~(off_t)7;
+</a><a href="#h0-14-359" id="h0-14-359" class="i">+    if (rpm_header(fd, &amp;pos, h)) return -1;
+</a><a href="#h0-14-360" id="h0-14-360" class="i">+    *payload = pos;
+</a><a href="#h0-14-361" id="h0-14-361" class="i">+    return 0;
+</a><a href="#h0-14-362" id="h0-14-362" class="i">+}
+</a><a href="#h0-14-363" id="h0-14-363" class="i">+
+</a><a href="#h0-14-364" id="h0-14-364" class="i">+static struct pkg *rpm_local(const char *path)
+</a><a href="#h0-14-365" id="h0-14-365" class="i">+{
+</a><a href="#h0-14-366" id="h0-14-366" class="i">+    int fd = open(path, O_RDONLY);
+</a><a href="#h0-14-367" id="h0-14-367" class="i">+    struct rpmh h = { 0 };
+</a><a href="#h0-14-368" id="h0-14-368" class="i">+    struct pkg *p;
+</a><a href="#h0-14-369" id="h0-14-369" class="i">+    off_t pl;
+</a><a href="#h0-14-370" id="h0-14-370" class="i">+    uint32_t type, count;
+</a><a href="#h0-14-371" id="h0-14-371" class="i">+    const unsigned char *ep;
+</a><a href="#h0-14-372" id="h0-14-372" class="i">+    char *v, *r;
+</a><a href="#h0-14-373" id="h0-14-373" class="i">+    if (fd &lt; 0 || rpm_open(fd, &amp;h, &amp;pl)) die(&quot;%s is not an .rpm mag can read&quot;, path);
+</a><a href="#h0-14-374" id="h0-14-374" class="i">+    close(fd);
+</a><a href="#h0-14-375" id="h0-14-375" class="i">+    p = xmalloc(sizeof *p);
+</a><a href="#h0-14-376" id="h0-14-376" class="i">+    memset(p, 0, sizeof *p);
+</a><a href="#h0-14-377" id="h0-14-377" class="i">+    p-&gt;name = rpm_str(&amp;h, 1000); v = rpm_str(&amp;h, 1001); r = rpm_str(&amp;h, 1002);
+</a><a href="#h0-14-378" id="h0-14-378" class="i">+    ep = rpm_tag(&amp;h, 1003, &amp;type, &amp;count);
+</a><a href="#h0-14-379" id="h0-14-379" class="i">+    if (!p-&gt;name || !v || !r) die(&quot;%s has no name or version&quot;, path);
+</a><a href="#h0-14-380" id="h0-14-380" class="i">+    p-&gt;ver = ep &amp;&amp; type == 4 &amp;&amp; be32(ep) ? fmt(&quot;%u:%s-%s&quot;, be32(ep), v, r) : fmt(&quot;%s-%s&quot;, v, r);
+</a><a href="#h0-14-381" id="h0-14-381" class="i">+    p-&gt;desc = rpm_str(&amp;h, 1004);
+</a><a href="#h0-14-382" id="h0-14-382" class="i">+    p-&gt;deps = rpm_strs(&amp;h, 1049);
+</a><a href="#h0-14-383" id="h0-14-383" class="i">+    p-&gt;file = realpath(path, NULL);
+</a><a href="#h0-14-384" id="h0-14-384" class="i">+    p-&gt;repo = local_repo(RPM);
+</a><a href="#h0-14-385" id="h0-14-385" class="i">+    free(v); free(r); free(h.p);
+</a><a href="#h0-14-386" id="h0-14-386" class="i">+    return p;
+</a><a href="#h0-14-387" id="h0-14-387" class="i">+}
+</a><a href="#h0-14-388" id="h0-14-388" class="i">+
+</a><a href="#h0-14-389" id="h0-14-389" class="i">+/* cpio&#39;s newc format, streamed into a directory */
+</a><a href="#h0-14-390" id="h0-14-390" class="i">+struct cpio {
+</a><a href="#h0-14-391" id="h0-14-391" class="i">+    unsigned char h[110];
+</a><a href="#h0-14-392" id="h0-14-392" class="i">+    size_t hn, nleft, npad;
+</a><a href="#h0-14-393" id="h0-14-393" class="i">+    struct buf name, link;
+</a><a href="#h0-14-394" id="h0-14-394" class="i">+    uint64_t left, pad;
+</a><a href="#h0-14-395" id="h0-14-395" class="i">+    int st, fd, what, bad, end;
+</a><a href="#h0-14-396" id="h0-14-396" class="i">+    unsigned mode;
+</a><a href="#h0-14-397" id="h0-14-397" class="i">+    uint32_t ino, nlink;
+</a><a href="#h0-14-398" id="h0-14-398" class="i">+    char *path;
+</a><a href="#h0-14-399" id="h0-14-399" class="i">+    const char *dir;
+</a><a href="#h0-14-400" id="h0-14-400" class="i">+    struct list waiting;        /* &quot;ino path&quot;: hard links whose data comes with a later name */
+</a><a href="#h0-14-401" id="h0-14-401" class="i">+};
+</a><a href="#h0-14-402" id="h0-14-402" class="i">+
+</a><a href="#h0-14-403" id="h0-14-403" class="i">+static uint32_t hex8(const unsigned char *p) { char b[9]; memcpy(b, p, 8); b[8] = 0; return strtoul(b, NULL, 16); }
+</a><a href="#h0-14-404" id="h0-14-404" class="i">+
+</a><a href="#h0-14-405" id="h0-14-405" class="i">+static void cpio_begin(struct cpio *c)
+</a><a href="#h0-14-406" id="h0-14-406" class="i">+{
+</a><a href="#h0-14-407" id="h0-14-407" class="i">+    char *rel, *full;
+</a><a href="#h0-14-408" id="h0-14-408" class="i">+    unsigned type = c-&gt;mode &amp; 0170000;
+</a><a href="#h0-14-409" id="h0-14-409" class="i">+    c-&gt;what = 0;
+</a><a href="#h0-14-410" id="h0-14-410" class="i">+    if (!strcmp((char *)c-&gt;name.p, &quot;TRAILER!!!&quot;)) { c-&gt;end = 1; return; }
+</a><a href="#h0-14-411" id="h0-14-411" class="i">+    if (!(rel = clean((char *)c-&gt;name.p))) return;
+</a><a href="#h0-14-412" id="h0-14-412" class="i">+    full = fmt(&quot;%s/%s&quot;, c-&gt;dir, rel);
+</a><a href="#h0-14-413" id="h0-14-413" class="i">+    mkparent(full);
+</a><a href="#h0-14-414" id="h0-14-414" class="i">+    if (type == 0040000) { mkpath(full, 0755); chmod(full, c-&gt;mode &amp; 07777); }
+</a><a href="#h0-14-415" id="h0-14-415" class="i">+    else if (type == 0120000) { c-&gt;what = 2; c-&gt;link.n = 0; buf_add(&amp;c-&gt;link, &quot;&quot;, 0); free(c-&gt;path); c-&gt;path = xstrdup(full); }
+</a><a href="#h0-14-416" id="h0-14-416" class="i">+    else if (type == 0100000) {
+</a><a href="#h0-14-417" id="h0-14-417" class="i">+        if (c-&gt;nlink &gt; 1 &amp;&amp; !c-&gt;left) push(&amp;c-&gt;waiting, fmt(&quot;%u %s&quot;, c-&gt;ino, full));
+</a><a href="#h0-14-418" id="h0-14-418" class="i">+        else {
+</a><a href="#h0-14-419" id="h0-14-419" class="i">+            unlink(full);
+</a><a href="#h0-14-420" id="h0-14-420" class="i">+            if ((c-&gt;fd = open(full, O_WRONLY | O_CREAT | O_TRUNC, 0600)) &lt; 0) c-&gt;bad = 1;
+</a><a href="#h0-14-421" id="h0-14-421" class="i">+            else { c-&gt;what = 1; free(c-&gt;path); c-&gt;path = xstrdup(full); }
+</a><a href="#h0-14-422" id="h0-14-422" class="i">+        }
+</a><a href="#h0-14-423" id="h0-14-423" class="i">+    }
+</a><a href="#h0-14-424" id="h0-14-424" class="i">+    free(full); free(rel);
+</a><a href="#h0-14-425" id="h0-14-425" class="i">+}
+</a><a href="#h0-14-426" id="h0-14-426" class="i">+
+</a><a href="#h0-14-427" id="h0-14-427" class="i">+static void cpio_done(struct cpio *c)
+</a><a href="#h0-14-428" id="h0-14-428" class="i">+{
+</a><a href="#h0-14-429" id="h0-14-429" class="i">+    if (c-&gt;what == 1) {
+</a><a href="#h0-14-430" id="h0-14-430" class="i">+        int i;
+</a><a href="#h0-14-431" id="h0-14-431" class="i">+        fchmod(c-&gt;fd, c-&gt;mode &amp; 07777);
+</a><a href="#h0-14-432" id="h0-14-432" class="i">+        if (close(c-&gt;fd) &lt; 0) c-&gt;bad = 1;
+</a><a href="#h0-14-433" id="h0-14-433" class="i">+        for (i = 0; c-&gt;nlink &gt; 1 &amp;&amp; i &lt; c-&gt;waiting.n; i++) {
+</a><a href="#h0-14-434" id="h0-14-434" class="i">+            char *sp = strchr(c-&gt;waiting.v[i], &#39; &#39;);
+</a><a href="#h0-14-435" id="h0-14-435" class="i">+            if (sp &amp;&amp; (uint32_t)strtoul(c-&gt;waiting.v[i], NULL, 10) == c-&gt;ino) {
+</a><a href="#h0-14-436" id="h0-14-436" class="i">+                unlink(sp + 1);
+</a><a href="#h0-14-437" id="h0-14-437" class="i">+                if (link(c-&gt;path, sp + 1) &lt; 0) c-&gt;bad = 1;
+</a><a href="#h0-14-438" id="h0-14-438" class="i">+                *c-&gt;waiting.v[i] = &#39;x&#39;;
+</a><a href="#h0-14-439" id="h0-14-439" class="i">+            }
+</a><a href="#h0-14-440" id="h0-14-440" class="i">+        }
+</a><a href="#h0-14-441" id="h0-14-441" class="i">+    } else if (c-&gt;what == 2) {
+</a><a href="#h0-14-442" id="h0-14-442" class="i">+        unlink(c-&gt;path);
+</a><a href="#h0-14-443" id="h0-14-443" class="i">+        if (symlink((char *)c-&gt;link.p, c-&gt;path) &lt; 0) c-&gt;bad = 1;
+</a><a href="#h0-14-444" id="h0-14-444" class="i">+    }
+</a><a href="#h0-14-445" id="h0-14-445" class="i">+    c-&gt;what = 0;
+</a><a href="#h0-14-446" id="h0-14-446" class="i">+}
+</a><a href="#h0-14-447" id="h0-14-447" class="i">+
+</a><a href="#h0-14-448" id="h0-14-448" class="i">+static void cpio_out(void *ctx, const unsigned char *d, size_t n)
+</a><a href="#h0-14-449" id="h0-14-449" class="i">+{
+</a><a href="#h0-14-450" id="h0-14-450" class="i">+    struct cpio *c = ctx;
+</a><a href="#h0-14-451" id="h0-14-451" class="i">+    while (n &amp;&amp; !c-&gt;end &amp;&amp; !c-&gt;bad) {
+</a><a href="#h0-14-452" id="h0-14-452" class="i">+        size_t k;
+</a><a href="#h0-14-453" id="h0-14-453" class="i">+        if (c-&gt;st == 0) {
+</a><a href="#h0-14-454" id="h0-14-454" class="i">+            k = 110 - c-&gt;hn &lt; n ? 110 - c-&gt;hn : n;
+</a><a href="#h0-14-455" id="h0-14-455" class="i">+            memcpy(c-&gt;h + c-&gt;hn, d, k); c-&gt;hn += k; d += k; n -= k;
+</a><a href="#h0-14-456" id="h0-14-456" class="i">+            if (c-&gt;hn &lt; 110) continue;
+</a><a href="#h0-14-457" id="h0-14-457" class="i">+            c-&gt;hn = 0;
+</a><a href="#h0-14-458" id="h0-14-458" class="i">+            if (memcmp(c-&gt;h, &quot;070701&quot;, 6) &amp;&amp; memcmp(c-&gt;h, &quot;070702&quot;, 6)) { say(&quot;the payload is not cpio&#39;s newc format&quot;); c-&gt;bad = 1; return; }
+</a><a href="#h0-14-459" id="h0-14-459" class="i">+            c-&gt;ino = hex8(c-&gt;h + 6); c-&gt;mode = hex8(c-&gt;h + 14); c-&gt;nlink = hex8(c-&gt;h + 38);
+</a><a href="#h0-14-460" id="h0-14-460" class="i">+            c-&gt;left = hex8(c-&gt;h + 54); c-&gt;nleft = hex8(c-&gt;h + 94);
+</a><a href="#h0-14-461" id="h0-14-461" class="i">+            c-&gt;npad = (4 - (110 + c-&gt;nleft) % 4) % 4;
+</a><a href="#h0-14-462" id="h0-14-462" class="i">+            c-&gt;pad = (4 - c-&gt;left % 4) % 4;
+</a><a href="#h0-14-463" id="h0-14-463" class="i">+            c-&gt;name.n = 0; buf_add(&amp;c-&gt;name, &quot;&quot;, 0);
+</a><a href="#h0-14-464" id="h0-14-464" class="i">+            c-&gt;st = 1;
+</a><a href="#h0-14-465" id="h0-14-465" class="i">+        } else if (c-&gt;st == 1) {
+</a><a href="#h0-14-466" id="h0-14-466" class="i">+            if (c-&gt;nleft) { k = c-&gt;nleft &lt; n ? c-&gt;nleft : n; buf_add(&amp;c-&gt;name, d, k); c-&gt;nleft -= k; d += k; n -= k; continue; }
+</a><a href="#h0-14-467" id="h0-14-467" class="i">+            if (c-&gt;npad) { k = c-&gt;npad &lt; n ? c-&gt;npad : n; c-&gt;npad -= k; d += k; n -= k; continue; }
+</a><a href="#h0-14-468" id="h0-14-468" class="i">+            cpio_begin(c);
+</a><a href="#h0-14-469" id="h0-14-469" class="i">+            if (c-&gt;left) c-&gt;st = 2; else { cpio_done(c); c-&gt;st = 3; }
+</a><a href="#h0-14-470" id="h0-14-470" class="i">+        } else if (c-&gt;st == 2) {
+</a><a href="#h0-14-471" id="h0-14-471" class="i">+            k = c-&gt;left &lt; n ? c-&gt;left : n;
+</a><a href="#h0-14-472" id="h0-14-472" class="i">+            if (c-&gt;what == 1 &amp;&amp; write(c-&gt;fd, d, k) != (ssize_t)k) c-&gt;bad = 1;
+</a><a href="#h0-14-473" id="h0-14-473" class="i">+            else if (c-&gt;what == 2) buf_add(&amp;c-&gt;link, d, k);
+</a><a href="#h0-14-474" id="h0-14-474" class="i">+            c-&gt;left -= k; d += k; n -= k;
+</a><a href="#h0-14-475" id="h0-14-475" class="i">+            if (!c-&gt;left) { cpio_done(c); c-&gt;st = 3; }
+</a><a href="#h0-14-476" id="h0-14-476" class="i">+        } else {
+</a><a href="#h0-14-477" id="h0-14-477" class="i">+            if (c-&gt;pad) { k = c-&gt;pad &lt; n ? c-&gt;pad : n; c-&gt;pad -= k; d += k; n -= k; continue; }
+</a><a href="#h0-14-478" id="h0-14-478" class="i">+            c-&gt;st = 0;
+</a><a href="#h0-14-479" id="h0-14-479" class="i">+        }
+</a><a href="#h0-14-480" id="h0-14-480" class="i">+    }
+</a><a href="#h0-14-481" id="h0-14-481" class="i">+}
+</a><a href="#h0-14-482" id="h0-14-482" class="i">+
+</a><a href="#h0-14-483" id="h0-14-483" class="i">+static int rpm_extract(const char *name, const char *file, const char *stage, struct tar *ctl)
+</a><a href="#h0-14-484" id="h0-14-484" class="i">+{
+</a><a href="#h0-14-485" id="h0-14-485" class="i">+    struct rpmh h = { 0 };
+</a><a href="#h0-14-486" id="h0-14-486" class="i">+    struct cpio c;
+</a><a href="#h0-14-487" id="h0-14-487" class="i">+    struct in *r;
+</a><a href="#h0-14-488" id="h0-14-488" class="i">+    off_t pl;
+</a><a href="#h0-14-489" id="h0-14-489" class="i">+    int fd = open(file, O_RDONLY), bad = -1, i;
+</a><a href="#h0-14-490" id="h0-14-490" class="i">+    memset(ctl, 0, sizeof *ctl);
+</a><a href="#h0-14-491" id="h0-14-491" class="i">+    memset(&amp;c, 0, sizeof c);
+</a><a href="#h0-14-492" id="h0-14-492" class="i">+    if (fd &lt; 0) return -1;
+</a><a href="#h0-14-493" id="h0-14-493" class="i">+    if (rpm_open(fd, &amp;h, &amp;pl)) { say(&quot;%s: not an rpm mag can read&quot;, name); close(fd); return -1; }
+</a><a href="#h0-14-494" id="h0-14-494" class="i">+    rmtree(stage);
+</a><a href="#h0-14-495" id="h0-14-495" class="i">+    mkpath(stage, 0755);
+</a><a href="#h0-14-496" id="h0-14-496" class="i">+    c.dir = stage;
+</a><a href="#h0-14-497" id="h0-14-497" class="i">+    r = xmalloc(sizeof *r);
+</a><a href="#h0-14-498" id="h0-14-498" class="i">+    in_open(r, fd, pl);
+</a><a href="#h0-14-499" id="h0-14-499" class="i">+    if (unpack_any(r, cpio_out, &amp;c) || c.bad) say(&quot;%s: cannot unpack it&quot;, name);
+</a><a href="#h0-14-500" id="h0-14-500" class="i">+    else bad = 0;
+</a><a href="#h0-14-501" id="h0-14-501" class="i">+    for (i = 0; i &lt; c.waiting.n; i++) {          /* links whose data never came: empty files */
+</a><a href="#h0-14-502" id="h0-14-502" class="i">+        char *sp = strchr(c.waiting.v[i], &#39; &#39;);
+</a><a href="#h0-14-503" id="h0-14-503" class="i">+        int f;
+</a><a href="#h0-14-504" id="h0-14-504" class="i">+        if (*c.waiting.v[i] != &#39;x&#39; &amp;&amp; sp &amp;&amp; (f = open(sp + 1, O_WRONLY | O_CREAT | O_TRUNC, 0644)) &gt;= 0) close(f);
+</a><a href="#h0-14-505" id="h0-14-505" class="i">+    }
+</a><a href="#h0-14-506" id="h0-14-506" class="i">+    list_free(&amp;c.waiting); free(c.name.p); free(c.link.p); free(c.path); free(r); free(h.p);
+</a><a href="#h0-14-507" id="h0-14-507" class="i">+    close(fd);
+</a><a href="#h0-14-508" id="h0-14-508" class="i">+    if (!bad) printf(&quot;==&gt; %s is an rpm: its scriptlets are not run, its dependencies are not installed with it\n&quot;, name);
+</a><a href="#h0-14-509" id="h0-14-509" class="i">+    return bad;
+</a><a href="#h0-14-510" id="h0-14-510" class="i">+}
+</a><a href="#h0-14-511" id="h0-14-511" class="i">+
+</a><a href="#h0-14-512" id="h0-14-512" class="i">+static int rpm_unpack(const struct pkg *p, const char *file, const char *stage, struct tar *ctl)
+</a><a href="#h0-14-513" id="h0-14-513" class="i">+{
+</a><a href="#h0-14-514" id="h0-14-514" class="i">+    return sum_ok(p, file) ? rpm_extract(p-&gt;name, file, stage, ctl) : -1;
+</a><a href="#h0-14-515" id="h0-14-515" class="i">+}
+</a><a href="#h0-14-516" id="h0-14-516" class="i">+
+</a><a href="#h0-14-517" id="h0-14-517" class="i">+/* ---- repomd: Fedora, RHEL, openSUSE ---- */
+</a><a href="#h0-14-518" id="h0-14-518" class="i">+
+</a><a href="#h0-14-519" id="h0-14-519" class="i">+static char *xml_unesc(const char *s, size_t n)
+</a><a href="#h0-14-520" id="h0-14-520" class="i">+{
+</a><a href="#h0-14-521" id="h0-14-521" class="i">+    struct buf b = { 0 };
+</a><a href="#h0-14-522" id="h0-14-522" class="i">+    size_t i;
+</a><a href="#h0-14-523" id="h0-14-523" class="i">+    buf_add(&amp;b, &quot;&quot;, 0);
+</a><a href="#h0-14-524" id="h0-14-524" class="i">+    for (i = 0; i &lt; n; i++) {
+</a><a href="#h0-14-525" id="h0-14-525" class="i">+        static const char *const ent[][2] = { { &quot;&amp;amp;&quot;, &quot;&amp;&quot; }, { &quot;&amp;lt;&quot;, &quot;&lt;&quot; }, { &quot;&amp;gt;&quot;, &quot;&gt;&quot; }, { &quot;&amp;quot;&quot;, &quot;\&quot;&quot; }, { &quot;&amp;apos;&quot;, &quot;&#39;&quot; } };
+</a><a href="#h0-14-526" id="h0-14-526" class="i">+        int k, done = 0;
+</a><a href="#h0-14-527" id="h0-14-527" class="i">+        if (s[i] == &#39;&amp;&#39;)
+</a><a href="#h0-14-528" id="h0-14-528" class="i">+            for (k = 0; k &lt; 5 &amp;&amp; !done; k++) {
+</a><a href="#h0-14-529" id="h0-14-529" class="i">+                size_t l = strlen(ent[k][0]);
+</a><a href="#h0-14-530" id="h0-14-530" class="i">+                if (i + l &lt;= n &amp;&amp; !strncmp(s + i, ent[k][0], l)) { buf_add(&amp;b, ent[k][1], 1); i += l - 1; done = 1; }
+</a><a href="#h0-14-531" id="h0-14-531" class="i">+            }
+</a><a href="#h0-14-532" id="h0-14-532" class="i">+        if (!done) { char c = s[i] == &#39;\n&#39; || s[i] == &#39;\t&#39; ? &#39; &#39; : s[i]; buf_add(&amp;b, &amp;c, 1); }
+</a><a href="#h0-14-533" id="h0-14-533" class="i">+    }
+</a><a href="#h0-14-534" id="h0-14-534" class="i">+    return (char *)b.p;
+</a><a href="#h0-14-535" id="h0-14-535" class="i">+}
+</a><a href="#h0-14-536" id="h0-14-536" class="i">+
+</a><a href="#h0-14-537" id="h0-14-537" class="i">+/* the text of the first tag in s, or an attribute of it */
+</a><a href="#h0-14-538" id="h0-14-538" class="i">+static char *xml_text(const char *s, const char *tag)
+</a><a href="#h0-14-539" id="h0-14-539" class="i">+{
+</a><a href="#h0-14-540" id="h0-14-540" class="i">+    const char *a = strstr(s, tag), *e;
+</a><a href="#h0-14-541" id="h0-14-541" class="i">+    if (!a || !(a = strchr(a, &#39;&gt;&#39;)) || a[-1] == &#39;/&#39;) return NULL;
+</a><a href="#h0-14-542" id="h0-14-542" class="i">+    a++;
+</a><a href="#h0-14-543" id="h0-14-543" class="i">+    if (!(e = strchr(a, &#39;&lt;&#39;))) return NULL;
+</a><a href="#h0-14-544" id="h0-14-544" class="i">+    return xml_unesc(a, e - a);
+</a><a href="#h0-14-545" id="h0-14-545" class="i">+}
+</a><a href="#h0-14-546" id="h0-14-546" class="i">+
+</a><a href="#h0-14-547" id="h0-14-547" class="i">+static char *xml_attr(const char *s, const char *tag, const char *attr)
+</a><a href="#h0-14-548" id="h0-14-548" class="i">+{
+</a><a href="#h0-14-549" id="h0-14-549" class="i">+    const char *a = strstr(s, tag), *end, *v;
+</a><a href="#h0-14-550" id="h0-14-550" class="i">+    char *key;
+</a><a href="#h0-14-551" id="h0-14-551" class="i">+    if (!a || !(end = strchr(a, &#39;&gt;&#39;))) return NULL;
+</a><a href="#h0-14-552" id="h0-14-552" class="i">+    key = fmt(&quot; %s=\&quot;&quot;, attr);
+</a><a href="#h0-14-553" id="h0-14-553" class="i">+    v = strstr(a, key);
+</a><a href="#h0-14-554" id="h0-14-554" class="i">+    if (v &amp;&amp; v &lt; end) { v += strlen(key); free(key); return xml_unesc(v, strcspn(v, &quot;\&quot;&quot;)); }
+</a><a href="#h0-14-555" id="h0-14-555" class="i">+    free(key);
+</a><a href="#h0-14-556" id="h0-14-556" class="i">+    return NULL;
+</a><a href="#h0-14-557" id="h0-14-557" class="i">+}
+</a><a href="#h0-14-558" id="h0-14-558" class="i">+
+</a><a href="#h0-14-559" id="h0-14-559" class="i">+/* the names in &lt;rpm:requires&gt; and the like */
+</a><a href="#h0-14-560" id="h0-14-560" class="i">+static char *xml_names(const char *s, const char *open, const char *close)
+</a><a href="#h0-14-561" id="h0-14-561" class="i">+{
+</a><a href="#h0-14-562" id="h0-14-562" class="i">+    const char *a = strstr(s, open), *e = a ? strstr(a, close) : NULL;
+</a><a href="#h0-14-563" id="h0-14-563" class="i">+    struct buf b = { 0 };
+</a><a href="#h0-14-564" id="h0-14-564" class="i">+    if (!a || !e) return NULL;
+</a><a href="#h0-14-565" id="h0-14-565" class="i">+    buf_add(&amp;b, &quot;&quot;, 0);
+</a><a href="#h0-14-566" id="h0-14-566" class="i">+    for (a = strstr(a, &quot;&lt;rpm:entry name=\&quot;&quot;); a &amp;&amp; a &lt; e; a = strstr(a, &quot;&lt;rpm:entry name=\&quot;&quot;)) {
+</a><a href="#h0-14-567" id="h0-14-567" class="i">+        size_t l;
+</a><a href="#h0-14-568" id="h0-14-568" class="i">+        a += 17;
+</a><a href="#h0-14-569" id="h0-14-569" class="i">+        l = strcspn(a, &quot;\&quot;&quot;);
+</a><a href="#h0-14-570" id="h0-14-570" class="i">+        if (strncmp(a, &quot;rpmlib(&quot;, 7) &amp;&amp; *a != &#39;/&#39; &amp;&amp; !memchr(a, &#39; &#39;, l)) { if (b.n) buf_add(&amp;b, &quot; &quot;, 1); buf_add(&amp;b, a, l); }
+</a><a href="#h0-14-571" id="h0-14-571" class="i">+    }
+</a><a href="#h0-14-572" id="h0-14-572" class="i">+    if (!b.n) { free(b.p); return NULL; }
+</a><a href="#h0-14-573" id="h0-14-573" class="i">+    return (char *)b.p;
+</a><a href="#h0-14-574" id="h0-14-574" class="i">+}
+</a><a href="#h0-14-575" id="h0-14-575" class="i">+
+</a><a href="#h0-14-576" id="h0-14-576" class="i">+static int sync_rpm(int i)
+</a><a href="#h0-14-577" id="h0-14-577" class="i">+{
+</a><a href="#h0-14-578" id="h0-14-578" class="i">+    const char *base = repo_urls.v[i];
+</a><a href="#h0-14-579" id="h0-14-579" class="i">+    char *d = tree_dir(i), *mdf = fmt(&quot;%s/repomd.xml&quot;, d), *url = fmt(&quot;%s/repodata/repomd.xml&quot;, base), *md = NULL, *href = NULL, *want = NULL, *pf = NULL, *got;
+</a><a href="#h0-14-580" id="h0-14-580" class="i">+    struct buf x = { 0 }, b = { 0 };
+</a><a href="#h0-14-581" id="h0-14-581" class="i">+    int bad = 1;
+</a><a href="#h0-14-582" id="h0-14-582" class="i">+    mkpath(d, 0755);
+</a><a href="#h0-14-583" id="h0-14-583" class="i">+    printf(&quot;==&gt; %s\n&quot;, url);
+</a><a href="#h0-14-584" id="h0-14-584" class="i">+    if (download(url, mdf) || !(md = slurp(mdf, NULL))) { say(&quot;could not fetch %s&quot;, url); goto out; }
+</a><a href="#h0-14-585" id="h0-14-585" class="i">+    {
+</a><a href="#h0-14-586" id="h0-14-586" class="i">+        char *s = strstr(md, &quot;&lt;data type=\&quot;primary\&quot;&gt;&quot;), *e = s ? strstr(s, &quot;&lt;/data&gt;&quot;) : NULL;
+</a><a href="#h0-14-587" id="h0-14-587" class="i">+        if (!s || !e) { say(&quot;%s has no primary list&quot;, url); goto out; }
+</a><a href="#h0-14-588" id="h0-14-588" class="i">+        *e = 0;
+</a><a href="#h0-14-589" id="h0-14-589" class="i">+        href = xml_attr(s, &quot;&lt;location&quot;, &quot;href&quot;);
+</a><a href="#h0-14-590" id="h0-14-590" class="i">+        want = xml_text(s, &quot;&lt;checksum&quot;);
+</a><a href="#h0-14-591" id="h0-14-591" class="i">+        if (!href || !want) { say(&quot;%s has no primary list&quot;, url); goto out; }
+</a><a href="#h0-14-592" id="h0-14-592" class="i">+        if (!strstr(s, &quot;&lt;checksum type=\&quot;sha256\&quot;&quot;)) { free(want); want = NULL; }
+</a><a href="#h0-14-593" id="h0-14-593" class="i">+    }
+</a><a href="#h0-14-594" id="h0-14-594" class="i">+    free(url); url = fmt(&quot;%s/%s&quot;, base, href);
+</a><a href="#h0-14-595" id="h0-14-595" class="i">+    pf = fmt(&quot;%s/primary&quot;, d);
+</a><a href="#h0-14-596" id="h0-14-596" class="i">+    printf(&quot;==&gt; %s\n&quot;, url);
+</a><a href="#h0-14-597" id="h0-14-597" class="i">+    if (download(url, pf)) { say(&quot;could not fetch %s&quot;, url); goto out; }
+</a><a href="#h0-14-598" id="h0-14-598" class="i">+    if (want &amp;&amp; (!(got = sha256_file(pf)) || strcmp(got, want))) { say(&quot;%s does not match repomd.xml&quot;, url); goto out; }
+</a><a href="#h0-14-599" id="h0-14-599" class="i">+    buf_add(&amp;x, &quot;&quot;, 0);
+</a><a href="#h0-14-600" id="h0-14-600" class="i">+    if (unpack_file(pf, to_buf, &amp;x)) { say(&quot;%s is broken&quot;, url); goto out; }
+</a><a href="#h0-14-601" id="h0-14-601" class="i">+    {
+</a><a href="#h0-14-602" id="h0-14-602" class="i">+        char *s = strstr((char *)x.p, &quot;&lt;package type=\&quot;rpm\&quot;&gt;&quot;), *next;
+</a><a href="#h0-14-603" id="h0-14-603" class="i">+        for (; s; s = next) {
+</a><a href="#h0-14-604" id="h0-14-604" class="i">+            char save = 0, *name, *ar, *ep, *ve, *re, *sum, *desc, *sz, *isz, *loc, *req, *prov, *ver;
+</a><a href="#h0-14-605" id="h0-14-605" class="i">+            if ((next = strstr(s + 1, &quot;&lt;package type=\&quot;rpm\&quot;&gt;&quot;))) { save = *next; *next = 0; }
+</a><a href="#h0-14-606" id="h0-14-606" class="i">+            name = xml_text(s, &quot;&lt;name&gt;&quot;); ar = xml_text(s, &quot;&lt;arch&gt;&quot;);
+</a><a href="#h0-14-607" id="h0-14-607" class="i">+            if (name &amp;&amp; ar &amp;&amp; (!strcmp(ar, rpm_arch()) || !strcmp(ar, &quot;noarch&quot;))) {
+</a><a href="#h0-14-608" id="h0-14-608" class="i">+                ep = xml_attr(s, &quot;&lt;version&quot;, &quot;epoch&quot;); ve = xml_attr(s, &quot;&lt;version&quot;, &quot;ver&quot;); re = xml_attr(s, &quot;&lt;version&quot;, &quot;rel&quot;);
+</a><a href="#h0-14-609" id="h0-14-609" class="i">+                sum = xml_text(s, &quot;&lt;checksum&quot;); desc = xml_text(s, &quot;&lt;summary&gt;&quot;);
+</a><a href="#h0-14-610" id="h0-14-610" class="i">+                sz = xml_attr(s, &quot;&lt;size&quot;, &quot;package&quot;); isz = xml_attr(s, &quot;&lt;size&quot;, &quot;installed&quot;); loc = xml_attr(s, &quot;&lt;location&quot;, &quot;href&quot;);
+</a><a href="#h0-14-611" id="h0-14-611" class="i">+                req = xml_names(s, &quot;&lt;rpm:requires&gt;&quot;, &quot;&lt;/rpm:requires&gt;&quot;); prov = xml_names(s, &quot;&lt;rpm:provides&gt;&quot;, &quot;&lt;/rpm:provides&gt;&quot;);
+</a><a href="#h0-14-612" id="h0-14-612" class="i">+                ver = ve &amp;&amp; re ? (ep &amp;&amp; strcmp(ep, &quot;0&quot;) ? fmt(&quot;%s:%s-%s&quot;, ep, ve, re) : fmt(&quot;%s-%s&quot;, ve, re)) : NULL;
+</a><a href="#h0-14-613" id="h0-14-613" class="i">+                if (ver &amp;&amp; loc) {
+</a><a href="#h0-14-614" id="h0-14-614" class="i">+                    field(&amp;b, &#39;P&#39;, name); field(&amp;b, &#39;V&#39;, ver); field(&amp;b, &#39;T&#39;, desc); field(&amp;b, &#39;F&#39;, loc); field(&amp;b, &#39;C&#39;, strstr(s, &quot;&lt;checksum type=\&quot;sha256\&quot;&quot;) ? sum : NULL);
+</a><a href="#h0-14-615" id="h0-14-615" class="i">+                    field(&amp;b, &#39;S&#39;, sz); field(&amp;b, &#39;I&#39;, isz); field(&amp;b, &#39;D&#39;, req); field(&amp;b, &#39;p&#39;, prov);
+</a><a href="#h0-14-616" id="h0-14-616" class="i">+                    buf_add(&amp;b, &quot;\n&quot;, 1);
+</a><a href="#h0-14-617" id="h0-14-617" class="i">+                }
+</a><a href="#h0-14-618" id="h0-14-618" class="i">+                free(ep); free(ve); free(re); free(sum); free(desc); free(sz); free(isz); free(loc); free(req); free(prov); free(ver);
+</a><a href="#h0-14-619" id="h0-14-619" class="i">+            }
+</a><a href="#h0-14-620" id="h0-14-620" class="i">+            free(name); free(ar);
+</a><a href="#h0-14-621" id="h0-14-621" class="i">+            if (next) *next = save;
+</a><a href="#h0-14-622" id="h0-14-622" class="i">+        }
+</a><a href="#h0-14-623" id="h0-14-623" class="i">+    }
+</a><a href="#h0-14-624" id="h0-14-624" class="i">+    bad = write_index(i, &amp;b);
+</a><a href="#h0-14-625" id="h0-14-625" class="i">+out:
+</a><a href="#h0-14-626" id="h0-14-626" class="i">+    free(d); free(mdf); free(url); free(md); free(href); free(want); free(pf); free(x.p); free(b.p);
+</a><a href="#h0-14-627" id="h0-14-627" class="i">+    return bad;
+</a><a href="#h0-14-628" id="h0-14-628" class="i">+}
+</a><a href="#h0-14-629" id="h0-14-629" class="i">+
+</a><a href="#h0-14-630" id="h0-14-630" class="i">+/* ---- Gentoo: the snapshot&#39;s metadata/md5-cache is the index, no bash runs for it ---- */
+</a><a href="#h0-14-631" id="h0-14-631" class="i">+
+</a><a href="#h0-14-632" id="h0-14-632" class="i">+/* pf, like gtk+-3.24.41-r1, as the name and the version: the version starts at the last - before a digit */
+</a><a href="#h0-14-633" id="h0-14-633" class="i">+static void gentoo_pf(const char *pf, char **pn, char **ver)
+</a><a href="#h0-14-634" id="h0-14-634" class="i">+{
+</a><a href="#h0-14-635" id="h0-14-635" class="i">+    const char *s, *cut = NULL;
+</a><a href="#h0-14-636" id="h0-14-636" class="i">+    for (s = pf; *s; s++) if (*s == &#39;-&#39; &amp;&amp; isdigit((unsigned char)s[1])) cut = s;
+</a><a href="#h0-14-637" id="h0-14-637" class="i">+    if (!cut) { *pn = xstrdup(pf); *ver = xstrdup(&quot;0&quot;); return; }
+</a><a href="#h0-14-638" id="h0-14-638" class="i">+    *pn = xstrndup(pf, cut - pf);
+</a><a href="#h0-14-639" id="h0-14-639" class="i">+    *ver = xstrdup(cut + 1);
+</a><a href="#h0-14-640" id="h0-14-640" class="i">+}
+</a><a href="#h0-14-641" id="h0-14-641" class="i">+
+</a><a href="#h0-14-642" id="h0-14-642" class="i">+/* the names in an RDEPEND: no operators, versions, slots, USE flags or blockers */
+</a><a href="#h0-14-643" id="h0-14-643" class="i">+static char *gentoo_deps(const char *s)
+</a><a href="#h0-14-644" id="h0-14-644" class="i">+{
+</a><a href="#h0-14-645" id="h0-14-645" class="i">+    struct buf b = { 0 };
+</a><a href="#h0-14-646" id="h0-14-646" class="i">+    struct list w;
+</a><a href="#h0-14-647" id="h0-14-647" class="i">+    int i;
+</a><a href="#h0-14-648" id="h0-14-648" class="i">+    if (!s) return NULL;
+</a><a href="#h0-14-649" id="h0-14-649" class="i">+    w = words(s);
+</a><a href="#h0-14-650" id="h0-14-650" class="i">+    buf_add(&amp;b, &quot;&quot;, 0);
+</a><a href="#h0-14-651" id="h0-14-651" class="i">+    for (i = 0; i &lt; w.n; i++) {
+</a><a href="#h0-14-652" id="h0-14-652" class="i">+        char *t = w.v[i], *name, *pn, *ver, *sl;
+</a><a href="#h0-14-653" id="h0-14-653" class="i">+        size_t l = strlen(t);
+</a><a href="#h0-14-654" id="h0-14-654" class="i">+        int op = 0;
+</a><a href="#h0-14-655" id="h0-14-655" class="i">+        if (!strcmp(t, &quot;||&quot;) || !strcmp(t, &quot;(&quot;) || !strcmp(t, &quot;)&quot;) || t[l - 1] == &#39;?&#39; || *t == &#39;!&#39;) continue;
+</a><a href="#h0-14-656" id="h0-14-656" class="i">+        while (*t == &#39;&lt;&#39; || *t == &#39;&gt;&#39; || *t == &#39;=&#39; || *t == &#39;~&#39;) { t++; op = 1; }
+</a><a href="#h0-14-657" id="h0-14-657" class="i">+        if ((sl = strchr(t, &#39;[&#39;))) *sl = 0;
+</a><a href="#h0-14-658" id="h0-14-658" class="i">+        if ((sl = strchr(t, &#39;:&#39;))) *sl = 0;
+</a><a href="#h0-14-659" id="h0-14-659" class="i">+        if ((sl = strchr(t, &#39;*&#39;))) *sl = 0;
+</a><a href="#h0-14-660" id="h0-14-660" class="i">+        if (!(name = strchr(t, &#39;/&#39;))) continue;
+</a><a href="#h0-14-661" id="h0-14-661" class="i">+        name++;
+</a><a href="#h0-14-662" id="h0-14-662" class="i">+        if (op) { gentoo_pf(name, &amp;pn, &amp;ver); free(ver); } else pn = xstrdup(name);
+</a><a href="#h0-14-663" id="h0-14-663" class="i">+        if (*pn) {
+</a><a href="#h0-14-664" id="h0-14-664" class="i">+            /* RDEPEND and DEPEND say a lot of the same */
+</a><a href="#h0-14-665" id="h0-14-665" class="i">+            char *pad = fmt(&quot; %s &quot;, pn), *have = fmt(&quot; %s &quot;, (char *)b.p);
+</a><a href="#h0-14-666" id="h0-14-666" class="i">+            if (!strstr(have, pad)) { if (b.n) buf_add(&amp;b, &quot; &quot;, 1); buf_add(&amp;b, pn, strlen(pn)); }
+</a><a href="#h0-14-667" id="h0-14-667" class="i">+            free(pad); free(have);
+</a><a href="#h0-14-668" id="h0-14-668" class="i">+        }
+</a><a href="#h0-14-669" id="h0-14-669" class="i">+        free(pn);
+</a><a href="#h0-14-670" id="h0-14-670" class="i">+    }
+</a><a href="#h0-14-671" id="h0-14-671" class="i">+    list_free(&amp;w);
+</a><a href="#h0-14-672" id="h0-14-672" class="i">+    if (!b.n) { free(b.p); return NULL; }
+</a><a href="#h0-14-673" id="h0-14-673" class="i">+    return (char *)b.p;
+</a><a href="#h0-14-674" id="h0-14-674" class="i">+}
+</a><a href="#h0-14-675" id="h0-14-675" class="i">+
+</a><a href="#h0-14-676" id="h0-14-676" class="i">+static int sync_gentoo(int i)
+</a><a href="#h0-14-677" id="h0-14-677" class="i">+{
+</a><a href="#h0-14-678" id="h0-14-678" class="i">+    const char *url = repo_urls.v[i];
+</a><a href="#h0-14-679" id="h0-14-679" class="i">+    char *d = tree_dir(i), *f = fmt(&quot;%s/snapshot&quot;, d), *su = fmt(&quot;%s.gpgsig&quot;, url), *sf = fmt(&quot;%s/snapshot.gpgsig&quot;, d), *sig;
+</a><a href="#h0-14-680" id="h0-14-680" class="i">+    struct tar t;
+</a><a href="#h0-14-681" id="h0-14-681" class="i">+    struct buf b = { 0 };
+</a><a href="#h0-14-682" id="h0-14-682" class="i">+    size_t sn;
+</a><a href="#h0-14-683" id="h0-14-683" class="i">+    int bad = 1, j;
+</a><a href="#h0-14-684" id="h0-14-684" class="i">+    memset(&amp;t, 0, sizeof t);
+</a><a href="#h0-14-685" id="h0-14-685" class="i">+    mkpath(d, 0755);
+</a><a href="#h0-14-686" id="h0-14-686" class="i">+    printf(&quot;==&gt; %s\n&quot;, url);
+</a><a href="#h0-14-687" id="h0-14-687" class="i">+    if (download(url, f)) { say(&quot;could not fetch %s&quot;, url); goto out; }
+</a><a href="#h0-14-688" id="h0-14-688" class="i">+    if (!download(su, sf) &amp;&amp; (sig = slurp(sf, &amp;sn))) {
+</a><a href="#h0-14-689" id="h0-14-689" class="i">+        int v = pgp_verify_any(f, (unsigned char *)sig, sn);
+</a><a href="#h0-14-690" id="h0-14-690" class="i">+        free(sig);
+</a><a href="#h0-14-691" id="h0-14-691" class="i">+        if (v &lt; 0) { say(&quot;%s: the signature does not match, not using it&quot;, url); goto out; }
+</a><a href="#h0-14-692" id="h0-14-692" class="i">+        if (v &gt; 0) say(&quot;%s: not checked, Gentoo&#39;s key (gentoo-release.gpg) is not in /etc/mag/keys&quot;, url);
+</a><a href="#h0-14-693" id="h0-14-693" class="i">+    }
+</a><a href="#h0-14-694" id="h0-14-694" class="i">+    t.keep = &quot;/metadata/md5-cache/&quot;;
+</a><a href="#h0-14-695" id="h0-14-695" class="i">+    if (unpack_file(f, tar_out, &amp;t) || t.bad) { say(&quot;%s is broken&quot;, url); goto out; }
+</a><a href="#h0-14-696" id="h0-14-696" class="i">+    for (j = 0; j &lt; t.nents; j++) {
+</a><a href="#h0-14-697" id="h0-14-697" class="i">+        char *n = strstr(t.ents[j].name, &quot;/metadata/md5-cache/&quot;), *cat, *pf, *pn, *ver, *c = (char *)t.ents[j].data.p, *desc, *rd, *dd, *src, *all, *deps, *rec;
+</a><a href="#h0-14-698" id="h0-14-698" class="i">+        if (!n || !c) continue;
+</a><a href="#h0-14-699" id="h0-14-699" class="i">+        cat = n + 20;
+</a><a href="#h0-14-700" id="h0-14-700" class="i">+        if (!(pf = strchr(cat, &#39;/&#39;)) || !strncmp(pf + 1, &quot;Manifest&quot;, 8)) continue;
+</a><a href="#h0-14-701" id="h0-14-701" class="i">+        *pf++ = 0;
+</a><a href="#h0-14-702" id="h0-14-702" class="i">+        gentoo_pf(pf, &amp;pn, &amp;ver);
+</a><a href="#h0-14-703" id="h0-14-703" class="i">+        {
+</a><a href="#h0-14-704" id="h0-14-704" class="i">+            static const char *const keys[] = { &quot;DESCRIPTION=&quot;, &quot;RDEPEND=&quot;, &quot;DEPEND=&quot;, &quot;SRC_URI=&quot; };
+</a><a href="#h0-14-705" id="h0-14-705" class="i">+            char *v[4] = { 0 }, *line, *next;
+</a><a href="#h0-14-706" id="h0-14-706" class="i">+            int k;
+</a><a href="#h0-14-707" id="h0-14-707" class="i">+            for (line = c; line &amp;&amp; *line; line = next) {
+</a><a href="#h0-14-708" id="h0-14-708" class="i">+                next = strchr(line, &#39;\n&#39;);
+</a><a href="#h0-14-709" id="h0-14-709" class="i">+                for (k = 0; k &lt; 4; k++) if (!strncmp(line, keys[k], strlen(keys[k])) &amp;&amp; !v[k]) v[k] = xstrndup(line + strlen(keys[k]), next ? (size_t)(next - line) - strlen(keys[k]) : strlen(line + strlen(keys[k])));
+</a><a href="#h0-14-710" id="h0-14-710" class="i">+                if (next) next++;
+</a><a href="#h0-14-711" id="h0-14-711" class="i">+            }
+</a><a href="#h0-14-712" id="h0-14-712" class="i">+            desc = v[0]; rd = v[1]; dd = v[2]; src = v[3];
+</a><a href="#h0-14-713" id="h0-14-713" class="i">+        }
+</a><a href="#h0-14-714" id="h0-14-714" class="i">+        all = fmt(&quot;%s %s&quot;, rd ? rd : &quot;&quot;, dd ? dd : &quot;&quot;);
+</a><a href="#h0-14-715" id="h0-14-715" class="i">+        deps = gentoo_deps(all);
+</a><a href="#h0-14-716" id="h0-14-716" class="i">+        rec = fmt(&quot;%s/%s/%s&quot;, cat, pn, pf);
+</a><a href="#h0-14-717" id="h0-14-717" class="i">+        field(&amp;b, &#39;P&#39;, pn); field(&amp;b, &#39;V&#39;, ver); field(&amp;b, &#39;T&#39;, desc); field(&amp;b, &#39;D&#39;, deps); field(&amp;b, &#39;R&#39;, rec); field(&amp;b, &#39;U&#39;, src);
+</a><a href="#h0-14-718" id="h0-14-718" class="i">+        buf_add(&amp;b, &quot;\n&quot;, 1);
+</a><a href="#h0-14-719" id="h0-14-719" class="i">+        free(pn); free(ver); free(desc); free(rd); free(dd); free(src); free(all); free(deps); free(rec);
+</a><a href="#h0-14-720" id="h0-14-720" class="i">+    }
+</a><a href="#h0-14-721" id="h0-14-721" class="i">+    bad = write_index(i, &amp;b);
+</a><a href="#h0-14-722" id="h0-14-722" class="i">+out:
+</a><a href="#h0-14-723" id="h0-14-723" class="i">+    tar_free(&amp;t);
+</a><a href="#h0-14-724" id="h0-14-724" class="i">+    free(d); free(f); free(su); free(sf); free(b.p);
+</a><a href="#h0-14-725" id="h0-14-725" class="i">+    return bad;
+</a><a href="#h0-14-726" id="h0-14-726" class="i">+}
+</a><a href="#h0-14-727" id="h0-14-727" class="i">+
+</a><a href="#h0-14-728" id="h0-14-728" class="i">+/* ---- pkgsrc&#39;s pkg_summary, KEY=VALUE blocks ---- */
+</a><a href="#h0-14-729" id="h0-14-729" class="i">+
+</a><a href="#h0-14-730" id="h0-14-730" class="i">+static void name_ver(const char *s, int first_digit, char **name, char **ver)
+</a><a href="#h0-14-731" id="h0-14-731" class="i">+{
+</a><a href="#h0-14-732" id="h0-14-732" class="i">+    const char *cut = NULL, *p;
+</a><a href="#h0-14-733" id="h0-14-733" class="i">+    for (p = s; *p; p++) if (*p == &#39;-&#39; &amp;&amp; (!first_digit || isdigit((unsigned char)p[1]))) { cut = p; if (first_digit) break; }
+</a><a href="#h0-14-734" id="h0-14-734" class="i">+    if (!cut) { *name = xstrdup(s); *ver = xstrdup(&quot;0&quot;); return; }
+</a><a href="#h0-14-735" id="h0-14-735" class="i">+    *name = xstrndup(s, cut - s);
+</a><a href="#h0-14-736" id="h0-14-736" class="i">+    *ver = xstrdup(cut + 1);
+</a><a href="#h0-14-737" id="h0-14-737" class="i">+}
+</a><a href="#h0-14-738" id="h0-14-738" class="i">+
+</a><a href="#h0-14-739" id="h0-14-739" class="i">+static int sync_pkgsrc(int i)
+</a><a href="#h0-14-740" id="h0-14-740" class="i">+{
+</a><a href="#h0-14-741" id="h0-14-741" class="i">+    const char *base = repo_urls.v[i];
+</a><a href="#h0-14-742" id="h0-14-742" class="i">+    char *d = tree_dir(i), *f = fmt(&quot;%s/pkg_summary.gz&quot;, d), *url = fmt(&quot;%s/pkg_summary.gz&quot;, base), *p, *next;
+</a><a href="#h0-14-743" id="h0-14-743" class="i">+    struct buf t = { 0 }, b = { 0 };
+</a><a href="#h0-14-744" id="h0-14-744" class="i">+    int bad = 1;
+</a><a href="#h0-14-745" id="h0-14-745" class="i">+    mkpath(d, 0755);
+</a><a href="#h0-14-746" id="h0-14-746" class="i">+    printf(&quot;==&gt; %s\n&quot;, url);
+</a><a href="#h0-14-747" id="h0-14-747" class="i">+    buf_add(&amp;t, &quot;&quot;, 0);
+</a><a href="#h0-14-748" id="h0-14-748" class="i">+    if (download(url, f) || unpack_file(f, to_buf, &amp;t)) { say(&quot;could not fetch %s&quot;, url); goto out; }
+</a><a href="#h0-14-749" id="h0-14-749" class="i">+    for (p = (char *)t.p; p &amp;&amp; *p; p = next) {
+</a><a href="#h0-14-750" id="h0-14-750" class="i">+        char *line, *ln, *name = NULL, *ver = NULL, *comment = NULL, *file = NULL, *size = NULL, *isz = NULL, *path = NULL;
+</a><a href="#h0-14-751" id="h0-14-751" class="i">+        struct buf deps = { 0 };
+</a><a href="#h0-14-752" id="h0-14-752" class="i">+        if ((next = strstr(p, &quot;\n\n&quot;))) { *next = 0; next += 2; }
+</a><a href="#h0-14-753" id="h0-14-753" class="i">+        for (line = p; line &amp;&amp; *line; line = ln) {
+</a><a href="#h0-14-754" id="h0-14-754" class="i">+            char *eq;
+</a><a href="#h0-14-755" id="h0-14-755" class="i">+            if ((ln = strchr(line, &#39;\n&#39;))) *ln++ = 0;
+</a><a href="#h0-14-756" id="h0-14-756" class="i">+            if (!(eq = strchr(line, &#39;=&#39;))) continue;
+</a><a href="#h0-14-757" id="h0-14-757" class="i">+            *eq++ = 0;
+</a><a href="#h0-14-758" id="h0-14-758" class="i">+            if (!strcmp(line, &quot;PKGNAME&quot;) &amp;&amp; !name) name_ver(eq, 0, &amp;name, &amp;ver);
+</a><a href="#h0-14-759" id="h0-14-759" class="i">+            else if (!strcmp(line, &quot;COMMENT&quot;) &amp;&amp; !comment) comment = eq;
+</a><a href="#h0-14-760" id="h0-14-760" class="i">+            else if (!strcmp(line, &quot;FILE_NAME&quot;)) file = eq;
+</a><a href="#h0-14-761" id="h0-14-761" class="i">+            else if (!strcmp(line, &quot;FILE_SIZE&quot;)) size = eq;
+</a><a href="#h0-14-762" id="h0-14-762" class="i">+            else if (!strcmp(line, &quot;SIZE_PKG&quot;)) isz = eq;
+</a><a href="#h0-14-763" id="h0-14-763" class="i">+            else if (!strcmp(line, &quot;PKGPATH&quot;)) path = eq;
+</a><a href="#h0-14-764" id="h0-14-764" class="i">+            else if (!strcmp(line, &quot;DEPENDS&quot;)) {
+</a><a href="#h0-14-765" id="h0-14-765" class="i">+                size_t l = strcspn(eq, &quot;&lt;&gt;=[{*:&quot;);
+</a><a href="#h0-14-766" id="h0-14-766" class="i">+                while (l &amp;&amp; (eq[l - 1] == &#39;-&#39;)) l--;
+</a><a href="#h0-14-767" id="h0-14-767" class="i">+                if (l) { if (deps.n) buf_add(&amp;deps, &quot; &quot;, 1); buf_add(&amp;deps, eq, l); }
+</a><a href="#h0-14-768" id="h0-14-768" class="i">+            }
+</a><a href="#h0-14-769" id="h0-14-769" class="i">+        }
+</a><a href="#h0-14-770" id="h0-14-770" class="i">+        if (name &amp;&amp; ver) {
+</a><a href="#h0-14-771" id="h0-14-771" class="i">+            char *fn = file ? xstrdup(file) : fmt(&quot;%s-%s.tgz&quot;, name, ver);
+</a><a href="#h0-14-772" id="h0-14-772" class="i">+            field(&amp;b, &#39;P&#39;, name); field(&amp;b, &#39;V&#39;, ver); field(&amp;b, &#39;T&#39;, comment); field(&amp;b, &#39;F&#39;, fn); field(&amp;b, &#39;S&#39;, size); field(&amp;b, &#39;I&#39;, isz);
+</a><a href="#h0-14-773" id="h0-14-773" class="i">+            field(&amp;b, &#39;R&#39;, path); if (deps.n) field(&amp;b, &#39;D&#39;, (char *)deps.p);
+</a><a href="#h0-14-774" id="h0-14-774" class="i">+            buf_add(&amp;b, &quot;\n&quot;, 1);
+</a><a href="#h0-14-775" id="h0-14-775" class="i">+            free(fn);
+</a><a href="#h0-14-776" id="h0-14-776" class="i">+        }
+</a><a href="#h0-14-777" id="h0-14-777" class="i">+        free(name); free(ver); free(deps.p);
+</a><a href="#h0-14-778" id="h0-14-778" class="i">+    }
+</a><a href="#h0-14-779" id="h0-14-779" class="i">+    bad = write_index(i, &amp;b);
+</a><a href="#h0-14-780" id="h0-14-780" class="i">+out:
+</a><a href="#h0-14-781" id="h0-14-781" class="i">+    free(d); free(f); free(url); free(t.p); free(b.p);
+</a><a href="#h0-14-782" id="h0-14-782" class="i">+    return bad;
+</a><a href="#h0-14-783" id="h0-14-783" class="i">+}
+</a><a href="#h0-14-784" id="h0-14-784" class="i">+
+</a><a href="#h0-14-785" id="h0-14-785" class="i">+/* ---- FreeBSD and DragonFly: packagesite, a line of JSON a package ---- */
+</a><a href="#h0-14-786" id="h0-14-786" class="i">+
+</a><a href="#h0-14-787" id="h0-14-787" class="i">+static const char *js_skip(const char *s)
+</a><a href="#h0-14-788" id="h0-14-788" class="i">+{
+</a><a href="#h0-14-789" id="h0-14-789" class="i">+    int depth = 0;
+</a><a href="#h0-14-790" id="h0-14-790" class="i">+    if (*s == &#39;&quot;&#39;) { for (s++; *s &amp;&amp; *s != &#39;&quot;&#39;; s++) if (*s == &#39;\\&#39; &amp;&amp; s[1]) s++; return *s ? s + 1 : s; }
+</a><a href="#h0-14-791" id="h0-14-791" class="i">+    if (*s == &#39;{&#39; || *s == &#39;[&#39;) {
+</a><a href="#h0-14-792" id="h0-14-792" class="i">+        for (; *s; s++) {
+</a><a href="#h0-14-793" id="h0-14-793" class="i">+            if (*s == &#39;&quot;&#39;) { s = js_skip(s) - 1; continue; }
+</a><a href="#h0-14-794" id="h0-14-794" class="i">+            if (*s == &#39;{&#39; || *s == &#39;[&#39;) depth++;
+</a><a href="#h0-14-795" id="h0-14-795" class="i">+            else if ((*s == &#39;}&#39; || *s == &#39;]&#39;) &amp;&amp; !--depth) return s + 1;
+</a><a href="#h0-14-796" id="h0-14-796" class="i">+        }
+</a><a href="#h0-14-797" id="h0-14-797" class="i">+        return s;
+</a><a href="#h0-14-798" id="h0-14-798" class="i">+    }
+</a><a href="#h0-14-799" id="h0-14-799" class="i">+    while (*s &amp;&amp; *s != &#39;,&#39; &amp;&amp; *s != &#39;}&#39; &amp;&amp; *s != &#39;]&#39; &amp;&amp; *s != &#39;\n&#39;) s++;
+</a><a href="#h0-14-800" id="h0-14-800" class="i">+    return s;
+</a><a href="#h0-14-801" id="h0-14-801" class="i">+}
+</a><a href="#h0-14-802" id="h0-14-802" class="i">+
+</a><a href="#h0-14-803" id="h0-14-803" class="i">+static void bsd_entry(struct buf *b, const char *line)
+</a><a href="#h0-14-804" id="h0-14-804" class="i">+{
+</a><a href="#h0-14-805" id="h0-14-805" class="i">+    static const char *const keys[] = { &quot;name&quot;, &quot;version&quot;, &quot;comment&quot;, &quot;repopath&quot;, &quot;sum&quot;, &quot;pkgsize&quot;, &quot;flatsize&quot;, &quot;origin&quot; };
+</a><a href="#h0-14-806" id="h0-14-806" class="i">+    static const char lt[] = &quot;PVTFCSIR&quot;;
+</a><a href="#h0-14-807" id="h0-14-807" class="i">+    char *v[8] = { 0 };
+</a><a href="#h0-14-808" id="h0-14-808" class="i">+    struct buf key = { 0 }, val = { 0 }, deps = { 0 };
+</a><a href="#h0-14-809" id="h0-14-809" class="i">+    const char *s = js_ws(line);
+</a><a href="#h0-14-810" id="h0-14-810" class="i">+    int k;
+</a><a href="#h0-14-811" id="h0-14-811" class="i">+    if (*s != &#39;{&#39;) return;
+</a><a href="#h0-14-812" id="h0-14-812" class="i">+    for (s++;;) {
+</a><a href="#h0-14-813" id="h0-14-813" class="i">+        s = js_ws(s);
+</a><a href="#h0-14-814" id="h0-14-814" class="i">+        if (*s != &#39;&quot;&#39;) break;
+</a><a href="#h0-14-815" id="h0-14-815" class="i">+        s = js_str(s, &amp;key);
+</a><a href="#h0-14-816" id="h0-14-816" class="i">+        s = js_ws(s);
+</a><a href="#h0-14-817" id="h0-14-817" class="i">+        if (*s != &#39;:&#39;) break;
+</a><a href="#h0-14-818" id="h0-14-818" class="i">+        s = js_ws(s + 1);
+</a><a href="#h0-14-819" id="h0-14-819" class="i">+        for (k = 0; k &lt; 8 &amp;&amp; strcmp((char *)key.p, keys[k]); k++) {}
+</a><a href="#h0-14-820" id="h0-14-820" class="i">+        if (k &lt; 8 &amp;&amp; *s == &#39;&quot;&#39;) { s = js_str(s, &amp;val); free(v[k]); v[k] = xstrdup((char *)val.p); }
+</a><a href="#h0-14-821" id="h0-14-821" class="i">+        else if (k &lt; 8 &amp;&amp; isdigit((unsigned char)*s)) { const char *e = js_skip(s); free(v[k]); v[k] = xstrndup(s, e - s); s = e; }
+</a><a href="#h0-14-822" id="h0-14-822" class="i">+        else if (!strcmp((char *)key.p, &quot;deps&quot;) &amp;&amp; *s == &#39;{&#39;) {
+</a><a href="#h0-14-823" id="h0-14-823" class="i">+            const char *q = js_ws(s + 1);
+</a><a href="#h0-14-824" id="h0-14-824" class="i">+            while (*q == &#39;&quot;&#39;) {
+</a><a href="#h0-14-825" id="h0-14-825" class="i">+                q = js_str(q, &amp;val);
+</a><a href="#h0-14-826" id="h0-14-826" class="i">+                if (deps.n) buf_add(&amp;deps, &quot; &quot;, 1);
+</a><a href="#h0-14-827" id="h0-14-827" class="i">+                buf_add(&amp;deps, val.p, val.n);
+</a><a href="#h0-14-828" id="h0-14-828" class="i">+                q = js_ws(q);
+</a><a href="#h0-14-829" id="h0-14-829" class="i">+                if (*q == &#39;:&#39;) q = js_ws(js_skip(js_ws(q + 1)));
+</a><a href="#h0-14-830" id="h0-14-830" class="i">+            }
+</a><a href="#h0-14-831" id="h0-14-831" class="i">+            s = js_skip(s);
+</a><a href="#h0-14-832" id="h0-14-832" class="i">+        } else s = js_skip(s);
+</a><a href="#h0-14-833" id="h0-14-833" class="i">+    }
+</a><a href="#h0-14-834" id="h0-14-834" class="i">+    if (v[0] &amp;&amp; v[1]) {
+</a><a href="#h0-14-835" id="h0-14-835" class="i">+        for (k = 0; k &lt; 8; k++) field(b, lt[k], v[k]);
+</a><a href="#h0-14-836" id="h0-14-836" class="i">+        if (deps.n) field(b, &#39;D&#39;, (char *)deps.p);
+</a><a href="#h0-14-837" id="h0-14-837" class="i">+        buf_add(b, &quot;\n&quot;, 1);
+</a><a href="#h0-14-838" id="h0-14-838" class="i">+    }
+</a><a href="#h0-14-839" id="h0-14-839" class="i">+    for (k = 0; k &lt; 8; k++) free(v[k]);
+</a><a href="#h0-14-840" id="h0-14-840" class="i">+    free(key.p); free(val.p); free(deps.p);
+</a><a href="#h0-14-841" id="h0-14-841" class="i">+}
+</a><a href="#h0-14-842" id="h0-14-842" class="i">+
+</a><a href="#h0-14-843" id="h0-14-843" class="i">+static int sync_freebsd(int i)
+</a><a href="#h0-14-844" id="h0-14-844" class="i">+{
+</a><a href="#h0-14-845" id="h0-14-845" class="i">+    const char *base = repo_urls.v[i];
+</a><a href="#h0-14-846" id="h0-14-846" class="i">+    static const char *const names[] = { &quot;packagesite.pkg&quot;, &quot;packagesite.tzst&quot;, &quot;packagesite.txz&quot; };
+</a><a href="#h0-14-847" id="h0-14-847" class="i">+    char *d = tree_dir(i), *f = fmt(&quot;%s/packagesite&quot;, d), *url = NULL;
+</a><a href="#h0-14-848" id="h0-14-848" class="i">+    struct tar t;
+</a><a href="#h0-14-849" id="h0-14-849" class="i">+    struct ent *e;
+</a><a href="#h0-14-850" id="h0-14-850" class="i">+    struct buf b = { 0 };
+</a><a href="#h0-14-851" id="h0-14-851" class="i">+    int bad = 1, n;
+</a><a href="#h0-14-852" id="h0-14-852" class="i">+    memset(&amp;t, 0, sizeof t);
+</a><a href="#h0-14-853" id="h0-14-853" class="i">+    mkpath(d, 0755);
+</a><a href="#h0-14-854" id="h0-14-854" class="i">+    for (n = 0; n &lt; 3; n++) {
+</a><a href="#h0-14-855" id="h0-14-855" class="i">+        free(url); url = fmt(&quot;%s/%s&quot;, base, names[n]);
+</a><a href="#h0-14-856" id="h0-14-856" class="i">+        printf(&quot;==&gt; %s\n&quot;, url);
+</a><a href="#h0-14-857" id="h0-14-857" class="i">+        if (!download(url, f)) break;
+</a><a href="#h0-14-858" id="h0-14-858" class="i">+    }
+</a><a href="#h0-14-859" id="h0-14-859" class="i">+    if (n == 3) { say(&quot;could not fetch the packagesite of %s&quot;, base); goto out; }
+</a><a href="#h0-14-860" id="h0-14-860" class="i">+    t.keep = &quot;packagesite.yaml&quot;;
+</a><a href="#h0-14-861" id="h0-14-861" class="i">+    if (unpack_file(f, tar_out, &amp;t) || !(e = tar_find(&amp;t, &quot;packagesite.yaml&quot;))) { say(&quot;%s is broken&quot;, url); goto out; }
+</a><a href="#h0-14-862" id="h0-14-862" class="i">+    {
+</a><a href="#h0-14-863" id="h0-14-863" class="i">+        char *p = (char *)e-&gt;data.p, *next;
+</a><a href="#h0-14-864" id="h0-14-864" class="i">+        for (; p &amp;&amp; *p; p = next) {
+</a><a href="#h0-14-865" id="h0-14-865" class="i">+            if ((next = strchr(p, &#39;\n&#39;))) *next++ = 0;
+</a><a href="#h0-14-866" id="h0-14-866" class="i">+            bsd_entry(&amp;b, p);
+</a><a href="#h0-14-867" id="h0-14-867" class="i">+        }
+</a><a href="#h0-14-868" id="h0-14-868" class="i">+    }
+</a><a href="#h0-14-869" id="h0-14-869" class="i">+    bad = write_index(i, &amp;b);
+</a><a href="#h0-14-870" id="h0-14-870" class="i">+out:
+</a><a href="#h0-14-871" id="h0-14-871" class="i">+    tar_free(&amp;t);
+</a><a href="#h0-14-872" id="h0-14-872" class="i">+    free(d); free(f); free(url); free(b.p);
+</a><a href="#h0-14-873" id="h0-14-873" class="i">+    return bad;
+</a><a href="#h0-14-874" id="h0-14-874" class="i">+}
+</a><a href="#h0-14-875" id="h0-14-875" class="i">+
+</a><a href="#h0-14-876" id="h0-14-876" class="i">+/* ---- OpenBSD: index.txt, the package directory as ls -l lists it ---- */
+</a><a href="#h0-14-877" id="h0-14-877" class="i">+
+</a><a href="#h0-14-878" id="h0-14-878" class="i">+static int sync_openbsd(int i)
+</a><a href="#h0-14-879" id="h0-14-879" class="i">+{
+</a><a href="#h0-14-880" id="h0-14-880" class="i">+    const char *base = repo_urls.v[i];
+</a><a href="#h0-14-881" id="h0-14-881" class="i">+    char *d = tree_dir(i), *f = fmt(&quot;%s/index.txt&quot;, d), *url = fmt(&quot;%s/index.txt&quot;, base), *t = NULL, *line, *next;
+</a><a href="#h0-14-882" id="h0-14-882" class="i">+    struct buf b = { 0 };
+</a><a href="#h0-14-883" id="h0-14-883" class="i">+    int bad = 1;
+</a><a href="#h0-14-884" id="h0-14-884" class="i">+    mkpath(d, 0755);
+</a><a href="#h0-14-885" id="h0-14-885" class="i">+    printf(&quot;==&gt; %s\n&quot;, url);
+</a><a href="#h0-14-886" id="h0-14-886" class="i">+    if (download(url, f) || !(t = slurp(f, NULL))) { say(&quot;could not fetch %s&quot;, url); goto out; }
+</a><a href="#h0-14-887" id="h0-14-887" class="i">+    for (line = t; line &amp;&amp; *line; line = next) {
+</a><a href="#h0-14-888" id="h0-14-888" class="i">+        struct list w;
+</a><a href="#h0-14-889" id="h0-14-889" class="i">+        if ((next = strchr(line, &#39;\n&#39;))) *next++ = 0;
+</a><a href="#h0-14-890" id="h0-14-890" class="i">+        w = words(line);
+</a><a href="#h0-14-891" id="h0-14-891" class="i">+        if (w.n &gt;= 9) {
+</a><a href="#h0-14-892" id="h0-14-892" class="i">+            char *file = w.v[w.n - 1], *stem, *name, *ver;
+</a><a href="#h0-14-893" id="h0-14-893" class="i">+            size_t l = strlen(file);
+</a><a href="#h0-14-894" id="h0-14-894" class="i">+            if (l &gt; 4 &amp;&amp; !strcmp(file + l - 4, &quot;.tgz&quot;)) {
+</a><a href="#h0-14-895" id="h0-14-895" class="i">+                stem = xstrndup(file, l - 4);
+</a><a href="#h0-14-896" id="h0-14-896" class="i">+                name_ver(stem, 1, &amp;name, &amp;ver);
+</a><a href="#h0-14-897" id="h0-14-897" class="i">+                field(&amp;b, &#39;P&#39;, name); field(&amp;b, &#39;V&#39;, ver); field(&amp;b, &#39;F&#39;, file); field(&amp;b, &#39;S&#39;, w.v[4]);
+</a><a href="#h0-14-898" id="h0-14-898" class="i">+                buf_add(&amp;b, &quot;\n&quot;, 1);
+</a><a href="#h0-14-899" id="h0-14-899" class="i">+                free(stem); free(name); free(ver);
+</a><a href="#h0-14-900" id="h0-14-900" class="i">+            }
+</a><a href="#h0-14-901" id="h0-14-901" class="i">+        }
+</a><a href="#h0-14-902" id="h0-14-902" class="i">+        list_free(&amp;w);
+</a><a href="#h0-14-903" id="h0-14-903" class="i">+    }
+</a><a href="#h0-14-904" id="h0-14-904" class="i">+    bad = write_index(i, &amp;b);
+</a><a href="#h0-14-905" id="h0-14-905" class="i">+out:
+</a><a href="#h0-14-906" id="h0-14-906" class="i">+    free(d); free(f); free(url); free(t); free(b.p);
+</a><a href="#h0-14-907" id="h0-14-907" class="i">+    return bad;
+</a><a href="#h0-14-908" id="h0-14-908" class="i">+}
+</a><a href="#h0-14-909" id="h0-14-909" class="i">+
+</a><a href="#h0-14-910" id="h0-14-910" class="i">+/* ---- recipes and their sources: the ebuild or the port&#39;s Makefile, distfiles checked against its sums ---- */
+</a><a href="#h0-14-911" id="h0-14-911" class="i">+
+</a><a href="#h0-14-912" id="h0-14-912" class="i">+static const char *recipe_base(int k)
+</a><a href="#h0-14-913" id="h0-14-913" class="i">+{
+</a><a href="#h0-14-914" id="h0-14-914" class="i">+    switch (k) {
+</a><a href="#h0-14-915" id="h0-14-915" class="i">+    case GENTOO: return &quot;https://raw.githubusercontent.com/gentoo-mirror/gentoo/stable&quot;;
+</a><a href="#h0-14-916" id="h0-14-916" class="i">+    case PKGSRC: return &quot;https://raw.githubusercontent.com/NetBSD/pkgsrc/trunk&quot;;
+</a><a href="#h0-14-917" id="h0-14-917" class="i">+    case FREEBSD: return &quot;https://raw.githubusercontent.com/freebsd/freebsd-ports/main&quot;;
+</a><a href="#h0-14-918" id="h0-14-918" class="i">+    case DFLY: return &quot;https://raw.githubusercontent.com/DragonFlyBSD/DPorts/master&quot;;
+</a><a href="#h0-14-919" id="h0-14-919" class="i">+    }
+</a><a href="#h0-14-920" id="h0-14-920" class="i">+    return NULL;
+</a><a href="#h0-14-921" id="h0-14-921" class="i">+}
+</a><a href="#h0-14-922" id="h0-14-922" class="i">+
+</a><a href="#h0-14-923" id="h0-14-923" class="i">+static char *recipe_url(const struct pkg *p)
+</a><a href="#h0-14-924" id="h0-14-924" class="i">+{
+</a><a href="#h0-14-925" id="h0-14-925" class="i">+    int k = kinds[p-&gt;repo];
+</a><a href="#h0-14-926" id="h0-14-926" class="i">+    if (!p-&gt;recipe || !recipe_base(k)) return NULL;
+</a><a href="#h0-14-927" id="h0-14-927" class="i">+    return k == GENTOO ? fmt(&quot;%s/%s.ebuild&quot;, recipe_base(k), p-&gt;recipe) : fmt(&quot;%s/%s&quot;, recipe_base(k), p-&gt;recipe);
+</a><a href="#h0-14-928" id="h0-14-928" class="i">+}
+</a><a href="#h0-14-929" id="h0-14-929" class="i">+
+</a><a href="#h0-14-930" id="h0-14-930" class="i">+/* SHA512 or SHA256 of a file, hex */
+</a><a href="#h0-14-931" id="h0-14-931" class="i">+static char *file_sum(const char *file, int sha512_)
+</a><a href="#h0-14-932" id="h0-14-932" class="i">+{
+</a><a href="#h0-14-933" id="h0-14-933" class="i">+    size_t n;
+</a><a href="#h0-14-934" id="h0-14-934" class="i">+    char *t;
+</a><a href="#h0-14-935" id="h0-14-935" class="i">+    unsigned char d[64];
+</a><a href="#h0-14-936" id="h0-14-936" class="i">+    if (!sha512_) return sha256_file(file);
+</a><a href="#h0-14-937" id="h0-14-937" class="i">+    if (!(t = slurp(file, &amp;n))) return NULL;
+</a><a href="#h0-14-938" id="h0-14-938" class="i">+    sha512((unsigned char *)t, n, d);
+</a><a href="#h0-14-939" id="h0-14-939" class="i">+    free(t);
+</a><a href="#h0-14-940" id="h0-14-940" class="i">+    return hex(d, 64);
+</a><a href="#h0-14-941" id="h0-14-941" class="i">+}
+</a><a href="#h0-14-942" id="h0-14-942" class="i">+
+</a><a href="#h0-14-943" id="h0-14-943" class="i">+static int get_dist(const char *url, const char *dir, const char *name, const char *want, int sha512_)
+</a><a href="#h0-14-944" id="h0-14-944" class="i">+{
+</a><a href="#h0-14-945" id="h0-14-945" class="i">+    char *f = fmt(&quot;%s/%s&quot;, dir, name), *got;
+</a><a href="#h0-14-946" id="h0-14-946" class="i">+    int bad = 0;
+</a><a href="#h0-14-947" id="h0-14-947" class="i">+    mkparent(f);
+</a><a href="#h0-14-948" id="h0-14-948" class="i">+    if (!exists(f)) { printf(&quot;==&gt; %s\n&quot;, url); if (download(url, f)) { say(&quot;could not fetch %s&quot;, url); free(f); return 1; } }
+</a><a href="#h0-14-949" id="h0-14-949" class="i">+    got = want ? file_sum(f, sha512_) : NULL;
+</a><a href="#h0-14-950" id="h0-14-950" class="i">+    if (want &amp;&amp; (!got || strcasecmp(got, want))) { say(&quot;%s does not match its sum, removed&quot;, name); unlink(f); bad = 1; }
+</a><a href="#h0-14-951" id="h0-14-951" class="i">+    free(got); free(f);
+</a><a href="#h0-14-952" id="h0-14-952" class="i">+    return bad;
+</a><a href="#h0-14-953" id="h0-14-953" class="i">+}
+</a><a href="#h0-14-954" id="h0-14-954" class="i">+
+</a><a href="#h0-14-955" id="h0-14-955" class="i">+static int fetch_recipe(const struct pkg *p)
+</a><a href="#h0-14-956" id="h0-14-956" class="i">+{
+</a><a href="#h0-14-957" id="h0-14-957" class="i">+    int k = kinds[p-&gt;repo], bad = 0, n;
+</a><a href="#h0-14-958" id="h0-14-958" class="i">+    char *dir, *dist, *t = NULL, *line, *next;
+</a><a href="#h0-14-959" id="h0-14-959" class="i">+    const char *const *files;
+</a><a href="#h0-14-960" id="h0-14-960" class="i">+    static const char *const bsd[] = { &quot;Makefile&quot;, &quot;distinfo&quot;, &quot;pkg-descr&quot;, NULL }, *const nb[] = { &quot;Makefile&quot;, &quot;distinfo&quot;, &quot;DESCR&quot;, NULL };
+</a><a href="#h0-14-961" id="h0-14-961" class="i">+    if (!p-&gt;recipe || !recipe_base(k)) { say(&quot;%s has no recipe mag knows where to find&quot;, p-&gt;name); return 1; }
+</a><a href="#h0-14-962" id="h0-14-962" class="i">+    dir = fmt(&quot;%s/var/cache/mag/recipes/%s/%s&quot;, root, kind_name[k], p-&gt;recipe);
+</a><a href="#h0-14-963" id="h0-14-963" class="i">+    dist = fmt(&quot;%s/var/cache/mag/distfiles&quot;, root);
+</a><a href="#h0-14-964" id="h0-14-964" class="i">+    if (k == GENTOO) { char *s = strrchr(dir, &#39;/&#39;); *s = 0; }
+</a><a href="#h0-14-965" id="h0-14-965" class="i">+    mkpath(dir, 0755);
+</a><a href="#h0-14-966" id="h0-14-966" class="i">+    mkpath(dist, 0755);
+</a><a href="#h0-14-967" id="h0-14-967" class="i">+    if (k == GENTOO) {
+</a><a href="#h0-14-968" id="h0-14-968" class="i">+        char *rd = xstrdup(p-&gt;recipe), *pf = strrchr(rd, &#39;/&#39;), *u, *f;
+</a><a href="#h0-14-969" id="h0-14-969" class="i">+        *pf++ = 0;
+</a><a href="#h0-14-970" id="h0-14-970" class="i">+        u = fmt(&quot;%s/%s/%s.ebuild&quot;, recipe_base(k), rd, pf); f = fmt(&quot;%s/%s.ebuild&quot;, dir, pf);
+</a><a href="#h0-14-971" id="h0-14-971" class="i">+        printf(&quot;==&gt; %s\n&quot;, u);
+</a><a href="#h0-14-972" id="h0-14-972" class="i">+        if (download(u, f)) { say(&quot;could not fetch %s&quot;, u); bad = 1; }
+</a><a href="#h0-14-973" id="h0-14-973" class="i">+        free(u); free(f);
+</a><a href="#h0-14-974" id="h0-14-974" class="i">+        u = fmt(&quot;%s/%s/Manifest&quot;, recipe_base(k), rd); f = fmt(&quot;%s/Manifest&quot;, dir);
+</a><a href="#h0-14-975" id="h0-14-975" class="i">+        printf(&quot;==&gt; %s\n&quot;, u);
+</a><a href="#h0-14-976" id="h0-14-976" class="i">+        if (download(u, f)) { say(&quot;could not fetch %s&quot;, u); bad = 1; }
+</a><a href="#h0-14-977" id="h0-14-977" class="i">+        free(u); free(f); free(rd);
+</a><a href="#h0-14-978" id="h0-14-978" class="i">+    } else {
+</a><a href="#h0-14-979" id="h0-14-979" class="i">+        files = k == PKGSRC ? nb : bsd;
+</a><a href="#h0-14-980" id="h0-14-980" class="i">+        for (n = 0; files[n]; n++) {
+</a><a href="#h0-14-981" id="h0-14-981" class="i">+            char *u = fmt(&quot;%s/%s/%s&quot;, recipe_base(k), p-&gt;recipe, files[n]), *f = fmt(&quot;%s/%s&quot;, dir, files[n]);
+</a><a href="#h0-14-982" id="h0-14-982" class="i">+            printf(&quot;==&gt; %s\n&quot;, u);
+</a><a href="#h0-14-983" id="h0-14-983" class="i">+            if (download(u, f) &amp;&amp; n &lt; 2) { say(&quot;could not fetch %s&quot;, u); bad = 1; }
+</a><a href="#h0-14-984" id="h0-14-984" class="i">+            free(u); free(f);
+</a><a href="#h0-14-985" id="h0-14-985" class="i">+        }
+</a><a href="#h0-14-986" id="h0-14-986" class="i">+    }
+</a><a href="#h0-14-987" id="h0-14-987" class="i">+    if (bad) goto out;
+</a><a href="#h0-14-988" id="h0-14-988" class="i">+    /* the distfiles */
+</a><a href="#h0-14-989" id="h0-14-989" class="i">+    if (k == GENTOO) {
+</a><a href="#h0-14-990" id="h0-14-990" class="i">+        char *mf = fmt(&quot;%s/Manifest&quot;, dir);
+</a><a href="#h0-14-991" id="h0-14-991" class="i">+        struct list w = words(p-&gt;urls ? p-&gt;urls : &quot;&quot;);
+</a><a href="#h0-14-992" id="h0-14-992" class="i">+        int depth = 0, cond = 0, j;
+</a><a href="#h0-14-993" id="h0-14-993" class="i">+        t = slurp(mf, NULL);
+</a><a href="#h0-14-994" id="h0-14-994" class="i">+        free(mf);
+</a><a href="#h0-14-995" id="h0-14-995" class="i">+        for (j = 0; j &lt; w.n; j++) {               /* the sources with no USE flag in front: url, or url -&gt; name */
+</a><a href="#h0-14-996" id="h0-14-996" class="i">+            char *u = w.v[j], *name, *want = NULL, *at;
+</a><a href="#h0-14-997" id="h0-14-997" class="i">+            size_t l = strlen(u);
+</a><a href="#h0-14-998" id="h0-14-998" class="i">+            if (u[l - 1] == &#39;?&#39;) { cond = depth + 1; continue; }
+</a><a href="#h0-14-999" id="h0-14-999" class="i">+            if (!strcmp(u, &quot;(&quot;)) { depth++; continue; }
+</a><a href="#h0-14-1000" id="h0-14-1000" class="i">+            if (!strcmp(u, &quot;)&quot;)) { if (cond == depth) cond = 0; depth--; continue; }
+</a><a href="#h0-14-1001" id="h0-14-1001" class="i">+            if (cond || !strstr(u, &quot;://&quot;)) continue;
+</a><a href="#h0-14-1002" id="h0-14-1002" class="i">+            name = j + 2 &lt; w.n &amp;&amp; !strcmp(w.v[j + 1], &quot;-&gt;&quot;) ? w.v[j + 2] : strrchr(u, &#39;/&#39;) + 1;
+</a><a href="#h0-14-1003" id="h0-14-1003" class="i">+            if (!strncmp(u, &quot;mirror://&quot;, 9)) { say(&quot;%s: %s is on a Gentoo mirror list mag does not read, skipped&quot;, p-&gt;name, name); continue; }
+</a><a href="#h0-14-1004" id="h0-14-1004" class="i">+            {
+</a><a href="#h0-14-1005" id="h0-14-1005" class="i">+                char *key = fmt(&quot;DIST %s &quot;, name);
+</a><a href="#h0-14-1006" id="h0-14-1006" class="i">+                if (t &amp;&amp; (at = strstr(t, key))) {
+</a><a href="#h0-14-1007" id="h0-14-1007" class="i">+                    char *s = strstr(at, &quot; SHA512 &quot;), *nl = strchr(at, &#39;\n&#39;);
+</a><a href="#h0-14-1008" id="h0-14-1008" class="i">+                    if (s &amp;&amp; (!nl || s &lt; nl)) want = xstrndup(s + 8, 128);
+</a><a href="#h0-14-1009" id="h0-14-1009" class="i">+                }
+</a><a href="#h0-14-1010" id="h0-14-1010" class="i">+                free(key);
+</a><a href="#h0-14-1011" id="h0-14-1011" class="i">+            }
+</a><a href="#h0-14-1012" id="h0-14-1012" class="i">+            bad |= get_dist(u, dist, name, want, 1);
+</a><a href="#h0-14-1013" id="h0-14-1013" class="i">+            free(want);
+</a><a href="#h0-14-1014" id="h0-14-1014" class="i">+            if (j + 2 &lt; w.n &amp;&amp; !strcmp(w.v[j + 1], &quot;-&gt;&quot;)) j += 2;
+</a><a href="#h0-14-1015" id="h0-14-1015" class="i">+        }
+</a><a href="#h0-14-1016" id="h0-14-1016" class="i">+        list_free(&amp;w);
+</a><a href="#h0-14-1017" id="h0-14-1017" class="i">+    } else {
+</a><a href="#h0-14-1018" id="h0-14-1018" class="i">+        char *df = fmt(&quot;%s/distinfo&quot;, dir);
+</a><a href="#h0-14-1019" id="h0-14-1019" class="i">+        int s512 = k == PKGSRC;
+</a><a href="#h0-14-1020" id="h0-14-1020" class="i">+        const char *mirror = k == PKGSRC ? &quot;https://cdn.netbsd.org/pub/pkgsrc/distfiles&quot; : &quot;http://distcache.freebsd.org/ports-distfiles&quot;;
+</a><a href="#h0-14-1021" id="h0-14-1021" class="i">+        const char *tag = s512 ? &quot;SHA512 (&quot; : &quot;SHA256 (&quot;;
+</a><a href="#h0-14-1022" id="h0-14-1022" class="i">+        t = slurp(df, NULL);
+</a><a href="#h0-14-1023" id="h0-14-1023" class="i">+        free(df);
+</a><a href="#h0-14-1024" id="h0-14-1024" class="i">+        for (line = t; line &amp;&amp; *line; line = next) {
+</a><a href="#h0-14-1025" id="h0-14-1025" class="i">+            char *close, *name, *u;
+</a><a href="#h0-14-1026" id="h0-14-1026" class="i">+            if ((next = strchr(line, &#39;\n&#39;))) *next++ = 0;
+</a><a href="#h0-14-1027" id="h0-14-1027" class="i">+            if (strncmp(line, tag, 8) || !(close = strstr(line, &quot;) = &quot;))) continue;
+</a><a href="#h0-14-1028" id="h0-14-1028" class="i">+            name = xstrndup(line + 8, close - line - 8);
+</a><a href="#h0-14-1029" id="h0-14-1029" class="i">+            if (k == PKGSRC &amp;&amp; (!strncmp(name, &quot;patch-&quot;, 6) || strstr(name, &quot;/patch-&quot;))) { free(name); continue; }
+</a><a href="#h0-14-1030" id="h0-14-1030" class="i">+            u = fmt(&quot;%s/%s&quot;, mirror, name);
+</a><a href="#h0-14-1031" id="h0-14-1031" class="i">+            bad |= get_dist(u, dist, name, close + 4, s512);
+</a><a href="#h0-14-1032" id="h0-14-1032" class="i">+            free(name); free(u);
+</a><a href="#h0-14-1033" id="h0-14-1033" class="i">+        }
+</a><a href="#h0-14-1034" id="h0-14-1034" class="i">+    }
+</a><a href="#h0-14-1035" id="h0-14-1035" class="i">+    free(t);
+</a><a href="#h0-14-1036" id="h0-14-1036" class="i">+    if (!bad) printf(&quot;==&gt; %s&#39;s recipe is in %s, its sources in %s\n&quot;, p-&gt;name, dir, dist);
+</a><a href="#h0-14-1037" id="h0-14-1037" class="i">+out:
+</a><a href="#h0-14-1038" id="h0-14-1038" class="i">+    free(dir); free(dist);
+</a><a href="#h0-14-1039" id="h0-14-1039" class="i">+    return bad;
+</a><a href="#h0-14-1040" id="h0-14-1040" class="i">+}
+</a><a href="#h0-14-1041" id="h0-14-1041" class="i">+
+</a> /* ---- installing a package ---- */
+ 
+ static char *pkg_file(const struct pkg *p)
+ {
+<a href="#h0-14-1046" id="h0-14-1046" class="i">+    const char *b;
+</a><a href="#h0-14-1047" id="h0-14-1047" class="i">+    if (OTHER(kinds[p-&gt;repo]) &amp;&amp; is_local(p)) return xstrdup(p-&gt;file);
+</a>     if (kinds[p-&gt;repo] == PACMAN) return fmt(&quot;%s/var/cache/mag/pkg/%s&quot;, root, p-&gt;file);
+<a href="#h0-14-1049" id="h0-14-1049" class="i">+    if (OTHER(kinds[p-&gt;repo]) &amp;&amp; p-&gt;file) { b = strrchr(p-&gt;file, &#39;/&#39;); return fmt(&quot;%s/var/cache/mag/pkg/%s&quot;, root, b ? b + 1 : p-&gt;file); }
+</a>     return fmt(&quot;%s/var/cache/mag/pkg/%s-%s.apk&quot;, root, p-&gt;name, p-&gt;ver);
+ }
+ 
+<a href="#h0-14-1053" id="h0-14-1053" class="i">+static char *pkg_url(const struct pkg *p)
+</a><a href="#h0-14-1054" id="h0-14-1054" class="i">+{
+</a><a href="#h0-14-1055" id="h0-14-1055" class="i">+    int k = kinds[p-&gt;repo];
+</a><a href="#h0-14-1056" id="h0-14-1056" class="i">+    char *b, *u;
+</a><a href="#h0-14-1057" id="h0-14-1057" class="i">+    if (k == DEB) { struct list w = words(repo_urls.v[p-&gt;repo]); u = fmt(&quot;%s/%s&quot;, w.v[0], p-&gt;file); list_free(&amp;w); return u; }
+</a><a href="#h0-14-1058" id="h0-14-1058" class="i">+    if (OTHER(k)) return fmt(&quot;%s/%s&quot;, repo_urls.v[p-&gt;repo], p-&gt;file);
+</a><a href="#h0-14-1059" id="h0-14-1059" class="i">+    b = pac_base(p-&gt;repo);
+</a><a href="#h0-14-1060" id="h0-14-1060" class="i">+    u = k == PACMAN ? fmt(&quot;%s/%s&quot;, b, p-&gt;file) : fmt(&quot;%s/%s-%s.apk&quot;, b, p-&gt;name, p-&gt;ver);
+</a><a href="#h0-14-1061" id="h0-14-1061" class="i">+    free(b);
+</a><a href="#h0-14-1062" id="h0-14-1062" class="i">+    return u;
+</a><a href="#h0-14-1063" id="h0-14-1063" class="i">+}
+</a><a href="#h0-14-1064" id="h0-14-1064" class="i">+
+</a> /* the control part is checked against the index, the files against the control part, then they go into stage */
+ static int unpack(const struct pkg *p, const char *file, const char *stage, struct tar *ctl)
+ {
+<a href="#h0-15" id="h0-15" class="h">@@ -4261,10 +5608,10 @@ static struct list changed_dirs;
+</a> 
+ static void fetch_pkg(const struct pkg *p, const char *file)
+ {
+<a href="#h0-15-3" id="h0-15-3" class="d">-    char *base = pac_base(p-&gt;repo), *url = kinds[p-&gt;repo] == PACMAN ? fmt(&quot;%s/%s&quot;, base, p-&gt;file) : fmt(&quot;%s/%s-%s.apk&quot;, base, p-&gt;name, p-&gt;ver);
+</a><a href="#h0-15-4" id="h0-15-4" class="i">+    char *url = pkg_url(p);
+</a>     printf(&quot;==&gt; fetching %s\n&quot;, url);
+     if (download(url, file)) die(&quot;could not fetch %s&quot;, url);
+<a href="#h0-15-7" id="h0-15-7" class="d">-    free(base); free(url);
+</a><a href="#h0-15-8" id="h0-15-8" class="i">+    free(url);
+</a> }
+ 
+ /* is the file at full still what the package put there, by the sums mag kept of its /etc files */
+<a href="#h0-16" id="h0-16" class="h">@@ -4342,7 +5689,8 @@ static void install_one(struct pkg *p, int explicit, const struct list *planned)
+</a>     struct list files = { 0 }, dirs = { 0 }, old, gone = { 0 }, deps = { 0 }, w, v = { 0 }, pr = { 0 }, sums, newsums = { 0 }, takes = { 0 };
+     struct tar ctl;
+     int i, bad = 0, port = BUILT(kinds[p-&gt;repo]);
+<a href="#h0-16-3" id="h0-16-3" class="d">-    int (*un)(const struct pkg *, const char *, const char *, struct tar *) = kinds[p-&gt;repo] == PACMAN ? pac_unpack : unpack;
+</a><a href="#h0-16-4" id="h0-16-4" class="i">+    int (*un)(const struct pkg *, const char *, const char *, struct tar *) = kinds[p-&gt;repo] == PACMAN ? pac_unpack : kinds[p-&gt;repo] == DEB ? deb_unpack
+</a><a href="#h0-16-5" id="h0-16-5" class="i">+        : kinds[p-&gt;repo] == RPM ? rpm_unpack : unpack;
+</a>     list_free(&amp;named);
+     if (port) {
+         memset(&amp;ctl, 0, sizeof ctl);
+<a href="#h0-17" id="h0-17" class="h">@@ -4351,6 +5699,7 @@ static void install_one(struct pkg *p, int explicit, const struct list *planned)
+</a>     } else {
+         if (!exists(file)) fetch_pkg(p, file);
+         if (un(p, file, stage, &amp;ctl)) {
+<a href="#h0-17-3" id="h0-17-3" class="i">+            if (OTHER(kinds[p-&gt;repo]) &amp;&amp; is_local(p)) die(&quot;not installing %s&quot;, p-&gt;name);
+</a>             /* a download that came down wrong (a flaky link, a proxy) gets one clean retry before we give up;
+              * the detached pacman .sig is cached next to it, so drop that too or the stale one is reused */
+             char *sf = fmt(&quot;%s.sig&quot;, file);
+<a href="#h0-18" id="h0-18" class="h">@@ -4476,6 +5825,8 @@ static void install_one(struct pkg *p, int explicit, const struct list *planned)
+</a>     db_write(p-&gt;name, &quot;etcsums&quot;, &amp;newsums);
+     if ((trig = pkginfo(&amp;ctl, &quot;triggers&quot;))) db_put(p-&gt;name, &quot;triggers&quot;, trig, strlen(trig), 0644);
+     if (explicit) db_put(p-&gt;name, &quot;explicit&quot;, &quot;&quot;, 0, 0644);
+<a href="#h0-18-3" id="h0-18-3" class="i">+    if (OTHER(kinds[p-&gt;repo])) db_put(p-&gt;name, &quot;foreign&quot;, kind_name[kinds[p-&gt;repo]], strlen(kind_name[kinds[p-&gt;repo]]), 0644);
+</a><a href="#h0-18-4" id="h0-18-4" class="i">+    else { char *d = dbdir(p-&gt;name), *f = fmt(&quot;%s/foreign&quot;, d); unlink(f); free(d); free(f); }
+</a>     if (port) db_put(p-&gt;name, &quot;port&quot;, repo_urls.v[p-&gt;repo], strlen(repo_urls.v[p-&gt;repo]), 0644);
+     else { char *d = dbdir(p-&gt;name), *f = fmt(&quot;%s/port&quot;, d); unlink(f); free(d); free(f); }
+     free(trig);
+<a href="#h0-19" id="h0-19" class="h">@@ -4537,6 +5888,7 @@ static void plan(struct pkg *p, struct list *order, struct list *stack)
+</a>     int i, j, k = kinds[p-&gt;repo], port = BUILT(k), tree = k == VOID || k == EXHERBO;
+     char *all;
+     if (has(order, p-&gt;name) || has(stack, p-&gt;name)) return;
+<a href="#h0-19-3" id="h0-19-3" class="i">+    if (OTHER(k)) { push(order, p-&gt;name); return; }   /* another system&#39;s names: its dependencies are not ours to install */
+</a>     push(stack, p-&gt;name);
+     if (port &amp;&amp; k != AUR) { plan_tool(&quot;build-base&quot;, order, stack); plan_tool(&quot;pkgconf&quot;, order, stack); plan_tool(&quot;bash&quot;, order, stack); }
+     if (tree) { plan_tool(&quot;tar&quot;, order, stack); plan_tool(&quot;xz&quot;, order, stack); }
+<a href="#h0-20" id="h0-20" class="h">@@ -4675,6 +6027,7 @@ static char *repo_label(int i)
+</a>     const char *u = repo_urls.v[i], *s;
+     if (kinds[i] == PACMAN) return pac_name(i);
+     if (kinds[i] == AUR) return xstrdup(&quot;aur&quot;);
+<a href="#h0-20-3" id="h0-20-3" class="i">+    if (OTHER(kinds[i])) return xstrdup(is_local(&amp;(struct pkg){ .repo = i }) ? &quot;this file&quot; : kind_name[kinds[i]]);
+</a>     s = strrchr(u, &#39;/&#39;);
+     return xstrdup(s &amp;&amp; s[1] ? s + 1 : u);
+ }
+<a href="#h0-21" id="h0-21" class="h">@@ -4745,7 +6098,7 @@ static int apply(const struct list *order, const struct list *want)
+</a>             if (BUILT(kinds[p-&gt;repo]) || exists(file = pkg_file(p))) continue;
+             base = pac_base(p-&gt;repo);
+             if (!dir) { dir = xstrdup(file); *strrchr(dir, &#39;/&#39;) = 0; }
+<a href="#h0-21-3" id="h0-21-3" class="d">-            push(&amp;urls, kinds[p-&gt;repo] == PACMAN ? fmt(&quot;%s/%s&quot;, base, p-&gt;file) : fmt(&quot;%s/%s-%s.apk&quot;, base, p-&gt;name, p-&gt;ver));
+</a><a href="#h0-21-4" id="h0-21-4" class="i">+            push(&amp;urls, pkg_url(p));
+</a>             push(&amp;files, file);
+             if (kinds[p-&gt;repo] == PACMAN &amp;&amp; !p-&gt;sig) { push(&amp;urls, fmt(&quot;%s/%s.sig&quot;, base, p-&gt;file)); push(&amp;files, fmt(&quot;%s.sig&quot;, file)); }
+             free(base);
+<a href="#h0-22" id="h0-22" class="h">@@ -4768,11 +6121,40 @@ static int apply(const struct list *order, const struct list *want)
+</a>     return 0;
+ }
+ 
+<a href="#h0-22-3" id="h0-22-3" class="i">+/* deb:NAME, pkgsrc:NAME and the like: the newest NAME in that kind of repo; NULL if arg has no such prefix */
+</a><a href="#h0-22-4" id="h0-22-4" class="i">+static struct pkg *by_kind(const char *arg)
+</a><a href="#h0-22-5" id="h0-22-5" class="i">+{
+</a><a href="#h0-22-6" id="h0-22-6" class="i">+    struct pkg *p = NULL;
+</a><a href="#h0-22-7" id="h0-22-7" class="i">+    int k, j;
+</a><a href="#h0-22-8" id="h0-22-8" class="i">+    for (k = DEB; k &lt; NKINDS; k++) {
+</a><a href="#h0-22-9" id="h0-22-9" class="i">+        size_t kl = strlen(kind_name[k]);
+</a><a href="#h0-22-10" id="h0-22-10" class="i">+        if (!strncmp(arg, kind_name[k], kl) &amp;&amp; arg[kl] == &#39;:&#39;) break;
+</a><a href="#h0-22-11" id="h0-22-11" class="i">+    }
+</a><a href="#h0-22-12" id="h0-22-12" class="i">+    if (k == NKINDS) return NULL;
+</a><a href="#h0-22-13" id="h0-22-13" class="i">+    for (j = 0; j &lt; npkgs; j++)
+</a><a href="#h0-22-14" id="h0-22-14" class="i">+        if (kinds[pkgs[j].repo] == k &amp;&amp; !strcmp(pkgs[j].name, arg + strlen(kind_name[k]) + 1) &amp;&amp; (!p || vercmp(pkgs[j].ver, p-&gt;ver) &gt; 0)) p = &amp;pkgs[j];
+</a><a href="#h0-22-15" id="h0-22-15" class="i">+    if (!p) die(&quot;%s is in no %s repo&quot;, arg + strlen(kind_name[k]) + 1, kind_name[k]);
+</a><a href="#h0-22-16" id="h0-22-16" class="i">+    return p;
+</a><a href="#h0-22-17" id="h0-22-17" class="i">+}
+</a><a href="#h0-22-18" id="h0-22-18" class="i">+
+</a> static int cmd_install(int n, char **names)
+ {
+     struct list order = { 0 }, stack = { 0 }, want = { 0 };
+     int i;
+     load_index();
+<a href="#h0-22-24" id="h0-22-24" class="i">+    for (i = 0; i &lt; n; i++) {
+</a><a href="#h0-22-25" id="h0-22-25" class="i">+        /* a .deb or .rpm file, or deb:NAME and the like: another system&#39;s package, asked for by name */
+</a><a href="#h0-22-26" id="h0-22-26" class="i">+        size_t l = strlen(names[i]);
+</a><a href="#h0-22-27" id="h0-22-27" class="i">+        struct pkg *p = NULL;
+</a><a href="#h0-22-28" id="h0-22-28" class="i">+        if (l &gt; 4 &amp;&amp; (!strcmp(names[i] + l - 4, &quot;.deb&quot;) || !strcmp(names[i] + l - 4, &quot;.rpm&quot;)) &amp;&amp; exists(names[i]))
+</a><a href="#h0-22-29" id="h0-22-29" class="i">+            p = names[i][l - 1] == &#39;b&#39; ? deb_local(names[i]) : rpm_local(names[i]);
+</a><a href="#h0-22-30" id="h0-22-30" class="i">+        else p = by_kind(names[i]);
+</a><a href="#h0-22-31" id="h0-22-31" class="i">+        if (p) {
+</a><a href="#h0-22-32" id="h0-22-32" class="i">+            forced = xrealloc(forced, (nforced + 1) * sizeof *forced);
+</a><a href="#h0-22-33" id="h0-22-33" class="i">+            forced[nforced++] = p;
+</a><a href="#h0-22-34" id="h0-22-34" class="i">+            names[i] = p-&gt;name;
+</a><a href="#h0-22-35" id="h0-22-35" class="i">+        }
+</a><a href="#h0-22-36" id="h0-22-36" class="i">+    }
+</a>     for (i = 0; i &lt; n; i++) push(&amp;wanted, names[i]);
+     for (i = 0; i &lt; n; i++) prefer_deps(names[i]);
+     for (i = 0; i &lt; n; i++) {
+<a href="#h0-23" id="h0-23" class="h">@@ -4780,8 +6162,18 @@ static int cmd_install(int n, char **names)
+</a>         if (!p) {
+             struct dep d;
+             dep_parse(names[i], &amp;d);
+<a href="#h0-23-3" id="h0-23-3" class="d">-            if (!(p = pick(&amp;d))) die(&quot;%s is in no repo&quot;, names[i]);
+</a><a href="#h0-23-4" id="h0-23-4" class="i">+            if (!(p = pick(&amp;d))) {
+</a><a href="#h0-23-5" id="h0-23-5" class="i">+                /* none of ours has it: another system&#39;s, if one has it by that name */
+</a><a href="#h0-23-6" id="h0-23-6" class="i">+                allow_foreign = 1;
+</a><a href="#h0-23-7" id="h0-23-7" class="i">+                p = newest(names[i]);
+</a><a href="#h0-23-8" id="h0-23-8" class="i">+                allow_foreign = 0;
+</a><a href="#h0-23-9" id="h0-23-9" class="i">+                if (!p) die(&quot;%s is in no repo&quot;, names[i]);
+</a><a href="#h0-23-10" id="h0-23-10" class="i">+                forced = xrealloc(forced, (nforced + 1) * sizeof *forced);
+</a><a href="#h0-23-11" id="h0-23-11" class="i">+                forced[nforced++] = p;
+</a><a href="#h0-23-12" id="h0-23-12" class="i">+            }
+</a>         }
+<a href="#h0-23-14" id="h0-23-14" class="i">+        if (LISTED(kinds[p-&gt;repo]))
+</a><a href="#h0-23-15" id="h0-23-15" class="i">+            die(&quot;%s is in %s&#39;s index, which mag lists but cannot install here: mag fetch %s:%s gets it to look at&quot;, p-&gt;name, kind_name[kinds[p-&gt;repo]], kind_name[kinds[p-&gt;repo]], p-&gt;name);
+</a>         push(&amp;want, p-&gt;name);
+         if (installed(p-&gt;name) &amp;&amp; !force) {
+             char *v = db_get(p-&gt;name, &quot;version&quot;);
+<a href="#h0-24" id="h0-24" class="h">@@ -4806,8 +6198,11 @@ static int cmd_upgrade(void)
+</a>     load_index();
+     for (i = 0; i &lt; all.n; i++) { char *v = db_get(all.v[i], &quot;port&quot;); if (v) push(&amp;from_ports, all.v[i]); free(v); }
+     for (i = 0; i &lt; all.n; i++) {
+<a href="#h0-24-3" id="h0-24-3" class="d">-        struct pkg *p = newest(all.v[i]);
+</a><a href="#h0-24-4" id="h0-24-4" class="d">-        char *v = db_get(all.v[i], &quot;version&quot;), *d = dbdir(all.v[i]), *e = fmt(&quot;%s/explicit&quot;, d);
+</a><a href="#h0-24-5" id="h0-24-5" class="i">+        struct pkg *p;
+</a><a href="#h0-24-6" id="h0-24-6" class="i">+        char *v, *d, *e, *fo = db_get(all.v[i], &quot;foreign&quot;);
+</a><a href="#h0-24-7" id="h0-24-7" class="i">+        if (fo) { free(fo); continue; }           /* another system&#39;s package stays as it came, mag install updates it */
+</a><a href="#h0-24-8" id="h0-24-8" class="i">+        p = newest(all.v[i]);
+</a><a href="#h0-24-9" id="h0-24-9" class="i">+        v = db_get(all.v[i], &quot;version&quot;); d = dbdir(all.v[i]); e = fmt(&quot;%s/explicit&quot;, d);
+</a>         if (exists(e)) push(&amp;want, all.v[i]);
+         if (p &amp;&amp; v &amp;&amp; vercmp(p-&gt;ver, v) &gt; 0) plan(p, &amp;order, &amp;stack);
+         free(v); free(d); free(e);
+<a href="#h0-25" id="h0-25" class="h">@@ -4824,6 +6219,12 @@ static int cmd_update(void)
+</a>         char *base, *url, *f, *tmp;
+         if (kinds[i] == PACMAN) { bad |= sync_pacman(i); continue; }
+         if (kinds[i] == AUR) { bad |= sync_aur(i); continue; }
+<a href="#h0-25-3" id="h0-25-3" class="i">+        if (kinds[i] == DEB) { bad |= sync_deb(i); continue; }
+</a><a href="#h0-25-4" id="h0-25-4" class="i">+        if (kinds[i] == RPM) { bad |= sync_rpm(i); continue; }
+</a><a href="#h0-25-5" id="h0-25-5" class="i">+        if (kinds[i] == GENTOO) { bad |= sync_gentoo(i); continue; }
+</a><a href="#h0-25-6" id="h0-25-6" class="i">+        if (kinds[i] == PKGSRC) { bad |= sync_pkgsrc(i); continue; }
+</a><a href="#h0-25-7" id="h0-25-7" class="i">+        if (kinds[i] == FREEBSD || kinds[i] == DFLY) { bad |= sync_freebsd(i); continue; }
+</a><a href="#h0-25-8" id="h0-25-8" class="i">+        if (kinds[i] == OPENBSD) { bad |= sync_openbsd(i); continue; }
+</a>         if (kinds[i] != APK) { bad |= kinds[i] == CRUX ? sync_tree(i) : sync_archive(i); continue; }
+         base = repo_base(i); url = fmt(&quot;%s/APKINDEX.tar.gz&quot;, base); f = index_file(i); tmp = fmt(&quot;%s.new&quot;, f);
+         printf(&quot;==&gt; %s\n&quot;, url);
+<a href="#h0-26" id="h0-26" class="h">@@ -4949,14 +6350,20 @@ static int cmd_info(const char *name)
+</a>     load_index();
+     if (port) push(&amp;from_ports, xstrdup(name));
+     free(port);
+<a href="#h0-26-3" id="h0-26-3" class="d">-    p = newest(name);
+</a><a href="#h0-26-4" id="h0-26-4" class="i">+    if (!(p = by_kind(name))) p = newest(name);
+</a><a href="#h0-26-5" id="h0-26-5" class="i">+    if (!p) { allow_foreign = 1; p = newest(name); allow_foreign = 0; }
+</a>     if (!p &amp;&amp; !v) die(&quot;%s is in no repo and not installed&quot;, name);
+     if (p) {
+<a href="#h0-26-8" id="h0-26-8" class="i">+        char *ru = recipe_url(p);
+</a>         printf(&quot;%s %s\n&quot;, p-&gt;name, p-&gt;ver);
+         if (p-&gt;desc) printf(&quot;  %s\n&quot;, p-&gt;desc);
+<a href="#h0-26-11" id="h0-26-11" class="d">-        if (p-&gt;deps) printf(&quot;  needs: %s\n&quot;, p-&gt;deps);
+</a><a href="#h0-26-12" id="h0-26-12" class="i">+        if (p-&gt;deps) printf(&quot;  needs: %s%s\n&quot;, p-&gt;deps, OTHER(kinds[p-&gt;repo]) ? &quot; (that system&#39;s names)&quot; : &quot;&quot;);
+</a>         if (p-&gt;size) printf(&quot;  size: %s bytes\n&quot;, p-&gt;size);
+         printf(&quot;  from: %s%s%s\n&quot;, kind_name[kinds[p-&gt;repo]], kinds[p-&gt;repo] != APK ? &quot; &quot; : &quot;&quot;, repo_urls.v[p-&gt;repo]);
+<a href="#h0-26-15" id="h0-26-15" class="i">+        if (ru) printf(&quot;  recipe: %s\n&quot;, ru);
+</a><a href="#h0-26-16" id="h0-26-16" class="i">+        if (LISTED(kinds[p-&gt;repo])) printf(&quot;  listed only: mag fetch %s:%s gets it to look at\n&quot;, kind_name[kinds[p-&gt;repo]], p-&gt;name);
+</a><a href="#h0-26-17" id="h0-26-17" class="i">+        else if (OTHER(kinds[p-&gt;repo])) printf(&quot;  another system&#39;s package: it installs alone, without its dependencies or scripts\n&quot;);
+</a><a href="#h0-26-18" id="h0-26-18" class="i">+        free(ru);
+</a>     } else printf(&quot;%s\n&quot;, name);
+     if (v) printf(&quot;  installed: %s\n&quot;, v); else puts(&quot;  not installed&quot;);
+     free(v);
+<a href="#h0-27" id="h0-27" class="h">@@ -4969,7 +6376,12 @@ static int cmd_search(const char *word)
+</a>     load_index();
+     for (i = 0; i &lt; npkgs; i++) {
+         struct pkg *p = &amp;pkgs[i];
+<a href="#h0-27-3" id="h0-27-3" class="d">-        if (strstr(p-&gt;name, word) || (p-&gt;desc &amp;&amp; strstr(p-&gt;desc, word))) { printf(&quot;%s %s  %s\n&quot;, p-&gt;name, p-&gt;ver, p-&gt;desc ? p-&gt;desc : &quot;&quot;); found = 1; }
+</a><a href="#h0-27-4" id="h0-27-4" class="i">+        if (strstr(p-&gt;name, word) || (p-&gt;desc &amp;&amp; strstr(p-&gt;desc, word))) {
+</a><a href="#h0-27-5" id="h0-27-5" class="i">+            printf(&quot;%s %s  %s&quot;, p-&gt;name, p-&gt;ver, p-&gt;desc ? p-&gt;desc : &quot;&quot;);
+</a><a href="#h0-27-6" id="h0-27-6" class="i">+            if (OTHER(kinds[p-&gt;repo])) printf(&quot;  [%s]&quot;, kind_name[kinds[p-&gt;repo]]);
+</a><a href="#h0-27-7" id="h0-27-7" class="i">+            putchar(&#39;\n&#39;);
+</a><a href="#h0-27-8" id="h0-27-8" class="i">+            found = 1;
+</a><a href="#h0-27-9" id="h0-27-9" class="i">+        }
+</a>     }
+     return !found;
+ }
+<a href="#h0-28" id="h0-28" class="h">@@ -5021,14 +6433,20 @@ static int cmd_fetch(int n, char **names)
+</a>     int i;
+     load_index();
+     for (i = 0; i &lt; n; i++) {
+<a href="#h0-28-3" id="h0-28-3" class="d">-        struct pkg *p = newest(names[i]);
+</a><a href="#h0-28-4" id="h0-28-4" class="d">-        char *file, *base, *url;
+</a><a href="#h0-28-5" id="h0-28-5" class="i">+        struct pkg *p = by_kind(names[i]);
+</a><a href="#h0-28-6" id="h0-28-6" class="i">+        char *file, *url;
+</a><a href="#h0-28-7" id="h0-28-7" class="i">+        int k;
+</a><a href="#h0-28-8" id="h0-28-8" class="i">+        if (!p) p = newest(names[i]);
+</a><a href="#h0-28-9" id="h0-28-9" class="i">+        if (!p) { allow_foreign = 1; p = newest(names[i]); allow_foreign = 0; }
+</a>         if (!p) die(&quot;%s is in no repo&quot;, names[i]);
+<a href="#h0-28-11" id="h0-28-11" class="d">-        if (BUILT(kinds[p-&gt;repo])) { printf(&quot;%s comes from a port tree, it is built and not fetched\n&quot;, p-&gt;name); continue; }
+</a><a href="#h0-28-12" id="h0-28-12" class="d">-        file = pkg_file(p); base = pac_base(p-&gt;repo); url = fmt(&quot;%s/%s-%s.apk&quot;, base, p-&gt;name, p-&gt;ver);
+</a><a href="#h0-28-13" id="h0-28-13" class="i">+        k = kinds[p-&gt;repo];
+</a><a href="#h0-28-14" id="h0-28-14" class="i">+        if (BUILT(k)) { printf(&quot;%s comes from a port tree, it is built and not fetched\n&quot;, p-&gt;name); continue; }
+</a><a href="#h0-28-15" id="h0-28-15" class="i">+        if (k == GENTOO || k == PKGSRC || k == FREEBSD || k == DFLY) { if (fetch_recipe(p)) return 1; continue; }
+</a><a href="#h0-28-16" id="h0-28-16" class="i">+        file = pkg_file(p); url = pkg_url(p);
+</a>         printf(&quot;==&gt; fetching %s\n&quot;, url);
+         if (download(url, file)) die(&quot;could not fetch %s&quot;, url);
+<a href="#h0-28-19" id="h0-28-19" class="d">-        free(file); free(base); free(url);
+</a><a href="#h0-28-20" id="h0-28-20" class="i">+        printf(&quot;==&gt; %s\n&quot;, file);
+</a><a href="#h0-28-21" id="h0-28-21" class="i">+        free(file); free(url);
+</a>     }
+     return 0;
+ }
+<a href="#h0-29" id="h0-29" class="h">@@ -5065,6 +6483,18 @@ static void usage(void)
+</a>          &quot;packages are checked against the OpenPGP keyrings in /etc/mag/keys (*.gpg) and /usr/share/pacman/keyrings, and the\n&quot;
+          &quot;hooks in /usr/share/libalpm/hooks run after them. A name in two pacman repos comes from the first one, as in pacman.\n&quot;
+          &quot;\&quot;aur https://aur.archlinux.org\&quot; is the AUR: a PKGBUILD is built by makepkg as nobody in /var/cache/mag/aur.\n&quot;
+<a href="#h0-29-3" id="h0-29-3" class="i">+         &quot;\n&quot;
+</a><a href="#h0-29-4" id="h0-29-4" class="i">+         &quot;Other systems&#39; repos come after ours and never stand in for a dependency:\n&quot;
+</a><a href="#h0-29-5" id="h0-29-5" class="i">+         &quot;  deb URL SUITE COMPONENT...  Debian or Ubuntu, like deb https://deb.debian.org/debian trixie main; Release is\n&quot;
+</a><a href="#h0-29-6" id="h0-29-6" class="i">+         &quot;                              checked against the archive&#39;s keyring in /etc/mag/keys or /usr/share/keyrings\n&quot;
+</a><a href="#h0-29-7" id="h0-29-7" class="i">+         &quot;  rpm URL                     a repomd repo: Fedora, RHEL, openSUSE (.../releases/43/Everything/x86_64/os)\n&quot;
+</a><a href="#h0-29-8" id="h0-29-8" class="i">+         &quot;  gentoo URL                  Gentoo&#39;s snapshot, gentoo https://distfiles.gentoo.org/snapshots/gentoo-latest.tar.xz\n&quot;
+</a><a href="#h0-29-9" id="h0-29-9" class="i">+         &quot;  pkgsrc URL                  NetBSD&#39;s packages, pkgsrc https://cdn.netbsd.org/pub/pkgsrc/packages/NetBSD/x86_64/10.0/All\n&quot;
+</a><a href="#h0-29-10" id="h0-29-10" class="i">+         &quot;  freebsd URL, dragonfly URL  pkg.freebsd.org/FreeBSD:14:amd64/latest, DragonFly&#39;s dports\n&quot;
+</a><a href="#h0-29-11" id="h0-29-11" class="i">+         &quot;  openbsd URL                 cdn.openbsd.org/pub/OpenBSD/7.6/packages/amd64\n&quot;
+</a><a href="#h0-29-12" id="h0-29-12" class="i">+         &quot;A deb or rpm installs when it is asked for by name (deb:NAME picks the repo) or as a file (mag install ./x.deb),\n&quot;
+</a><a href="#h0-29-13" id="h0-29-13" class="i">+         &quot;alone: its dependencies are that system&#39;s names and its scripts are not run. The rest is listed for search and\n&quot;
+</a><a href="#h0-29-14" id="h0-29-14" class="i">+         &quot;info; mag fetch gets the ebuild or the port&#39;s Makefile with its distfiles, checked against their sums.\n&quot;
+</a>          &quot;MAG_ROOT installs somewhere else than /, MAG_ARCH overrides the arch, MAG_FETCH is the download command, which gets a file and an url (curl, else wget, else ftp; plain http:// mag fetches itself)&quot;);
+ }
+ 
+</pre>
+</div>
+</body>
+</html>

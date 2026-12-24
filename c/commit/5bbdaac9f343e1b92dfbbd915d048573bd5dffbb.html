@@ -1,0 +1,1228 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>libc-chamesle.so: real threads, GNU regex, per-thread errno, locks in malloc and stdio, ABI-scoped library paths - c - the libc of Chamesle in one header, x86_64 and i386
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="c.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="c.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>c</h1><span class="desc">the libc of Chamesle in one header, x86_64 and i386
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/c">https://github.com/tortr-rs/c</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<pre><b>commit</b> <a href="../commit/5bbdaac9f343e1b92dfbbd915d048573bd5dffbb.html">5bbdaac9f343e1b92dfbbd915d048573bd5dffbb</a>
+<b>parent</b> <a href="../commit/42efe738b2d254818aecafe0c42c7aaa89d27dae.html">42efe738b2d254818aecafe0c42c7aaa89d27dae</a>
+<b>Author:</b> torter &lt;<a href="mailto:koubbamohamedrayan@gmail.com">koubbamohamedrayan@gmail.com</a>&gt;
+<b>Date:</b>   Sat, 19 Dec 2026 20:02:27 +0000
+
+libc-chamesle.so: real threads, GNU regex, per-thread errno, locks in malloc and stdio, ABI-scoped library paths
+
+threads.h: clone, a TLS copy and TCB per thread, futex mutexes, condvars, rwlocks, once, keys, barriers, join and
+detach. regex.h: regcomp and regexec for glibc&#39;s and musl&#39;s layouts, re_compile_pattern, re_search, re_match.
+c.h: errno per thread, malloc and stdio locks and glibc&#39;s FILE flags behind macros that are empty for c.h&#39;s own
+programs; _exit is exit_group. a glibc program&#39;s libraries come from /usr/lib-glibc first, a musl one&#39;s from
+/usr/lib-musl.
+
+<b>Diffstat:</b>
+<table><tr><td class="M">M</td><td><a href="#h0">.gitignore</a></td><td> | </td><td class="num">1</td><td><span class="i">+</span><span class="d"></span></td></tr>
+<tr><td class="M">M</td><td><a href="#h1">README.md</a></td><td> | </td><td class="num">20</td><td><span class="i">++++++++++++++++++++</span><span class="d"></span></td></tr>
+<tr><td class="M">M</td><td><a href="#h2">c.core.h</a></td><td> | </td><td class="num">43</td><td><span class="i">+++++++++++++++++++++++++++++++</span><span class="d">------------</span></td></tr>
+<tr><td class="M">M</td><td><a href="#h3">c.h</a></td><td> | </td><td class="num">96</td><td><span class="i">++++++++++++++++++++++++++++++++++++++++++++++++++++++++</span><span class="d">-----------------------</span></td></tr>
+<tr><td class="M">M</td><td><a href="#h4">compat.h</a></td><td> | </td><td class="num">13</td><td><span class="i"></span><span class="d">-------------</span></td></tr>
+<tr><td class="M">M</td><td><a href="#h5">ld.c</a></td><td> | </td><td class="num">105</td><td><span class="i">++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++</span><span class="d">-</span></td></tr>
+<tr><td class="A">A</td><td><a href="#h6">regex.h</a></td><td> | </td><td class="num">174</td><td><span class="i">+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++</span><span class="d"></span></td></tr>
+<tr><td class="A">A</td><td><a href="#h7">threads.h</a></td><td> | </td><td class="num">372</td><td><span class="i">+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++</span><span class="d"></span></td></tr>
+</table></pre><pre>8 files changed, 770 insertions(+), 54 deletions(-)
+<hr/><b>diff --git a/<a id="h0" href="../file/.gitignore.html">.gitignore</a> b/<a href="../file/.gitignore.html">.gitignore</a></b>
+<a href="#h0-0" id="h0-0" class="h">@@ -1,2 +1,3 @@
+</a> c.o
+ c.all.h
+<a href="#h0-0-2" id="h0-0-2" class="i">+libc-chamesle.so
+</a><b>diff --git a/<a id="h1" href="../file/README.md.html">README.md</a> b/<a href="../file/README.md.html">README.md</a></b>
+<a href="#h1-0" id="h1-0" class="h">@@ -10,3 +10,23 @@ x86 alike.
+</a> 
+ c.h is made from c.core.h and ext/*.h by ./build.sh, which also builds c.o for programs of several files
+ (include c.h with C_DECLS_ONLY defined and link c.o). include/ has the usual header names, all pointing at c.h.
+<a href="#h1-0-3" id="h1-0-3" class="i">+
+</a><a href="#h1-0-4" id="h1-0-4" class="i">+libc-chamesle.so (an experiment, not used by the system)
+</a><a href="#h1-0-5" id="h1-0-5" class="i">+---------------------------------------------------------
+</a><a href="#h1-0-6" id="h1-0-6" class="i">+
+</a><a href="#h1-0-7" id="h1-0-7" class="i">+    ./build-so.sh
+</a><a href="#h1-0-8" id="h1-0-8" class="i">+
+</a><a href="#h1-0-9" id="h1-0-9" class="i">+builds c.h as a shared libc that is also its own dynamic linker (ld.c), with glibc&#39;s and musl&#39;s internal names
+</a><a href="#h1-0-10" id="h1-0-10" class="i">+(compat.h), real threads on clone and futexes (threads.h) and GNU&#39;s regex interface on c.h&#39;s matcher (regex.h). It
+</a><a href="#h1-0-11" id="h1-0-11" class="i">+runs a program built for either libc: as the interpreter in a root where ld-linux-x86-64.so.2, ld-musl-x86_64.so.1,
+</a><a href="#h1-0-12" id="h1-0-12" class="i">+libc.so.6 and the rest are links to it, or by hand as `./libc-chamesle.so PROGRAM ARGS`. A glibc program looks for its
+</a><a href="#h1-0-13" id="h1-0-13" class="i">+libraries in /usr/lib-glibc first, a musl one in /usr/lib-musl. x86_64 only.
+</a><a href="#h1-0-14" id="h1-0-14" class="i">+
+</a><a href="#h1-0-15" id="h1-0-15" class="i">+c.h itself stays the libc of Chamesle&#39;s own tools. What the shared build needs is behind macros that are empty
+</a><a href="#h1-0-16" id="h1-0-16" class="i">+otherwise (C_GLIBC_FILE, C_TLS_ERRNO, C_LOCK, C_FSYNC, C_NO_START): mag, rifle and reach build as before.
+</a><a href="#h1-0-17" id="h1-0-17" class="i">+Chamesle&#39;s glibc and musl editions keep their real libc for other people&#39;s packages.
+</a><a href="#h1-0-18" id="h1-0-18" class="i">+
+</a><a href="#h1-0-19" id="h1-0-19" class="i">+Tested 2026-12-19: Debian&#39;s hello and Alpine&#39;s busybox in a root holding only libc-chamesle.so; GNU coreutils, sort
+</a><a href="#h1-0-20" id="h1-0-20" class="i">+with --parallel=8, sed, grep (not -o yet), gawk, jq, git, tar, xz, zstd -T4, openssl and curl over https from Arch.
+</a><a href="#h1-0-21" id="h1-0-21" class="i">+Not working yet: grep -o (grep calls it a program error), python3 (stops in importlib), pthread_cancel, dlopen of a
+</a><a href="#h1-0-22" id="h1-0-22" class="i">+library with TLS, locale, iconv past UTF-8, obstack, ucontext.
+</a><b>diff --git a/<a id="h2" href="../file/c.core.h.html">c.core.h</a> b/<a href="../file/c.core.h.html">c.core.h</a></b>
+<a href="#h2-0" id="h2-0" class="h">@@ -6,6 +6,15 @@
+</a> #ifndef C_H
+ #define C_H
+ 
+<a href="#h2-0-3" id="h2-0-3" class="i">+/* lock hooks: empty for a program built on c.h, a real lock in libc-chamesle.so where threads exist */
+</a><a href="#h2-0-4" id="h2-0-4" class="i">+#ifndef C_LOCK
+</a><a href="#h2-0-5" id="h2-0-5" class="i">+#define C_LOCK(l)
+</a><a href="#h2-0-6" id="h2-0-6" class="i">+#define C_UNLOCK(l)
+</a><a href="#h2-0-7" id="h2-0-7" class="i">+#endif
+</a><a href="#h2-0-8" id="h2-0-8" class="i">+#ifndef C_FSYNC
+</a><a href="#h2-0-9" id="h2-0-9" class="i">+#define C_FSYNC(f)
+</a><a href="#h2-0-10" id="h2-0-10" class="i">+#endif
+</a><a href="#h2-0-11" id="h2-0-11" class="i">+
+</a> /* ---- types ---- */
+ typedef __SIZE_TYPE__ size_t;
+ typedef __PTRDIFF_TYPE__ ssize_t;
+<a href="#h2-1" id="h2-1" class="h">@@ -280,6 +289,7 @@ __asm__(&quot;.text\n.global sys6\nsys6:\n&quot;
+</a> #define SYS_fork 57
+ #define SYS_execve 59
+ #define SYS_exit 60
+<a href="#h2-1-3" id="h2-1-3" class="i">+#define SYS_exit_group 231
+</a> #define SYS_wait4 61
+ #define SYS_getcwd 79
+ #define SYS_mkdir 83
+<a href="#h2-2" id="h2-2" class="h">@@ -302,7 +312,9 @@ __asm__(&quot;.text\n.global sys6\nsys6:\n&quot;
+</a> #endif
+ 
+ /* errno: the libc keeps the last error here. one program, one thread: a plain variable does it */
+<a href="#h2-2-3" id="h2-2-3" class="i">+#ifndef C_TLS_ERRNO
+</a> int errno;
+<a href="#h2-2-5" id="h2-2-5" class="i">+#endif
+</a> #define EPERM 1
+ #define ENOENT 2
+ #define ESRCH 3
+<a href="#h2-3" id="h2-3" class="h">@@ -542,7 +554,7 @@ sighandler_t signal(int n, sighandler_t f)
+</a>     if (fail(sys6(SYS_rt_sigaction, n, (long)&amp;new, (long)&amp;old, 8, 0, 0)) &lt; 0) return SIG_ERR;
+     return old.handler;
+ }
+<a href="#h2-3-3" id="h2-3-3" class="d">-__attribute__((noreturn)) void _exit(int code) { for (;;) sys1(SYS_exit, code); }
+</a><a href="#h2-3-4" id="h2-3-4" class="i">+__attribute__((noreturn)) void _exit(int code) { for (;;) sys1(SYS_exit_group, code); }   /* every thread, not just this one */
+</a> 
+ /* ---- more system calls [rifle] ---- */
+ #ifndef __i386__
+<a href="#h2-4" id="h2-4" class="h">@@ -776,7 +788,7 @@ static void *c_mmap(size_t len)
+</a>     long p = sys6(SYS_mmap, 0, len, PROT_READ | PROT_WRITE, 0x22 /* private, anonymous */, -1, 0);
+     return (p &lt; 0 &amp;&amp; p &gt; -4096) ? NULL : (void *)p;
+ }
+<a href="#h2-4-3" id="h2-4-3" class="d">-void *malloc(size_t n)
+</a><a href="#h2-4-4" id="h2-4-4" class="i">+static void *malloc_raw_(size_t n)
+</a> {
+     size_t need = n + 16;
+     if (need &lt; n) { errno = ENOMEM; return NULL; }
+<a href="#h2-5" id="h2-5" class="h">@@ -801,7 +813,8 @@ void *malloc(size_t n)
+</a>     *(size_t *)p = len;
+     return p + 16; /* 16: what a long double or an SSE value wants */
+ }
+<a href="#h2-5-3" id="h2-5-3" class="d">-void free(void *p)
+</a><a href="#h2-5-4" id="h2-5-4" class="i">+void *malloc(size_t n) { void *p; C_LOCK(c_heap_lock); p = malloc_raw_(n); C_UNLOCK(c_heap_lock); return p; }
+</a><a href="#h2-5-5" id="h2-5-5" class="i">+static void free_raw_(void *p)
+</a> {
+     if (!p) return;
+     char *h = (char *)p - 16;
+<a href="#h2-6" id="h2-6" class="h">@@ -812,6 +825,7 @@ void free(void *p)
+</a>         *(void **)p = malloc_lists[cl]; malloc_lists[cl] = h;
+     } else sys2(SYS_munmap, h, sz);
+ }
+<a href="#h2-6-3" id="h2-6-3" class="i">+void free(void *p) { C_LOCK(c_heap_lock); free_raw_(p); C_UNLOCK(c_heap_lock); }
+</a> void *calloc(size_t n, size_t m)
+ {
+     size_t total = n * m;
+<a href="#h2-7" id="h2-7" class="h">@@ -1006,7 +1020,7 @@ static int flush_one(FILE *f)
+</a>     }
+     return f-&gt;err ? EOF : 0;
+ }
+<a href="#h2-7-3" id="h2-7-3" class="d">-int fflush(FILE *f)
+</a><a href="#h2-7-4" id="h2-7-4" class="i">+static int fflush_raw_(FILE *f)
+</a> {
+     if (!f) {
+         FILE *p;
+<a href="#h2-8" id="h2-8" class="h">@@ -1018,6 +1032,7 @@ int fflush(FILE *f)
+</a>     if (!f-&gt;write &amp;&amp; f-&gt;n &gt; f-&gt;pos &amp;&amp; f-&gt;rd &amp;&amp; !f-&gt;wr) return 0;
+     return flush_one(f);
+ }
+<a href="#h2-8-3" id="h2-8-3" class="i">+int fflush(FILE *f) { int r; C_LOCK(c_stdio_lock); r = fflush_raw_(f); if (f) C_FSYNC(f); C_UNLOCK(c_stdio_lock); return r; }
+</a> /* going from writing to reading, or back: whatever is buffered goes first, or the file position is put right */
+ static int switch_to(FILE *f, int writing)
+ {
+<a href="#h2-9" id="h2-9" class="h">@@ -1084,7 +1099,7 @@ void setbuffer(FILE *f, char *buf, size_t size) { setvbuf(f, buf, buf ? _IOFBF :
+</a> void setlinebuf(FILE *f) { setvbuf(f, NULL, _IOLBF, 0); }
+ /* stdout is flushed at every newline when it&#39;s a terminal, and when it&#39;s a pipe or a file only when full, like
+  * everything else does. stderr always goes out at once [rifle] */
+<a href="#h2-9-3" id="h2-9-3" class="d">-size_t fwrite(const void *p, size_t size, size_t n, FILE *f)
+</a><a href="#h2-9-4" id="h2-9-4" class="i">+static size_t fwrite_raw_(const void *p, size_t size, size_t n, FILE *f)
+</a> {
+     const char *s = p; size_t len = size * n, left = len;
+     if (size &amp;&amp; len / size != n) return 0;
+<a href="#h2-10" id="h2-10" class="h">@@ -1102,6 +1117,7 @@ size_t fwrite(const void *p, size_t size, size_t n, FILE *f)
+</a>     else if (f-&gt;mode == _IOLBF &amp;&amp; len &amp;&amp; memchr(p, &#39;\n&#39;, len)) flush_one(f);
+     return f-&gt;err ? 0 : n;
+ }
+<a href="#h2-10-3" id="h2-10-3" class="i">+size_t fwrite(const void *p, size_t size, size_t n, FILE *f) { size_t r; C_LOCK(c_stdio_lock); r = fwrite_raw_(p, size, n, f); if (f) C_FSYNC(f); C_UNLOCK(c_stdio_lock); return r; }
+</a> int fputc(int c, FILE *f) { unsigned char ch = c; return fwrite(&amp;ch, 1, 1, f) ? ch : EOF; }
+ int putc(int c, FILE *f) { return fputc(c, f); }
+ int putchar(int c) { return fputc(c, stdout); }
+<a href="#h2-11" id="h2-11" class="h">@@ -1118,22 +1134,24 @@ static int fill(FILE *f)
+</a>     f-&gt;n = r; f-&gt;pos = 0;
+     return 0;
+ }
+<a href="#h2-11-3" id="h2-11-3" class="d">-int fgetc(FILE *f)
+</a><a href="#h2-11-4" id="h2-11-4" class="i">+static int fgetc_raw_(FILE *f)
+</a> {
+     if (f-&gt;ug) { int c = f-&gt;ug - 1; f-&gt;ug = 0; return c; }
+     if (f-&gt;write || f-&gt;pos == f-&gt;n) { if (fill(f) == EOF) return EOF; }
+     return (unsigned char)f-&gt;buf[f-&gt;pos++];
+ }
+<a href="#h2-11-10" id="h2-11-10" class="d">-int ungetc(int c, FILE *f)
+</a><a href="#h2-11-11" id="h2-11-11" class="i">+int fgetc(FILE *f) { int r; C_LOCK(c_stdio_lock); r = fgetc_raw_(f); if (f) C_FSYNC(f); C_UNLOCK(c_stdio_lock); return r; }
+</a><a href="#h2-11-12" id="h2-11-12" class="i">+static int ungetc_raw_(int c, FILE *f)
+</a> {
+     if (c == EOF || f-&gt;ug) return EOF;
+     if (f-&gt;write &amp;&amp; switch_to(f, 0)) return EOF;
+     f-&gt;ug = (unsigned char)c + 1; f-&gt;eof = 0;
+     return (unsigned char)c;
+ }
+<a href="#h2-11-19" id="h2-11-19" class="i">+int ungetc(int c, FILE *f) { int r; C_LOCK(c_stdio_lock); r = ungetc_raw_(c, f); if (f) C_FSYNC(f); C_UNLOCK(c_stdio_lock); return r; }
+</a> int getc(FILE *f) { return fgetc(f); }
+ int getchar(void) { return fgetc(stdin); }
+<a href="#h2-11-22" id="h2-11-22" class="d">-size_t fread(void *p, size_t size, size_t n, FILE *f)
+</a><a href="#h2-11-23" id="h2-11-23" class="i">+static size_t fread_raw_(void *p, size_t size, size_t n, FILE *f)
+</a> {
+     char *d = p; size_t len = size * n, i = 0; int c;
+     if (size &amp;&amp; len / size != n) return 0;
+<a href="#h2-12" id="h2-12" class="h">@@ -1146,6 +1164,7 @@ size_t fread(void *p, size_t size, size_t n, FILE *f)
+</a>     }
+     return size ? i / size : 0;
+ }
+<a href="#h2-12-3" id="h2-12-3" class="i">+size_t fread(void *p, size_t size, size_t n, FILE *f) { size_t r; C_LOCK(c_stdio_lock); r = fread_raw_(p, size, n, f); if (f) C_FSYNC(f); C_UNLOCK(c_stdio_lock); return r; }
+</a> char *fgets(char *s, int n, FILE *f)
+ {
+     int i = 0, c;
+<a href="#h2-13" id="h2-13" class="h">@@ -1156,13 +1175,13 @@ char *fgets(char *s, int n, FILE *f)
+</a> }
+ int feof(FILE *f) { return f-&gt;eof; }
+ int ferror(FILE *f) { return f-&gt;err; }
+<a href="#h2-13-3" id="h2-13-3" class="d">-void clearerr(FILE *f) { f-&gt;err = f-&gt;eof = 0; }
+</a><a href="#h2-13-4" id="h2-13-4" class="i">+void clearerr(FILE *f) { f-&gt;err = f-&gt;eof = 0; C_FSYNC(f); }
+</a> int fileno(FILE *f) { return f-&gt;fd; }
+ int fseek(FILE *f, long off, int whence)
+ {
+     if (f-&gt;write) { if (flush_one(f)) return -1; }
+     else if (whence == SEEK_CUR) off -= (f-&gt;n - f-&gt;pos) + (f-&gt;ug ? 1 : 0);
+<a href="#h2-13-10" id="h2-13-10" class="d">-    f-&gt;n = f-&gt;pos = 0; f-&gt;eof = 0; f-&gt;ug = 0;
+</a><a href="#h2-13-11" id="h2-13-11" class="i">+    f-&gt;n = f-&gt;pos = 0; f-&gt;eof = 0; f-&gt;ug = 0; C_FSYNC(f);
+</a>     return lseek(f-&gt;fd, off, whence) &lt; 0 ? -1 : 0;
+ }
+ long ftell(FILE *f)
+<a href="#h2-14" id="h2-14" class="h">@@ -1172,7 +1191,7 @@ long ftell(FILE *f)
+</a> }
+ int fseeko(FILE *f, off_t off, int whence) { return fseek(f, off, whence); }
+ off_t ftello(FILE *f) { return ftell(f); }
+<a href="#h2-14-3" id="h2-14-3" class="d">-void rewind(FILE *f) { fseek(f, 0, SEEK_SET); f-&gt;err = 0; }
+</a><a href="#h2-14-4" id="h2-14-4" class="i">+void rewind(FILE *f) { fseek(f, 0, SEEK_SET); f-&gt;err = 0; C_FSYNC(f); }
+</a> int fgetpos(FILE *f, fpos_t *p) { long v = ftell(f); if (v &lt; 0) return -1; *p = v; return 0; }
+ int fsetpos(FILE *f, const fpos_t *p) { return fseek(f, *p, SEEK_SET); }
+ int remove(const char *path) { if (unlink(path) == 0) return 0; if (errno == EISDIR || errno == EPERM) return rmdir(path); return -1; }
+<a href="#h2-15" id="h2-15" class="h">@@ -1327,7 +1346,7 @@ int vsnprintf(char *buf, size_t cap, const char *fmt, va_list ap)
+</a>     return n;
+ }
+ int vsprintf(char *buf, const char *fmt, va_list ap) { return vsnprintf(buf, (size_t)-1 / 2, fmt, ap); }
+<a href="#h2-15-3" id="h2-15-3" class="d">-int vfprintf(FILE *f, const char *fmt, va_list ap) { struct out o = { NULL, 0, 0, f }; return format(&amp;o, fmt, ap); }
+</a><a href="#h2-15-4" id="h2-15-4" class="i">+int vfprintf(FILE *f, const char *fmt, va_list ap) { struct out o = { NULL, 0, 0, f }; int r; C_LOCK(c_stdio_lock); r = format(&amp;o, fmt, ap); C_FSYNC(f); C_UNLOCK(c_stdio_lock); return r; }
+</a> int vprintf(const char *fmt, va_list ap) { return vfprintf(stdout, fmt, ap); }
+ int snprintf(char *buf, size_t cap, const char *fmt, ...) { va_list ap; va_start(ap, fmt); int n = vsnprintf(buf, cap, fmt, ap); va_end(ap); return n; }
+ int sprintf(char *buf, const char *fmt, ...) { va_list ap; va_start(ap, fmt); int n = vsprintf(buf, fmt, ap); va_end(ap); return n; }
+<b>diff --git a/<a id="h3" href="../file/c.h.html">c.h</a> b/<a href="../file/c.h.html">c.h</a></b>
+<a href="#h3-0" id="h3-0" class="h">@@ -6,6 +6,15 @@
+</a> #ifndef C_H
+ #define C_H
+ 
+<a href="#h3-0-3" id="h3-0-3" class="i">+/* lock hooks: empty for a program built on c.h, a real lock in libc-chamesle.so where threads exist */
+</a><a href="#h3-0-4" id="h3-0-4" class="i">+#ifndef C_LOCK
+</a><a href="#h3-0-5" id="h3-0-5" class="i">+#define C_LOCK(l)
+</a><a href="#h3-0-6" id="h3-0-6" class="i">+#define C_UNLOCK(l)
+</a><a href="#h3-0-7" id="h3-0-7" class="i">+#endif
+</a><a href="#h3-0-8" id="h3-0-8" class="i">+#ifndef C_FSYNC
+</a><a href="#h3-0-9" id="h3-0-9" class="i">+#define C_FSYNC(f)
+</a><a href="#h3-0-10" id="h3-0-10" class="i">+#endif
+</a><a href="#h3-0-11" id="h3-0-11" class="i">+
+</a> /* ---- types ---- */
+ typedef __SIZE_TYPE__ size_t;
+ typedef __PTRDIFF_TYPE__ ssize_t;
+<a href="#h3-1" id="h3-1" class="h">@@ -288,6 +297,7 @@ __asm__(&quot;.text\n.global sys6\nsys6:\n&quot;
+</a> #define SYS_fork 57
+ #define SYS_execve 59
+ #define SYS_exit 60
+<a href="#h3-1-3" id="h3-1-3" class="i">+#define SYS_exit_group 231
+</a> #define SYS_wait4 61
+ #define SYS_getcwd 79
+ #define SYS_mkdir 83
+<a href="#h3-2" id="h3-2" class="h">@@ -310,11 +320,13 @@ __asm__(&quot;.text\n.global sys6\nsys6:\n&quot;
+</a> #endif
+ 
+ /* errno: the libc keeps the last error here. one program, one thread: a plain variable does it */
+<a href="#h3-2-3" id="h3-2-3" class="i">+#ifndef C_TLS_ERRNO
+</a> #ifdef C_DECLS_ONLY
+ extern int errno;
+ #else
+ int errno;
+ #endif
+<a href="#h3-2-9" id="h3-2-9" class="i">+#endif
+</a> #define EPERM 1
+ #define ENOENT 2
+ #define ESRCH 3
+<a href="#h3-3" id="h3-3" class="h">@@ -729,8 +741,8 @@ __attribute__((noreturn)) void _exit(int code)
+</a> #ifdef C_DECLS_ONLY
+ ;
+ #else
+<a href="#h3-3-3" id="h3-3-3" class="d">-{ for (;;) sys1(SYS_exit, code); }
+</a><a href="#h3-3-4" id="h3-3-4" class="d">-#endif
+</a><a href="#h3-3-5" id="h3-3-5" class="i">+{ for (;;) sys1(SYS_exit_group, code); }
+</a><a href="#h3-3-6" id="h3-3-6" class="i">+#endif   /* every thread, not just this one */
+</a> 
+ /* ---- more system calls [rifle] ---- */
+ #ifndef __i386__
+<a href="#h3-4" id="h3-4" class="h">@@ -1355,10 +1367,8 @@ static void *c_mmap(size_t len)
+</a>     return (p &lt; 0 &amp;&amp; p &gt; -4096) ? NULL : (void *)p;
+ }
+ #endif
+<a href="#h3-4-3" id="h3-4-3" class="d">-void *malloc(size_t n)
+</a><a href="#h3-4-4" id="h3-4-4" class="d">-#ifdef C_DECLS_ONLY
+</a><a href="#h3-4-5" id="h3-4-5" class="d">-;
+</a><a href="#h3-4-6" id="h3-4-6" class="d">-#else
+</a><a href="#h3-4-7" id="h3-4-7" class="i">+#ifndef C_DECLS_ONLY
+</a><a href="#h3-4-8" id="h3-4-8" class="i">+static void *malloc_raw_(size_t n)
+</a> {
+     size_t need = n + 16;
+     if (need &lt; n) { errno = ENOMEM; return NULL; }
+<a href="#h3-5" id="h3-5" class="h">@@ -1384,10 +1394,14 @@ void *malloc(size_t n)
+</a>     return p + 16; /* 16: what a long double or an SSE value wants */
+ }
+ #endif
+<a href="#h3-5-3" id="h3-5-3" class="d">-void free(void *p)
+</a><a href="#h3-5-4" id="h3-5-4" class="i">+void *malloc(size_t n)
+</a> #ifdef C_DECLS_ONLY
+ ;
+ #else
+<a href="#h3-5-8" id="h3-5-8" class="i">+{ void *p; C_LOCK(c_heap_lock); p = malloc_raw_(n); C_UNLOCK(c_heap_lock); return p; }
+</a><a href="#h3-5-9" id="h3-5-9" class="i">+#endif
+</a><a href="#h3-5-10" id="h3-5-10" class="i">+#ifndef C_DECLS_ONLY
+</a><a href="#h3-5-11" id="h3-5-11" class="i">+static void free_raw_(void *p)
+</a> {
+     if (!p) return;
+     char *h = (char *)p - 16;
+<a href="#h3-6" id="h3-6" class="h">@@ -1399,6 +1413,12 @@ void free(void *p)
+</a>     } else sys2(SYS_munmap, h, sz);
+ }
+ #endif
+<a href="#h3-6-3" id="h3-6-3" class="i">+void free(void *p)
+</a><a href="#h3-6-4" id="h3-6-4" class="i">+#ifdef C_DECLS_ONLY
+</a><a href="#h3-6-5" id="h3-6-5" class="i">+;
+</a><a href="#h3-6-6" id="h3-6-6" class="i">+#else
+</a><a href="#h3-6-7" id="h3-6-7" class="i">+{ C_LOCK(c_heap_lock); free_raw_(p); C_UNLOCK(c_heap_lock); }
+</a><a href="#h3-6-8" id="h3-6-8" class="i">+#endif
+</a> void *calloc(size_t n, size_t m)
+ #ifdef C_DECLS_ONLY
+ ;
+<a href="#h3-7" id="h3-7" class="h">@@ -1756,10 +1776,8 @@ static int flush_one(FILE *f)
+</a>     return f-&gt;err ? EOF : 0;
+ }
+ #endif
+<a href="#h3-7-3" id="h3-7-3" class="d">-int fflush(FILE *f)
+</a><a href="#h3-7-4" id="h3-7-4" class="d">-#ifdef C_DECLS_ONLY
+</a><a href="#h3-7-5" id="h3-7-5" class="d">-;
+</a><a href="#h3-7-6" id="h3-7-6" class="d">-#else
+</a><a href="#h3-7-7" id="h3-7-7" class="i">+#ifndef C_DECLS_ONLY
+</a><a href="#h3-7-8" id="h3-7-8" class="i">+static int fflush_raw_(FILE *f)
+</a> {
+     if (!f) {
+         FILE *p;
+<a href="#h3-8" id="h3-8" class="h">@@ -1772,6 +1790,12 @@ int fflush(FILE *f)
+</a>     return flush_one(f);
+ }
+ #endif
+<a href="#h3-8-3" id="h3-8-3" class="i">+int fflush(FILE *f)
+</a><a href="#h3-8-4" id="h3-8-4" class="i">+#ifdef C_DECLS_ONLY
+</a><a href="#h3-8-5" id="h3-8-5" class="i">+;
+</a><a href="#h3-8-6" id="h3-8-6" class="i">+#else
+</a><a href="#h3-8-7" id="h3-8-7" class="i">+{ int r; C_LOCK(c_stdio_lock); r = fflush_raw_(f); if (f) C_FSYNC(f); C_UNLOCK(c_stdio_lock); return r; }
+</a><a href="#h3-8-8" id="h3-8-8" class="i">+#endif
+</a> /* going from writing to reading, or back: whatever is buffered goes first, or the file position is put right */
+ #ifndef C_DECLS_ONLY
+ static int switch_to(FILE *f, int writing)
+<a href="#h3-9" id="h3-9" class="h">@@ -1878,10 +1902,8 @@ void setlinebuf(FILE *f)
+</a> #endif
+ /* stdout is flushed at every newline when it&#39;s a terminal, and when it&#39;s a pipe or a file only when full, like
+  * everything else does. stderr always goes out at once [rifle] */
+<a href="#h3-9-3" id="h3-9-3" class="d">-size_t fwrite(const void *p, size_t size, size_t n, FILE *f)
+</a><a href="#h3-9-4" id="h3-9-4" class="d">-#ifdef C_DECLS_ONLY
+</a><a href="#h3-9-5" id="h3-9-5" class="d">-;
+</a><a href="#h3-9-6" id="h3-9-6" class="d">-#else
+</a><a href="#h3-9-7" id="h3-9-7" class="i">+#ifndef C_DECLS_ONLY
+</a><a href="#h3-9-8" id="h3-9-8" class="i">+static size_t fwrite_raw_(const void *p, size_t size, size_t n, FILE *f)
+</a> {
+     const char *s = p; size_t len = size * n, left = len;
+     if (size &amp;&amp; len / size != n) return 0;
+<a href="#h3-10" id="h3-10" class="h">@@ -1900,6 +1922,12 @@ size_t fwrite(const void *p, size_t size, size_t n, FILE *f)
+</a>     return f-&gt;err ? 0 : n;
+ }
+ #endif
+<a href="#h3-10-3" id="h3-10-3" class="i">+size_t fwrite(const void *p, size_t size, size_t n, FILE *f)
+</a><a href="#h3-10-4" id="h3-10-4" class="i">+#ifdef C_DECLS_ONLY
+</a><a href="#h3-10-5" id="h3-10-5" class="i">+;
+</a><a href="#h3-10-6" id="h3-10-6" class="i">+#else
+</a><a href="#h3-10-7" id="h3-10-7" class="i">+{ size_t r; C_LOCK(c_stdio_lock); r = fwrite_raw_(p, size, n, f); if (f) C_FSYNC(f); C_UNLOCK(c_stdio_lock); return r; }
+</a><a href="#h3-10-8" id="h3-10-8" class="i">+#endif
+</a> int fputc(int c, FILE *f)
+ #ifdef C_DECLS_ONLY
+ ;
+<a href="#h3-11" id="h3-11" class="h">@@ -1943,20 +1971,22 @@ static int fill(FILE *f)
+</a>     return 0;
+ }
+ #endif
+<a href="#h3-11-3" id="h3-11-3" class="d">-int fgetc(FILE *f)
+</a><a href="#h3-11-4" id="h3-11-4" class="d">-#ifdef C_DECLS_ONLY
+</a><a href="#h3-11-5" id="h3-11-5" class="d">-;
+</a><a href="#h3-11-6" id="h3-11-6" class="d">-#else
+</a><a href="#h3-11-7" id="h3-11-7" class="i">+#ifndef C_DECLS_ONLY
+</a><a href="#h3-11-8" id="h3-11-8" class="i">+static int fgetc_raw_(FILE *f)
+</a> {
+     if (f-&gt;ug) { int c = f-&gt;ug - 1; f-&gt;ug = 0; return c; }
+     if (f-&gt;write || f-&gt;pos == f-&gt;n) { if (fill(f) == EOF) return EOF; }
+     return (unsigned char)f-&gt;buf[f-&gt;pos++];
+ }
+ #endif
+<a href="#h3-11-15" id="h3-11-15" class="d">-int ungetc(int c, FILE *f)
+</a><a href="#h3-11-16" id="h3-11-16" class="i">+int fgetc(FILE *f)
+</a> #ifdef C_DECLS_ONLY
+ ;
+ #else
+<a href="#h3-11-20" id="h3-11-20" class="i">+{ int r; C_LOCK(c_stdio_lock); r = fgetc_raw_(f); if (f) C_FSYNC(f); C_UNLOCK(c_stdio_lock); return r; }
+</a><a href="#h3-11-21" id="h3-11-21" class="i">+#endif
+</a><a href="#h3-11-22" id="h3-11-22" class="i">+#ifndef C_DECLS_ONLY
+</a><a href="#h3-11-23" id="h3-11-23" class="i">+static int ungetc_raw_(int c, FILE *f)
+</a> {
+     if (c == EOF || f-&gt;ug) return EOF;
+     if (f-&gt;write &amp;&amp; switch_to(f, 0)) return EOF;
+<a href="#h3-12" id="h3-12" class="h">@@ -1964,6 +1994,12 @@ int ungetc(int c, FILE *f)
+</a>     return (unsigned char)c;
+ }
+ #endif
+<a href="#h3-12-3" id="h3-12-3" class="i">+int ungetc(int c, FILE *f)
+</a><a href="#h3-12-4" id="h3-12-4" class="i">+#ifdef C_DECLS_ONLY
+</a><a href="#h3-12-5" id="h3-12-5" class="i">+;
+</a><a href="#h3-12-6" id="h3-12-6" class="i">+#else
+</a><a href="#h3-12-7" id="h3-12-7" class="i">+{ int r; C_LOCK(c_stdio_lock); r = ungetc_raw_(c, f); if (f) C_FSYNC(f); C_UNLOCK(c_stdio_lock); return r; }
+</a><a href="#h3-12-8" id="h3-12-8" class="i">+#endif
+</a> int getc(FILE *f)
+ #ifdef C_DECLS_ONLY
+ ;
+<a href="#h3-13" id="h3-13" class="h">@@ -1976,10 +2012,8 @@ int getchar(void)
+</a> #else
+ { return fgetc(stdin); }
+ #endif
+<a href="#h3-13-3" id="h3-13-3" class="d">-size_t fread(void *p, size_t size, size_t n, FILE *f)
+</a><a href="#h3-13-4" id="h3-13-4" class="d">-#ifdef C_DECLS_ONLY
+</a><a href="#h3-13-5" id="h3-13-5" class="d">-;
+</a><a href="#h3-13-6" id="h3-13-6" class="d">-#else
+</a><a href="#h3-13-7" id="h3-13-7" class="i">+#ifndef C_DECLS_ONLY
+</a><a href="#h3-13-8" id="h3-13-8" class="i">+static size_t fread_raw_(void *p, size_t size, size_t n, FILE *f)
+</a> {
+     char *d = p; size_t len = size * n, i = 0; int c;
+     if (size &amp;&amp; len / size != n) return 0;
+<a href="#h3-14" id="h3-14" class="h">@@ -1993,6 +2027,12 @@ size_t fread(void *p, size_t size, size_t n, FILE *f)
+</a>     return size ? i / size : 0;
+ }
+ #endif
+<a href="#h3-14-3" id="h3-14-3" class="i">+size_t fread(void *p, size_t size, size_t n, FILE *f)
+</a><a href="#h3-14-4" id="h3-14-4" class="i">+#ifdef C_DECLS_ONLY
+</a><a href="#h3-14-5" id="h3-14-5" class="i">+;
+</a><a href="#h3-14-6" id="h3-14-6" class="i">+#else
+</a><a href="#h3-14-7" id="h3-14-7" class="i">+{ size_t r; C_LOCK(c_stdio_lock); r = fread_raw_(p, size, n, f); if (f) C_FSYNC(f); C_UNLOCK(c_stdio_lock); return r; }
+</a><a href="#h3-14-8" id="h3-14-8" class="i">+#endif
+</a> char *fgets(char *s, int n, FILE *f)
+ #ifdef C_DECLS_ONLY
+ ;
+<a href="#h3-15" id="h3-15" class="h">@@ -2021,7 +2061,7 @@ void clearerr(FILE *f)
+</a> #ifdef C_DECLS_ONLY
+ ;
+ #else
+<a href="#h3-15-3" id="h3-15-3" class="d">-{ f-&gt;err = f-&gt;eof = 0; }
+</a><a href="#h3-15-4" id="h3-15-4" class="i">+{ f-&gt;err = f-&gt;eof = 0; C_FSYNC(f); }
+</a> #endif
+ int fileno(FILE *f)
+ #ifdef C_DECLS_ONLY
+<a href="#h3-16" id="h3-16" class="h">@@ -2036,7 +2076,7 @@ int fseek(FILE *f, long off, int whence)
+</a> {
+     if (f-&gt;write) { if (flush_one(f)) return -1; }
+     else if (whence == SEEK_CUR) off -= (f-&gt;n - f-&gt;pos) + (f-&gt;ug ? 1 : 0);
+<a href="#h3-16-3" id="h3-16-3" class="d">-    f-&gt;n = f-&gt;pos = 0; f-&gt;eof = 0; f-&gt;ug = 0;
+</a><a href="#h3-16-4" id="h3-16-4" class="i">+    f-&gt;n = f-&gt;pos = 0; f-&gt;eof = 0; f-&gt;ug = 0; C_FSYNC(f);
+</a>     return lseek(f-&gt;fd, off, whence) &lt; 0 ? -1 : 0;
+ }
+ #endif
+<a href="#h3-17" id="h3-17" class="h">@@ -2065,7 +2105,7 @@ void rewind(FILE *f)
+</a> #ifdef C_DECLS_ONLY
+ ;
+ #else
+<a href="#h3-17-3" id="h3-17-3" class="d">-{ fseek(f, 0, SEEK_SET); f-&gt;err = 0; }
+</a><a href="#h3-17-4" id="h3-17-4" class="i">+{ fseek(f, 0, SEEK_SET); f-&gt;err = 0; C_FSYNC(f); }
+</a> #endif
+ int fgetpos(FILE *f, fpos_t *p)
+ #ifdef C_DECLS_ONLY
+<a href="#h3-18" id="h3-18" class="h">@@ -2324,7 +2364,7 @@ int vfprintf(FILE *f, const char *fmt, va_list ap)
+</a> #ifdef C_DECLS_ONLY
+ ;
+ #else
+<a href="#h3-18-3" id="h3-18-3" class="d">-{ struct out o = { NULL, 0, 0, f }; return format(&amp;o, fmt, ap); }
+</a><a href="#h3-18-4" id="h3-18-4" class="i">+{ struct out o = { NULL, 0, 0, f }; int r; C_LOCK(c_stdio_lock); r = format(&amp;o, fmt, ap); C_FSYNC(f); C_UNLOCK(c_stdio_lock); return r; }
+</a> #endif
+ int vprintf(const char *fmt, va_list ap)
+ #ifdef C_DECLS_ONLY
+<b>diff --git a/<a id="h4" href="../file/compat.h.html">compat.h</a> b/<a href="../file/compat.h.html">compat.h</a></b>
+<a href="#h4-0" id="h4-0" class="h">@@ -4,8 +4,6 @@
+</a> 
+ /* ---- errno and the like ---- */
+ 
+<a href="#h4-0-3" id="h4-0-3" class="d">-int *__errno_location(void) { return &amp;errno; }
+</a><a href="#h4-0-4" id="h4-0-4" class="d">-int *___errno_location(void) { return &amp;errno; }
+</a> int h_errno;
+ int *__h_errno_location(void) { return &amp;h_errno; }
+ 
+<a href="#h4-1" id="h4-1" class="h">@@ -834,23 +832,12 @@ int sem_wait(sem_t_ *s) { return sem_timedwait(s, 0); }
+</a> int sem_clockwait(sem_t_ *s, int c, const struct timespec *t) { (void)c; return sem_timedwait(s, t); }
+ 
+ /* pthread attributes and names: one thread, so they keep what they are told */
+<a href="#h4-1-3" id="h4-1-3" class="d">-int pthread_attr_getdetachstate(const void *a, int *s) { (void)a; *s = 0; return 0; }
+</a><a href="#h4-1-4" id="h4-1-4" class="d">-int pthread_attr_getguardsize(const void *a, size_t *s) { (void)a; *s = 4096; return 0; }
+</a><a href="#h4-1-5" id="h4-1-5" class="d">-int pthread_attr_getstack(const void *a, void **p, size_t *s) { (void)a; *p = 0; *s = 8 &lt;&lt; 20; return 0; }
+</a><a href="#h4-1-6" id="h4-1-6" class="d">-int pthread_attr_getstacksize(const void *a, size_t *s) { (void)a; *s = 8 &lt;&lt; 20; return 0; }
+</a> int pthread_attr_setscope(void *a, int s) { (void)a; (void)s; return 0; }
+ int pthread_getattr_np(unsigned long t, void *a) { (void)t; (void)a; return 0; }
+<a href="#h4-1-9" id="h4-1-9" class="d">-int pthread_condattr_init(void *a) { (void)a; return 0; }
+</a><a href="#h4-1-10" id="h4-1-10" class="d">-int pthread_condattr_destroy(void *a) { (void)a; return 0; }
+</a><a href="#h4-1-11" id="h4-1-11" class="d">-int pthread_condattr_setclock(void *a, int c) { (void)a; (void)c; return 0; }
+</a><a href="#h4-1-12" id="h4-1-12" class="d">-int pthread_rwlockattr_init(void *a) { (void)a; return 0; }
+</a><a href="#h4-1-13" id="h4-1-13" class="d">-int pthread_rwlockattr_destroy(void *a) { (void)a; return 0; }
+</a> int pthread_rwlockattr_setkind_np(void *a, int k) { (void)a; (void)k; return 0; }
+ int pthread_getcpuclockid(unsigned long t, int *c) { (void)t; *c = 2; return 0; }
+ int pthread_setname_np(unsigned long t, const char *n) { (void)t; return prctl(15, (unsigned long)n, 0, 0, 0) ? errno : 0; }
+ int pthread_getname_np(unsigned long t, char *n, size_t l) { char b[16]; (void)t; if (prctl(16, (unsigned long)b, 0, 0, 0)) return errno; snprintf(n, l, &quot;%s&quot;, b); return 0; }
+<a href="#h4-1-18" id="h4-1-18" class="d">-int pthread_cancel(unsigned long t) { (void)t; return 38; }
+</a><a href="#h4-1-19" id="h4-1-19" class="d">-__attribute__((noreturn)) void pthread_exit(void *r) { (void)r; exit(0); }
+</a> void __pthread_register_cancel(void *b) { (void)b; }
+ void __pthread_unregister_cancel(void *b) { (void)b; }
+ 
+<b>diff --git a/<a id="h5" href="../file/ld.c.html">ld.c</a> b/<a href="../file/ld.c.html">ld.c</a></b>
+<a href="#h5-0" id="h5-0" class="h">@@ -8,6 +8,60 @@
+</a> 
+ #define C_NO_START
+ #define C_GLIBC_FILE
+<a href="#h5-0-3" id="h5-0-3" class="i">+/* errno is each thread&#39;s own: c.h reaches it through __errno_location */
+</a><a href="#h5-0-4" id="h5-0-4" class="i">+#define C_TLS_ERRNO
+</a><a href="#h5-0-5" id="h5-0-5" class="i">+int *__errno_location(void);
+</a><a href="#h5-0-6" id="h5-0-6" class="i">+#define errno (*__errno_location())
+</a><a href="#h5-0-7" id="h5-0-7" class="i">+/* malloc and stdio take a lock once a second thread exists */
+</a><a href="#h5-0-8" id="h5-0-8" class="i">+void c_rlock(volatile int *l);
+</a><a href="#h5-0-9" id="h5-0-9" class="i">+void c_runlock(volatile int *l);
+</a><a href="#h5-0-10" id="h5-0-10" class="i">+static volatile int c_heap_lock[3], c_stdio_lock[3];
+</a><a href="#h5-0-11" id="h5-0-11" class="i">+#define C_LOCK(l) c_rlock(l)
+</a><a href="#h5-0-12" id="h5-0-12" class="i">+/* glibc&#39;s inline feof and ferror read _flags: _IO_EOF_SEEN 0x10, _IO_ERR_SEEN 0x20, under the magic 0xfbad0000 */
+</a><a href="#h5-0-13" id="h5-0-13" class="i">+#define C_FSYNC(f) ((f)-&gt;g_flags = (int)(0xfbad0000u | ((f)-&gt;eof ? 0x10 : 0) | ((f)-&gt;err ? 0x20 : 0)))
+</a><a href="#h5-0-14" id="h5-0-14" class="i">+#define C_UNLOCK(l) c_runlock(l)
+</a><a href="#h5-0-15" id="h5-0-15" class="i">+/* c.h&#39;s stand-ins for threads and its regex API make way for the real ones in threads.h and regex.h */
+</a><a href="#h5-0-16" id="h5-0-16" class="i">+#define pthread_atfork c_stub_pthread_atfork
+</a><a href="#h5-0-17" id="h5-0-17" class="i">+#define pthread_attr_destroy c_stub_pthread_attr_destroy
+</a><a href="#h5-0-18" id="h5-0-18" class="i">+#define pthread_attr_init c_stub_pthread_attr_init
+</a><a href="#h5-0-19" id="h5-0-19" class="i">+#define pthread_attr_setdetachstate c_stub_pthread_attr_setdetachstate
+</a><a href="#h5-0-20" id="h5-0-20" class="i">+#define pthread_attr_setstacksize c_stub_pthread_attr_setstacksize
+</a><a href="#h5-0-21" id="h5-0-21" class="i">+#define pthread_cond_broadcast c_stub_pthread_cond_broadcast
+</a><a href="#h5-0-22" id="h5-0-22" class="i">+#define pthread_cond_destroy c_stub_pthread_cond_destroy
+</a><a href="#h5-0-23" id="h5-0-23" class="i">+#define pthread_cond_init c_stub_pthread_cond_init
+</a><a href="#h5-0-24" id="h5-0-24" class="i">+#define pthread_cond_signal c_stub_pthread_cond_signal
+</a><a href="#h5-0-25" id="h5-0-25" class="i">+#define pthread_cond_timedwait c_stub_pthread_cond_timedwait
+</a><a href="#h5-0-26" id="h5-0-26" class="i">+#define pthread_cond_wait c_stub_pthread_cond_wait
+</a><a href="#h5-0-27" id="h5-0-27" class="i">+#define pthread_create c_stub_pthread_create
+</a><a href="#h5-0-28" id="h5-0-28" class="i">+#define pthread_detach c_stub_pthread_detach
+</a><a href="#h5-0-29" id="h5-0-29" class="i">+#define pthread_equal c_stub_pthread_equal
+</a><a href="#h5-0-30" id="h5-0-30" class="i">+#define pthread_join c_stub_pthread_join
+</a><a href="#h5-0-31" id="h5-0-31" class="i">+#define pthread_key_create c_stub_pthread_key_create
+</a><a href="#h5-0-32" id="h5-0-32" class="i">+#define pthread_key_delete c_stub_pthread_key_delete
+</a><a href="#h5-0-33" id="h5-0-33" class="i">+#define pthread_kill c_stub_pthread_kill
+</a><a href="#h5-0-34" id="h5-0-34" class="i">+#define pthread_mutex_destroy c_stub_pthread_mutex_destroy
+</a><a href="#h5-0-35" id="h5-0-35" class="i">+#define pthread_mutex_init c_stub_pthread_mutex_init
+</a><a href="#h5-0-36" id="h5-0-36" class="i">+#define pthread_mutex_lock c_stub_pthread_mutex_lock
+</a><a href="#h5-0-37" id="h5-0-37" class="i">+#define pthread_mutex_trylock c_stub_pthread_mutex_trylock
+</a><a href="#h5-0-38" id="h5-0-38" class="i">+#define pthread_mutex_unlock c_stub_pthread_mutex_unlock
+</a><a href="#h5-0-39" id="h5-0-39" class="i">+#define pthread_mutexattr_destroy c_stub_pthread_mutexattr_destroy
+</a><a href="#h5-0-40" id="h5-0-40" class="i">+#define pthread_mutexattr_init c_stub_pthread_mutexattr_init
+</a><a href="#h5-0-41" id="h5-0-41" class="i">+#define pthread_mutexattr_settype c_stub_pthread_mutexattr_settype
+</a><a href="#h5-0-42" id="h5-0-42" class="i">+#define pthread_once c_stub_pthread_once
+</a><a href="#h5-0-43" id="h5-0-43" class="i">+#define pthread_rwlock_destroy c_stub_pthread_rwlock_destroy
+</a><a href="#h5-0-44" id="h5-0-44" class="i">+#define pthread_rwlock_init c_stub_pthread_rwlock_init
+</a><a href="#h5-0-45" id="h5-0-45" class="i">+#define pthread_rwlock_rdlock c_stub_pthread_rwlock_rdlock
+</a><a href="#h5-0-46" id="h5-0-46" class="i">+#define pthread_rwlock_unlock c_stub_pthread_rwlock_unlock
+</a><a href="#h5-0-47" id="h5-0-47" class="i">+#define pthread_rwlock_wrlock c_stub_pthread_rwlock_wrlock
+</a><a href="#h5-0-48" id="h5-0-48" class="i">+#define pthread_self c_stub_pthread_self
+</a><a href="#h5-0-49" id="h5-0-49" class="i">+#define pthread_setcancelstate c_stub_pthread_setcancelstate
+</a><a href="#h5-0-50" id="h5-0-50" class="i">+#define pthread_setspecific c_stub_pthread_setspecific
+</a><a href="#h5-0-51" id="h5-0-51" class="i">+#define pthread_getspecific c_stub_pthread_getspecific
+</a><a href="#h5-0-52" id="h5-0-52" class="i">+#define pthread_sigmask c_stub_pthread_sigmask
+</a><a href="#h5-0-53" id="h5-0-53" class="i">+#define regcomp c_stub_regcomp
+</a><a href="#h5-0-54" id="h5-0-54" class="i">+#define regexec c_stub_regexec
+</a><a href="#h5-0-55" id="h5-0-55" class="i">+#define regfree c_stub_regfree
+</a><a href="#h5-0-56" id="h5-0-56" class="i">+#define regerror c_stub_regerror
+</a> #define dlopen c_stub_dlopen
+ #define dlsym c_stub_dlsym
+ #define dlclose c_stub_dlclose
+<a href="#h5-1" id="h5-1" class="h">@@ -19,6 +73,47 @@
+</a> #undef dlerror
+ #undef sigsetjmp
+ #undef siglongjmp
+<a href="#h5-1-3" id="h5-1-3" class="i">+#undef pthread_atfork
+</a><a href="#h5-1-4" id="h5-1-4" class="i">+#undef pthread_attr_destroy
+</a><a href="#h5-1-5" id="h5-1-5" class="i">+#undef pthread_attr_init
+</a><a href="#h5-1-6" id="h5-1-6" class="i">+#undef pthread_attr_setdetachstate
+</a><a href="#h5-1-7" id="h5-1-7" class="i">+#undef pthread_attr_setstacksize
+</a><a href="#h5-1-8" id="h5-1-8" class="i">+#undef pthread_cond_broadcast
+</a><a href="#h5-1-9" id="h5-1-9" class="i">+#undef pthread_cond_destroy
+</a><a href="#h5-1-10" id="h5-1-10" class="i">+#undef pthread_cond_init
+</a><a href="#h5-1-11" id="h5-1-11" class="i">+#undef pthread_cond_signal
+</a><a href="#h5-1-12" id="h5-1-12" class="i">+#undef pthread_cond_timedwait
+</a><a href="#h5-1-13" id="h5-1-13" class="i">+#undef pthread_cond_wait
+</a><a href="#h5-1-14" id="h5-1-14" class="i">+#undef pthread_create
+</a><a href="#h5-1-15" id="h5-1-15" class="i">+#undef pthread_detach
+</a><a href="#h5-1-16" id="h5-1-16" class="i">+#undef pthread_equal
+</a><a href="#h5-1-17" id="h5-1-17" class="i">+#undef pthread_join
+</a><a href="#h5-1-18" id="h5-1-18" class="i">+#undef pthread_key_create
+</a><a href="#h5-1-19" id="h5-1-19" class="i">+#undef pthread_key_delete
+</a><a href="#h5-1-20" id="h5-1-20" class="i">+#undef pthread_kill
+</a><a href="#h5-1-21" id="h5-1-21" class="i">+#undef pthread_mutex_destroy
+</a><a href="#h5-1-22" id="h5-1-22" class="i">+#undef pthread_mutex_init
+</a><a href="#h5-1-23" id="h5-1-23" class="i">+#undef pthread_mutex_lock
+</a><a href="#h5-1-24" id="h5-1-24" class="i">+#undef pthread_mutex_trylock
+</a><a href="#h5-1-25" id="h5-1-25" class="i">+#undef pthread_mutex_unlock
+</a><a href="#h5-1-26" id="h5-1-26" class="i">+#undef pthread_mutexattr_destroy
+</a><a href="#h5-1-27" id="h5-1-27" class="i">+#undef pthread_mutexattr_init
+</a><a href="#h5-1-28" id="h5-1-28" class="i">+#undef pthread_mutexattr_settype
+</a><a href="#h5-1-29" id="h5-1-29" class="i">+#undef pthread_once
+</a><a href="#h5-1-30" id="h5-1-30" class="i">+#undef pthread_rwlock_destroy
+</a><a href="#h5-1-31" id="h5-1-31" class="i">+#undef pthread_rwlock_init
+</a><a href="#h5-1-32" id="h5-1-32" class="i">+#undef pthread_rwlock_rdlock
+</a><a href="#h5-1-33" id="h5-1-33" class="i">+#undef pthread_rwlock_unlock
+</a><a href="#h5-1-34" id="h5-1-34" class="i">+#undef pthread_rwlock_wrlock
+</a><a href="#h5-1-35" id="h5-1-35" class="i">+#undef pthread_self
+</a><a href="#h5-1-36" id="h5-1-36" class="i">+#undef pthread_setcancelstate
+</a><a href="#h5-1-37" id="h5-1-37" class="i">+#undef pthread_setspecific
+</a><a href="#h5-1-38" id="h5-1-38" class="i">+#undef pthread_getspecific
+</a><a href="#h5-1-39" id="h5-1-39" class="i">+#undef pthread_sigmask
+</a><a href="#h5-1-40" id="h5-1-40" class="i">+#undef regcomp
+</a><a href="#h5-1-41" id="h5-1-41" class="i">+#undef regexec
+</a><a href="#h5-1-42" id="h5-1-42" class="i">+#undef regfree
+</a><a href="#h5-1-43" id="h5-1-43" class="i">+#undef regerror
+</a> 
+ /* ---- ELF ---- */
+ 
+<a href="#h5-2" id="h5-2" class="h">@@ -375,6 +470,9 @@ static struct obj *find_lib(const char *name, struct obj *by)
+</a>         snprintf(lp, sizeof lp, &quot;%s&quot;, e);
+         for (s = lp; s &amp;&amp; *s; s = t) { if ((t = strchr(s, &#39;:&#39;))) *t++ = 0; if (try_dir(s, name, path, sizeof path)) return map_file(path); }
+     }
+<a href="#h5-2-3" id="h5-2-3" class="i">+    /* a glibc program looks in /usr/lib-glibc first, a musl one in /usr/lib-musl: the two kinds side by side */
+</a><a href="#h5-2-4" id="h5-2-4" class="i">+    if (try_dir(musl_abi ? &quot;/usr/lib-musl&quot; : &quot;/usr/lib-glibc&quot;, name, path, sizeof path)) return map_file(path);
+</a><a href="#h5-2-5" id="h5-2-5" class="i">+    if (try_dir(musl_abi ? &quot;/lib-musl&quot; : &quot;/lib-glibc&quot;, name, path, sizeof path)) return map_file(path);
+</a>     for (i = 0; dirs[i]; i++) if (try_dir(dirs[i], name, path, sizeof path)) return map_file(path);
+     return 0;
+ }
+<a href="#h5-3" id="h5-3" class="h">@@ -416,9 +514,11 @@ static void tls_place(struct obj *o)
+</a>     o-&gt;tlsoff = tls_total;
+ }
+ 
+<a href="#h5-3-3" id="h5-3-3" class="i">+#define TCB_SIZE 8192
+</a><a href="#h5-3-4" id="h5-3-4" class="i">+static void thr_main_init(uintptr_t tp);
+</a> static void tls_setup(const unsigned char *rnd)
+ {
+<a href="#h5-3-7" id="h5-3-7" class="d">-    size_t tcb = 512, size = tls_total + tls_maxalign + tcb;
+</a><a href="#h5-3-8" id="h5-3-8" class="i">+    size_t tcb = TCB_SIZE, size = tls_total + tls_maxalign + tcb;
+</a>     char *m = mmap(0, (size + 4095) &amp; ~4095UL, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+     struct obj *o;
+     uintptr_t tp = ((uintptr_t)m + tls_total + tls_maxalign - 1) &amp; ~(tls_maxalign - 1);
+<a href="#h5-4" id="h5-4" class="h">@@ -429,6 +529,7 @@ static void tls_setup(const unsigned char *rnd)
+</a>     for (o = objs; o; o = o-&gt;next) if (o-&gt;tlssz) memcpy((char *)tp - o-&gt;tlsoff, o-&gt;tlsimg, o-&gt;tlsfsz);
+     sys2(158, 0x1002, tp);           /* arch_prctl(ARCH_SET_FS) */
+     tp_addr = tp;
+<a href="#h5-4-3" id="h5-4-3" class="i">+    thr_main_init(tp);
+</a> }
+ 
+ typedef struct { unsigned long mod, off; } tls_index;
+<a href="#h5-5" id="h5-5" class="h">@@ -678,3 +779,5 @@ int dl_iterate_phdr(int (*cb)(struct dl_phdr_info *, size_t, void *), void *data
+</a> unsigned long getauxval(unsigned long k) { return auxv_p ? aux(auxv_p, k) : 0; }
+ 
+ #include &quot;compat.h&quot;
+<a href="#h5-5-3" id="h5-5-3" class="i">+#include &quot;threads.h&quot;
+</a><a href="#h5-5-4" id="h5-5-4" class="i">+#include &quot;regex.h&quot;
+</a><b>diff --git a/<a id="h6" href="../file/regex.h.html">regex.h</a> b/<a href="../file/regex.h.html">regex.h</a></b>
+<a href="#h6-0" id="h6-0" class="h">@@ -0,0 +1,174 @@
+</a><a href="#h6-0-0" id="h6-0-0" class="i">+/* regex.h: the regex API glibc&#39;s and musl&#39;s programs call, on c.h&#39;s matcher. included at the end of ld.c.
+</a><a href="#h6-0-1" id="h6-0-1" class="i">+ * both libcs have a 64 byte regex_t and REG_NEWLINE 4, REG_NOSUB 8 (c.h swaps those two). musl keeps re_nsub at 0
+</a><a href="#h6-0-2" id="h6-0-2" class="i">+ * and 64-bit offsets, which is c.h&#39;s own layout; glibc keeps re_nsub at 48 and 32-bit offsets, and its regex_t is
+</a><a href="#h6-0-3" id="h6-0-3" class="i">+ * GNU&#39;s re_pattern_buffer, which re_compile_pattern and re_search use too. for glibc the c.h regex_t hangs off
+</a><a href="#h6-0-4" id="h6-0-4" class="i">+ * the buffer pointer at 0. */
+</a><a href="#h6-0-5" id="h6-0-5" class="i">+
+</a><a href="#h6-0-6" id="h6-0-6" class="i">+static int cflags_(int f) { return (f &amp; 3) | (f &amp; 4 ? REG_NEWLINE : 0) | (f &amp; 8 ? REG_NOSUB : 0); }
+</a><a href="#h6-0-7" id="h6-0-7" class="i">+
+</a><a href="#h6-0-8" id="h6-0-8" class="i">+/* glibc&#39;s re_pattern_buffer */
+</a><a href="#h6-0-9" id="h6-0-9" class="i">+struct gre { regex_t *rx; size_t allocated, used; unsigned long syntax; char *fastmap; unsigned char *translate; size_t re_nsub; unsigned char bits; };
+</a><a href="#h6-0-10" id="h6-0-10" class="i">+#define GRE_REGS(b) (((b)-&gt;bits &gt;&gt; 1) &amp; 3)
+</a><a href="#h6-0-11" id="h6-0-11" class="i">+#define GRE_NOSUB 0x10
+</a><a href="#h6-0-12" id="h6-0-12" class="i">+#define GRE_NOTBOL 0x20
+</a><a href="#h6-0-13" id="h6-0-13" class="i">+#define GRE_NOTEOL 0x40
+</a><a href="#h6-0-14" id="h6-0-14" class="i">+#define GRE_NEWLINE 0x80
+</a><a href="#h6-0-15" id="h6-0-15" class="i">+
+</a><a href="#h6-0-16" id="h6-0-16" class="i">+int regcomp(void *re, const char *p, int fl)
+</a><a href="#h6-0-17" id="h6-0-17" class="i">+{
+</a><a href="#h6-0-18" id="h6-0-18" class="i">+    regex_t *r;
+</a><a href="#h6-0-19" id="h6-0-19" class="i">+    int e;
+</a><a href="#h6-0-20" id="h6-0-20" class="i">+    if (musl_abi) return c_stub_regcomp(re, p, cflags_(fl));
+</a><a href="#h6-0-21" id="h6-0-21" class="i">+    r = malloc(sizeof *r);
+</a><a href="#h6-0-22" id="h6-0-22" class="i">+    if ((e = c_stub_regcomp(r, p, cflags_(fl)))) { free(r); return e; }
+</a><a href="#h6-0-23" id="h6-0-23" class="i">+    memset(re, 0, sizeof(struct gre));
+</a><a href="#h6-0-24" id="h6-0-24" class="i">+    ((struct gre *)re)-&gt;rx = r;
+</a><a href="#h6-0-25" id="h6-0-25" class="i">+    ((struct gre *)re)-&gt;re_nsub = r-&gt;re_nsub;
+</a><a href="#h6-0-26" id="h6-0-26" class="i">+    if (fl &amp; 8) ((struct gre *)re)-&gt;bits |= GRE_NOSUB;
+</a><a href="#h6-0-27" id="h6-0-27" class="i">+    if (fl &amp; 4) ((struct gre *)re)-&gt;bits |= GRE_NEWLINE;
+</a><a href="#h6-0-28" id="h6-0-28" class="i">+    return 0;
+</a><a href="#h6-0-29" id="h6-0-29" class="i">+}
+</a><a href="#h6-0-30" id="h6-0-30" class="i">+
+</a><a href="#h6-0-31" id="h6-0-31" class="i">+int regexec(const void *re, const char *s, size_t n, void *pm, int ef)
+</a><a href="#h6-0-32" id="h6-0-32" class="i">+{
+</a><a href="#h6-0-33" id="h6-0-33" class="i">+    regmatch_t tmp[32];
+</a><a href="#h6-0-34" id="h6-0-34" class="i">+    const struct gre *g = re;
+</a><a href="#h6-0-35" id="h6-0-35" class="i">+    size_t i;
+</a><a href="#h6-0-36" id="h6-0-36" class="i">+    int e;
+</a><a href="#h6-0-37" id="h6-0-37" class="i">+    if (musl_abi) return c_stub_regexec(re, s, n, pm, ef);
+</a><a href="#h6-0-38" id="h6-0-38" class="i">+    if (n &gt; 32) n = 32;
+</a><a href="#h6-0-39" id="h6-0-39" class="i">+    if (ef &amp; 4) { tmp[0].rm_so = ((int *)pm)[0]; tmp[0].rm_eo = ((int *)pm)[1]; }
+</a><a href="#h6-0-40" id="h6-0-40" class="i">+    e = c_stub_regexec(g-&gt;rx, s, (g-&gt;bits &amp; GRE_NOSUB) ? 0 : n, (g-&gt;bits &amp; GRE_NOSUB) ? 0 : tmp, ef);
+</a><a href="#h6-0-41" id="h6-0-41" class="i">+    if (!e &amp;&amp; pm &amp;&amp; !(g-&gt;bits &amp; GRE_NOSUB))
+</a><a href="#h6-0-42" id="h6-0-42" class="i">+        for (i = 0; i &lt; n; i++) { ((int *)pm)[2 * i] = tmp[i].rm_so; ((int *)pm)[2 * i + 1] = tmp[i].rm_eo; }
+</a><a href="#h6-0-43" id="h6-0-43" class="i">+    return e;
+</a><a href="#h6-0-44" id="h6-0-44" class="i">+}
+</a><a href="#h6-0-45" id="h6-0-45" class="i">+
+</a><a href="#h6-0-46" id="h6-0-46" class="i">+void regfree(void *re)
+</a><a href="#h6-0-47" id="h6-0-47" class="i">+{
+</a><a href="#h6-0-48" id="h6-0-48" class="i">+    if (musl_abi) { c_stub_regfree(re); return; }
+</a><a href="#h6-0-49" id="h6-0-49" class="i">+    if (((struct gre *)re)-&gt;rx) { c_stub_regfree(((struct gre *)re)-&gt;rx); free(((struct gre *)re)-&gt;rx); ((struct gre *)re)-&gt;rx = 0; }
+</a><a href="#h6-0-50" id="h6-0-50" class="i">+}
+</a><a href="#h6-0-51" id="h6-0-51" class="i">+
+</a><a href="#h6-0-52" id="h6-0-52" class="i">+size_t regerror(int e, const void *re, char *b, size_t n) { (void)re; return c_stub_regerror(e, 0, b, n); }
+</a><a href="#h6-0-53" id="h6-0-53" class="i">+
+</a><a href="#h6-0-54" id="h6-0-54" class="i">+/* ---- GNU&#39;s interface ---- */
+</a><a href="#h6-0-55" id="h6-0-55" class="i">+
+</a><a href="#h6-0-56" id="h6-0-56" class="i">+unsigned long re_syntax_options;
+</a><a href="#h6-0-57" id="h6-0-57" class="i">+#define RE_ICASE (1UL &lt;&lt; 22)
+</a><a href="#h6-0-58" id="h6-0-58" class="i">+#define RE_NO_BK_PARENS (1UL &lt;&lt; 13)
+</a><a href="#h6-0-59" id="h6-0-59" class="i">+#define RE_NO_SUB (1UL &lt;&lt; 25)
+</a><a href="#h6-0-60" id="h6-0-60" class="i">+struct re_registers { unsigned num_regs; int *start, *end; };
+</a><a href="#h6-0-61" id="h6-0-61" class="i">+
+</a><a href="#h6-0-62" id="h6-0-62" class="i">+unsigned long re_set_syntax(unsigned long s) { unsigned long o = re_syntax_options; re_syntax_options = s; return o; }
+</a><a href="#h6-0-63" id="h6-0-63" class="i">+
+</a><a href="#h6-0-64" id="h6-0-64" class="i">+const char *re_compile_pattern(const char *p, size_t len, void *buf)
+</a><a href="#h6-0-65" id="h6-0-65" class="i">+{
+</a><a href="#h6-0-66" id="h6-0-66" class="i">+    struct gre *g = buf;
+</a><a href="#h6-0-67" id="h6-0-67" class="i">+    char *pat = malloc(len + 1);
+</a><a href="#h6-0-68" id="h6-0-68" class="i">+    regex_t *r = malloc(sizeof *r);
+</a><a href="#h6-0-69" id="h6-0-69" class="i">+    unsigned long syn = re_syntax_options;
+</a><a href="#h6-0-70" id="h6-0-70" class="i">+    int e, fl = (syn &amp; RE_NO_BK_PARENS ? REG_EXTENDED : 0) | (syn &amp; RE_ICASE ? REG_ICASE : 0) | (g-&gt;bits &amp; GRE_NEWLINE ? REG_NEWLINE : 0);
+</a><a href="#h6-0-71" id="h6-0-71" class="i">+    static char msg[128];
+</a><a href="#h6-0-72" id="h6-0-72" class="i">+    memcpy(pat, p, len); pat[len] = 0;
+</a><a href="#h6-0-73" id="h6-0-73" class="i">+    if (g-&gt;rx) { c_stub_regfree(g-&gt;rx); free(g-&gt;rx); g-&gt;rx = 0; }
+</a><a href="#h6-0-74" id="h6-0-74" class="i">+    e = c_stub_regcomp(r, pat, fl);
+</a><a href="#h6-0-75" id="h6-0-75" class="i">+    free(pat);
+</a><a href="#h6-0-76" id="h6-0-76" class="i">+    if (e) { c_stub_regerror(e, r, msg, sizeof msg); free(r); return msg; }
+</a><a href="#h6-0-77" id="h6-0-77" class="i">+    g-&gt;rx = r;
+</a><a href="#h6-0-78" id="h6-0-78" class="i">+    g-&gt;syntax = syn;
+</a><a href="#h6-0-79" id="h6-0-79" class="i">+    g-&gt;re_nsub = r-&gt;re_nsub;
+</a><a href="#h6-0-80" id="h6-0-80" class="i">+    g-&gt;bits &amp;= ~(3 &lt;&lt; 1);               /* regs_allocated: REGS_UNALLOCATED */
+</a><a href="#h6-0-81" id="h6-0-81" class="i">+    if (syn &amp; RE_NO_SUB) g-&gt;bits |= GRE_NOSUB;
+</a><a href="#h6-0-82" id="h6-0-82" class="i">+    return 0;
+</a><a href="#h6-0-83" id="h6-0-83" class="i">+}
+</a><a href="#h6-0-84" id="h6-0-84" class="i">+
+</a><a href="#h6-0-85" id="h6-0-85" class="i">+static int fill_regs(struct gre *g, struct re_registers *regs, const regmatch_t *m, size_t n)
+</a><a href="#h6-0-86" id="h6-0-86" class="i">+{
+</a><a href="#h6-0-87" id="h6-0-87" class="i">+    size_t i, need = g-&gt;re_nsub + 1;
+</a><a href="#h6-0-88" id="h6-0-88" class="i">+    int how = GRE_REGS(g);
+</a><a href="#h6-0-89" id="h6-0-89" class="i">+    if (!regs || (g-&gt;bits &amp; GRE_NOSUB)) return 0;
+</a><a href="#h6-0-90" id="h6-0-90" class="i">+    if (how == 0) {                     /* REGS_UNALLOCATED: ours to allocate */
+</a><a href="#h6-0-91" id="h6-0-91" class="i">+        size_t k = need &gt; 30 ? need : 30;
+</a><a href="#h6-0-92" id="h6-0-92" class="i">+        regs-&gt;start = malloc(k * sizeof(int)); regs-&gt;end = malloc(k * sizeof(int));
+</a><a href="#h6-0-93" id="h6-0-93" class="i">+        regs-&gt;num_regs = k;
+</a><a href="#h6-0-94" id="h6-0-94" class="i">+        g-&gt;bits = (g-&gt;bits &amp; ~(3 &lt;&lt; 1)) | (1 &lt;&lt; 1);
+</a><a href="#h6-0-95" id="h6-0-95" class="i">+    } else if (how == 1 &amp;&amp; regs-&gt;num_regs &lt; need) {
+</a><a href="#h6-0-96" id="h6-0-96" class="i">+        regs-&gt;start = realloc(regs-&gt;start, need * sizeof(int)); regs-&gt;end = realloc(regs-&gt;end, need * sizeof(int));
+</a><a href="#h6-0-97" id="h6-0-97" class="i">+        regs-&gt;num_regs = need;
+</a><a href="#h6-0-98" id="h6-0-98" class="i">+    }
+</a><a href="#h6-0-99" id="h6-0-99" class="i">+    for (i = 0; i &lt; regs-&gt;num_regs; i++) {
+</a><a href="#h6-0-100" id="h6-0-100" class="i">+        if (i &lt; n &amp;&amp; i &lt; need) { regs-&gt;start[i] = m[i].rm_so; regs-&gt;end[i] = m[i].rm_eo; }
+</a><a href="#h6-0-101" id="h6-0-101" class="i">+        else regs-&gt;start[i] = regs-&gt;end[i] = -1;
+</a><a href="#h6-0-102" id="h6-0-102" class="i">+    }
+</a><a href="#h6-0-103" id="h6-0-103" class="i">+    return 0;
+</a><a href="#h6-0-104" id="h6-0-104" class="i">+}
+</a><a href="#h6-0-105" id="h6-0-105" class="i">+
+</a><a href="#h6-0-106" id="h6-0-106" class="i">+/* one try at position at: the match, if it starts exactly there when anchored */
+</a><a href="#h6-0-107" id="h6-0-107" class="i">+static int re_try(struct gre *g, const char *s, int size, int at, regmatch_t *m, size_t n)
+</a><a href="#h6-0-108" id="h6-0-108" class="i">+{
+</a><a href="#h6-0-109" id="h6-0-109" class="i">+    int ef = 4;                         /* REG_STARTEND */
+</a><a href="#h6-0-110" id="h6-0-110" class="i">+    if (at &gt; 0 &amp;&amp; !((g-&gt;bits &amp; GRE_NEWLINE) &amp;&amp; s[at - 1] == &#39;\n&#39;)) ef |= 1;     /* ^ only at the real start */
+</a><a href="#h6-0-111" id="h6-0-111" class="i">+    if (g-&gt;bits &amp; GRE_NOTBOL) ef |= 1;
+</a><a href="#h6-0-112" id="h6-0-112" class="i">+    if (g-&gt;bits &amp; GRE_NOTEOL) ef |= 2;
+</a><a href="#h6-0-113" id="h6-0-113" class="i">+    m[0].rm_so = at; m[0].rm_eo = size;
+</a><a href="#h6-0-114" id="h6-0-114" class="i">+    return c_stub_regexec(g-&gt;rx, s, n, m, ef);
+</a><a href="#h6-0-115" id="h6-0-115" class="i">+}
+</a><a href="#h6-0-116" id="h6-0-116" class="i">+
+</a><a href="#h6-0-117" id="h6-0-117" class="i">+int re_search(void *buf, const char *s, int size, int start, int range, struct re_registers *regs)
+</a><a href="#h6-0-118" id="h6-0-118" class="i">+{
+</a><a href="#h6-0-119" id="h6-0-119" class="i">+    struct gre *g = buf;
+</a><a href="#h6-0-120" id="h6-0-120" class="i">+    regmatch_t m[32];
+</a><a href="#h6-0-121" id="h6-0-121" class="i">+    size_t n = g-&gt;re_nsub + 1 &gt; 32 ? 32 : g-&gt;re_nsub + 1;
+</a><a href="#h6-0-122" id="h6-0-122" class="i">+    int last = start + range, step = range &lt; 0 ? -1 : 1, at;
+</a><a href="#h6-0-123" id="h6-0-123" class="i">+    if (!g-&gt;rx || start &lt; 0 || start &gt; size) return -1;
+</a><a href="#h6-0-124" id="h6-0-124" class="i">+    if (last &lt; 0) last = 0;
+</a><a href="#h6-0-125" id="h6-0-125" class="i">+    if (last &gt; size) last = size;
+</a><a href="#h6-0-126" id="h6-0-126" class="i">+    if (step &gt; 0) {                     /* forward: regexec finds the leftmost match itself */
+</a><a href="#h6-0-127" id="h6-0-127" class="i">+        if (re_try(g, s, size, start, m, n)) return -1;
+</a><a href="#h6-0-128" id="h6-0-128" class="i">+        if (m[0].rm_so &gt; last) return -1;
+</a><a href="#h6-0-129" id="h6-0-129" class="i">+        fill_regs(g, regs, m, n);
+</a><a href="#h6-0-130" id="h6-0-130" class="i">+        return m[0].rm_so;
+</a><a href="#h6-0-131" id="h6-0-131" class="i">+    }
+</a><a href="#h6-0-132" id="h6-0-132" class="i">+    for (at = start; at &gt;= last; at--) {
+</a><a href="#h6-0-133" id="h6-0-133" class="i">+        if (!re_try(g, s, size, at, m, n) &amp;&amp; m[0].rm_so == at) { fill_regs(g, regs, m, n); return at; }
+</a><a href="#h6-0-134" id="h6-0-134" class="i">+    }
+</a><a href="#h6-0-135" id="h6-0-135" class="i">+    return -1;
+</a><a href="#h6-0-136" id="h6-0-136" class="i">+}
+</a><a href="#h6-0-137" id="h6-0-137" class="i">+
+</a><a href="#h6-0-138" id="h6-0-138" class="i">+int re_match(void *buf, const char *s, int size, int start, struct re_registers *regs)
+</a><a href="#h6-0-139" id="h6-0-139" class="i">+{
+</a><a href="#h6-0-140" id="h6-0-140" class="i">+    struct gre *g = buf;
+</a><a href="#h6-0-141" id="h6-0-141" class="i">+    regmatch_t m[32];
+</a><a href="#h6-0-142" id="h6-0-142" class="i">+    size_t n = g-&gt;re_nsub + 1 &gt; 32 ? 32 : g-&gt;re_nsub + 1;
+</a><a href="#h6-0-143" id="h6-0-143" class="i">+    if (!g-&gt;rx || re_try(g, s, size, start, m, n) || m[0].rm_so != start) return -1;
+</a><a href="#h6-0-144" id="h6-0-144" class="i">+    fill_regs(g, regs, m, n);
+</a><a href="#h6-0-145" id="h6-0-145" class="i">+    return m[0].rm_eo - start;
+</a><a href="#h6-0-146" id="h6-0-146" class="i">+}
+</a><a href="#h6-0-147" id="h6-0-147" class="i">+
+</a><a href="#h6-0-148" id="h6-0-148" class="i">+/* the two-string forms, for text that is in two pieces: joined, then searched */
+</a><a href="#h6-0-149" id="h6-0-149" class="i">+int re_search_2(void *buf, const char *a, int al, const char *b, int bl, int start, int range, struct re_registers *regs, int stop)
+</a><a href="#h6-0-150" id="h6-0-150" class="i">+{
+</a><a href="#h6-0-151" id="h6-0-151" class="i">+    char *j = malloc(al + bl + 1);
+</a><a href="#h6-0-152" id="h6-0-152" class="i">+    int r;
+</a><a href="#h6-0-153" id="h6-0-153" class="i">+    memcpy(j, a, al); memcpy(j + al, b, bl); j[al + bl] = 0;
+</a><a href="#h6-0-154" id="h6-0-154" class="i">+    r = re_search(buf, j, stop &lt; al + bl ? stop : al + bl, start, range, regs);
+</a><a href="#h6-0-155" id="h6-0-155" class="i">+    free(j);
+</a><a href="#h6-0-156" id="h6-0-156" class="i">+    return r;
+</a><a href="#h6-0-157" id="h6-0-157" class="i">+}
+</a><a href="#h6-0-158" id="h6-0-158" class="i">+int re_match_2(void *buf, const char *a, int al, const char *b, int bl, int start, struct re_registers *regs, int stop)
+</a><a href="#h6-0-159" id="h6-0-159" class="i">+{
+</a><a href="#h6-0-160" id="h6-0-160" class="i">+    char *j = malloc(al + bl + 1);
+</a><a href="#h6-0-161" id="h6-0-161" class="i">+    int r;
+</a><a href="#h6-0-162" id="h6-0-162" class="i">+    memcpy(j, a, al); memcpy(j + al, b, bl); j[al + bl] = 0;
+</a><a href="#h6-0-163" id="h6-0-163" class="i">+    r = re_match(buf, j, stop &lt; al + bl ? stop : al + bl, start, regs);
+</a><a href="#h6-0-164" id="h6-0-164" class="i">+    free(j);
+</a><a href="#h6-0-165" id="h6-0-165" class="i">+    return r;
+</a><a href="#h6-0-166" id="h6-0-166" class="i">+}
+</a><a href="#h6-0-167" id="h6-0-167" class="i">+void re_set_registers(void *buf, struct re_registers *regs, unsigned n, int *st, int *en)
+</a><a href="#h6-0-168" id="h6-0-168" class="i">+{
+</a><a href="#h6-0-169" id="h6-0-169" class="i">+    struct gre *g = buf;
+</a><a href="#h6-0-170" id="h6-0-170" class="i">+    g-&gt;bits = (g-&gt;bits &amp; ~(3 &lt;&lt; 1)) | (n ? 1 &lt;&lt; 1 : 0);
+</a><a href="#h6-0-171" id="h6-0-171" class="i">+    regs-&gt;num_regs = n; regs-&gt;start = st; regs-&gt;end = en;
+</a><a href="#h6-0-172" id="h6-0-172" class="i">+}
+</a><a href="#h6-0-173" id="h6-0-173" class="i">+int re_compile_fastmap(void *buf) { (void)buf; return 0; }
+</a><b>diff --git a/<a id="h7" href="../file/threads.h.html">threads.h</a> b/<a href="../file/threads.h.html">threads.h</a></b>
+<a href="#h7-0" id="h7-0" class="h">@@ -0,0 +1,372 @@
+</a><a href="#h7-0-0" id="h7-0-0" class="i">+/* threads.h: real threads for libc-chamesle.so. included at the end of ld.c.
+</a><a href="#h7-0-1" id="h7-0-1" class="i">+ * a thread is one mapping: a guard page, its stack, its copy of the static TLS blocks, and an 8 KiB TCB the thread
+</a><a href="#h7-0-2" id="h7-0-2" class="i">+ * pointer (%fs) points at. the TCB starts the way glibc&#39;s and musl&#39;s do (self at 0, the stack guard at 0x28); this
+</a><a href="#h7-0-3" id="h7-0-3" class="i">+ * libc&#39;s own part of it, struct thr, is at 0x200. locks are futexes. pthread_t is the thread pointer. */
+</a><a href="#h7-0-4" id="h7-0-4" class="i">+
+</a><a href="#h7-0-5" id="h7-0-5" class="i">+struct thr {
+</a><a href="#h7-0-6" id="h7-0-6" class="i">+    volatile int tid;           /* the kernel writes it at clone and clears it (and wakes a futex on it) at exit */
+</a><a href="#h7-0-7" id="h7-0-7" class="i">+    volatile int state;         /* 0 joinable, 1 detached, 2 finished */
+</a><a href="#h7-0-8" id="h7-0-8" class="i">+    int err, cancel;
+</a><a href="#h7-0-9" id="h7-0-9" class="i">+    void *result, *(*fn)(void *), *arg;
+</a><a href="#h7-0-10" id="h7-0-10" class="i">+    void *map;
+</a><a href="#h7-0-11" id="h7-0-11" class="i">+    size_t mapsz;
+</a><a href="#h7-0-12" id="h7-0-12" class="i">+    void *tsd[128];
+</a><a href="#h7-0-13" id="h7-0-13" class="i">+};
+</a><a href="#h7-0-14" id="h7-0-14" class="i">+#define THR(tp) ((struct thr *)((char *)(tp) + 0x200))
+</a><a href="#h7-0-15" id="h7-0-15" class="i">+static inline uintptr_t cur_tp(void) { uintptr_t t; __asm__ volatile(&quot;mov %%fs:0,%0&quot; : &quot;=r&quot;(t)); return t; }
+</a><a href="#h7-0-16" id="h7-0-16" class="i">+
+</a><a href="#h7-0-17" id="h7-0-17" class="i">+static int early_errno, c_threaded;
+</a><a href="#h7-0-18" id="h7-0-18" class="i">+
+</a><a href="#h7-0-19" id="h7-0-19" class="i">+int *__errno_location(void) { return tp_addr ? &amp;THR(cur_tp())-&gt;err : &amp;early_errno; }
+</a><a href="#h7-0-20" id="h7-0-20" class="i">+int *___errno_location(void) { return __errno_location(); }
+</a><a href="#h7-0-21" id="h7-0-21" class="i">+
+</a><a href="#h7-0-22" id="h7-0-22" class="i">+static void thr_main_init(uintptr_t tp)
+</a><a href="#h7-0-23" id="h7-0-23" class="i">+{
+</a><a href="#h7-0-24" id="h7-0-24" class="i">+    THR(tp)-&gt;tid = sys0(186);           /* gettid */
+</a><a href="#h7-0-25" id="h7-0-25" class="i">+    THR(tp)-&gt;err = early_errno;
+</a><a href="#h7-0-26" id="h7-0-26" class="i">+}
+</a><a href="#h7-0-27" id="h7-0-27" class="i">+
+</a><a href="#h7-0-28" id="h7-0-28" class="i">+/* ---- futexes ---- */
+</a><a href="#h7-0-29" id="h7-0-29" class="i">+
+</a><a href="#h7-0-30" id="h7-0-30" class="i">+static long futex(volatile int *a, int op, int v, const struct timespec *t, int v3)
+</a><a href="#h7-0-31" id="h7-0-31" class="i">+{
+</a><a href="#h7-0-32" id="h7-0-32" class="i">+    return sys6(202, (long)a, op, v, (long)t, 0, v3);
+</a><a href="#h7-0-33" id="h7-0-33" class="i">+}
+</a><a href="#h7-0-34" id="h7-0-34" class="i">+#define FUTEX_WAIT_PRIV 128
+</a><a href="#h7-0-35" id="h7-0-35" class="i">+#define FUTEX_WAKE_PRIV 129
+</a><a href="#h7-0-36" id="h7-0-36" class="i">+#define FUTEX_WAIT_BITSET_PRIV (9 | 128)
+</a><a href="#h7-0-37" id="h7-0-37" class="i">+#define FUTEX_CLOCK_REALTIME 256
+</a><a href="#h7-0-38" id="h7-0-38" class="i">+
+</a><a href="#h7-0-39" id="h7-0-39" class="i">+/* the classic three-state lock: 0 free, 1 taken, 2 taken and someone waits */
+</a><a href="#h7-0-40" id="h7-0-40" class="i">+static void flock_(volatile int *l)
+</a><a href="#h7-0-41" id="h7-0-41" class="i">+{
+</a><a href="#h7-0-42" id="h7-0-42" class="i">+    int c = 0;
+</a><a href="#h7-0-43" id="h7-0-43" class="i">+    if (__atomic_compare_exchange_n(l, &amp;c, 1, 0, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) return;
+</a><a href="#h7-0-44" id="h7-0-44" class="i">+    if (c != 2) c = __atomic_exchange_n(l, 2, __ATOMIC_ACQUIRE);
+</a><a href="#h7-0-45" id="h7-0-45" class="i">+    while (c) { futex(l, FUTEX_WAIT_PRIV, 2, 0, 0); c = __atomic_exchange_n(l, 2, __ATOMIC_ACQUIRE); }
+</a><a href="#h7-0-46" id="h7-0-46" class="i">+}
+</a><a href="#h7-0-47" id="h7-0-47" class="i">+static int ftrylock_(volatile int *l) { int c = 0; return __atomic_compare_exchange_n(l, &amp;c, 1, 0, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED) ? 0 : 16; }
+</a><a href="#h7-0-48" id="h7-0-48" class="i">+static void funlock_(volatile int *l) { if (__atomic_exchange_n(l, 0, __ATOMIC_RELEASE) == 2) futex(l, FUTEX_WAKE_PRIV, 1, 0, 0); }
+</a><a href="#h7-0-49" id="h7-0-49" class="i">+
+</a><a href="#h7-0-50" id="h7-0-50" class="i">+/* the locks c.h&#39;s malloc and stdio take: recursive, owned by a thread pointer, nothing at all until a thread exists */
+</a><a href="#h7-0-51" id="h7-0-51" class="i">+void c_rlock(volatile int *l)
+</a><a href="#h7-0-52" id="h7-0-52" class="i">+{
+</a><a href="#h7-0-53" id="h7-0-53" class="i">+    int me;
+</a><a href="#h7-0-54" id="h7-0-54" class="i">+    if (!c_threaded) return;
+</a><a href="#h7-0-55" id="h7-0-55" class="i">+    me = (int)(cur_tp() &gt;&gt; 4);
+</a><a href="#h7-0-56" id="h7-0-56" class="i">+    if (l[1] == me &amp;&amp; l[2]) { l[2]++; return; }
+</a><a href="#h7-0-57" id="h7-0-57" class="i">+    flock_(&amp;l[0]);
+</a><a href="#h7-0-58" id="h7-0-58" class="i">+    l[1] = me; l[2] = 1;
+</a><a href="#h7-0-59" id="h7-0-59" class="i">+}
+</a><a href="#h7-0-60" id="h7-0-60" class="i">+void c_runlock(volatile int *l)
+</a><a href="#h7-0-61" id="h7-0-61" class="i">+{
+</a><a href="#h7-0-62" id="h7-0-62" class="i">+    if (!c_threaded || !l[2]) return;
+</a><a href="#h7-0-63" id="h7-0-63" class="i">+    if (--l[2]) return;
+</a><a href="#h7-0-64" id="h7-0-64" class="i">+    l[1] = 0;
+</a><a href="#h7-0-65" id="h7-0-65" class="i">+    funlock_(&amp;l[0]);
+</a><a href="#h7-0-66" id="h7-0-66" class="i">+}
+</a><a href="#h7-0-67" id="h7-0-67" class="i">+
+</a><a href="#h7-0-68" id="h7-0-68" class="i">+/* ---- attributes ---- */
+</a><a href="#h7-0-69" id="h7-0-69" class="i">+
+</a><a href="#h7-0-70" id="h7-0-70" class="i">+typedef struct { int detach, scope; size_t stacksize, guardsize; void *stackaddr; } tattr;   /* fits in glibc&#39;s and musl&#39;s 56 bytes */
+</a><a href="#h7-0-71" id="h7-0-71" class="i">+int pthread_attr_init(void *a) { memset(a, 0, sizeof(tattr)); return 0; }
+</a><a href="#h7-0-72" id="h7-0-72" class="i">+int pthread_attr_destroy(void *a) { (void)a; return 0; }
+</a><a href="#h7-0-73" id="h7-0-73" class="i">+int pthread_attr_setdetachstate(void *a, int d) { ((tattr *)a)-&gt;detach = d; return 0; }
+</a><a href="#h7-0-74" id="h7-0-74" class="i">+int pthread_attr_getdetachstate(const void *a, int *d) { *d = ((const tattr *)a)-&gt;detach; return 0; }
+</a><a href="#h7-0-75" id="h7-0-75" class="i">+int pthread_attr_setstacksize(void *a, size_t s) { if (s &lt; 16384) return 22; ((tattr *)a)-&gt;stacksize = s; return 0; }
+</a><a href="#h7-0-76" id="h7-0-76" class="i">+int pthread_attr_getstacksize(const void *a, size_t *s) { *s = ((const tattr *)a)-&gt;stacksize ? ((const tattr *)a)-&gt;stacksize : 8 &lt;&lt; 20; return 0; }
+</a><a href="#h7-0-77" id="h7-0-77" class="i">+int pthread_attr_setguardsize(void *a, size_t s) { ((tattr *)a)-&gt;guardsize = s; return 0; }
+</a><a href="#h7-0-78" id="h7-0-78" class="i">+int pthread_attr_getguardsize(const void *a, size_t *s) { *s = ((const tattr *)a)-&gt;guardsize ? ((const tattr *)a)-&gt;guardsize : 4096; return 0; }
+</a><a href="#h7-0-79" id="h7-0-79" class="i">+int pthread_attr_setstack(void *a, void *p, size_t s) { ((tattr *)a)-&gt;stackaddr = p; ((tattr *)a)-&gt;stacksize = s; return 0; }
+</a><a href="#h7-0-80" id="h7-0-80" class="i">+int pthread_attr_getstack(const void *a, void **p, size_t *s) { *p = ((const tattr *)a)-&gt;stackaddr; pthread_attr_getstacksize(a, s); return 0; }
+</a><a href="#h7-0-81" id="h7-0-81" class="i">+int pthread_attr_setinheritsched(void *a, int i) { (void)a; (void)i; return 0; }
+</a><a href="#h7-0-82" id="h7-0-82" class="i">+int pthread_attr_setschedpolicy(void *a, int p) { (void)a; (void)p; return 0; }
+</a><a href="#h7-0-83" id="h7-0-83" class="i">+int pthread_attr_setschedparam(void *a, const void *p) { (void)a; (void)p; return 0; }
+</a><a href="#h7-0-84" id="h7-0-84" class="i">+int pthread_attr_getschedparam(const void *a, void *p) { (void)a; memset(p, 0, 4); return 0; }
+</a><a href="#h7-0-85" id="h7-0-85" class="i">+
+</a><a href="#h7-0-86" id="h7-0-86" class="i">+/* ---- making and ending threads ---- */
+</a><a href="#h7-0-87" id="h7-0-87" class="i">+
+</a><a href="#h7-0-88" id="h7-0-88" class="i">+/* clone onto a new stack, fn(arg) there, then the exit system call for that thread only */
+</a><a href="#h7-0-89" id="h7-0-89" class="i">+__attribute__((visibility(&quot;hidden&quot;))) long c_clone(int (*fn)(void *), void *stack, unsigned long flags, void *arg, volatile int *ptid, void *tls, volatile int *ctid);
+</a><a href="#h7-0-90" id="h7-0-90" class="i">+__asm__(&quot;.text\n.type c_clone,@function\nc_clone:\n&quot;
+</a><a href="#h7-0-91" id="h7-0-91" class="i">+        &quot; and $-16,%rsi\n sub $16,%rsi\n mov %rcx,8(%rsi)\n mov %rdi,(%rsi)\n&quot;
+</a><a href="#h7-0-92" id="h7-0-92" class="i">+        &quot; mov %rdx,%rdi\n mov %r8,%rdx\n mov 8(%rsp),%r10\n mov %r9,%r8\n mov $56,%eax\n syscall\n&quot;
+</a><a href="#h7-0-93" id="h7-0-93" class="i">+        &quot; test %eax,%eax\n jnz 1f\n xor %ebp,%ebp\n pop %rax\n pop %rdi\n call *%rax\n mov %eax,%edi\n mov $60,%eax\n syscall\n hlt\n&quot;
+</a><a href="#h7-0-94" id="h7-0-94" class="i">+        &quot;1: ret\n&quot;);
+</a><a href="#h7-0-95" id="h7-0-95" class="i">+
+</a><a href="#h7-0-96" id="h7-0-96" class="i">+static struct { volatile int used; void (*dtor)(void *); } keys[128];
+</a><a href="#h7-0-97" id="h7-0-97" class="i">+
+</a><a href="#h7-0-98" id="h7-0-98" class="i">+static void tsd_run(struct thr *t)
+</a><a href="#h7-0-99" id="h7-0-99" class="i">+{
+</a><a href="#h7-0-100" id="h7-0-100" class="i">+    int round, k, again = 1;
+</a><a href="#h7-0-101" id="h7-0-101" class="i">+    for (round = 0; round &lt; 4 &amp;&amp; again; round++)
+</a><a href="#h7-0-102" id="h7-0-102" class="i">+        for (again = 0, k = 0; k &lt; 128; k++)
+</a><a href="#h7-0-103" id="h7-0-103" class="i">+            if (t-&gt;tsd[k] &amp;&amp; keys[k].used &amp;&amp; keys[k].dtor) { void *v = t-&gt;tsd[k]; t-&gt;tsd[k] = 0; keys[k].dtor(v); again = 1; }
+</a><a href="#h7-0-104" id="h7-0-104" class="i">+}
+</a><a href="#h7-0-105" id="h7-0-105" class="i">+
+</a><a href="#h7-0-106" id="h7-0-106" class="i">+/* a detached thread takes its own mapping away: no stack is used between the munmap and the exit */
+</a><a href="#h7-0-107" id="h7-0-107" class="i">+static __attribute__((noreturn)) void exit_unmap(void *map, size_t sz)
+</a><a href="#h7-0-108" id="h7-0-108" class="i">+{
+</a><a href="#h7-0-109" id="h7-0-109" class="i">+    __asm__ volatile(&quot;mov $11,%%eax\n syscall\n xor %%edi,%%edi\n mov $60,%%eax\n syscall\n hlt&quot; :: &quot;D&quot;(map), &quot;S&quot;(sz) : &quot;rax&quot;, &quot;rcx&quot;, &quot;r11&quot;, &quot;memory&quot;);
+</a><a href="#h7-0-110" id="h7-0-110" class="i">+    __builtin_unreachable();
+</a><a href="#h7-0-111" id="h7-0-111" class="i">+}
+</a><a href="#h7-0-112" id="h7-0-112" class="i">+
+</a><a href="#h7-0-113" id="h7-0-113" class="i">+static __attribute__((noreturn)) void thread_end(void *r)
+</a><a href="#h7-0-114" id="h7-0-114" class="i">+{
+</a><a href="#h7-0-115" id="h7-0-115" class="i">+    struct thr *t = THR(cur_tp());
+</a><a href="#h7-0-116" id="h7-0-116" class="i">+    int was = 0;
+</a><a href="#h7-0-117" id="h7-0-117" class="i">+    t-&gt;result = r;
+</a><a href="#h7-0-118" id="h7-0-118" class="i">+    tsd_run(t);
+</a><a href="#h7-0-119" id="h7-0-119" class="i">+    if (cur_tp() == tp_addr) {          /* the first thread: the process ends with the last one, as POSIX has it */
+</a><a href="#h7-0-120" id="h7-0-120" class="i">+        for (;;) sys1(60, 0);
+</a><a href="#h7-0-121" id="h7-0-121" class="i">+    }
+</a><a href="#h7-0-122" id="h7-0-122" class="i">+    if (!__atomic_compare_exchange_n(&amp;t-&gt;state, &amp;was, 2, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)) {
+</a><a href="#h7-0-123" id="h7-0-123" class="i">+        sys1(218, 0);                   /* set_tid_address(NULL): nothing to clear in memory about to go */
+</a><a href="#h7-0-124" id="h7-0-124" class="i">+        exit_unmap(t-&gt;map, t-&gt;mapsz);
+</a><a href="#h7-0-125" id="h7-0-125" class="i">+    }
+</a><a href="#h7-0-126" id="h7-0-126" class="i">+    for (;;) sys1(60, 0);
+</a><a href="#h7-0-127" id="h7-0-127" class="i">+}
+</a><a href="#h7-0-128" id="h7-0-128" class="i">+__attribute__((noreturn)) void pthread_exit(void *r) { thread_end(r); }
+</a><a href="#h7-0-129" id="h7-0-129" class="i">+
+</a><a href="#h7-0-130" id="h7-0-130" class="i">+static int thread_start(void *tp) { struct thr *t = THR(tp); thread_end(t-&gt;fn(t-&gt;arg)); }
+</a><a href="#h7-0-131" id="h7-0-131" class="i">+
+</a><a href="#h7-0-132" id="h7-0-132" class="i">+int pthread_create(unsigned long *out, const void *attr, void *(*fn)(void *), void *arg)
+</a><a href="#h7-0-133" id="h7-0-133" class="i">+{
+</a><a href="#h7-0-134" id="h7-0-134" class="i">+    const tattr *a = attr;
+</a><a href="#h7-0-135" id="h7-0-135" class="i">+    size_t ss = a &amp;&amp; a-&gt;stacksize ? (a-&gt;stacksize + 4095) &amp; ~4095UL : 8 &lt;&lt; 20, guard = 4096;
+</a><a href="#h7-0-136" id="h7-0-136" class="i">+    size_t tlsz = (tls_total + tls_maxalign + 15) &amp; ~15UL, sz = (guard + ss + tlsz + TCB_SIZE + 4095) &amp; ~4095UL;
+</a><a href="#h7-0-137" id="h7-0-137" class="i">+    char *m = mmap(0, sz, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | 0x20000 /* MAP_STACK */, -1, 0);
+</a><a href="#h7-0-138" id="h7-0-138" class="i">+    uintptr_t tp, *tcb;
+</a><a href="#h7-0-139" id="h7-0-139" class="i">+    struct thr *t;
+</a><a href="#h7-0-140" id="h7-0-140" class="i">+    struct obj *o;
+</a><a href="#h7-0-141" id="h7-0-141" class="i">+    long r;
+</a><a href="#h7-0-142" id="h7-0-142" class="i">+    if (m == MAP_FAILED) return 11;
+</a><a href="#h7-0-143" id="h7-0-143" class="i">+    mprotect(m, guard, PROT_NONE);
+</a><a href="#h7-0-144" id="h7-0-144" class="i">+    tp = ((uintptr_t)m + guard + ss + tls_total + tls_maxalign - 1) &amp; ~(tls_maxalign - 1);
+</a><a href="#h7-0-145" id="h7-0-145" class="i">+    for (o = objs; o; o = o-&gt;next) if (o-&gt;tlssz) memcpy((char *)tp - o-&gt;tlsoff, o-&gt;tlsimg, o-&gt;tlsfsz);
+</a><a href="#h7-0-146" id="h7-0-146" class="i">+    tcb = (uintptr_t *)tp;
+</a><a href="#h7-0-147" id="h7-0-147" class="i">+    tcb[0] = tp; tcb[2] = tp;
+</a><a href="#h7-0-148" id="h7-0-148" class="i">+    tcb[5] = ((uintptr_t *)tp_addr)[5]; tcb[6] = ((uintptr_t *)tp_addr)[6];     /* the same stack guard and pointer guard */
+</a><a href="#h7-0-149" id="h7-0-149" class="i">+    t = THR(tp);
+</a><a href="#h7-0-150" id="h7-0-150" class="i">+    t-&gt;fn = fn; t-&gt;arg = arg; t-&gt;map = m; t-&gt;mapsz = sz;
+</a><a href="#h7-0-151" id="h7-0-151" class="i">+    t-&gt;state = a &amp;&amp; a-&gt;detach ? 1 : 0;
+</a><a href="#h7-0-152" id="h7-0-152" class="i">+    c_threaded = 1;
+</a><a href="#h7-0-153" id="h7-0-153" class="i">+    __libc_single_threaded = 0;
+</a><a href="#h7-0-154" id="h7-0-154" class="i">+    r = c_clone(thread_start, m + guard + ss, 0x3d0f00 /* VM FS FILES SIGHAND THREAD SYSVSEM SETTLS PARENT_SETTID CHILD_CLEARTID */,
+</a><a href="#h7-0-155" id="h7-0-155" class="i">+                (void *)tp, &amp;t-&gt;tid, (void *)tp, &amp;t-&gt;tid);
+</a><a href="#h7-0-156" id="h7-0-156" class="i">+    if (r &lt; 0) { munmap(m, sz); return -r; }
+</a><a href="#h7-0-157" id="h7-0-157" class="i">+    *out = tp;
+</a><a href="#h7-0-158" id="h7-0-158" class="i">+    return 0;
+</a><a href="#h7-0-159" id="h7-0-159" class="i">+}
+</a><a href="#h7-0-160" id="h7-0-160" class="i">+
+</a><a href="#h7-0-161" id="h7-0-161" class="i">+int pthread_join(unsigned long th, void **res)
+</a><a href="#h7-0-162" id="h7-0-162" class="i">+{
+</a><a href="#h7-0-163" id="h7-0-163" class="i">+    struct thr *t = THR(th);
+</a><a href="#h7-0-164" id="h7-0-164" class="i">+    int tid;
+</a><a href="#h7-0-165" id="h7-0-165" class="i">+    if (th == cur_tp()) return 35;     /* EDEADLK */
+</a><a href="#h7-0-166" id="h7-0-166" class="i">+    if (t-&gt;state == 1) return 22;
+</a><a href="#h7-0-167" id="h7-0-167" class="i">+    while ((tid = t-&gt;tid)) futex(&amp;t-&gt;tid, FUTEX_WAIT_PRIV &amp; ~128, tid, 0, 0);   /* the kernel wakes the shared futex */
+</a><a href="#h7-0-168" id="h7-0-168" class="i">+    if (res) *res = t-&gt;result;
+</a><a href="#h7-0-169" id="h7-0-169" class="i">+    munmap(t-&gt;map, t-&gt;mapsz);
+</a><a href="#h7-0-170" id="h7-0-170" class="i">+    return 0;
+</a><a href="#h7-0-171" id="h7-0-171" class="i">+}
+</a><a href="#h7-0-172" id="h7-0-172" class="i">+
+</a><a href="#h7-0-173" id="h7-0-173" class="i">+int pthread_detach(unsigned long th)
+</a><a href="#h7-0-174" id="h7-0-174" class="i">+{
+</a><a href="#h7-0-175" id="h7-0-175" class="i">+    struct thr *t = THR(th);
+</a><a href="#h7-0-176" id="h7-0-176" class="i">+    int was = 0;
+</a><a href="#h7-0-177" id="h7-0-177" class="i">+    if (__atomic_compare_exchange_n(&amp;t-&gt;state, &amp;was, 1, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)) return 0;
+</a><a href="#h7-0-178" id="h7-0-178" class="i">+    if (was == 2) return pthread_join(th, 0);   /* it ended already: clean it up now */
+</a><a href="#h7-0-179" id="h7-0-179" class="i">+    return 22;
+</a><a href="#h7-0-180" id="h7-0-180" class="i">+}
+</a><a href="#h7-0-181" id="h7-0-181" class="i">+
+</a><a href="#h7-0-182" id="h7-0-182" class="i">+unsigned long pthread_self(void) { return cur_tp(); }
+</a><a href="#h7-0-183" id="h7-0-183" class="i">+int pthread_equal(unsigned long a, unsigned long b) { return a == b; }
+</a><a href="#h7-0-184" id="h7-0-184" class="i">+int pthread_kill(unsigned long th, int sig) { long r = sys3(234, sys0(39), THR(th)-&gt;tid, sig); return r &lt; 0 ? -r : 0; }
+</a><a href="#h7-0-185" id="h7-0-185" class="i">+int pthread_sigmask(int how, const sigset_t *s, sigset_t *o) { return sigprocmask(how, s, o) ? errno : 0; }
+</a><a href="#h7-0-186" id="h7-0-186" class="i">+int pthread_setcancelstate(int s, int *o) { if (o) *o = 0; (void)s; return 0; }
+</a><a href="#h7-0-187" id="h7-0-187" class="i">+int pthread_setcanceltype(int s, int *o) { if (o) *o = 0; (void)s; return 0; }
+</a><a href="#h7-0-188" id="h7-0-188" class="i">+void pthread_testcancel(void) {}
+</a><a href="#h7-0-189" id="h7-0-189" class="i">+int pthread_cancel(unsigned long th) { (void)th; return 38; }    /* not here yet */
+</a><a href="#h7-0-190" id="h7-0-190" class="i">+int pthread_atfork(void (*a)(void), void (*b)(void), void (*c)(void)) { (void)a; (void)b; (void)c; return 0; }
+</a><a href="#h7-0-191" id="h7-0-191" class="i">+int pthread_yield(void) { return sched_yield(); }
+</a><a href="#h7-0-192" id="h7-0-192" class="i">+int pthread_getconcurrency(void) { return 0; }
+</a><a href="#h7-0-193" id="h7-0-193" class="i">+int pthread_setconcurrency(int n) { (void)n; return 0; }
+</a><a href="#h7-0-194" id="h7-0-194" class="i">+int pthread_setaffinity_np(unsigned long th, size_t n, const void *m) { long r = sys3(203, THR(th)-&gt;tid, n, (long)m); return r &lt; 0 ? -r : 0; }
+</a><a href="#h7-0-195" id="h7-0-195" class="i">+int pthread_getaffinity_np(unsigned long th, size_t n, void *m) { long r = sys3(204, THR(th)-&gt;tid, n, (long)m); return r &lt; 0 ? -r : 0; }
+</a><a href="#h7-0-196" id="h7-0-196" class="i">+
+</a><a href="#h7-0-197" id="h7-0-197" class="i">+/* ---- keys ---- */
+</a><a href="#h7-0-198" id="h7-0-198" class="i">+
+</a><a href="#h7-0-199" id="h7-0-199" class="i">+int pthread_key_create(unsigned *k, void (*d)(void *))
+</a><a href="#h7-0-200" id="h7-0-200" class="i">+{
+</a><a href="#h7-0-201" id="h7-0-201" class="i">+    int i;
+</a><a href="#h7-0-202" id="h7-0-202" class="i">+    for (i = 0; i &lt; 128; i++) { int z = 0; if (__atomic_compare_exchange_n(&amp;keys[i].used, &amp;z, 1, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)) { keys[i].dtor = d; *k = i; return 0; } }
+</a><a href="#h7-0-203" id="h7-0-203" class="i">+    return 11;
+</a><a href="#h7-0-204" id="h7-0-204" class="i">+}
+</a><a href="#h7-0-205" id="h7-0-205" class="i">+int pthread_key_delete(unsigned k) { if (k &lt; 128) keys[k].used = 0; return 0; }
+</a><a href="#h7-0-206" id="h7-0-206" class="i">+void *pthread_getspecific(unsigned k) { return k &lt; 128 ? THR(cur_tp())-&gt;tsd[k] : 0; }
+</a><a href="#h7-0-207" id="h7-0-207" class="i">+int pthread_setspecific(unsigned k, const void *v) { if (k &gt;= 128) return 22; THR(cur_tp())-&gt;tsd[k] = (void *)v; return 0; }
+</a><a href="#h7-0-208" id="h7-0-208" class="i">+
+</a><a href="#h7-0-209" id="h7-0-209" class="i">+/* ---- once ---- */
+</a><a href="#h7-0-210" id="h7-0-210" class="i">+
+</a><a href="#h7-0-211" id="h7-0-211" class="i">+int pthread_once(volatile int *o, void (*f)(void))
+</a><a href="#h7-0-212" id="h7-0-212" class="i">+{
+</a><a href="#h7-0-213" id="h7-0-213" class="i">+    int z = 0;
+</a><a href="#h7-0-214" id="h7-0-214" class="i">+    if (__atomic_load_n(o, __ATOMIC_ACQUIRE) == 2) return 0;
+</a><a href="#h7-0-215" id="h7-0-215" class="i">+    if (__atomic_compare_exchange_n(o, &amp;z, 1, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)) {
+</a><a href="#h7-0-216" id="h7-0-216" class="i">+        f();
+</a><a href="#h7-0-217" id="h7-0-217" class="i">+        __atomic_store_n(o, 2, __ATOMIC_RELEASE);
+</a><a href="#h7-0-218" id="h7-0-218" class="i">+        futex(o, FUTEX_WAKE_PRIV, 0x7fffffff, 0, 0);
+</a><a href="#h7-0-219" id="h7-0-219" class="i">+        return 0;
+</a><a href="#h7-0-220" id="h7-0-220" class="i">+    }
+</a><a href="#h7-0-221" id="h7-0-221" class="i">+    while (__atomic_load_n(o, __ATOMIC_ACQUIRE) == 1) futex(o, FUTEX_WAIT_PRIV, 1, 0, 0);
+</a><a href="#h7-0-222" id="h7-0-222" class="i">+    return 0;
+</a><a href="#h7-0-223" id="h7-0-223" class="i">+}
+</a><a href="#h7-0-224" id="h7-0-224" class="i">+int call_once(volatile int *o, void (*f)(void)) { return pthread_once(o, f); }
+</a><a href="#h7-0-225" id="h7-0-225" class="i">+
+</a><a href="#h7-0-226" id="h7-0-226" class="i">+/* ---- mutexes: the lock word first, the kind where glibc&#39;s static initializers put it (16) ---- */
+</a><a href="#h7-0-227" id="h7-0-227" class="i">+
+</a><a href="#h7-0-228" id="h7-0-228" class="i">+typedef struct { volatile int lock; int count; int owner; int pad; int kind; } mtx;
+</a><a href="#h7-0-229" id="h7-0-229" class="i">+int pthread_mutexattr_init(int *a) { *a = 0; return 0; }
+</a><a href="#h7-0-230" id="h7-0-230" class="i">+int pthread_mutexattr_destroy(int *a) { (void)a; return 0; }
+</a><a href="#h7-0-231" id="h7-0-231" class="i">+int pthread_mutexattr_settype(int *a, int t) { if (t &lt; 0 || t &gt; 3) return 22; *a = (*a &amp; ~3) | t; return 0; }
+</a><a href="#h7-0-232" id="h7-0-232" class="i">+int pthread_mutexattr_gettype(const int *a, int *t) { *t = *a &amp; 3; return 0; }
+</a><a href="#h7-0-233" id="h7-0-233" class="i">+int pthread_mutexattr_setpshared(int *a, int p) { (void)a; (void)p; return 0; }
+</a><a href="#h7-0-234" id="h7-0-234" class="i">+int pthread_mutexattr_setprotocol(int *a, int p) { (void)a; (void)p; return 0; }
+</a><a href="#h7-0-235" id="h7-0-235" class="i">+int pthread_mutexattr_setrobust(int *a, int p) { (void)a; (void)p; return 0; }
+</a><a href="#h7-0-236" id="h7-0-236" class="i">+int pthread_mutex_init(mtx *m, const int *a) { memset(m, 0, 40); m-&gt;kind = a ? *a &amp; 3 : 0; return 0; }
+</a><a href="#h7-0-237" id="h7-0-237" class="i">+int pthread_mutex_destroy(mtx *m) { (void)m; return 0; }
+</a><a href="#h7-0-238" id="h7-0-238" class="i">+static int me_(void) { return (int)(cur_tp() &gt;&gt; 4); }
+</a><a href="#h7-0-239" id="h7-0-239" class="i">+int pthread_mutex_lock(mtx *m)
+</a><a href="#h7-0-240" id="h7-0-240" class="i">+{
+</a><a href="#h7-0-241" id="h7-0-241" class="i">+    int k = m-&gt;kind &amp; 3;
+</a><a href="#h7-0-242" id="h7-0-242" class="i">+    if (k == 1 &amp;&amp; m-&gt;owner == me_() &amp;&amp; m-&gt;count) { m-&gt;count++; return 0; }
+</a><a href="#h7-0-243" id="h7-0-243" class="i">+    if (k == 2 &amp;&amp; m-&gt;owner == me_() &amp;&amp; m-&gt;lock) return 35;
+</a><a href="#h7-0-244" id="h7-0-244" class="i">+    flock_(&amp;m-&gt;lock);
+</a><a href="#h7-0-245" id="h7-0-245" class="i">+    m-&gt;owner = me_(); m-&gt;count = 1;
+</a><a href="#h7-0-246" id="h7-0-246" class="i">+    return 0;
+</a><a href="#h7-0-247" id="h7-0-247" class="i">+}
+</a><a href="#h7-0-248" id="h7-0-248" class="i">+int pthread_mutex_trylock(mtx *m)
+</a><a href="#h7-0-249" id="h7-0-249" class="i">+{
+</a><a href="#h7-0-250" id="h7-0-250" class="i">+    int k = m-&gt;kind &amp; 3;
+</a><a href="#h7-0-251" id="h7-0-251" class="i">+    if (k == 1 &amp;&amp; m-&gt;owner == me_() &amp;&amp; m-&gt;count) { m-&gt;count++; return 0; }
+</a><a href="#h7-0-252" id="h7-0-252" class="i">+    if (ftrylock_(&amp;m-&gt;lock)) return 16;
+</a><a href="#h7-0-253" id="h7-0-253" class="i">+    m-&gt;owner = me_(); m-&gt;count = 1;
+</a><a href="#h7-0-254" id="h7-0-254" class="i">+    return 0;
+</a><a href="#h7-0-255" id="h7-0-255" class="i">+}
+</a><a href="#h7-0-256" id="h7-0-256" class="i">+int pthread_mutex_unlock(mtx *m)
+</a><a href="#h7-0-257" id="h7-0-257" class="i">+{
+</a><a href="#h7-0-258" id="h7-0-258" class="i">+    int k = m-&gt;kind &amp; 3;
+</a><a href="#h7-0-259" id="h7-0-259" class="i">+    if (k &amp;&amp; m-&gt;owner != me_()) return 1;          /* EPERM */
+</a><a href="#h7-0-260" id="h7-0-260" class="i">+    if (k == 1 &amp;&amp; --m-&gt;count) return 0;
+</a><a href="#h7-0-261" id="h7-0-261" class="i">+    m-&gt;owner = 0; m-&gt;count = 0;
+</a><a href="#h7-0-262" id="h7-0-262" class="i">+    funlock_(&amp;m-&gt;lock);
+</a><a href="#h7-0-263" id="h7-0-263" class="i">+    return 0;
+</a><a href="#h7-0-264" id="h7-0-264" class="i">+}
+</a><a href="#h7-0-265" id="h7-0-265" class="i">+int pthread_mutex_timedlock(mtx *m, const struct timespec *t)
+</a><a href="#h7-0-266" id="h7-0-266" class="i">+{
+</a><a href="#h7-0-267" id="h7-0-267" class="i">+    while (pthread_mutex_trylock(m)) {
+</a><a href="#h7-0-268" id="h7-0-268" class="i">+        int c = m-&gt;lock;
+</a><a href="#h7-0-269" id="h7-0-269" class="i">+        if (c &amp;&amp; futex(&amp;m-&gt;lock, FUTEX_WAIT_BITSET_PRIV | FUTEX_CLOCK_REALTIME, c, t, ~0) == -110) return 110;
+</a><a href="#h7-0-270" id="h7-0-270" class="i">+    }
+</a><a href="#h7-0-271" id="h7-0-271" class="i">+    return 0;
+</a><a href="#h7-0-272" id="h7-0-272" class="i">+}
+</a><a href="#h7-0-273" id="h7-0-273" class="i">+int pthread_mutex_consistent(mtx *m) { (void)m; return 0; }
+</a><a href="#h7-0-274" id="h7-0-274" class="i">+
+</a><a href="#h7-0-275" id="h7-0-275" class="i">+/* ---- condition variables: a sequence number to wait on, the clock in the next word ---- */
+</a><a href="#h7-0-276" id="h7-0-276" class="i">+
+</a><a href="#h7-0-277" id="h7-0-277" class="i">+typedef struct { volatile int seq; int clock; } cnd;
+</a><a href="#h7-0-278" id="h7-0-278" class="i">+int pthread_condattr_init(int *a) { *a = 0; return 0; }
+</a><a href="#h7-0-279" id="h7-0-279" class="i">+int pthread_condattr_destroy(int *a) { (void)a; return 0; }
+</a><a href="#h7-0-280" id="h7-0-280" class="i">+int pthread_condattr_setclock(int *a, int c) { *a = c; return 0; }
+</a><a href="#h7-0-281" id="h7-0-281" class="i">+int pthread_condattr_getclock(const int *a, int *c) { *c = *a; return 0; }
+</a><a href="#h7-0-282" id="h7-0-282" class="i">+int pthread_condattr_setpshared(int *a, int p) { (void)a; (void)p; return 0; }
+</a><a href="#h7-0-283" id="h7-0-283" class="i">+int pthread_cond_init(cnd *c, const int *a) { memset(c, 0, 48); c-&gt;clock = a ? *a : 0; return 0; }
+</a><a href="#h7-0-284" id="h7-0-284" class="i">+int pthread_cond_destroy(cnd *c) { (void)c; return 0; }
+</a><a href="#h7-0-285" id="h7-0-285" class="i">+int pthread_cond_signal(cnd *c) { __atomic_fetch_add(&amp;c-&gt;seq, 1, __ATOMIC_SEQ_CST); futex(&amp;c-&gt;seq, FUTEX_WAKE_PRIV, 1, 0, 0); return 0; }
+</a><a href="#h7-0-286" id="h7-0-286" class="i">+int pthread_cond_broadcast(cnd *c) { __atomic_fetch_add(&amp;c-&gt;seq, 1, __ATOMIC_SEQ_CST); futex(&amp;c-&gt;seq, FUTEX_WAKE_PRIV, 0x7fffffff, 0, 0); return 0; }
+</a><a href="#h7-0-287" id="h7-0-287" class="i">+static int cond_wait_(cnd *c, mtx *m, const struct timespec *t, int clock)
+</a><a href="#h7-0-288" id="h7-0-288" class="i">+{
+</a><a href="#h7-0-289" id="h7-0-289" class="i">+    int seq = c-&gt;seq, r = 0, depth = m-&gt;count;
+</a><a href="#h7-0-290" id="h7-0-290" class="i">+    long e;
+</a><a href="#h7-0-291" id="h7-0-291" class="i">+    m-&gt;count = 1;
+</a><a href="#h7-0-292" id="h7-0-292" class="i">+    pthread_mutex_unlock(m);
+</a><a href="#h7-0-293" id="h7-0-293" class="i">+    e = t ? futex(&amp;c-&gt;seq, FUTEX_WAIT_BITSET_PRIV | (clock == 1 ? 0 : FUTEX_CLOCK_REALTIME), seq, t, ~0)
+</a><a href="#h7-0-294" id="h7-0-294" class="i">+          : futex(&amp;c-&gt;seq, FUTEX_WAIT_PRIV, seq, 0, 0);
+</a><a href="#h7-0-295" id="h7-0-295" class="i">+    if (e == -110) r = 110;
+</a><a href="#h7-0-296" id="h7-0-296" class="i">+    pthread_mutex_lock(m);
+</a><a href="#h7-0-297" id="h7-0-297" class="i">+    m-&gt;count = depth ? depth : 1;
+</a><a href="#h7-0-298" id="h7-0-298" class="i">+    return r;
+</a><a href="#h7-0-299" id="h7-0-299" class="i">+}
+</a><a href="#h7-0-300" id="h7-0-300" class="i">+int pthread_cond_wait(cnd *c, mtx *m) { return cond_wait_(c, m, 0, 0); }
+</a><a href="#h7-0-301" id="h7-0-301" class="i">+int pthread_cond_timedwait(cnd *c, mtx *m, const struct timespec *t) { return cond_wait_(c, m, t, c-&gt;clock); }
+</a><a href="#h7-0-302" id="h7-0-302" class="i">+int pthread_cond_clockwait(cnd *c, mtx *m, int clock, const struct timespec *t) { return cond_wait_(c, m, t, clock); }
+</a><a href="#h7-0-303" id="h7-0-303" class="i">+
+</a><a href="#h7-0-304" id="h7-0-304" class="i">+/* ---- read-write locks: -1 a writer, n readers ---- */
+</a><a href="#h7-0-305" id="h7-0-305" class="i">+
+</a><a href="#h7-0-306" id="h7-0-306" class="i">+typedef struct { volatile int state; volatile int waiters; } rwl;
+</a><a href="#h7-0-307" id="h7-0-307" class="i">+int pthread_rwlock_init(rwl *l, const void *a) { (void)a; memset(l, 0, 56); return 0; }
+</a><a href="#h7-0-308" id="h7-0-308" class="i">+int pthread_rwlock_destroy(rwl *l) { (void)l; return 0; }
+</a><a href="#h7-0-309" id="h7-0-309" class="i">+int pthread_rwlock_tryrdlock(rwl *l) { int s = l-&gt;state; while (s &gt;= 0) if (__atomic_compare_exchange_n(&amp;l-&gt;state, &amp;s, s + 1, 0, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) return 0; return 16; }
+</a><a href="#h7-0-310" id="h7-0-310" class="i">+int pthread_rwlock_trywrlock(rwl *l) { int z = 0; return __atomic_compare_exchange_n(&amp;l-&gt;state, &amp;z, -1, 0, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED) ? 0 : 16; }
+</a><a href="#h7-0-311" id="h7-0-311" class="i">+static int rw_wait(rwl *l, int (*try)(rwl *), const struct timespec *t)
+</a><a href="#h7-0-312" id="h7-0-312" class="i">+{
+</a><a href="#h7-0-313" id="h7-0-313" class="i">+    while (try(l)) {
+</a><a href="#h7-0-314" id="h7-0-314" class="i">+        int s = l-&gt;state;
+</a><a href="#h7-0-315" id="h7-0-315" class="i">+        if (!s) continue;
+</a><a href="#h7-0-316" id="h7-0-316" class="i">+        __atomic_fetch_add(&amp;l-&gt;waiters, 1, __ATOMIC_SEQ_CST);
+</a><a href="#h7-0-317" id="h7-0-317" class="i">+        if (futex(&amp;l-&gt;state, t ? FUTEX_WAIT_BITSET_PRIV | FUTEX_CLOCK_REALTIME : FUTEX_WAIT_PRIV, s, t, ~0) == -110) { __atomic_fetch_sub(&amp;l-&gt;waiters, 1, __ATOMIC_SEQ_CST); return 110; }
+</a><a href="#h7-0-318" id="h7-0-318" class="i">+        __atomic_fetch_sub(&amp;l-&gt;waiters, 1, __ATOMIC_SEQ_CST);
+</a><a href="#h7-0-319" id="h7-0-319" class="i">+    }
+</a><a href="#h7-0-320" id="h7-0-320" class="i">+    return 0;
+</a><a href="#h7-0-321" id="h7-0-321" class="i">+}
+</a><a href="#h7-0-322" id="h7-0-322" class="i">+int pthread_rwlock_rdlock(rwl *l) { return rw_wait(l, pthread_rwlock_tryrdlock, 0); }
+</a><a href="#h7-0-323" id="h7-0-323" class="i">+int pthread_rwlock_wrlock(rwl *l) { return rw_wait(l, pthread_rwlock_trywrlock, 0); }
+</a><a href="#h7-0-324" id="h7-0-324" class="i">+int pthread_rwlock_timedrdlock(rwl *l, const struct timespec *t) { return rw_wait(l, pthread_rwlock_tryrdlock, t); }
+</a><a href="#h7-0-325" id="h7-0-325" class="i">+int pthread_rwlock_timedwrlock(rwl *l, const struct timespec *t) { return rw_wait(l, pthread_rwlock_trywrlock, t); }
+</a><a href="#h7-0-326" id="h7-0-326" class="i">+int pthread_rwlock_unlock(rwl *l)
+</a><a href="#h7-0-327" id="h7-0-327" class="i">+{
+</a><a href="#h7-0-328" id="h7-0-328" class="i">+    int s = l-&gt;state, n;
+</a><a href="#h7-0-329" id="h7-0-329" class="i">+    if (s == -1) n = __atomic_exchange_n(&amp;l-&gt;state, 0, __ATOMIC_RELEASE), n = 0;
+</a><a href="#h7-0-330" id="h7-0-330" class="i">+    else n = __atomic_sub_fetch(&amp;l-&gt;state, 1, __ATOMIC_RELEASE);
+</a><a href="#h7-0-331" id="h7-0-331" class="i">+    if (!n &amp;&amp; l-&gt;waiters) futex(&amp;l-&gt;state, FUTEX_WAKE_PRIV, 0x7fffffff, 0, 0);
+</a><a href="#h7-0-332" id="h7-0-332" class="i">+    return 0;
+</a><a href="#h7-0-333" id="h7-0-333" class="i">+}
+</a><a href="#h7-0-334" id="h7-0-334" class="i">+
+</a><a href="#h7-0-335" id="h7-0-335" class="i">+/* ---- spin locks and barriers ---- */
+</a><a href="#h7-0-336" id="h7-0-336" class="i">+
+</a><a href="#h7-0-337" id="h7-0-337" class="i">+int pthread_spin_init(volatile int *l, int p) { (void)p; *l = 0; return 0; }
+</a><a href="#h7-0-338" id="h7-0-338" class="i">+int pthread_spin_destroy(volatile int *l) { (void)l; return 0; }
+</a><a href="#h7-0-339" id="h7-0-339" class="i">+int pthread_spin_lock(volatile int *l) { while (__atomic_exchange_n(l, 1, __ATOMIC_ACQUIRE)) while (*l) __builtin_ia32_pause(); return 0; }
+</a><a href="#h7-0-340" id="h7-0-340" class="i">+int pthread_spin_trylock(volatile int *l) { return __atomic_exchange_n(l, 1, __ATOMIC_ACQUIRE) ? 16 : 0; }
+</a><a href="#h7-0-341" id="h7-0-341" class="i">+int pthread_spin_unlock(volatile int *l) { __atomic_store_n(l, 0, __ATOMIC_RELEASE); return 0; }
+</a><a href="#h7-0-342" id="h7-0-342" class="i">+
+</a><a href="#h7-0-343" id="h7-0-343" class="i">+typedef struct { volatile int lock, count, gen; unsigned need; } barr;
+</a><a href="#h7-0-344" id="h7-0-344" class="i">+int pthread_barrier_init(barr *b, const void *a, unsigned n) { (void)a; if (!n) return 22; memset(b, 0, sizeof *b); b-&gt;need = n; return 0; }
+</a><a href="#h7-0-345" id="h7-0-345" class="i">+int pthread_barrier_destroy(barr *b) { (void)b; return 0; }
+</a><a href="#h7-0-346" id="h7-0-346" class="i">+int pthread_barrier_wait(barr *b)
+</a><a href="#h7-0-347" id="h7-0-347" class="i">+{
+</a><a href="#h7-0-348" id="h7-0-348" class="i">+    int gen;
+</a><a href="#h7-0-349" id="h7-0-349" class="i">+    flock_(&amp;b-&gt;lock);
+</a><a href="#h7-0-350" id="h7-0-350" class="i">+    gen = b-&gt;gen;
+</a><a href="#h7-0-351" id="h7-0-351" class="i">+    if ((unsigned)++b-&gt;count == b-&gt;need) {
+</a><a href="#h7-0-352" id="h7-0-352" class="i">+        b-&gt;count = 0; __atomic_fetch_add(&amp;b-&gt;gen, 1, __ATOMIC_SEQ_CST);
+</a><a href="#h7-0-353" id="h7-0-353" class="i">+        funlock_(&amp;b-&gt;lock);
+</a><a href="#h7-0-354" id="h7-0-354" class="i">+        futex(&amp;b-&gt;gen, FUTEX_WAKE_PRIV, 0x7fffffff, 0, 0);
+</a><a href="#h7-0-355" id="h7-0-355" class="i">+        return -1;                              /* PTHREAD_BARRIER_SERIAL_THREAD */
+</a><a href="#h7-0-356" id="h7-0-356" class="i">+    }
+</a><a href="#h7-0-357" id="h7-0-357" class="i">+    funlock_(&amp;b-&gt;lock);
+</a><a href="#h7-0-358" id="h7-0-358" class="i">+    while (b-&gt;gen == gen) futex(&amp;b-&gt;gen, FUTEX_WAIT_PRIV, gen, 0, 0);
+</a><a href="#h7-0-359" id="h7-0-359" class="i">+    return 0;
+</a><a href="#h7-0-360" id="h7-0-360" class="i">+}
+</a><a href="#h7-0-361" id="h7-0-361" class="i">+
+</a><a href="#h7-0-362" id="h7-0-362" class="i">+/* C11 threads on top */
+</a><a href="#h7-0-363" id="h7-0-363" class="i">+int thrd_create(unsigned long *t, int (*f)(void *), void *a) { return pthread_create(t, 0, (void *(*)(void *))f, a) ? 2 : 0; }
+</a><a href="#h7-0-364" id="h7-0-364" class="i">+int thrd_join(unsigned long t, int *r) { void *v; if (pthread_join(t, &amp;v)) return 2; if (r) *r = (int)(long)v; return 0; }
+</a><a href="#h7-0-365" id="h7-0-365" class="i">+int mtx_init(mtx *m, int type) { int a = type &amp; 1 ? 1 : 0; return pthread_mutex_init(m, &amp;a); }
+</a><a href="#h7-0-366" id="h7-0-366" class="i">+int mtx_lock(mtx *m) { return pthread_mutex_lock(m); }
+</a><a href="#h7-0-367" id="h7-0-367" class="i">+int mtx_unlock(mtx *m) { return pthread_mutex_unlock(m); }
+</a><a href="#h7-0-368" id="h7-0-368" class="i">+int cnd_init(cnd *c) { return pthread_cond_init(c, 0); }
+</a><a href="#h7-0-369" id="h7-0-369" class="i">+int cnd_signal(cnd *c) { return pthread_cond_signal(c); }
+</a><a href="#h7-0-370" id="h7-0-370" class="i">+int cnd_broadcast(cnd *c) { return pthread_cond_broadcast(c); }
+</a><a href="#h7-0-371" id="h7-0-371" class="i">+int cnd_wait(cnd *c, mtx *m) { return pthread_cond_wait(c, m); }
+</a></pre>
+</div>
+</body>
+</html>

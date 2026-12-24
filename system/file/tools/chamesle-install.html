@@ -16,7 +16,7 @@
 <a href="../../log.html">Log</a> | <a href="../../files.html">Files</a> | <a href="../../refs.html">Refs</a> | <a href="../../file/README.md.html">README</a> | <a href="../../file/LICENSE.html">LICENSE</a></td></tr></table>
 <hr/>
 <div id="content">
-<p> chamesle-install (8925B)</p><hr/><pre id="blob">
+<p> chamesle-install (9172B)</p><hr/><pre id="blob">
 <a href="#l1" class="line" id="l1">      1</a> #!/bin/sh
 <a href="#l2" class="line" id="l2">      2</a> # chamesle-install: the install of chapter 3 of the handbook, asked for in dialog boxes. it takes a whole disk and runs
 <a href="#l3" class="line" id="l3">      3</a> # chamesle-disk, chamesle-bootstrap and chamesle-boot with what you chose.
@@ -177,31 +177,33 @@
 <a href="#l158" class="line" id="l158">    158</a> 	step &quot;Turning on the services&quot;
 <a href="#l159" class="line" id="l159">    159</a> 	arch-chroot /mnt rc-update add nftables boot &gt;&gt; $log 2&gt;&amp;1   # the firewall, before the network comes up
 <a href="#l160" class="line" id="l160">    160</a> 	case $wifi in
-<a href="#l161" class="line" id="l161">    161</a> 	iwd) arch-chroot /mnt rc-update add iwd default &gt;&gt; $log 2&gt;&amp;1;;
-<a href="#l162" class="line" id="l162">    162</a> 	networkmanager)
-<a href="#l163" class="line" id="l163">    163</a> 		arch-chroot /mnt rc-update del dhcpcd default &gt;&gt; $log 2&gt;&amp;1
-<a href="#l164" class="line" id="l164">    164</a> 		[ $libc = glibc ] &amp;&amp; s=NetworkManager || s=networkmanager
-<a href="#l165" class="line" id="l165">    165</a> 		arch-chroot /mnt rc-update add $s default &gt;&gt; $log 2&gt;&amp;1;;
-<a href="#l166" class="line" id="l166">    166</a> 	esac
-<a href="#l167" class="line" id="l167">    167</a> 	[ $libc = glibc ] &amp;&amp; [ $wifi != networkmanager ] &amp;&amp; arch-chroot /mnt rc-update add dhcpcd default &gt;&gt; $log 2&gt;&amp;1
-<a href="#l168" class="line" id="l168">    168</a> 	# the keymap service is keymaps on glibc, loadkeys on musl
-<a href="#l169" class="line" id="l169">    169</a> 	if [ $libc = glibc ]; then ks=keymaps k=$km; else ks=loadkeys k=$(kmap); fi
-<a href="#l170" class="line" id="l170">    170</a> 	sed -i &quot;s|^keymap=.*|keymap=\&quot;$k\&quot;|&quot; /mnt/etc/conf.d/$ks
-<a href="#l171" class="line" id="l171">    171</a> 	arch-chroot /mnt rc-update add $ks boot &gt;&gt; $log 2&gt;&amp;1
-<a href="#l172" class="line" id="l172">    172</a> 	mkdir -p /mnt/etc/X11/xorg.conf.d
-<a href="#l173" class="line" id="l173">    173</a> 	set -- $xkb
-<a href="#l174" class="line" id="l174">    174</a> 	printf &#39;Section &quot;InputClass&quot;\n\tIdentifier &quot;keyboard&quot;\n\tMatchIsKeyboard &quot;on&quot;\n\tOption &quot;XkbLayout&quot; &quot;%s&quot;\n%bEndSection\n&#39; &quot;$1&quot; \
-<a href="#l175" class="line" id="l175">    175</a> 		&quot;${2:+\tOption \&quot;XkbVariant\&quot; \&quot;$2\&quot;\n}&quot; &gt; /mnt/etc/X11/xorg.conf.d/00-keyboard.conf
-<a href="#l176" class="line" id="l176">    176</a> 	step &quot;Installing the bootloader ($loader)&quot;
-<a href="#l177" class="line" id="l177">    177</a> 	chamesle-boot -b $loader /mnt &gt;&gt; $log 2&gt;&amp;1 || exit 1
-<a href="#l178" class="line" id="l178">    178</a> 	cp $log /mnt/var/log/ 2&gt;/dev/null
-<a href="#l179" class="line" id="l179">    179</a> 	umount -R /mnt
-<a href="#l180" class="line" id="l180">    180</a> 	[ $fs = zfs ] &amp;&amp; zpool export rpool
-<a href="#l181" class="line" id="l181">    181</a> 	exit 0
-<a href="#l182" class="line" id="l182">    182</a> ) || { d --title &quot;It failed&quot; --textbox $log 0 0; die &quot;the install failed, the log is $log&quot;; }
-<a href="#l183" class="line" id="l183">    183</a> 
-<a href="#l184" class="line" id="l184">    184</a> d --yesno &quot;Chamesle is installed on $disk.\n\nTake out the USB stick and reboot?&quot; 0 0 &amp;&amp; reboot
-<a href="#l185" class="line" id="l185">    185</a> clear
+<a href="#l161" class="line" id="l161">    161</a> 	iwd) arch-chroot /mnt rc-update add iwd default &gt;&gt; $log 2&gt;&amp;1
+<a href="#l162" class="line" id="l162">    162</a> 		# supervised: started before dbus is ready, iwd dies (&quot;Failed to initialize D-Bus&quot;); this brings it back
+<a href="#l163" class="line" id="l163">    163</a> 		[ $libc = musl ] &amp;&amp; printf &#39;\nsupervisor=&quot;supervise-daemon&quot;\nrespawn_delay=1\nrespawn_max=10\nrespawn_period=60\n&#39; &gt;&gt; /mnt/etc/conf.d/iwd;;
+<a href="#l164" class="line" id="l164">    164</a> 	networkmanager)
+<a href="#l165" class="line" id="l165">    165</a> 		arch-chroot /mnt rc-update del dhcpcd default &gt;&gt; $log 2&gt;&amp;1
+<a href="#l166" class="line" id="l166">    166</a> 		[ $libc = glibc ] &amp;&amp; s=NetworkManager || s=networkmanager
+<a href="#l167" class="line" id="l167">    167</a> 		arch-chroot /mnt rc-update add $s default &gt;&gt; $log 2&gt;&amp;1;;
+<a href="#l168" class="line" id="l168">    168</a> 	esac
+<a href="#l169" class="line" id="l169">    169</a> 	[ $libc = glibc ] &amp;&amp; [ $wifi != networkmanager ] &amp;&amp; arch-chroot /mnt rc-update add dhcpcd default &gt;&gt; $log 2&gt;&amp;1
+<a href="#l170" class="line" id="l170">    170</a> 	# the keymap service is keymaps on glibc, loadkeys on musl
+<a href="#l171" class="line" id="l171">    171</a> 	if [ $libc = glibc ]; then ks=keymaps k=$km; else ks=loadkeys k=$(kmap); fi
+<a href="#l172" class="line" id="l172">    172</a> 	sed -i &quot;s|^keymap=.*|keymap=\&quot;$k\&quot;|&quot; /mnt/etc/conf.d/$ks
+<a href="#l173" class="line" id="l173">    173</a> 	arch-chroot /mnt rc-update add $ks boot &gt;&gt; $log 2&gt;&amp;1
+<a href="#l174" class="line" id="l174">    174</a> 	mkdir -p /mnt/etc/X11/xorg.conf.d
+<a href="#l175" class="line" id="l175">    175</a> 	set -- $xkb
+<a href="#l176" class="line" id="l176">    176</a> 	printf &#39;Section &quot;InputClass&quot;\n\tIdentifier &quot;keyboard&quot;\n\tMatchIsKeyboard &quot;on&quot;\n\tOption &quot;XkbLayout&quot; &quot;%s&quot;\n%bEndSection\n&#39; &quot;$1&quot; \
+<a href="#l177" class="line" id="l177">    177</a> 		&quot;${2:+\tOption \&quot;XkbVariant\&quot; \&quot;$2\&quot;\n}&quot; &gt; /mnt/etc/X11/xorg.conf.d/00-keyboard.conf
+<a href="#l178" class="line" id="l178">    178</a> 	step &quot;Installing the bootloader ($loader)&quot;
+<a href="#l179" class="line" id="l179">    179</a> 	chamesle-boot -b $loader /mnt &gt;&gt; $log 2&gt;&amp;1 || exit 1
+<a href="#l180" class="line" id="l180">    180</a> 	cp $log /mnt/var/log/ 2&gt;/dev/null
+<a href="#l181" class="line" id="l181">    181</a> 	umount -R /mnt
+<a href="#l182" class="line" id="l182">    182</a> 	[ $fs = zfs ] &amp;&amp; zpool export rpool
+<a href="#l183" class="line" id="l183">    183</a> 	exit 0
+<a href="#l184" class="line" id="l184">    184</a> ) || { d --title &quot;It failed&quot; --textbox $log 0 0; die &quot;the install failed, the log is $log&quot;; }
+<a href="#l185" class="line" id="l185">    185</a> 
+<a href="#l186" class="line" id="l186">    186</a> d --yesno &quot;Chamesle is installed on $disk.\n\nTake out the USB stick and reboot?&quot; 0 0 &amp;&amp; reboot
+<a href="#l187" class="line" id="l187">    187</a> clear
 </pre>
 </div>
 </body>

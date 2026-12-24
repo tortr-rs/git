@@ -1,0 +1,676 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>winchester.sh - mag - a binary package manager in one C file: apk and pacman repos, CRUX, Void and Exherbo ports
+</title>
+<link rel="icon" type="image/png" href="../../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="mag.git Atom Feed" href="../../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="mag.git Atom Feed (tags)" href="../../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../../"><img src="../../logo.png" alt="" width="32" height="32" /></a></td><td><h1>mag</h1><span class="desc">a binary package manager in one C file: apk and pacman repos, CRUX, Void and Exherbo ports
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/mag">https://github.com/tortr-rs/mag</a></td></tr><tr><td></td><td>
+<a href="../../log.html">Log</a> | <a href="../../files.html">Files</a> | <a href="../../refs.html">Refs</a> | <a href="../../file/README.md.html">README</a> | <a href="../../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> winchester.sh (23278B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> #!/bin/sh
+<a href="#l2" class="line" id="l2">      2</a> # winchester&#39;s tests (winchester is mag called as winchester, svc or init): a scratch root with services in all four formats, a supervisor started with --standalone
+<a href="#l3" class="line" id="l3">      3</a> # on it, and checks of what it does. nothing outside the scratch root is touched. ./tests/run.sh [-v]
+<a href="#l4" class="line" id="l4">      4</a> cd &quot;$(dirname &quot;$0&quot;)/..&quot; || exit 1
+<a href="#l5" class="line" id="l5">      5</a> MAG=$PWD/mag
+<a href="#l6" class="line" id="l6">      6</a> [ -x &quot;$MAG&quot; ] || { echo &quot;build mag first: ./build.sh&quot; &gt;&amp;2; exit 1; }
+<a href="#l7" class="line" id="l7">      7</a> T=$(mktemp -d &quot;${TMPDIR:-/tmp}/winchester-test.XXXXXX&quot;) || exit 1
+<a href="#l8" class="line" id="l8">      8</a> mkdir -p &quot;$T/sbin&quot;
+<a href="#l9" class="line" id="l9">      9</a> ln -s &quot;$MAG&quot; &quot;$T/sbin/winchester&quot;   # mag is winchester when called by that name
+<a href="#l10" class="line" id="l10">     10</a> ln -s &quot;$MAG&quot; &quot;$T/sbin/svc&quot;
+<a href="#l11" class="line" id="l11">     11</a> ln -s &quot;$MAG&quot; &quot;$T/sbin/init&quot;
+<a href="#l12" class="line" id="l12">     12</a> W=$T/sbin/winchester
+<a href="#l13" class="line" id="l13">     13</a> export WINCHESTER_ROOT=$T WINCHESTER_SOCK=$T/w.sock T
+<a href="#l14" class="line" id="l14">     14</a> VERBOSE=$1
+<a href="#l15" class="line" id="l15">     15</a> pass=0 fail=0 DPID=
+<a href="#l16" class="line" id="l16">     16</a> 
+<a href="#l17" class="line" id="l17">     17</a> cleanup() {
+<a href="#l18" class="line" id="l18">     18</a> 	[ -n &quot;$DPID&quot; ] &amp;&amp; kill &quot;$DPID&quot; 2&gt;/dev/null &amp;&amp; wait &quot;$DPID&quot; 2&gt;/dev/null
+<a href="#l19" class="line" id="l19">     19</a> 	rm -r &quot;$T&quot;
+<a href="#l20" class="line" id="l20">     20</a> }
+<a href="#l21" class="line" id="l21">     21</a> trap cleanup EXIT
+<a href="#l22" class="line" id="l22">     22</a> trap &#39;exit 1&#39; INT TERM
+<a href="#l23" class="line" id="l23">     23</a> 
+<a href="#l24" class="line" id="l24">     24</a> ok() { pass=$((pass + 1)); [ -n &quot;$VERBOSE&quot; ] &amp;&amp; echo &quot;ok   $1&quot;; return 0; }
+<a href="#l25" class="line" id="l25">     25</a> no() { fail=$((fail + 1)); echo &quot;FAIL $1&quot;; [ -n &quot;$2&quot; ] &amp;&amp; printf &#39;%s\n&#39; &quot;$2&quot; | sed &#39;s/^/     /&#39;; return 0; }
+<a href="#l26" class="line" id="l26">     26</a> check() {   # check name expected actual
+<a href="#l27" class="line" id="l27">     27</a> 	if [ &quot;$2&quot; = &quot;$3&quot; ]; then ok &quot;$1&quot;; else no &quot;$1&quot; &quot;want: $2
+<a href="#l28" class="line" id="l28">     28</a> got:  $3&quot;; fi
+<a href="#l29" class="line" id="l29">     29</a> }
+<a href="#l30" class="line" id="l30">     30</a> has() {     # has name needle haystack
+<a href="#l31" class="line" id="l31">     31</a> 	case &quot;$3&quot; in *&quot;$2&quot;*) ok &quot;$1&quot; ;; *) no &quot;$1&quot; &quot;want to see: $2
+<a href="#l32" class="line" id="l32">     32</a> in: $3&quot; ;; esac
+<a href="#l33" class="line" id="l33">     33</a> }
+<a href="#l34" class="line" id="l34">     34</a> w() { &quot;$W&quot; &quot;$@&quot;; }
+<a href="#l35" class="line" id="l35">     35</a> state() { w status &quot;$1&quot; 2&gt;&amp;1 | sed -n &#39;1s/^[^:]*: \([a-z]*\).*/\1/p&#39;; }
+<a href="#l36" class="line" id="l36">     36</a> pidof_svc() { w status &quot;$1&quot; | sed -n &#39;1s/.*pid \([0-9]*\).*/\1/p&#39;; }
+<a href="#l37" class="line" id="l37">     37</a> waitfor() {  # waitfor service state [tenths]
+<a href="#l38" class="line" id="l38">     38</a> 	n=${3:-50}
+<a href="#l39" class="line" id="l39">     39</a> 	while [ &quot;$n&quot; -gt 0 ]; do [ &quot;$(state &quot;$1&quot;)&quot; = &quot;$2&quot; ] &amp;&amp; return 0; sleep 0.1; n=$((n - 1)); done
+<a href="#l40" class="line" id="l40">     40</a> 	return 1
+<a href="#l41" class="line" id="l41">     41</a> }
+<a href="#l42" class="line" id="l42">     42</a> waitfile() { n=${2:-50}; while [ &quot;$n&quot; -gt 0 ]; do [ -s &quot;$1&quot; ] &amp;&amp; return 0; sleep 0.1; n=$((n - 1)); done; return 1; }
+<a href="#l43" class="line" id="l43">     43</a> events() { tr &#39;\n&#39; &#39; &#39; &lt;&quot;$T/ev&quot; | sed &#39;s/ $//&#39;; }
+<a href="#l44" class="line" id="l44">     44</a> clear_ev() { : &gt;&quot;$T/ev&quot;; }
+<a href="#l45" class="line" id="l45">     45</a> # the order winchester brought services up in, from its own log, since the last mark_log
+<a href="#l46" class="line" id="l46">     46</a> mark_log() { LOGMARK=$(wc -l &lt;&quot;$T/daemon.log&quot;); }
+<a href="#l47" class="line" id="l47">     47</a> startorder() {
+<a href="#l48" class="line" id="l48">     48</a> 	tail -n +$((LOGMARK + 1)) &quot;$T/daemon.log&quot; | sed -n -e &#39;s/^winchester: \([^:]*\): running.*/\1/p&#39; -e &#39;s/^winchester: \([^:]*\): done$/\1/p&#39; | tr &#39;\n&#39; &#39; &#39; | sed &#39;s/ $//&#39;
+<a href="#l49" class="line" id="l49">     49</a> }
+<a href="#l50" class="line" id="l50">     50</a> first() {  # first name before-this: is name up before before-this
+<a href="#l51" class="line" id="l51">     51</a> 	o=&quot; $(startorder) &quot;
+<a href="#l52" class="line" id="l52">     52</a> 	case &quot;$o&quot; in *&quot; $2 &quot;*) ;; *) no &quot;$3&quot; &quot;$2 never came up: $o&quot;; return ;; esac
+<a href="#l53" class="line" id="l53">     53</a> 	case &quot;${o%% $2 *} &quot; in *&quot; $1 &quot;*) ok &quot;$3&quot; ;; *) no &quot;$3&quot; &quot;order: $o&quot; ;; esac
+<a href="#l54" class="line" id="l54">     54</a> }
+<a href="#l55" class="line" id="l55">     55</a> 
+<a href="#l56" class="line" id="l56">     56</a> mkdir -p &quot;$T/etc/systemd/system&quot; &quot;$T/usr/lib/systemd/system&quot; &quot;$T/etc/sv&quot; &quot;$T/etc/dinit.d&quot; &quot;$T/etc/init.d&quot; &quot;$T/etc/conf.d&quot; &quot;$T/run&quot; &quot;$T/bin&quot;
+<a href="#l57" class="line" id="l57">     57</a> : &gt;&quot;$T/ev&quot;
+<a href="#l58" class="line" id="l58">     58</a> # a service body: note that it started, note when it is told to stop, then wait
+<a href="#l59" class="line" id="l59">     59</a> cat &gt;&quot;$T/bin/svc&quot; &lt;&lt;&#39;EOF&#39;
+<a href="#l60" class="line" id="l60">     60</a> #!/bin/sh
+<a href="#l61" class="line" id="l61">     61</a> echo &quot;start:$1&quot; &gt;&gt;&quot;$T/ev&quot;
+<a href="#l62" class="line" id="l62">     62</a> trap &#39;echo &quot;stop:$1&quot; &gt;&gt;&quot;$T/ev&quot;; exit 0&#39; TERM
+<a href="#l63" class="line" id="l63">     63</a> echo &quot;$1 says hello&quot;
+<a href="#l64" class="line" id="l64">     64</a> while :; do sleep 1 &amp; wait $!; done
+<a href="#l65" class="line" id="l65">     65</a> EOF
+<a href="#l66" class="line" id="l66">     66</a> chmod +x &quot;$T/bin/svc&quot;
+<a href="#l67" class="line" id="l67">     67</a> S=$T/bin/svc
+<a href="#l68" class="line" id="l68">     68</a> 
+<a href="#l69" class="line" id="l69">     69</a> # ---- systemd
+<a href="#l70" class="line" id="l70">     70</a> cat &gt;&quot;$T/etc/systemd/system/sa.service&quot; &lt;&lt;EOF
+<a href="#l71" class="line" id="l71">     71</a> [Unit]
+<a href="#l72" class="line" id="l72">     72</a> Description=systemd a
+<a href="#l73" class="line" id="l73">     73</a> [Service]
+<a href="#l74" class="line" id="l74">     74</a> ExecStart=$S sa
+<a href="#l75" class="line" id="l75">     75</a> EOF
+<a href="#l76" class="line" id="l76">     76</a> cat &gt;&quot;$T/usr/lib/systemd/system/sb.service&quot; &lt;&lt;EOF
+<a href="#l77" class="line" id="l77">     77</a> [Unit]
+<a href="#l78" class="line" id="l78">     78</a> Description=systemd b, needs a
+<a href="#l79" class="line" id="l79">     79</a> Requires=sa.service network.target
+<a href="#l80" class="line" id="l80">     80</a> After=sa.service
+<a href="#l81" class="line" id="l81">     81</a> [Service]
+<a href="#l82" class="line" id="l82">     82</a> Type=simple
+<a href="#l83" class="line" id="l83">     83</a> ExecStart=$S sb
+<a href="#l84" class="line" id="l84">     84</a> ExecStop=/bin/sh -c &#39;echo &quot;execstop:sb:\$MAINPID&quot; &gt;&gt;&quot;\$T/ev&quot;&#39;
+<a href="#l85" class="line" id="l85">     85</a> EOF
+<a href="#l86" class="line" id="l86">     86</a> # an override in /etc wins over /usr/lib
+<a href="#l87" class="line" id="l87">     87</a> cat &gt;&quot;$T/usr/lib/systemd/system/sa.service&quot; &lt;&lt;EOF
+<a href="#l88" class="line" id="l88">     88</a> [Service]
+<a href="#l89" class="line" id="l89">     89</a> ExecStart=/bin/false
+<a href="#l90" class="line" id="l90">     90</a> EOF
+<a href="#l91" class="line" id="l91">     91</a> cat &gt;&quot;$T/etc/systemd/system/oneshot.service&quot; &lt;&lt;EOF
+<a href="#l92" class="line" id="l92">     92</a> [Service]
+<a href="#l93" class="line" id="l93">     93</a> Type=oneshot
+<a href="#l94" class="line" id="l94">     94</a> RemainAfterExit=yes
+<a href="#l95" class="line" id="l95">     95</a> Environment=&quot;GREETING=hello there&quot; PLAIN=yes
+<a href="#l96" class="line" id="l96">     96</a> EnvironmentFile=-$T/missing.env
+<a href="#l97" class="line" id="l97">     97</a> EnvironmentFile=$T/one.env
+<a href="#l98" class="line" id="l98">     98</a> ExecStartPre=-/bin/false
+<a href="#l99" class="line" id="l99">     99</a> ExecStart=/bin/sh -c &#39;echo &quot;oneshot:\$GREETING:\$PLAIN:\$FROMFILE&quot; &gt;&gt;&quot;\$T/ev&quot;&#39;
+<a href="#l100" class="line" id="l100">    100</a> ExecStart=/bin/sh -c &#39;echo &quot;oneshot:second&quot; &gt;&gt;&quot;\$T/ev&quot;&#39;
+<a href="#l101" class="line" id="l101">    101</a> ExecStop=/bin/sh -c &#39;echo &quot;oneshot:stop&quot; &gt;&gt;&quot;\$T/ev&quot;&#39;
+<a href="#l102" class="line" id="l102">    102</a> EOF
+<a href="#l103" class="line" id="l103">    103</a> echo &#39;FROMFILE=&quot;from file&quot;&#39; &gt;&quot;$T/one.env&quot;
+<a href="#l104" class="line" id="l104">    104</a> cat &gt;&quot;$T/etc/systemd/system/badpre.service&quot; &lt;&lt;EOF
+<a href="#l105" class="line" id="l105">    105</a> [Service]
+<a href="#l106" class="line" id="l106">    106</a> ExecStartPre=/bin/false
+<a href="#l107" class="line" id="l107">    107</a> ExecStart=$S badpre
+<a href="#l108" class="line" id="l108">    108</a> EOF
+<a href="#l109" class="line" id="l109">    109</a> cat &gt;&quot;$T/etc/systemd/system/split.service&quot; &lt;&lt;EOF
+<a href="#l110" class="line" id="l110">    110</a> [Service]
+<a href="#l111" class="line" id="l111">    111</a> Type=oneshot
+<a href="#l112" class="line" id="l112">    112</a> Environment=&quot;ARGS=one two  three&quot; ONE=x\ y
+<a href="#l113" class="line" id="l113">    113</a> ExecStart=/bin/sh -c &#39;echo &quot;split:\$#:\$1:\$2:\$3&quot; &gt;&gt;&quot;\$T/ev&quot;&#39; sh \$ARGS
+<a href="#l114" class="line" id="l114">    114</a> ExecStart=/bin/sh -c &#39;echo &quot;split:\$#:\$1&quot; &gt;&gt;&quot;\$T/ev&quot;&#39; sh \${ARGS}
+<a href="#l115" class="line" id="l115">    115</a> EOF
+<a href="#l116" class="line" id="l116">    116</a> cat &gt;&quot;$T/etc/systemd/system/inst@.service&quot; &lt;&lt;EOF
+<a href="#l117" class="line" id="l117">    117</a> [Unit]
+<a href="#l118" class="line" id="l118">    118</a> Description=instance %i of %p
+<a href="#l119" class="line" id="l119">    119</a> [Service]
+<a href="#l120" class="line" id="l120">    120</a> ExecStart=$S %n
+<a href="#l121" class="line" id="l121">    121</a> EOF
+<a href="#l122" class="line" id="l122">    122</a> mkdir -p &quot;$T/etc/systemd/system/sa.service.d&quot;
+<a href="#l123" class="line" id="l123">    123</a> cat &gt;&quot;$T/etc/systemd/system/sa.service.d/10-env.conf&quot; &lt;&lt;EOF
+<a href="#l124" class="line" id="l124">    124</a> [Service]
+<a href="#l125" class="line" id="l125">    125</a> Environment=DROPIN=yes
+<a href="#l126" class="line" id="l126">    126</a> EOF
+<a href="#l127" class="line" id="l127">    127</a> cat &gt;&quot;$T/etc/systemd/system/forky.service&quot; &lt;&lt;EOF
+<a href="#l128" class="line" id="l128">    128</a> [Service]
+<a href="#l129" class="line" id="l129">    129</a> Type=forking
+<a href="#l130" class="line" id="l130">    130</a> PIDFile=$T/run/forky.pid
+<a href="#l131" class="line" id="l131">    131</a> ExecStart=/bin/sh -c &#39;$S forky &lt;/dev/null &gt;/dev/null 2&gt;&amp;1 &amp; echo \$! &gt;$T/run/forky.pid&#39;
+<a href="#l132" class="line" id="l132">    132</a> EOF
+<a href="#l133" class="line" id="l133">    133</a> cat &gt;&quot;$T/etc/systemd/system/crashy.service&quot; &lt;&lt;EOF
+<a href="#l134" class="line" id="l134">    134</a> [Service]
+<a href="#l135" class="line" id="l135">    135</a> ExecStart=/bin/sh -c &#39;echo &quot;crash&quot; &gt;&gt;&quot;\$T/ev&quot;; sleep 0.2; exit 3&#39;
+<a href="#l136" class="line" id="l136">    136</a> Restart=on-failure
+<a href="#l137" class="line" id="l137">    137</a> RestartSec=100ms
+<a href="#l138" class="line" id="l138">    138</a> EOF
+<a href="#l139" class="line" id="l139">    139</a> cat &gt;&quot;$T/etc/systemd/system/clean.service&quot; &lt;&lt;EOF
+<a href="#l140" class="line" id="l140">    140</a> [Service]
+<a href="#l141" class="line" id="l141">    141</a> ExecStart=/bin/sh -c &#39;exit 0&#39;
+<a href="#l142" class="line" id="l142">    142</a> Restart=on-failure
+<a href="#l143" class="line" id="l143">    143</a> EOF
+<a href="#l144" class="line" id="l144">    144</a> cat &gt;&quot;$T/etc/systemd/system/norun.service&quot; &lt;&lt;EOF
+<a href="#l145" class="line" id="l145">    145</a> [Service]
+<a href="#l146" class="line" id="l146">    146</a> ExecStart=$T/does/not/exist
+<a href="#l147" class="line" id="l147">    147</a> EOF
+<a href="#l148" class="line" id="l148">    148</a> cat &gt;&quot;$T/etc/systemd/system/needsghost.service&quot; &lt;&lt;EOF
+<a href="#l149" class="line" id="l149">    149</a> [Unit]
+<a href="#l150" class="line" id="l150">    150</a> Requires=ghost.service
+<a href="#l151" class="line" id="l151">    151</a> [Service]
+<a href="#l152" class="line" id="l152">    152</a> ExecStart=$S needsghost
+<a href="#l153" class="line" id="l153">    153</a> EOF
+<a href="#l154" class="line" id="l154">    154</a> cat &gt;&quot;$T/etc/systemd/system/cyc1.service&quot; &lt;&lt;EOF
+<a href="#l155" class="line" id="l155">    155</a> [Unit]
+<a href="#l156" class="line" id="l156">    156</a> Wants=cyc2.service
+<a href="#l157" class="line" id="l157">    157</a> After=cyc2.service
+<a href="#l158" class="line" id="l158">    158</a> [Service]
+<a href="#l159" class="line" id="l159">    159</a> ExecStart=$S cyc1
+<a href="#l160" class="line" id="l160">    160</a> EOF
+<a href="#l161" class="line" id="l161">    161</a> cat &gt;&quot;$T/etc/systemd/system/cyc2.service&quot; &lt;&lt;EOF
+<a href="#l162" class="line" id="l162">    162</a> [Unit]
+<a href="#l163" class="line" id="l163">    163</a> Wants=cyc1.service
+<a href="#l164" class="line" id="l164">    164</a> After=cyc1.service
+<a href="#l165" class="line" id="l165">    165</a> [Service]
+<a href="#l166" class="line" id="l166">    166</a> ExecStart=$S cyc2
+<a href="#l167" class="line" id="l167">    167</a> EOF
+<a href="#l168" class="line" id="l168">    168</a> cat &gt;&quot;$T/etc/systemd/system/stubborn.service&quot; &lt;&lt;EOF
+<a href="#l169" class="line" id="l169">    169</a> [Service]
+<a href="#l170" class="line" id="l170">    170</a> ExecStart=/bin/sh -c &#39;trap &quot;&quot; TERM; echo &quot;start:stubborn&quot; &gt;&gt;&quot;\$T/ev&quot;; while :; do sleep 1; done&#39;
+<a href="#l171" class="line" id="l171">    171</a> TimeoutStopSec=1
+<a href="#l172" class="line" id="l172">    172</a> EOF
+<a href="#l173" class="line" id="l173">    173</a> cat &gt;&quot;$T/etc/systemd/system/mix.service&quot; &lt;&lt;EOF
+<a href="#l174" class="line" id="l174">    174</a> [Unit]
+<a href="#l175" class="line" id="l175">    175</a> Description=systemd unit after a dinit service and an OpenRC one
+<a href="#l176" class="line" id="l176">    176</a> Requires=dd.service
+<a href="#l177" class="line" id="l177">    177</a> After=dd.service ob.service
+<a href="#l178" class="line" id="l178">    178</a> Wants=ob.service
+<a href="#l179" class="line" id="l179">    179</a> [Service]
+<a href="#l180" class="line" id="l180">    180</a> ExecStart=$S mix
+<a href="#l181" class="line" id="l181">    181</a> EOF
+<a href="#l182" class="line" id="l182">    182</a> 
+<a href="#l183" class="line" id="l183">    183</a> # ---- dinit
+<a href="#l184" class="line" id="l184">    184</a> cat &gt;&quot;$T/etc/dinit.d/d0&quot; &lt;&lt;EOF
+<a href="#l185" class="line" id="l185">    185</a> # dinit base
+<a href="#l186" class="line" id="l186">    186</a> type = process
+<a href="#l187" class="line" id="l187">    187</a> command = $S d0
+<a href="#l188" class="line" id="l188">    188</a> restart = false
+<a href="#l189" class="line" id="l189">    189</a> EOF
+<a href="#l190" class="line" id="l190">    190</a> cat &gt;&quot;$T/etc/dinit.d/dd&quot; &lt;&lt;EOF
+<a href="#l191" class="line" id="l191">    191</a> type = process
+<a href="#l192" class="line" id="l192">    192</a> command = $S
+<a href="#l193" class="line" id="l193">    193</a> command += dd
+<a href="#l194" class="line" id="l194">    194</a> depends-on = d0
+<a href="#l195" class="line" id="l195">    195</a> waits-for = dw
+<a href="#l196" class="line" id="l196">    196</a> logfile = $T/dd.log
+<a href="#l197" class="line" id="l197">    197</a> stop-timeout = 2
+<a href="#l198" class="line" id="l198">    198</a> EOF
+<a href="#l199" class="line" id="l199">    199</a> cat &gt;&quot;$T/etc/dinit.d/dw&quot; &lt;&lt;EOF
+<a href="#l200" class="line" id="l200">    200</a> type = scripted
+<a href="#l201" class="line" id="l201">    201</a> command = /bin/sh -c &quot;echo start:dw &gt;&gt;$T/ev&quot;
+<a href="#l202" class="line" id="l202">    202</a> stop-command = /bin/sh -c &quot;echo stop:dw &gt;&gt;$T/ev&quot;
+<a href="#l203" class="line" id="l203">    203</a> EOF
+<a href="#l204" class="line" id="l204">    204</a> cat &gt;&quot;$T/etc/dinit.d/dcrash&quot; &lt;&lt;EOF
+<a href="#l205" class="line" id="l205">    205</a> type = process
+<a href="#l206" class="line" id="l206">    206</a> command = /bin/sh -c &quot;echo dcrash &gt;&gt;$T/ev; exit 1&quot;
+<a href="#l207" class="line" id="l207">    207</a> restart = yes
+<a href="#l208" class="line" id="l208">    208</a> restart-delay = 0.1
+<a href="#l209" class="line" id="l209">    209</a> restart-limit-count = 3
+<a href="#l210" class="line" id="l210">    210</a> restart-limit-interval = 10
+<a href="#l211" class="line" id="l211">    211</a> EOF
+<a href="#l212" class="line" id="l212">    212</a> cat &gt;&quot;$T/etc/dinit.d/dbg&quot; &lt;&lt;EOF
+<a href="#l213" class="line" id="l213">    213</a> type = bgprocess
+<a href="#l214" class="line" id="l214">    214</a> command = /bin/sh -c &quot;$S dbg &lt;/dev/null &gt;/dev/null 2&gt;&amp;1 &amp; echo \$! &gt;$T/run/dbg.pid&quot;
+<a href="#l215" class="line" id="l215">    215</a> pid-file = $T/run/dbg.pid
+<a href="#l216" class="line" id="l216">    216</a> EOF
+<a href="#l217" class="line" id="l217">    217</a> cat &gt;&quot;$T/etc/dinit.d/dmile&quot; &lt;&lt;EOF
+<a href="#l218" class="line" id="l218">    218</a> type = internal
+<a href="#l219" class="line" id="l219">    219</a> depends-on = d0
+<a href="#l220" class="line" id="l220">    220</a> EOF
+<a href="#l221" class="line" id="l221">    221</a> 
+<a href="#l222" class="line" id="l222">    222</a> # ---- runit
+<a href="#l223" class="line" id="l223">    223</a> mkdir -p &quot;$T/etc/sv/r1/log&quot; &quot;$T/etc/sv/r2&quot; &quot;$T/etc/sv/rdown&quot;
+<a href="#l224" class="line" id="l224">    224</a> cat &gt;&quot;$T/etc/sv/r1/run&quot; &lt;&lt;EOF
+<a href="#l225" class="line" id="l225">    225</a> #!/bin/sh
+<a href="#l226" class="line" id="l226">    226</a> exec $S r1
+<a href="#l227" class="line" id="l227">    227</a> EOF
+<a href="#l228" class="line" id="l228">    228</a> cat &gt;&quot;$T/etc/sv/r1/finish&quot; &lt;&lt;EOF
+<a href="#l229" class="line" id="l229">    229</a> #!/bin/sh
+<a href="#l230" class="line" id="l230">    230</a> echo &quot;finish:r1:\$1:\$2&quot; &gt;&gt;&quot;\$T/ev&quot;
+<a href="#l231" class="line" id="l231">    231</a> EOF
+<a href="#l232" class="line" id="l232">    232</a> cat &gt;&quot;$T/etc/sv/r1/log/run&quot; &lt;&lt;EOF
+<a href="#l233" class="line" id="l233">    233</a> #!/bin/sh
+<a href="#l234" class="line" id="l234">    234</a> while read -r l; do echo &quot;logged: \$l&quot;; done &gt;&gt;$T/r1.log
+<a href="#l235" class="line" id="l235">    235</a> EOF
+<a href="#l236" class="line" id="l236">    236</a> cat &gt;&quot;$T/etc/sv/r2/run&quot; &lt;&lt;&#39;EOF&#39;
+<a href="#l237" class="line" id="l237">    237</a> #!/bin/sh
+<a href="#l238" class="line" id="l238">    238</a> echo &quot;r2 run&quot; &gt;&gt;&quot;$T/ev&quot;
+<a href="#l239" class="line" id="l239">    239</a> sleep 0.2
+<a href="#l240" class="line" id="l240">    240</a> exit 7
+<a href="#l241" class="line" id="l241">    241</a> EOF
+<a href="#l242" class="line" id="l242">    242</a> cat &gt;&quot;$T/etc/sv/r2/finish&quot; &lt;&lt;&#39;EOF&#39;
+<a href="#l243" class="line" id="l243">    243</a> #!/bin/sh
+<a href="#l244" class="line" id="l244">    244</a> echo &quot;finish:r2:$1:$2&quot; &gt;&gt;&quot;$T/ev&quot;
+<a href="#l245" class="line" id="l245">    245</a> EOF
+<a href="#l246" class="line" id="l246">    246</a> cat &gt;&quot;$T/etc/sv/rdown/run&quot; &lt;&lt;EOF
+<a href="#l247" class="line" id="l247">    247</a> #!/bin/sh
+<a href="#l248" class="line" id="l248">    248</a> exec $S rdown
+<a href="#l249" class="line" id="l249">    249</a> EOF
+<a href="#l250" class="line" id="l250">    250</a> touch &quot;$T/etc/sv/rdown/down&quot;
+<a href="#l251" class="line" id="l251">    251</a> chmod +x &quot;$T/etc/sv/r1/run&quot; &quot;$T/etc/sv/r1/finish&quot; &quot;$T/etc/sv/r1/log/run&quot; &quot;$T/etc/sv/r2/run&quot; &quot;$T/etc/sv/r2/finish&quot; &quot;$T/etc/sv/rdown/run&quot;
+<a href="#l252" class="line" id="l252">    252</a> 
+<a href="#l253" class="line" id="l253">    253</a> # ---- OpenRC
+<a href="#l254" class="line" id="l254">    254</a> cat &gt;&quot;$T/etc/init.d/oa&quot; &lt;&lt;EOF
+<a href="#l255" class="line" id="l255">    255</a> #!/sbin/openrc-run
+<a href="#l256" class="line" id="l256">    256</a> description=&quot;openrc a, a background command&quot;
+<a href="#l257" class="line" id="l257">    257</a> command=$S
+<a href="#l258" class="line" id="l258">    258</a> command_args=&quot;oa&quot;
+<a href="#l259" class="line" id="l259">    259</a> command_background=yes
+<a href="#l260" class="line" id="l260">    260</a> pidfile=/run/oa.pid
+<a href="#l261" class="line" id="l261">    261</a> depend() {
+<a href="#l262" class="line" id="l262">    262</a> 	need r1
+<a href="#l263" class="line" id="l263">    263</a> 	after d0
+<a href="#l264" class="line" id="l264">    264</a> }
+<a href="#l265" class="line" id="l265">    265</a> start_pre() {
+<a href="#l266" class="line" id="l266">    266</a> 	echo &quot;start_pre:oa:\$RC_SVCNAME:\$OA_OPT&quot; &gt;&gt;&quot;\$T/ev&quot;
+<a href="#l267" class="line" id="l267">    267</a> }
+<a href="#l268" class="line" id="l268">    268</a> EOF
+<a href="#l269" class="line" id="l269">    269</a> echo &#39;OA_OPT=from-conf.d&#39; &gt;&quot;$T/etc/conf.d/oa&quot;
+<a href="#l270" class="line" id="l270">    270</a> cat &gt;&quot;$T/etc/init.d/ob&quot; &lt;&lt;&#39;EOF&#39;
+<a href="#l271" class="line" id="l271">    271</a> #!/sbin/openrc-run
+<a href="#l272" class="line" id="l272">    272</a> description=&quot;openrc b, with its own start and stop&quot;
+<a href="#l273" class="line" id="l273">    273</a> depend() {
+<a href="#l274" class="line" id="l274">    274</a> 	use oa
+<a href="#l275" class="line" id="l275">    275</a> 	provide obvirt
+<a href="#l276" class="line" id="l276">    276</a> }
+<a href="#l277" class="line" id="l277">    277</a> start() {
+<a href="#l278" class="line" id="l278">    278</a> 	ebegin &quot;Starting ob&quot;
+<a href="#l279" class="line" id="l279">    279</a> 	echo &quot;start:ob&quot; &gt;&gt;&quot;$T/ev&quot;
+<a href="#l280" class="line" id="l280">    280</a> 	eend 0
+<a href="#l281" class="line" id="l281">    281</a> }
+<a href="#l282" class="line" id="l282">    282</a> stop() {
+<a href="#l283" class="line" id="l283">    283</a> 	echo &quot;stop:ob&quot; &gt;&gt;&quot;$T/ev&quot;
+<a href="#l284" class="line" id="l284">    284</a> }
+<a href="#l285" class="line" id="l285">    285</a> EOF
+<a href="#l286" class="line" id="l286">    286</a> cat &gt;&quot;$T/etc/init.d/oc&quot; &lt;&lt;EOF
+<a href="#l287" class="line" id="l287">    287</a> #!/sbin/openrc-run
+<a href="#l288" class="line" id="l288">    288</a> supervisor=supervise-daemon
+<a href="#l289" class="line" id="l289">    289</a> command=/bin/sh
+<a href="#l290" class="line" id="l290">    290</a> command_args_foreground=&quot;-c &#39;echo oc &gt;&gt;$T/ev; exit 1&#39;&quot;
+<a href="#l291" class="line" id="l291">    291</a> respawn_delay=0
+<a href="#l292" class="line" id="l292">    292</a> respawn_max=2
+<a href="#l293" class="line" id="l293">    293</a> respawn_period=10
+<a href="#l294" class="line" id="l294">    294</a> depend() {
+<a href="#l295" class="line" id="l295">    295</a> 	need obvirt
+<a href="#l296" class="line" id="l296">    296</a> 	need net
+<a href="#l297" class="line" id="l297">    297</a> }
+<a href="#l298" class="line" id="l298">    298</a> EOF
+<a href="#l299" class="line" id="l299">    299</a> cat &gt;&quot;$T/etc/init.d/od&quot; &lt;&lt;EOF
+<a href="#l300" class="line" id="l300">    300</a> #!/sbin/openrc-run
+<a href="#l301" class="line" id="l301">    301</a> command=$S
+<a href="#l302" class="line" id="l302">    302</a> command_args=od
+<a href="#l303" class="line" id="l303">    303</a> command_background=true
+<a href="#l304" class="line" id="l304">    304</a> start() {
+<a href="#l305" class="line" id="l305">    305</a> 	checkpath -d -m 0700 &quot;$T/run/od.d&quot;
+<a href="#l306" class="line" id="l306">    306</a> 	default_start
+<a href="#l307" class="line" id="l307">    307</a> }
+<a href="#l308" class="line" id="l308">    308</a> EOF
+<a href="#l309" class="line" id="l309">    309</a> chmod +x &quot;$T/etc/init.d/oa&quot; &quot;$T/etc/init.d/ob&quot; &quot;$T/etc/init.d/oc&quot; &quot;$T/etc/init.d/od&quot;
+<a href="#l310" class="line" id="l310">    310</a> 
+<a href="#l311" class="line" id="l311">    311</a> # ---------------------------------------------------------------- offline: parsing
+<a href="#l312" class="line" id="l312">    312</a> 
+<a href="#l313" class="line" id="l313">    313</a> out=$(w show sa)
+<a href="#l314" class="line" id="l314">    314</a> has &quot;show: /etc beats /usr/lib&quot; &quot;file      $T/etc/systemd/system/sa.service&quot; &quot;$out&quot;
+<a href="#l315" class="line" id="l315">    315</a> has &quot;show: drop-in read&quot; &quot;env       DROPIN=yes&quot; &quot;$out&quot;
+<a href="#l316" class="line" id="l316">    316</a> out=$(w show sb)
+<a href="#l317" class="line" id="l317">    317</a> has &quot;show: Requires keeps services, drops targets&quot; &quot;need      sa
+<a href="#l318" class="line" id="l318">    318</a> &quot; &quot;$out
+<a href="#l319" class="line" id="l319">    319</a> &quot;
+<a href="#l320" class="line" id="l320">    320</a> out=$(w show inst@one)
+<a href="#l321" class="line" id="l321">    321</a> has &quot;show: template instance&quot; &quot;desc      instance one of inst&quot; &quot;$out&quot;
+<a href="#l322" class="line" id="l322">    322</a> has &quot;show: %n&quot; &quot;start     $S inst@one.service&quot; &quot;$out&quot;
+<a href="#l323" class="line" id="l323">    323</a> out=$(w show dd)
+<a href="#l324" class="line" id="l324">    324</a> has &quot;show: dinit command +=&quot; &quot;start     $S dd&quot; &quot;$out&quot;
+<a href="#l325" class="line" id="l325">    325</a> has &quot;show: dinit depends-on&quot; &quot;need      d0&quot; &quot;$out&quot;
+<a href="#l326" class="line" id="l326">    326</a> has &quot;show: dinit waits-for&quot; &quot;want      dw&quot; &quot;$out&quot;
+<a href="#l327" class="line" id="l327">    327</a> out=$(w show r1)
+<a href="#l328" class="line" id="l328">    328</a> has &quot;show: runit finish&quot; &quot;finish    $T/etc/sv/r1/finish&quot; &quot;$out&quot;
+<a href="#l329" class="line" id="l329">    329</a> has &quot;show: runit log/run&quot; &quot;logger    $T/etc/sv/r1/log/run&quot; &quot;$out&quot;
+<a href="#l330" class="line" id="l330">    330</a> out=$(w show oa)
+<a href="#l331" class="line" id="l331">    331</a> has &quot;show: openrc need&quot; &quot;need      r1&quot; &quot;$out&quot;
+<a href="#l332" class="line" id="l332">    332</a> has &quot;show: openrc process kind&quot; &quot;type      process&quot; &quot;$out&quot;
+<a href="#l333" class="line" id="l333">    333</a> has &quot;show: openrc start_pre&quot; &quot;pre       sh: start_pre&quot; &quot;$out&quot;
+<a href="#l334" class="line" id="l334">    334</a> out=$(w show ob)
+<a href="#l335" class="line" id="l335">    335</a> has &quot;show: openrc own start&quot; &quot;type      scripted&quot; &quot;$out&quot;
+<a href="#l336" class="line" id="l336">    336</a> has &quot;show: openrc provide&quot; &quot;provide   obvirt&quot; &quot;$out&quot;
+<a href="#l337" class="line" id="l337">    337</a> out=$(w show oc)
+<a href="#l338" class="line" id="l338">    338</a> has &quot;show: supervise-daemon respawns&quot; &quot;restart   always after 0ms, at most 2 in 10s&quot; &quot;$out&quot;
+<a href="#l339" class="line" id="l339">    339</a> out=$(w show nosuch 2&gt;&amp;1); check &quot;show: missing service fails&quot; &quot;winchester: nosuch: no such service&quot; &quot;$out&quot;
+<a href="#l340" class="line" id="l340">    340</a> out=$(w list)
+<a href="#l341" class="line" id="l341">    341</a> has &quot;list offline: all four formats&quot; &quot;sa                           systemd&quot; &quot;$out&quot;
+<a href="#l342" class="line" id="l342">    342</a> has &quot;list offline: runit&quot; &quot;r1                           runit&quot; &quot;$out&quot;
+<a href="#l343" class="line" id="l343">    343</a> has &quot;list offline: dinit&quot; &quot;dd                           dinit&quot; &quot;$out&quot;
+<a href="#l344" class="line" id="l344">    344</a> has &quot;list offline: openrc&quot; &quot;oa                           openrc&quot; &quot;$out&quot;
+<a href="#l345" class="line" id="l345">    345</a> out=$(w status sa 2&gt;&amp;1); code=$?
+<a href="#l346" class="line" id="l346">    346</a> check &quot;status without a supervisor&quot; &quot;4&quot; &quot;$code&quot;
+<a href="#l347" class="line" id="l347">    347</a> 
+<a href="#l348" class="line" id="l348">    348</a> # ---------------------------------------------------------------- the supervisor
+<a href="#l349" class="line" id="l349">    349</a> 
+<a href="#l350" class="line" id="l350">    350</a> &quot;$W&quot; --standalone -n &gt;&quot;$T/daemon.log&quot; 2&gt;&amp;1 &amp;
+<a href="#l351" class="line" id="l351">    351</a> DPID=$!
+<a href="#l352" class="line" id="l352">    352</a> n=50; while [ $n -gt 0 ] &amp;&amp; ! w ping &gt;/dev/null 2&gt;&amp;1; do sleep 0.1; n=$((n - 1)); done
+<a href="#l353" class="line" id="l353">    353</a> has &quot;supervisor answers&quot; &quot;winchester&quot; &quot;$(w ping 2&gt;&amp;1)&quot;
+<a href="#l354" class="line" id="l354">    354</a> has &quot;svc is winchester&quot; &quot;winchester&quot; &quot;$(&quot;$T/sbin/svc&quot; ping 2&gt;&amp;1)&quot;
+<a href="#l355" class="line" id="l355">    355</a> has &quot;mag svc is winchester&quot; &quot;winchester&quot; &quot;$(&quot;$MAG&quot; svc ping 2&gt;&amp;1)&quot;
+<a href="#l356" class="line" id="l356">    356</a> has &quot;mag winchester is winchester&quot; &quot;winchester&quot; &quot;$(&quot;$MAG&quot; winchester ping 2&gt;&amp;1)&quot;
+<a href="#l357" class="line" id="l357">    357</a> check &quot;mag is still mag&quot; &quot;mag $(&quot;$MAG&quot; --version | cut -d&#39; &#39; -f2)&quot; &quot;$(&quot;$MAG&quot; --version)&quot;
+<a href="#l358" class="line" id="l358">    358</a> out=$(&quot;$T/sbin/init&quot; 2&gt;&amp;1); code=$?
+<a href="#l359" class="line" id="l359">    359</a> check &quot;init, not PID 1, will not boot&quot; &quot;1&quot; &quot;$code&quot;
+<a href="#l360" class="line" id="l360">    360</a> has &quot;  and says so&quot; &quot;init runs as PID 1&quot; &quot;$out&quot;
+<a href="#l361" class="line" id="l361">    361</a> 
+<a href="#l362" class="line" id="l362">    362</a> # systemd: dependency order and fire
+<a href="#l363" class="line" id="l363">    363</a> mark_log
+<a href="#l364" class="line" id="l364">    364</a> out=$(w fire sb); code=$?
+<a href="#l365" class="line" id="l365">    365</a> check &quot;fire sb&quot; &quot;0&quot; &quot;$code&quot;
+<a href="#l366" class="line" id="l366">    366</a> has &quot;fire sb says fired&quot; &quot;sb: fired&quot; &quot;$out&quot;
+<a href="#l367" class="line" id="l367">    367</a> waitfile &quot;$T/ev&quot;; sleep 0.3
+<a href="#l368" class="line" id="l368">    368</a> check &quot;Requires+After: sa before sb&quot; &quot;sa sb&quot; &quot;$(startorder)&quot;
+<a href="#l369" class="line" id="l369">    369</a> check &quot;sa running&quot; &quot;running&quot; &quot;$(state sa)&quot;
+<a href="#l370" class="line" id="l370">    370</a> check &quot;sb running&quot; &quot;running&quot; &quot;$(state sb)&quot;
+<a href="#l371" class="line" id="l371">    371</a> has &quot;status shows the format&quot; &quot;systemd process&quot; &quot;$(w status sb)&quot;
+<a href="#l372" class="line" id="l372">    372</a> has &quot;service output in its log&quot; &quot;sb says hello&quot; &quot;$(w logs -n 5 sb)&quot;
+<a href="#l373" class="line" id="l373">    373</a> 
+<a href="#l374" class="line" id="l374">    374</a> # cease: what needs it stops first
+<a href="#l375" class="line" id="l375">    375</a> clear_ev
+<a href="#l376" class="line" id="l376">    376</a> sbpid=$(pidof_svc sb)
+<a href="#l377" class="line" id="l377">    377</a> w cease sa &gt;/dev/null
+<a href="#l378" class="line" id="l378">    378</a> check &quot;cease sa: sb stopped too&quot; &quot;stopped&quot; &quot;$(state sb)&quot;
+<a href="#l379" class="line" id="l379">    379</a> check &quot;cease sa: sa stopped&quot; &quot;stopped&quot; &quot;$(state sa)&quot;
+<a href="#l380" class="line" id="l380">    380</a> check &quot;cease order: ExecStop of sb, sb, then sa&quot; &quot;execstop:sb:$sbpid stop:sb stop:sa&quot; &quot;$(events)&quot;
+<a href="#l381" class="line" id="l381">    381</a> 
+<a href="#l382" class="line" id="l382">    382</a> # reload: a new process
+<a href="#l383" class="line" id="l383">    383</a> w fire sa &gt;/dev/null
+<a href="#l384" class="line" id="l384">    384</a> p1=$(pidof_svc sa)
+<a href="#l385" class="line" id="l385">    385</a> w reload sa &gt;/dev/null
+<a href="#l386" class="line" id="l386">    386</a> p2=$(pidof_svc sa)
+<a href="#l387" class="line" id="l387">    387</a> [ -n &quot;$p1&quot; ] &amp;&amp; [ -n &quot;$p2&quot; ] &amp;&amp; [ &quot;$p1&quot; != &quot;$p2&quot; ] &amp;&amp; ok &quot;reload: new pid&quot; || no &quot;reload: new pid&quot; &quot;$p1 -&gt; $p2&quot;
+<a href="#l388" class="line" id="l388">    388</a> check &quot;reload: running again&quot; &quot;running&quot; &quot;$(state sa)&quot;
+<a href="#l389" class="line" id="l389">    389</a> w restart sa &gt;/dev/null
+<a href="#l390" class="line" id="l390">    390</a> check &quot;restart is reload&quot; &quot;running&quot; &quot;$(state sa)&quot;
+<a href="#l391" class="line" id="l391">    391</a> 
+<a href="#l392" class="line" id="l392">    392</a> # magdump: kill -9 and cold start, no ExecStop
+<a href="#l393" class="line" id="l393">    393</a> w fire sb &gt;/dev/null
+<a href="#l394" class="line" id="l394">    394</a> sleep 0.3
+<a href="#l395" class="line" id="l395">    395</a> clear_ev
+<a href="#l396" class="line" id="l396">    396</a> p1=$(pidof_svc sb)
+<a href="#l397" class="line" id="l397">    397</a> w magdump sb &gt;/dev/null
+<a href="#l398" class="line" id="l398">    398</a> p2=$(pidof_svc sb)
+<a href="#l399" class="line" id="l399">    399</a> sleep 0.3
+<a href="#l400" class="line" id="l400">    400</a> [ -n &quot;$p2&quot; ] &amp;&amp; [ &quot;$p1&quot; != &quot;$p2&quot; ] &amp;&amp; ok &quot;magdump: new pid&quot; || no &quot;magdump: new pid&quot; &quot;$p1 -&gt; $p2&quot;
+<a href="#l401" class="line" id="l401">    401</a> kill -0 &quot;$p1&quot; 2&gt;/dev/null &amp;&amp; no &quot;magdump: old process dead&quot; || ok &quot;magdump: old process dead&quot;
+<a href="#l402" class="line" id="l402">    402</a> check &quot;magdump: no stop commands, no TERM&quot; &quot;start:sb&quot; &quot;$(events)&quot;
+<a href="#l403" class="line" id="l403">    403</a> has &quot;magdump logged&quot; &quot;magdump: killed&quot; &quot;$(cat &quot;$T/var/log/winchester/sb.log&quot;)&quot;
+<a href="#l404" class="line" id="l404">    404</a> w cease sa &gt;/dev/null
+<a href="#l405" class="line" id="l405">    405</a> 
+<a href="#l406" class="line" id="l406">    406</a> # oneshot, environment, prefixes
+<a href="#l407" class="line" id="l407">    407</a> clear_ev
+<a href="#l408" class="line" id="l408">    408</a> out=$(w fire oneshot); check &quot;oneshot fires&quot; &quot;oneshot: done&quot; &quot;$out&quot;
+<a href="#l409" class="line" id="l409">    409</a> check &quot;oneshot: Environment, EnvironmentFile, &#39;-&#39; prefixes, both ExecStart&quot; &quot;oneshot:hello there:yes:from file oneshot:second&quot; &quot;$(events)&quot;
+<a href="#l410" class="line" id="l410">    410</a> check &quot;oneshot remains&quot; &quot;done&quot; &quot;$(state oneshot)&quot;
+<a href="#l411" class="line" id="l411">    411</a> w cease oneshot &gt;/dev/null
+<a href="#l412" class="line" id="l412">    412</a> check &quot;oneshot ExecStop on cease&quot; &quot;oneshot:hello there:yes:from file oneshot:second oneshot:stop&quot; &quot;$(events)&quot;
+<a href="#l413" class="line" id="l413">    413</a> clear_ev
+<a href="#l414" class="line" id="l414">    414</a> w fire split &gt;/dev/null
+<a href="#l415" class="line" id="l415">    415</a> check &quot;\$VAR splits, \${VAR} does not&quot; &quot;split:3:one:two:three split:1:one two  three&quot; &quot;$(events)&quot;
+<a href="#l416" class="line" id="l416">    416</a> 
+<a href="#l417" class="line" id="l417">    417</a> # failures
+<a href="#l418" class="line" id="l418">    418</a> out=$(w fire badpre); code=$?
+<a href="#l419" class="line" id="l419">    419</a> check &quot;failing ExecStartPre fails&quot; &quot;1&quot; &quot;$code&quot;
+<a href="#l420" class="line" id="l420">    420</a> has &quot;  and says why&quot; &quot;start-pre exited with status 1&quot; &quot;$out&quot;
+<a href="#l421" class="line" id="l421">    421</a> check &quot;  state failed&quot; &quot;failed&quot; &quot;$(state badpre)&quot;
+<a href="#l422" class="line" id="l422">    422</a> out=$(w fire norun); code=$?
+<a href="#l423" class="line" id="l423">    423</a> check &quot;missing binary fails&quot; &quot;1&quot; &quot;$code&quot;
+<a href="#l424" class="line" id="l424">    424</a> has &quot;  and says why&quot; &quot;No such file&quot; &quot;$out$(cat &quot;$T/var/log/winchester/norun.log&quot;)&quot;
+<a href="#l425" class="line" id="l425">    425</a> out=$(w fire needsghost); code=$?
+<a href="#l426" class="line" id="l426">    426</a> check &quot;Requires on a missing unit fails&quot; &quot;1&quot; &quot;$code&quot;
+<a href="#l427" class="line" id="l427">    427</a> has &quot;  and says why&quot; &quot;ghost&quot; &quot;$out&quot;
+<a href="#l428" class="line" id="l428">    428</a> out=$(w fire nosuch); code=$?
+<a href="#l429" class="line" id="l429">    429</a> check &quot;fire unknown&quot; &quot;1&quot; &quot;$code&quot;
+<a href="#l430" class="line" id="l430">    430</a> out=$(w fire ../etc 2&gt;&amp;1); code=$?
+<a href="#l431" class="line" id="l431">    431</a> check &quot;names cannot climb&quot; &quot;2&quot; &quot;$code&quot;
+<a href="#l432" class="line" id="l432">    432</a> 
+<a href="#l433" class="line" id="l433">    433</a> # template
+<a href="#l434" class="line" id="l434">    434</a> w fire inst@one &gt;/dev/null
+<a href="#l435" class="line" id="l435">    435</a> check &quot;template instance runs&quot; &quot;running&quot; &quot;$(state inst@one)&quot;
+<a href="#l436" class="line" id="l436">    436</a> has &quot;  with %n expanded&quot; &quot;start:inst@one.service&quot; &quot;$(events)&quot;
+<a href="#l437" class="line" id="l437">    437</a> w cease inst@one &gt;/dev/null
+<a href="#l438" class="line" id="l438">    438</a> 
+<a href="#l439" class="line" id="l439">    439</a> # forking with PIDFile
+<a href="#l440" class="line" id="l440">    440</a> w fire forky &gt;/dev/null
+<a href="#l441" class="line" id="l441">    441</a> fp=$(cat &quot;$T/run/forky.pid&quot; 2&gt;/dev/null)
+<a href="#l442" class="line" id="l442">    442</a> check &quot;forking: main pid from PIDFile&quot; &quot;$fp&quot; &quot;$(pidof_svc forky)&quot;
+<a href="#l443" class="line" id="l443">    443</a> check &quot;forking: running&quot; &quot;running&quot; &quot;$(state forky)&quot;
+<a href="#l444" class="line" id="l444">    444</a> w cease forky &gt;/dev/null
+<a href="#l445" class="line" id="l445">    445</a> sleep 0.2
+<a href="#l446" class="line" id="l446">    446</a> kill -0 &quot;$fp&quot; 2&gt;/dev/null &amp;&amp; no &quot;forking: daemon stopped&quot; || ok &quot;forking: daemon stopped&quot;
+<a href="#l447" class="line" id="l447">    447</a> 
+<a href="#l448" class="line" id="l448">    448</a> # crash restarts, then the limit
+<a href="#l449" class="line" id="l449">    449</a> clear_ev
+<a href="#l450" class="line" id="l450">    450</a> w fire crashy &gt;/dev/null
+<a href="#l451" class="line" id="l451">    451</a> waitfor crashy failed 80 &amp;&amp; ok &quot;Restart=on-failure gives up after the burst limit&quot; || no &quot;Restart=on-failure gives up after the burst limit&quot; &quot;$(w status crashy)&quot;
+<a href="#l452" class="line" id="l452">    452</a> check &quot;  restarted 5 times (6 runs)&quot; &quot;6&quot; &quot;$(grep -c crash &quot;$T/ev&quot;)&quot;
+<a href="#l453" class="line" id="l453">    453</a> has &quot;  says why&quot; &quot;restarting too fast&quot; &quot;$(w status crashy)&quot;
+<a href="#l454" class="line" id="l454">    454</a> w fire clean &gt;/dev/null; sleep 0.4
+<a href="#l455" class="line" id="l455">    455</a> check &quot;Restart=on-failure: a clean exit stays down&quot; &quot;stopped&quot; &quot;$(state clean)&quot;
+<a href="#l456" class="line" id="l456">    456</a> w cease crashy &gt;/dev/null
+<a href="#l457" class="line" id="l457">    457</a> w fire crashy &gt;/dev/null
+<a href="#l458" class="line" id="l458">    458</a> waitfor crashy restarting 20 &amp;&amp; ok &quot;fire resets the limit&quot; || no &quot;fire resets the limit&quot; &quot;$(w status crashy)&quot;
+<a href="#l459" class="line" id="l459">    459</a> w cease crashy &gt;/dev/null
+<a href="#l460" class="line" id="l460">    460</a> check &quot;cease stops a restart loop&quot; &quot;stopped&quot; &quot;$(state crashy)&quot;
+<a href="#l461" class="line" id="l461">    461</a> 
+<a href="#l462" class="line" id="l462">    462</a> # stop timeout: TERM ignored, KILL after TimeoutStopSec
+<a href="#l463" class="line" id="l463">    463</a> w fire stubborn &gt;/dev/null
+<a href="#l464" class="line" id="l464">    464</a> sp=$(pidof_svc stubborn)
+<a href="#l465" class="line" id="l465">    465</a> sleep 0.2
+<a href="#l466" class="line" id="l466">    466</a> t0=$(date +%s)
+<a href="#l467" class="line" id="l467">    467</a> w cease stubborn &gt;/dev/null
+<a href="#l468" class="line" id="l468">    468</a> t1=$(date +%s)
+<a href="#l469" class="line" id="l469">    469</a> check &quot;TERM-proof service is killed&quot; &quot;stopped&quot; &quot;$(state stubborn)&quot;
+<a href="#l470" class="line" id="l470">    470</a> [ $((t1 - t0)) -ge 1 ] &amp;&amp; [ $((t1 - t0)) -le 4 ] &amp;&amp; ok &quot;  after TimeoutStopSec&quot; || no &quot;  after TimeoutStopSec&quot; &quot;$((t1 - t0))s&quot;
+<a href="#l471" class="line" id="l471">    471</a> has &quot;  logged&quot; &quot;KILL&quot; &quot;$(cat &quot;$T/var/log/winchester/stubborn.log&quot;)&quot;
+<a href="#l472" class="line" id="l472">    472</a> 
+<a href="#l473" class="line" id="l473">    473</a> # dependency cycle: both start, no hang
+<a href="#l474" class="line" id="l474">    474</a> out=$(w fire cyc1); code=$?
+<a href="#l475" class="line" id="l475">    475</a> check &quot;Wants/After cycle still starts&quot; &quot;0&quot; &quot;$code&quot;
+<a href="#l476" class="line" id="l476">    476</a> check &quot;  cyc2 too&quot; &quot;running&quot; &quot;$(state cyc2)&quot;
+<a href="#l477" class="line" id="l477">    477</a> w cease cyc1 cyc2 &gt;/dev/null
+<a href="#l478" class="line" id="l478">    478</a> 
+<a href="#l479" class="line" id="l479">    479</a> # ---- dinit
+<a href="#l480" class="line" id="l480">    480</a> clear_ev
+<a href="#l481" class="line" id="l481">    481</a> mark_log
+<a href="#l482" class="line" id="l482">    482</a> out=$(w fire dd); code=$?
+<a href="#l483" class="line" id="l483">    483</a> check &quot;dinit: fire dd&quot; &quot;0&quot; &quot;$code&quot;
+<a href="#l484" class="line" id="l484">    484</a> sleep 0.3
+<a href="#l485" class="line" id="l485">    485</a> first d0 dd &quot;dinit: d0 (depends-on) before dd&quot;
+<a href="#l486" class="line" id="l486">    486</a> first dw dd &quot;dinit: dw (waits-for, scripted) before dd&quot;
+<a href="#l487" class="line" id="l487">    487</a> has &quot;dinit: logfile&quot; &quot;dd says hello&quot; &quot;$(cat &quot;$T/dd.log&quot; 2&gt;/dev/null)&quot;
+<a href="#l488" class="line" id="l488">    488</a> check &quot;dinit: scripted stays up&quot; &quot;running&quot; &quot;$(state dw)&quot;
+<a href="#l489" class="line" id="l489">    489</a> clear_ev
+<a href="#l490" class="line" id="l490">    490</a> w cease d0 &gt;/dev/null
+<a href="#l491" class="line" id="l491">    491</a> check &quot;dinit: depends-on cascade on cease&quot; &quot;stop:dd stop:d0&quot; &quot;$(events)&quot;
+<a href="#l492" class="line" id="l492">    492</a> w cease dw &gt;/dev/null
+<a href="#l493" class="line" id="l493">    493</a> check &quot;dinit: stop-command&quot; &quot;stop:dd stop:d0 stop:dw&quot; &quot;$(events)&quot;
+<a href="#l494" class="line" id="l494">    494</a> clear_ev
+<a href="#l495" class="line" id="l495">    495</a> w fire dcrash &gt;/dev/null
+<a href="#l496" class="line" id="l496">    496</a> waitfor dcrash failed 60 &amp;&amp; ok &quot;dinit: restart-limit-count&quot; || no &quot;dinit: restart-limit-count&quot; &quot;$(w status dcrash)&quot;
+<a href="#l497" class="line" id="l497">    497</a> check &quot;  3 restarts, 4 runs&quot; &quot;4&quot; &quot;$(grep -c dcrash &quot;$T/ev&quot;)&quot;
+<a href="#l498" class="line" id="l498">    498</a> w fire dbg &gt;/dev/null
+<a href="#l499" class="line" id="l499">    499</a> check &quot;dinit: bgprocess pid-file&quot; &quot;$(cat &quot;$T/run/dbg.pid&quot;)&quot; &quot;$(pidof_svc dbg)&quot;
+<a href="#l500" class="line" id="l500">    500</a> w cease dbg &gt;/dev/null
+<a href="#l501" class="line" id="l501">    501</a> out=$(w fire dmile)
+<a href="#l502" class="line" id="l502">    502</a> check &quot;dinit: internal milestone&quot; &quot;dmile: fired&quot; &quot;$out&quot;
+<a href="#l503" class="line" id="l503">    503</a> check &quot;  pulled in its dependency&quot; &quot;running&quot; &quot;$(state d0)&quot;
+<a href="#l504" class="line" id="l504">    504</a> w cease d0 &gt;/dev/null
+<a href="#l505" class="line" id="l505">    505</a> check &quot;  and goes down with it&quot; &quot;stopped&quot; &quot;$(state dmile)&quot;
+<a href="#l506" class="line" id="l506">    506</a> 
+<a href="#l507" class="line" id="l507">    507</a> # ---- runit
+<a href="#l508" class="line" id="l508">    508</a> clear_ev
+<a href="#l509" class="line" id="l509">    509</a> w fire r1 &gt;/dev/null
+<a href="#l510" class="line" id="l510">    510</a> waitfile &quot;$T/r1.log&quot; 30
+<a href="#l511" class="line" id="l511">    511</a> check &quot;runit: running&quot; &quot;running&quot; &quot;$(state r1)&quot;
+<a href="#l512" class="line" id="l512">    512</a> has &quot;runit: stdout through log/run&quot; &quot;logged: r1 says hello&quot; &quot;$(cat &quot;$T/r1.log&quot; 2&gt;/dev/null)&quot;
+<a href="#l513" class="line" id="l513">    513</a> rp1=$(pidof_svc r1)
+<a href="#l514" class="line" id="l514">    514</a> kill -9 &quot;$rp1&quot;
+<a href="#l515" class="line" id="l515">    515</a> sleep 1.5
+<a href="#l516" class="line" id="l516">    516</a> rp2=$(pidof_svc r1)
+<a href="#l517" class="line" id="l517">    517</a> [ -n &quot;$rp2&quot; ] &amp;&amp; [ &quot;$rp1&quot; != &quot;$rp2&quot; ] &amp;&amp; ok &quot;runit: restarted after a crash&quot; || no &quot;runit: restarted after a crash&quot; &quot;$rp1 -&gt; $rp2&quot;
+<a href="#l518" class="line" id="l518">    518</a> has &quot;runit: finish gets exit code and signal&quot; &quot;finish:r1:-1:9&quot; &quot;$(events)&quot;
+<a href="#l519" class="line" id="l519">    519</a> w cease r1 &gt;/dev/null
+<a href="#l520" class="line" id="l520">    520</a> has &quot;runit: finish on stop&quot; &quot;finish:r1:0:0&quot; &quot;$(events)&quot;
+<a href="#l521" class="line" id="l521">    521</a> clear_ev
+<a href="#l522" class="line" id="l522">    522</a> w fire r2 &gt;/dev/null
+<a href="#l523" class="line" id="l523">    523</a> sleep 2.6
+<a href="#l524" class="line" id="l524">    524</a> n=$(grep -c &quot;r2 run&quot; &quot;$T/ev&quot;)
+<a href="#l525" class="line" id="l525">    525</a> [ &quot;$n&quot; -ge 2 ] &amp;&amp; [ &quot;$n&quot; -le 4 ] &amp;&amp; ok &quot;runit: restarts forever, 1s apart when it dies fast&quot; || no &quot;runit: restarts forever, 1s apart when it dies fast&quot; &quot;$n runs in 2.6s&quot;
+<a href="#l526" class="line" id="l526">    526</a> has &quot;runit: finish with the exit code&quot; &quot;finish:r2:7:0&quot; &quot;$(events)&quot;
+<a href="#l527" class="line" id="l527">    527</a> w cease r2 &gt;/dev/null
+<a href="#l528" class="line" id="l528">    528</a> check &quot;runit: cease&quot; &quot;stopped&quot; &quot;$(state r2)&quot;
+<a href="#l529" class="line" id="l529">    529</a> 
+<a href="#l530" class="line" id="l530">    530</a> # ---- OpenRC
+<a href="#l531" class="line" id="l531">    531</a> clear_ev
+<a href="#l532" class="line" id="l532">    532</a> mark_log
+<a href="#l533" class="line" id="l533">    533</a> out=$(w fire oa); code=$?
+<a href="#l534" class="line" id="l534">    534</a> check &quot;openrc: fire oa&quot; &quot;0&quot; &quot;$code&quot;
+<a href="#l535" class="line" id="l535">    535</a> sleep 0.3
+<a href="#l536" class="line" id="l536">    536</a> ev=$(events)
+<a href="#l537" class="line" id="l537">    537</a> first r1 oa &quot;openrc: need r1 started first&quot;
+<a href="#l538" class="line" id="l538">    538</a> has &quot;openrc: start_pre with RC_SVCNAME and conf.d&quot; &quot;start_pre:oa:oa:from-conf.d&quot; &quot;$ev&quot;
+<a href="#l539" class="line" id="l539">    539</a> has &quot;openrc: command_background runs supervised&quot; &quot;start:oa&quot; &quot;$ev&quot;
+<a href="#l540" class="line" id="l540">    540</a> w fire ob &gt;/dev/null
+<a href="#l541" class="line" id="l541">    541</a> check &quot;openrc: own start()&quot; &quot;running&quot; &quot;$(state ob)&quot;
+<a href="#l542" class="line" id="l542">    542</a> has &quot;openrc: start() ran&quot; &quot;start:ob&quot; &quot;$(events)&quot;
+<a href="#l543" class="line" id="l543">    543</a> has &quot;openrc: ebegin output in the log&quot; &quot;* Starting ob ...&quot; &quot;$(cat &quot;$T/var/log/winchester/ob.log&quot;)&quot;
+<a href="#l544" class="line" id="l544">    544</a> clear_ev
+<a href="#l545" class="line" id="l545">    545</a> w cease ob &gt;/dev/null
+<a href="#l546" class="line" id="l546">    546</a> check &quot;openrc: own stop()&quot; &quot;stop:ob&quot; &quot;$(events)&quot;
+<a href="#l547" class="line" id="l547">    547</a> clear_ev
+<a href="#l548" class="line" id="l548">    548</a> out=$(w fire oc)
+<a href="#l549" class="line" id="l549">    549</a> check &quot;openrc: need through provide (obvirt is ob)&quot; &quot;running&quot; &quot;$(state ob)&quot;
+<a href="#l550" class="line" id="l550">    550</a> has &quot;openrc: a virtual need nothing provides is let go&quot; &quot;needs &#39;net&#39;, which nothing provides&quot; &quot;$(cat &quot;$T/var/log/winchester/oc.log&quot;)&quot;
+<a href="#l551" class="line" id="l551">    551</a> waitfor oc failed 50 &amp;&amp; ok &quot;openrc: supervise-daemon respawn_max&quot; || no &quot;openrc: supervise-daemon respawn_max&quot; &quot;$(w status oc)&quot;
+<a href="#l552" class="line" id="l552">    552</a> check &quot;  3 runs&quot; &quot;3&quot; &quot;$(grep -c &#39;^oc$&#39; &quot;$T/ev&quot;)&quot;
+<a href="#l553" class="line" id="l553">    553</a> w fire od &gt;/dev/null
+<a href="#l554" class="line" id="l554">    554</a> check &quot;openrc: start() calling default_start&quot; &quot;running&quot; &quot;$(state od)&quot;
+<a href="#l555" class="line" id="l555">    555</a> [ -d &quot;$T/run/od.d&quot; ] &amp;&amp; ok &quot;openrc: checkpath&quot; || no &quot;openrc: checkpath&quot;
+<a href="#l556" class="line" id="l556">    556</a> odp=$(pidof_svc od)
+<a href="#l557" class="line" id="l557">    557</a> [ -n &quot;$odp&quot; ] &amp;&amp; ok &quot;  tracks the backgrounded command&quot; || no &quot;  tracks the backgrounded command&quot; &quot;$(w status od)&quot;
+<a href="#l558" class="line" id="l558">    558</a> w cease od &gt;/dev/null
+<a href="#l559" class="line" id="l559">    559</a> sleep 0.2
+<a href="#l560" class="line" id="l560">    560</a> [ -n &quot;$odp&quot; ] &amp;&amp; kill -0 &quot;$odp&quot; 2&gt;/dev/null &amp;&amp; no &quot;  and stops it&quot; || ok &quot;  and stops it&quot;
+<a href="#l561" class="line" id="l561">    561</a> 
+<a href="#l562" class="line" id="l562">    562</a> # ---- across formats
+<a href="#l563" class="line" id="l563">    563</a> clear_ev
+<a href="#l564" class="line" id="l564">    564</a> w cease ob &gt;/dev/null
+<a href="#l565" class="line" id="l565">    565</a> mark_log
+<a href="#l566" class="line" id="l566">    566</a> out=$(w fire mix); code=$?
+<a href="#l567" class="line" id="l567">    567</a> check &quot;mixed: systemd unit needing dinit, after OpenRC&quot; &quot;0&quot; &quot;$code&quot;
+<a href="#l568" class="line" id="l568">    568</a> first dd mix &quot;mixed: dinit dd before mix&quot;
+<a href="#l569" class="line" id="l569">    569</a> first ob mix &quot;mixed: openrc ob (Wants+After) before mix&quot;
+<a href="#l570" class="line" id="l570">    570</a> w cease d0 &gt;/dev/null
+<a href="#l571" class="line" id="l571">    571</a> check &quot;mixed: cease d0 takes down dd and mix&quot; &quot;stopped stopped&quot; &quot;$(state dd) $(state mix)&quot;
+<a href="#l572" class="line" id="l572">    572</a> 
+<a href="#l573" class="line" id="l573">    573</a> # status of everything, list
+<a href="#l574" class="line" id="l574">    574</a> out=$(w status)
+<a href="#l575" class="line" id="l575">    575</a> has &quot;status lists what was asked for&quot; &quot;oa: running&quot; &quot;$out&quot;
+<a href="#l576" class="line" id="l576">    576</a> out=$(w list)
+<a href="#l577" class="line" id="l577">    577</a> has &quot;list from the supervisor&quot; &quot;oa                           openrc   running&quot; &quot;$out&quot;
+<a href="#l578" class="line" id="l578">    578</a> out=$(w reboot 2&gt;&amp;1); code=$?
+<a href="#l579" class="line" id="l579">    579</a> check &quot;reboot refused when not init&quot; &quot;1&quot; &quot;$code&quot;
+<a href="#l580" class="line" id="l580">    580</a> 
+<a href="#l581" class="line" id="l581">    581</a> # ---- chamber, and a boot
+<a href="#l582" class="line" id="l582">    582</a> w unchamber sa &gt;/dev/null 2&gt;&amp;1
+<a href="#l583" class="line" id="l583">    583</a> out=$(w chamber sb dd r1 rdown nosuch 2&gt;&amp;1); code=$?
+<a href="#l584" class="line" id="l584">    584</a> check &quot;chamber: unknown name fails&quot; &quot;1&quot; &quot;$code&quot;
+<a href="#l585" class="line" id="l585">    585</a> has &quot;chamber: chambered&quot; &quot;sb: chambered&quot; &quot;$out&quot;
+<a href="#l586" class="line" id="l586">    586</a> [ -L &quot;$T/etc/winchester/enabled/sb&quot; ] &amp;&amp; ok &quot;chamber: symlink in enabled/&quot; || no &quot;chamber: symlink in enabled/&quot;
+<a href="#l587" class="line" id="l587">    587</a> w enable oa &gt;/dev/null
+<a href="#l588" class="line" id="l588">    588</a> w unchamber oa &gt;/dev/null
+<a href="#l589" class="line" id="l589">    589</a> [ -e &quot;$T/etc/winchester/enabled/oa&quot; ] &amp;&amp; no &quot;unchamber&quot; || ok &quot;unchamber&quot;
+<a href="#l590" class="line" id="l590">    590</a> w exit &gt;/dev/null
+<a href="#l591" class="line" id="l591">    591</a> wait &quot;$DPID&quot;; code=$?; DPID=
+<a href="#l592" class="line" id="l592">    592</a> check &quot;exit: supervisor stops cleanly&quot; &quot;0&quot; &quot;$code&quot;
+<a href="#l593" class="line" id="l593">    593</a> [ -e &quot;$WINCHESTER_SOCK&quot; ] &amp;&amp; no &quot;exit: socket removed&quot; || ok &quot;exit: socket removed&quot;
+<a href="#l594" class="line" id="l594">    594</a> pgrep -f &quot;$T/bin/svc&quot; &gt;/dev/null &amp;&amp; no &quot;exit: every service stopped&quot; &quot;$(pgrep -af &quot;$T/bin/svc&quot;)&quot; || ok &quot;exit: every service stopped&quot;
+<a href="#l595" class="line" id="l595">    595</a> 
+<a href="#l596" class="line" id="l596">    596</a> clear_ev
+<a href="#l597" class="line" id="l597">    597</a> mark_log
+<a href="#l598" class="line" id="l598">    598</a> &quot;$W&quot; --standalone &gt;&gt;&quot;$T/daemon.log&quot; 2&gt;&amp;1 &amp;
+<a href="#l599" class="line" id="l599">    599</a> DPID=$!
+<a href="#l600" class="line" id="l600">    600</a> n=50; while [ $n -gt 0 ] &amp;&amp; ! w ping &gt;/dev/null 2&gt;&amp;1; do sleep 0.1; n=$((n - 1)); done
+<a href="#l601" class="line" id="l601">    601</a> waitfor sb running 30; waitfor dd running 30; waitfor r1 running 30
+<a href="#l602" class="line" id="l602">    602</a> check &quot;boot: chambered services up&quot; &quot;running running running&quot; &quot;$(state sb) $(state dd) $(state r1)&quot;
+<a href="#l603" class="line" id="l603">    603</a> first sa sb &quot;boot: sa pulled in before sb&quot;
+<a href="#l604" class="line" id="l604">    604</a> first d0 dd &quot;boot: d0 before dd&quot;
+<a href="#l605" class="line" id="l605">    605</a> check &quot;boot: runit down file respected&quot; &quot;stopped&quot; &quot;$(state rdown)&quot;
+<a href="#l606" class="line" id="l606">    606</a> clear_ev
+<a href="#l607" class="line" id="l607">    607</a> kill -TERM &quot;$DPID&quot;; wait &quot;$DPID&quot;; DPID=
+<a href="#l608" class="line" id="l608">    608</a> ev=$(events)
+<a href="#l609" class="line" id="l609">    609</a> has &quot;SIGTERM: stops services&quot; &quot;stop:sb&quot; &quot;$ev&quot;
+<a href="#l610" class="line" id="l610">    610</a> case &quot;$ev&quot; in *stop:sa*stop:sb*) no &quot;shutdown order: sb before sa&quot; &quot;$ev&quot; ;; *) ok &quot;shutdown order: sb before sa&quot; ;; esac
+<a href="#l611" class="line" id="l611">    611</a> case &quot;$ev&quot; in *stop:d0*stop:dd*) no &quot;shutdown order: dd before d0&quot; &quot;$ev&quot; ;; *) ok &quot;shutdown order: dd before d0&quot; ;; esac
+<a href="#l612" class="line" id="l612">    612</a> 
+<a href="#l613" class="line" id="l613">    613</a> # ---- PID 1, in a new pid, user, mount and uts namespace (skipped where unshare is not allowed)
+<a href="#l614" class="line" id="l614">    614</a> if unshare -Upfrmu --mount-proc true 2&gt;/dev/null; then
+<a href="#l615" class="line" id="l615">    615</a> 	mkdir -p &quot;$T/p1/etc/winchester/enabled&quot; &quot;$T/p1/etc/systemd/system&quot; &quot;$T/p1/etc/sysctl.d&quot; &quot;$T/p1/sys&quot; &quot;$T/p1/proc&quot;
+<a href="#l616" class="line" id="l616">    616</a> 	cp &quot;$T/etc/systemd/system/sa.service&quot; &quot;$T/p1/etc/systemd/system/&quot;
+<a href="#l617" class="line" id="l617">    617</a> 	ln -s /x &quot;$T/p1/etc/winchester/enabled/sa&quot;
+<a href="#l618" class="line" id="l618">    618</a> 	echo winchester-test &gt;&quot;$T/p1/etc/hostname&quot;
+<a href="#l619" class="line" id="l619">    619</a> 	mkdir -p &quot;$T/p1/fakesys/kernel&quot;; : &gt;&quot;$T/p1/fakesys/kernel/test_knob&quot;
+<a href="#l620" class="line" id="l620">    620</a> 	echo &quot;kernel.test_knob = 42&quot; &gt;&quot;$T/p1/etc/sysctl.d/50-test.conf&quot;
+<a href="#l621" class="line" id="l621">    621</a> 	cat &gt;&quot;$T/p1/etc/winchester/boot&quot; &lt;&lt;EOF
+<a href="#l622" class="line" id="l622">    622</a> echo &quot;boot hook as pid \$\$, host \$(cat /proc/sys/kernel/hostname)&quot; &gt;&gt;$T/ev
+<a href="#l623" class="line" id="l623">    623</a> EOF
+<a href="#l624" class="line" id="l624">    624</a> 	cat &gt;&quot;$T/p1/etc/winchester/shutdown&quot; &lt;&lt;EOF
+<a href="#l625" class="line" id="l625">    625</a> echo &quot;shutdown hook&quot; &gt;&gt;$T/ev
+<a href="#l626" class="line" id="l626">    626</a> EOF
+<a href="#l627" class="line" id="l627">    627</a> 	clear_ev
+<a href="#l628" class="line" id="l628">    628</a> 	WINCHESTER_ROOT=$T/p1 WINCHESTER_SOCK=$T/p1/run/winchester.sock WINCHESTER_SYSCTL=$T/p1/fakesys \
+<a href="#l629" class="line" id="l629">    629</a> 		unshare -Upfrmu --mount-proc &quot;$W&quot; &gt;&quot;$T/pid1.log&quot; 2&gt;&amp;1 &amp;
+<a href="#l630" class="line" id="l630">    630</a> 	UPID=$!
+<a href="#l631" class="line" id="l631">    631</a> 	n=60; while [ $n -gt 0 ] &amp;&amp; ! grep -q start:sa &quot;$T/ev&quot;; do sleep 0.1; n=$((n - 1)); done
+<a href="#l632" class="line" id="l632">    632</a> 	has &quot;pid1: boot hook ran with the hostname set&quot; &quot;host winchester-test&quot; &quot;$(events)&quot;
+<a href="#l633" class="line" id="l633">    633</a> 	has &quot;pid1: chambered service started&quot; &quot;start:sa&quot; &quot;$(events)&quot;
+<a href="#l634" class="line" id="l634">    634</a> 	check &quot;pid1: sysctl.d applied&quot; &quot;42&quot; &quot;$(cat &quot;$T/p1/fakesys/kernel/test_knob&quot;)&quot;
+<a href="#l635" class="line" id="l635">    635</a> 	has &quot;pid1: booting message&quot; &quot;booting&quot; &quot;$(cat &quot;$T/pid1.log&quot;)&quot;
+<a href="#l636" class="line" id="l636">    636</a> 	# the supervisor&#39;s socket lives in the namespace&#39;s own /run (a tmpfs), so ask it from inside: signal it instead
+<a href="#l637" class="line" id="l637">    637</a> 	pid1=$(pgrep -P &quot;$UPID&quot; -f &quot;$W&quot; | head -1)
+<a href="#l638" class="line" id="l638">    638</a> 	[ -z &quot;$pid1&quot; ] &amp;&amp; pid1=$(pgrep -n -f &quot;^$W\$&quot;)
+<a href="#l639" class="line" id="l639">    639</a> 	kill -USR2 &quot;$pid1&quot; 2&gt;/dev/null
+<a href="#l640" class="line" id="l640">    640</a> 	n=80; while [ $n -gt 0 ] &amp;&amp; kill -0 &quot;$UPID&quot; 2&gt;/dev/null; do sleep 0.1; n=$((n - 1)); done
+<a href="#l641" class="line" id="l641">    641</a> 	kill -0 &quot;$UPID&quot; 2&gt;/dev/null &amp;&amp; { no &quot;pid1: SIGUSR2 powers off&quot; &quot;$(cat &quot;$T/pid1.log&quot;)&quot;; kill -9 &quot;$UPID&quot;; } || ok &quot;pid1: SIGUSR2 powers off&quot;
+<a href="#l642" class="line" id="l642">    642</a> 	wait &quot;$UPID&quot; 2&gt;/dev/null
+<a href="#l643" class="line" id="l643">    643</a> 	ev=$(events)
+<a href="#l644" class="line" id="l644">    644</a> 	has &quot;pid1: services stopped first&quot; &quot;stop:sa&quot; &quot;$ev&quot;
+<a href="#l645" class="line" id="l645">    645</a> 	has &quot;pid1: shutdown hook&quot; &quot;shutdown hook&quot; &quot;$ev&quot;
+<a href="#l646" class="line" id="l646">    646</a> 	has &quot;pid1: says powering off&quot; &quot;powering off&quot; &quot;$(cat &quot;$T/pid1.log&quot;)&quot;
+<a href="#l647" class="line" id="l647">    647</a> else
+<a href="#l648" class="line" id="l648">    648</a> 	echo &quot;skip PID 1 tests: unshare -Upfrmu not allowed here&quot;
+<a href="#l649" class="line" id="l649">    649</a> fi
+<a href="#l650" class="line" id="l650">    650</a> 
+<a href="#l651" class="line" id="l651">    651</a> [ -n &quot;$VERBOSE&quot; ] &amp;&amp; { echo &quot;--- daemon log&quot;; cat &quot;$T/daemon.log&quot;; }
+<a href="#l652" class="line" id="l652">    652</a> echo &quot;$pass passed, $fail failed&quot;
+<a href="#l653" class="line" id="l653">    653</a> [ &quot;$fail&quot; = 0 ]
+</pre>
+</div>
+</body>
+</html>

@@ -1,0 +1,806 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>ld.c - c - the libc of Chamesle in one header, x86_64 and i386
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="c.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="c.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>c</h1><span class="desc">the libc of Chamesle in one header, x86_64 and i386
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/c">https://github.com/tortr-rs/c</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> ld.c (32711B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> /* ld.c: libc-chamesle.so, c.h as a shared libc that is its own dynamic linker.
+<a href="#l2" class="line" id="l2">      2</a>  * the kernel maps it as the interpreter of a program (PT_INTERP) and jumps to _dl_start; it relocates itself, maps
+<a href="#l3" class="line" id="l3">      3</a>  * what the program needs (DT_NEEDED), relocates everything, sets up TLS and the stack guard, runs the constructors
+<a href="#l4" class="line" id="l4">      4</a>  * and jumps to the program. it answers for glibc&#39;s names (ld-linux-x86-64.so.2, libc.so.6, libm, libpthread, libdl,
+<a href="#l5" class="line" id="l5">      5</a>  * librt, libresolv) and musl&#39;s (ld-musl-x86_64.so.1, libc.musl-x86_64.so.1), and runs a program of either kind.
+<a href="#l6" class="line" id="l6">      6</a>  * run by itself it is like ld.so: ./libc-chamesle.so PROGRAM [ARG]...
+<a href="#l7" class="line" id="l7">      7</a>  *   x86_64 only for now: the ELF types are the 64-bit ones. */
+<a href="#l8" class="line" id="l8">      8</a> 
+<a href="#l9" class="line" id="l9">      9</a> #define C_NO_START
+<a href="#l10" class="line" id="l10">     10</a> #define C_GLIBC_FILE
+<a href="#l11" class="line" id="l11">     11</a> /* errno is each thread&#39;s own: c.h reaches it through __errno_location */
+<a href="#l12" class="line" id="l12">     12</a> #define C_TLS_ERRNO
+<a href="#l13" class="line" id="l13">     13</a> int *__errno_location(void);
+<a href="#l14" class="line" id="l14">     14</a> #define errno (*__errno_location())
+<a href="#l15" class="line" id="l15">     15</a> /* malloc and stdio take a lock once a second thread exists */
+<a href="#l16" class="line" id="l16">     16</a> void c_rlock(volatile int *l);
+<a href="#l17" class="line" id="l17">     17</a> void c_runlock(volatile int *l);
+<a href="#l18" class="line" id="l18">     18</a> static volatile int c_heap_lock[3], c_stdio_lock[3];
+<a href="#l19" class="line" id="l19">     19</a> #define C_LOCK(l) c_rlock(l)
+<a href="#l20" class="line" id="l20">     20</a> /* glibc&#39;s inline feof and ferror read _flags: _IO_EOF_SEEN 0x10, _IO_ERR_SEEN 0x20, under the magic 0xfbad0000 */
+<a href="#l21" class="line" id="l21">     21</a> #define C_FSYNC(f) ((f)-&gt;g_flags = (int)(0xfbad0000u | ((f)-&gt;eof ? 0x10 : 0) | ((f)-&gt;err ? 0x20 : 0)))
+<a href="#l22" class="line" id="l22">     22</a> #define C_UNLOCK(l) c_runlock(l)
+<a href="#l23" class="line" id="l23">     23</a> /* c.h&#39;s stand-ins for threads and its regex API make way for the real ones in threads.h and regex.h */
+<a href="#l24" class="line" id="l24">     24</a> #define pthread_atfork c_stub_pthread_atfork
+<a href="#l25" class="line" id="l25">     25</a> #define pthread_attr_destroy c_stub_pthread_attr_destroy
+<a href="#l26" class="line" id="l26">     26</a> #define pthread_attr_init c_stub_pthread_attr_init
+<a href="#l27" class="line" id="l27">     27</a> #define pthread_attr_setdetachstate c_stub_pthread_attr_setdetachstate
+<a href="#l28" class="line" id="l28">     28</a> #define pthread_attr_setstacksize c_stub_pthread_attr_setstacksize
+<a href="#l29" class="line" id="l29">     29</a> #define pthread_cond_broadcast c_stub_pthread_cond_broadcast
+<a href="#l30" class="line" id="l30">     30</a> #define pthread_cond_destroy c_stub_pthread_cond_destroy
+<a href="#l31" class="line" id="l31">     31</a> #define pthread_cond_init c_stub_pthread_cond_init
+<a href="#l32" class="line" id="l32">     32</a> #define pthread_cond_signal c_stub_pthread_cond_signal
+<a href="#l33" class="line" id="l33">     33</a> #define pthread_cond_timedwait c_stub_pthread_cond_timedwait
+<a href="#l34" class="line" id="l34">     34</a> #define pthread_cond_wait c_stub_pthread_cond_wait
+<a href="#l35" class="line" id="l35">     35</a> #define pthread_create c_stub_pthread_create
+<a href="#l36" class="line" id="l36">     36</a> #define pthread_detach c_stub_pthread_detach
+<a href="#l37" class="line" id="l37">     37</a> #define pthread_equal c_stub_pthread_equal
+<a href="#l38" class="line" id="l38">     38</a> #define pthread_join c_stub_pthread_join
+<a href="#l39" class="line" id="l39">     39</a> #define pthread_key_create c_stub_pthread_key_create
+<a href="#l40" class="line" id="l40">     40</a> #define pthread_key_delete c_stub_pthread_key_delete
+<a href="#l41" class="line" id="l41">     41</a> #define pthread_kill c_stub_pthread_kill
+<a href="#l42" class="line" id="l42">     42</a> #define pthread_mutex_destroy c_stub_pthread_mutex_destroy
+<a href="#l43" class="line" id="l43">     43</a> #define pthread_mutex_init c_stub_pthread_mutex_init
+<a href="#l44" class="line" id="l44">     44</a> #define pthread_mutex_lock c_stub_pthread_mutex_lock
+<a href="#l45" class="line" id="l45">     45</a> #define pthread_mutex_trylock c_stub_pthread_mutex_trylock
+<a href="#l46" class="line" id="l46">     46</a> #define pthread_mutex_unlock c_stub_pthread_mutex_unlock
+<a href="#l47" class="line" id="l47">     47</a> #define pthread_mutexattr_destroy c_stub_pthread_mutexattr_destroy
+<a href="#l48" class="line" id="l48">     48</a> #define pthread_mutexattr_init c_stub_pthread_mutexattr_init
+<a href="#l49" class="line" id="l49">     49</a> #define pthread_mutexattr_settype c_stub_pthread_mutexattr_settype
+<a href="#l50" class="line" id="l50">     50</a> #define pthread_once c_stub_pthread_once
+<a href="#l51" class="line" id="l51">     51</a> #define pthread_rwlock_destroy c_stub_pthread_rwlock_destroy
+<a href="#l52" class="line" id="l52">     52</a> #define pthread_rwlock_init c_stub_pthread_rwlock_init
+<a href="#l53" class="line" id="l53">     53</a> #define pthread_rwlock_rdlock c_stub_pthread_rwlock_rdlock
+<a href="#l54" class="line" id="l54">     54</a> #define pthread_rwlock_unlock c_stub_pthread_rwlock_unlock
+<a href="#l55" class="line" id="l55">     55</a> #define pthread_rwlock_wrlock c_stub_pthread_rwlock_wrlock
+<a href="#l56" class="line" id="l56">     56</a> #define pthread_self c_stub_pthread_self
+<a href="#l57" class="line" id="l57">     57</a> #define pthread_setcancelstate c_stub_pthread_setcancelstate
+<a href="#l58" class="line" id="l58">     58</a> #define pthread_setspecific c_stub_pthread_setspecific
+<a href="#l59" class="line" id="l59">     59</a> #define pthread_getspecific c_stub_pthread_getspecific
+<a href="#l60" class="line" id="l60">     60</a> #define pthread_sigmask c_stub_pthread_sigmask
+<a href="#l61" class="line" id="l61">     61</a> #define regcomp c_stub_regcomp
+<a href="#l62" class="line" id="l62">     62</a> #define regexec c_stub_regexec
+<a href="#l63" class="line" id="l63">     63</a> #define regfree c_stub_regfree
+<a href="#l64" class="line" id="l64">     64</a> #define regerror c_stub_regerror
+<a href="#l65" class="line" id="l65">     65</a> #define dlopen c_stub_dlopen
+<a href="#l66" class="line" id="l66">     66</a> #define dlsym c_stub_dlsym
+<a href="#l67" class="line" id="l67">     67</a> #define dlclose c_stub_dlclose
+<a href="#l68" class="line" id="l68">     68</a> #define dlerror c_stub_dlerror
+<a href="#l69" class="line" id="l69">     69</a> #include &quot;c.h&quot;
+<a href="#l70" class="line" id="l70">     70</a> #undef dlopen
+<a href="#l71" class="line" id="l71">     71</a> #undef dlsym
+<a href="#l72" class="line" id="l72">     72</a> #undef dlclose
+<a href="#l73" class="line" id="l73">     73</a> #undef dlerror
+<a href="#l74" class="line" id="l74">     74</a> #undef sigsetjmp
+<a href="#l75" class="line" id="l75">     75</a> #undef siglongjmp
+<a href="#l76" class="line" id="l76">     76</a> #undef pthread_atfork
+<a href="#l77" class="line" id="l77">     77</a> #undef pthread_attr_destroy
+<a href="#l78" class="line" id="l78">     78</a> #undef pthread_attr_init
+<a href="#l79" class="line" id="l79">     79</a> #undef pthread_attr_setdetachstate
+<a href="#l80" class="line" id="l80">     80</a> #undef pthread_attr_setstacksize
+<a href="#l81" class="line" id="l81">     81</a> #undef pthread_cond_broadcast
+<a href="#l82" class="line" id="l82">     82</a> #undef pthread_cond_destroy
+<a href="#l83" class="line" id="l83">     83</a> #undef pthread_cond_init
+<a href="#l84" class="line" id="l84">     84</a> #undef pthread_cond_signal
+<a href="#l85" class="line" id="l85">     85</a> #undef pthread_cond_timedwait
+<a href="#l86" class="line" id="l86">     86</a> #undef pthread_cond_wait
+<a href="#l87" class="line" id="l87">     87</a> #undef pthread_create
+<a href="#l88" class="line" id="l88">     88</a> #undef pthread_detach
+<a href="#l89" class="line" id="l89">     89</a> #undef pthread_equal
+<a href="#l90" class="line" id="l90">     90</a> #undef pthread_join
+<a href="#l91" class="line" id="l91">     91</a> #undef pthread_key_create
+<a href="#l92" class="line" id="l92">     92</a> #undef pthread_key_delete
+<a href="#l93" class="line" id="l93">     93</a> #undef pthread_kill
+<a href="#l94" class="line" id="l94">     94</a> #undef pthread_mutex_destroy
+<a href="#l95" class="line" id="l95">     95</a> #undef pthread_mutex_init
+<a href="#l96" class="line" id="l96">     96</a> #undef pthread_mutex_lock
+<a href="#l97" class="line" id="l97">     97</a> #undef pthread_mutex_trylock
+<a href="#l98" class="line" id="l98">     98</a> #undef pthread_mutex_unlock
+<a href="#l99" class="line" id="l99">     99</a> #undef pthread_mutexattr_destroy
+<a href="#l100" class="line" id="l100">    100</a> #undef pthread_mutexattr_init
+<a href="#l101" class="line" id="l101">    101</a> #undef pthread_mutexattr_settype
+<a href="#l102" class="line" id="l102">    102</a> #undef pthread_once
+<a href="#l103" class="line" id="l103">    103</a> #undef pthread_rwlock_destroy
+<a href="#l104" class="line" id="l104">    104</a> #undef pthread_rwlock_init
+<a href="#l105" class="line" id="l105">    105</a> #undef pthread_rwlock_rdlock
+<a href="#l106" class="line" id="l106">    106</a> #undef pthread_rwlock_unlock
+<a href="#l107" class="line" id="l107">    107</a> #undef pthread_rwlock_wrlock
+<a href="#l108" class="line" id="l108">    108</a> #undef pthread_self
+<a href="#l109" class="line" id="l109">    109</a> #undef pthread_setcancelstate
+<a href="#l110" class="line" id="l110">    110</a> #undef pthread_setspecific
+<a href="#l111" class="line" id="l111">    111</a> #undef pthread_getspecific
+<a href="#l112" class="line" id="l112">    112</a> #undef pthread_sigmask
+<a href="#l113" class="line" id="l113">    113</a> #undef regcomp
+<a href="#l114" class="line" id="l114">    114</a> #undef regexec
+<a href="#l115" class="line" id="l115">    115</a> #undef regfree
+<a href="#l116" class="line" id="l116">    116</a> #undef regerror
+<a href="#l117" class="line" id="l117">    117</a> 
+<a href="#l118" class="line" id="l118">    118</a> /* ---- ELF ---- */
+<a href="#l119" class="line" id="l119">    119</a> 
+<a href="#l120" class="line" id="l120">    120</a> typedef struct { unsigned char e_ident[16]; uint16_t e_type, e_machine; uint32_t e_version; uint64_t e_entry, e_phoff, e_shoff; uint32_t e_flags; uint16_t e_ehsize, e_phentsize, e_phnum, e_shentsize, e_shnum, e_shstrndx; } Ehdr;
+<a href="#l121" class="line" id="l121">    121</a> typedef struct { uint32_t p_type, p_flags; uint64_t p_offset, p_vaddr, p_paddr, p_filesz, p_memsz, p_align; } Phdr;
+<a href="#l122" class="line" id="l122">    122</a> typedef struct { int64_t d_tag; uint64_t d_val; } Dyn;
+<a href="#l123" class="line" id="l123">    123</a> typedef struct { uint32_t st_name; unsigned char st_info, st_other; uint16_t st_shndx; uint64_t st_value, st_size; } Sym;
+<a href="#l124" class="line" id="l124">    124</a> typedef struct { uint64_t r_offset, r_info; int64_t r_addend; } Rela;
+<a href="#l125" class="line" id="l125">    125</a> 
+<a href="#l126" class="line" id="l126">    126</a> enum { PT_LOAD = 1, PT_DYNAMIC = 2, PT_INTERP = 3, PT_PHDR = 6, PT_TLS = 7, PT_GNU_RELRO = 0x6474e552 };
+<a href="#l127" class="line" id="l127">    127</a> enum { DT_NULL = 0, DT_NEEDED = 1, DT_PLTRELSZ = 2, DT_HASH = 4, DT_STRTAB = 5, DT_SYMTAB = 6, DT_RELA = 7, DT_RELASZ = 8,
+<a href="#l128" class="line" id="l128">    128</a>        DT_INIT = 12, DT_FINI = 13, DT_SONAME = 14, DT_RPATH = 15, DT_JMPREL = 23, DT_INIT_ARRAY = 25, DT_FINI_ARRAY = 26,
+<a href="#l129" class="line" id="l129">    129</a>        DT_INIT_ARRAYSZ = 27, DT_FINI_ARRAYSZ = 28, DT_RUNPATH = 29, DT_PREINIT_ARRAY = 32, DT_PREINIT_ARRAYSZ = 33 };
+<a href="#l130" class="line" id="l130">    130</a> #define DT_GNU_HASH 0x6ffffef5
+<a href="#l131" class="line" id="l131">    131</a> #define DT_RELRSZ 35
+<a href="#l132" class="line" id="l132">    132</a> #define DT_RELR 36
+<a href="#l133" class="line" id="l133">    133</a> enum { R_NONE = 0, R_64 = 1, R_COPY = 5, R_GLOB_DAT = 6, R_JUMP_SLOT = 7, R_RELATIVE = 8, R_DTPMOD64 = 16, R_DTPOFF64 = 17,
+<a href="#l134" class="line" id="l134">    134</a>        R_TPOFF64 = 18, R_IRELATIVE = 37 };
+<a href="#l135" class="line" id="l135">    135</a> enum { AT_NULL = 0, AT_PHDR = 3, AT_PHNUM = 5, AT_PAGESZ = 6, AT_BASE = 7, AT_ENTRY = 9, AT_RANDOM = 25, AT_EXECFN = 31 };
+<a href="#l136" class="line" id="l136">    136</a> #define STB_WEAK 2
+<a href="#l137" class="line" id="l137">    137</a> #define STT_TLS 6
+<a href="#l138" class="line" id="l138">    138</a> #define ELF_ST_BIND(i) ((i) &gt;&gt; 4)
+<a href="#l139" class="line" id="l139">    139</a> #define ELF_ST_TYPE(i) ((i) &amp; 15)
+<a href="#l140" class="line" id="l140">    140</a> 
+<a href="#l141" class="line" id="l141">    141</a> /* ---- the objects: the program, the libraries, and this one ---- */
+<a href="#l142" class="line" id="l142">    142</a> 
+<a href="#l143" class="line" id="l143">    143</a> struct obj {
+<a href="#l144" class="line" id="l144">    144</a>     char *name;
+<a href="#l145" class="line" id="l145">    145</a>     uintptr_t base;
+<a href="#l146" class="line" id="l146">    146</a>     Dyn *dyn;
+<a href="#l147" class="line" id="l147">    147</a>     Sym *syms;
+<a href="#l148" class="line" id="l148">    148</a>     char *str;
+<a href="#l149" class="line" id="l149">    149</a>     uint32_t *hash, *gnuhash;
+<a href="#l150" class="line" id="l150">    150</a>     Rela *rela, *jmprel;
+<a href="#l151" class="line" id="l151">    151</a>     size_t relasz, pltrelsz, relrsz;
+<a href="#l152" class="line" id="l152">    152</a>     uint64_t *relr;
+<a href="#l153" class="line" id="l153">    153</a>     uintptr_t init, fini, initarr, finiarr, preinit;
+<a href="#l154" class="line" id="l154">    154</a>     size_t ninit, nfini, npreinit;
+<a href="#l155" class="line" id="l155">    155</a>     Phdr *phdr;
+<a href="#l156" class="line" id="l156">    156</a>     int phnum, self, main, inited, tlsid, refs;
+<a href="#l157" class="line" id="l157">    157</a>     uintptr_t relro, relrosz;
+<a href="#l158" class="line" id="l158">    158</a>     void *tlsimg;
+<a href="#l159" class="line" id="l159">    159</a>     size_t tlsfsz, tlssz, tlsalign, tlsoff;
+<a href="#l160" class="line" id="l160">    160</a>     char *runpath;
+<a href="#l161" class="line" id="l161">    161</a>     struct obj *next;
+<a href="#l162" class="line" id="l162">    162</a> };
+<a href="#l163" class="line" id="l163">    163</a> 
+<a href="#l164" class="line" id="l164">    164</a> static struct obj self_obj, main_obj, *objs, *objs_last;
+<a href="#l165" class="line" id="l165">    165</a> static int musl_abi;
+<a href="#l166" class="line" id="l166">    166</a> static long *auxv_p;
+<a href="#l167" class="line" id="l167">    167</a> static uintptr_t tp_addr;
+<a href="#l168" class="line" id="l168">    168</a> static size_t tls_total, tls_maxalign = 16;
+<a href="#l169" class="line" id="l169">    169</a> static int tls_count;
+<a href="#l170" class="line" id="l170">    170</a> static struct obj *tls_mods[64];
+<a href="#l171" class="line" id="l171">    171</a> static char dl_err[256];
+<a href="#l172" class="line" id="l172">    172</a> static const char *const libc_names[] = { &quot;libc.so.6&quot;, &quot;libm.so.6&quot;, &quot;libpthread.so.0&quot;, &quot;libdl.so.2&quot;, &quot;librt.so.1&quot;, &quot;libresolv.so.2&quot;,
+<a href="#l173" class="line" id="l173">    173</a>     &quot;libutil.so.1&quot;, &quot;libcrypt.so.1&quot;, &quot;ld-linux-x86-64.so.2&quot;, &quot;libc.musl-x86_64.so.1&quot;, &quot;ld-musl-x86_64.so.1&quot;, &quot;libc-chamesle.so&quot;, 0 };
+<a href="#l174" class="line" id="l174">    174</a> 
+<a href="#l175" class="line" id="l175">    175</a> static void say_(const char *a, const char *b, const char *c)
+<a href="#l176" class="line" id="l176">    176</a> {
+<a href="#l177" class="line" id="l177">    177</a>     const char *p[4] = { &quot;libc-chamesle: &quot;, a, b, c };
+<a href="#l178" class="line" id="l178">    178</a>     int i;
+<a href="#l179" class="line" id="l179">    179</a>     for (i = 0; i &lt; 4; i++) if (p[i]) write(2, p[i], strlen(p[i]));
+<a href="#l180" class="line" id="l180">    180</a>     write(2, &quot;\n&quot;, 1);
+<a href="#l181" class="line" id="l181">    181</a> }
+<a href="#l182" class="line" id="l182">    182</a> static __attribute__((noreturn)) void die_(const char *a, const char *b) { say_(a, b, 0); _exit(127); }
+<a href="#l183" class="line" id="l183">    183</a> 
+<a href="#l184" class="line" id="l184">    184</a> static void obj_dyn(struct obj *o)
+<a href="#l185" class="line" id="l185">    185</a> {
+<a href="#l186" class="line" id="l186">    186</a>     Dyn *d;
+<a href="#l187" class="line" id="l187">    187</a>     for (d = o-&gt;dyn; d-&gt;d_tag != DT_NULL; d++) {
+<a href="#l188" class="line" id="l188">    188</a>         uintptr_t v = d-&gt;d_val, a = o-&gt;base + v;
+<a href="#l189" class="line" id="l189">    189</a>         switch (d-&gt;d_tag) {
+<a href="#l190" class="line" id="l190">    190</a>         case DT_STRTAB: o-&gt;str = (char *)a; break;
+<a href="#l191" class="line" id="l191">    191</a>         case DT_SYMTAB: o-&gt;syms = (Sym *)a; break;
+<a href="#l192" class="line" id="l192">    192</a>         case DT_HASH: o-&gt;hash = (uint32_t *)a; break;
+<a href="#l193" class="line" id="l193">    193</a>         case DT_GNU_HASH: o-&gt;gnuhash = (uint32_t *)a; break;
+<a href="#l194" class="line" id="l194">    194</a>         case DT_RELA: o-&gt;rela = (Rela *)a; break;
+<a href="#l195" class="line" id="l195">    195</a>         case DT_RELASZ: o-&gt;relasz = v; break;
+<a href="#l196" class="line" id="l196">    196</a>         case DT_JMPREL: o-&gt;jmprel = (Rela *)a; break;
+<a href="#l197" class="line" id="l197">    197</a>         case DT_PLTRELSZ: o-&gt;pltrelsz = v; break;
+<a href="#l198" class="line" id="l198">    198</a>         case DT_RELR: o-&gt;relr = (uint64_t *)a; break;
+<a href="#l199" class="line" id="l199">    199</a>         case DT_RELRSZ: o-&gt;relrsz = v; break;
+<a href="#l200" class="line" id="l200">    200</a>         case DT_INIT: o-&gt;init = a; break;
+<a href="#l201" class="line" id="l201">    201</a>         case DT_FINI: o-&gt;fini = a; break;
+<a href="#l202" class="line" id="l202">    202</a>         case DT_INIT_ARRAY: o-&gt;initarr = a; break;
+<a href="#l203" class="line" id="l203">    203</a>         case DT_INIT_ARRAYSZ: o-&gt;ninit = v / 8; break;
+<a href="#l204" class="line" id="l204">    204</a>         case DT_FINI_ARRAY: o-&gt;finiarr = a; break;
+<a href="#l205" class="line" id="l205">    205</a>         case DT_FINI_ARRAYSZ: o-&gt;nfini = v / 8; break;
+<a href="#l206" class="line" id="l206">    206</a>         case DT_PREINIT_ARRAY: o-&gt;preinit = a; break;
+<a href="#l207" class="line" id="l207">    207</a>         case DT_PREINIT_ARRAYSZ: o-&gt;npreinit = v / 8; break;
+<a href="#l208" class="line" id="l208">    208</a>         }
+<a href="#l209" class="line" id="l209">    209</a>     }
+<a href="#l210" class="line" id="l210">    210</a>     for (d = o-&gt;dyn; d-&gt;d_tag != DT_NULL; d++)
+<a href="#l211" class="line" id="l211">    211</a>         if ((d-&gt;d_tag == DT_RUNPATH || d-&gt;d_tag == DT_RPATH) &amp;&amp; o-&gt;str) o-&gt;runpath = o-&gt;str + d-&gt;d_val;
+<a href="#l212" class="line" id="l212">    212</a> }
+<a href="#l213" class="line" id="l213">    213</a> 
+<a href="#l214" class="line" id="l214">    214</a> static void obj_phdrs(struct obj *o)
+<a href="#l215" class="line" id="l215">    215</a> {
+<a href="#l216" class="line" id="l216">    216</a>     int i;
+<a href="#l217" class="line" id="l217">    217</a>     for (i = 0; i &lt; o-&gt;phnum; i++) {
+<a href="#l218" class="line" id="l218">    218</a>         Phdr *p = &amp;o-&gt;phdr[i];
+<a href="#l219" class="line" id="l219">    219</a>         if (p-&gt;p_type == PT_DYNAMIC) o-&gt;dyn = (Dyn *)(o-&gt;base + p-&gt;p_vaddr);
+<a href="#l220" class="line" id="l220">    220</a>         else if (p-&gt;p_type == PT_GNU_RELRO) { o-&gt;relro = o-&gt;base + p-&gt;p_vaddr; o-&gt;relrosz = p-&gt;p_memsz; }
+<a href="#l221" class="line" id="l221">    221</a>         else if (p-&gt;p_type == PT_TLS) {
+<a href="#l222" class="line" id="l222">    222</a>             o-&gt;tlsimg = (void *)(o-&gt;base + p-&gt;p_vaddr); o-&gt;tlsfsz = p-&gt;p_filesz; o-&gt;tlssz = p-&gt;p_memsz;
+<a href="#l223" class="line" id="l223">    223</a>             o-&gt;tlsalign = p-&gt;p_align ? p-&gt;p_align : 1;
+<a href="#l224" class="line" id="l224">    224</a>         }
+<a href="#l225" class="line" id="l225">    225</a>     }
+<a href="#l226" class="line" id="l226">    226</a> }
+<a href="#l227" class="line" id="l227">    227</a> 
+<a href="#l228" class="line" id="l228">    228</a> /* ---- finding a symbol ---- */
+<a href="#l229" class="line" id="l229">    229</a> 
+<a href="#l230" class="line" id="l230">    230</a> static uint32_t gnu_hash(const char *s) { uint32_t h = 5381; while (*s) h = h * 33 + (unsigned char)*s++; return h; }
+<a href="#l231" class="line" id="l231">    231</a> static uint32_t sysv_hash(const char *s)
+<a href="#l232" class="line" id="l232">    232</a> {
+<a href="#l233" class="line" id="l233">    233</a>     uint32_t h = 0, g;
+<a href="#l234" class="line" id="l234">    234</a>     while (*s) { h = (h &lt;&lt; 4) + (unsigned char)*s++; g = h &amp; 0xf0000000; if (g) h ^= g &gt;&gt; 24; h &amp;= ~g; }
+<a href="#l235" class="line" id="l235">    235</a>     return h;
+<a href="#l236" class="line" id="l236">    236</a> }
+<a href="#l237" class="line" id="l237">    237</a> 
+<a href="#l238" class="line" id="l238">    238</a> static int sym_ok(const Sym *s) { return s-&gt;st_shndx != 0 &amp;&amp; (s-&gt;st_value || ELF_ST_TYPE(s-&gt;st_info) == STT_TLS) &amp;&amp; ELF_ST_BIND(s-&gt;st_info) != 0; }
+<a href="#l239" class="line" id="l239">    239</a> 
+<a href="#l240" class="line" id="l240">    240</a> static Sym *obj_sym(struct obj *o, const char *name, uint32_t gh, uint32_t sh)
+<a href="#l241" class="line" id="l241">    241</a> {
+<a href="#l242" class="line" id="l242">    242</a>     if (o-&gt;gnuhash) {
+<a href="#l243" class="line" id="l243">    243</a>         uint32_t *g = o-&gt;gnuhash, nb = g[0], off = g[1], bs = g[2], sft = g[3], *buckets, *chain, i;
+<a href="#l244" class="line" id="l244">    244</a>         uint64_t *bloom = (uint64_t *)(g + 4), w, m;
+<a href="#l245" class="line" id="l245">    245</a>         if (!nb) return 0;
+<a href="#l246" class="line" id="l246">    246</a>         w = bloom[(gh / 64) % bs];
+<a href="#l247" class="line" id="l247">    247</a>         m = (1ull &lt;&lt; (gh % 64)) | (1ull &lt;&lt; ((gh &gt;&gt; sft) % 64));
+<a href="#l248" class="line" id="l248">    248</a>         if ((w &amp; m) != m) return 0;
+<a href="#l249" class="line" id="l249">    249</a>         buckets = (uint32_t *)(bloom + bs);
+<a href="#l250" class="line" id="l250">    250</a>         chain = buckets + nb;
+<a href="#l251" class="line" id="l251">    251</a>         if ((i = buckets[gh % nb]) &lt; off) return 0;
+<a href="#l252" class="line" id="l252">    252</a>         for (;; i++) {
+<a href="#l253" class="line" id="l253">    253</a>             uint32_t c = chain[i - off];
+<a href="#l254" class="line" id="l254">    254</a>             if ((gh | 1) == (c | 1) &amp;&amp; !strcmp(name, o-&gt;str + o-&gt;syms[i].st_name) &amp;&amp; sym_ok(&amp;o-&gt;syms[i])) return &amp;o-&gt;syms[i];
+<a href="#l255" class="line" id="l255">    255</a>             if (c &amp; 1) return 0;
+<a href="#l256" class="line" id="l256">    256</a>         }
+<a href="#l257" class="line" id="l257">    257</a>     }
+<a href="#l258" class="line" id="l258">    258</a>     if (o-&gt;hash) {
+<a href="#l259" class="line" id="l259">    259</a>         uint32_t nb = o-&gt;hash[0], *b = o-&gt;hash + 2, *c = b + nb, i;
+<a href="#l260" class="line" id="l260">    260</a>         for (i = b[sh % nb]; i; i = c[i]) if (!strcmp(name, o-&gt;str + o-&gt;syms[i].st_name) &amp;&amp; sym_ok(&amp;o-&gt;syms[i])) return &amp;o-&gt;syms[i];
+<a href="#l261" class="line" id="l261">    261</a>     }
+<a href="#l262" class="line" id="l262">    262</a>     return 0;
+<a href="#l263" class="line" id="l263">    263</a> }
+<a href="#l264" class="line" id="l264">    264</a> 
+<a href="#l265" class="line" id="l265">    265</a> /* the global scope: the program, then the libraries in the order they came, this libc where libc.so.6 was */
+<a href="#l266" class="line" id="l266">    266</a> static Sym *lookup(const char *name, struct obj *skip, struct obj **def)
+<a href="#l267" class="line" id="l267">    267</a> {
+<a href="#l268" class="line" id="l268">    268</a>     uint32_t gh = gnu_hash(name), sh = sysv_hash(name);
+<a href="#l269" class="line" id="l269">    269</a>     struct obj *o;
+<a href="#l270" class="line" id="l270">    270</a>     Sym *weak = 0;
+<a href="#l271" class="line" id="l271">    271</a>     struct obj *wo = 0;
+<a href="#l272" class="line" id="l272">    272</a>     for (o = objs; o; o = o-&gt;next) {
+<a href="#l273" class="line" id="l273">    273</a>         Sym *s;
+<a href="#l274" class="line" id="l274">    274</a>         if (o == skip) continue;
+<a href="#l275" class="line" id="l275">    275</a>         if ((s = obj_sym(o, name, gh, sh))) {
+<a href="#l276" class="line" id="l276">    276</a>             if (ELF_ST_BIND(s-&gt;st_info) != STB_WEAK) { *def = o; return s; }
+<a href="#l277" class="line" id="l277">    277</a>             if (!weak) { weak = s; wo = o; }
+<a href="#l278" class="line" id="l278">    278</a>         }
+<a href="#l279" class="line" id="l279">    279</a>     }
+<a href="#l280" class="line" id="l280">    280</a>     *def = wo;
+<a href="#l281" class="line" id="l281">    281</a>     return weak;
+<a href="#l282" class="line" id="l282">    282</a> }
+<a href="#l283" class="line" id="l283">    283</a> 
+<a href="#l284" class="line" id="l284">    284</a> /* a function no library had: it says so when it is called, the program runs until then */
+<a href="#l285" class="line" id="l285">    285</a> static const char *missing_name[256];
+<a href="#l286" class="line" id="l286">    286</a> static int nmissing;
+<a href="#l287" class="line" id="l287">    287</a> static void missing_called(void) { die_(&quot;a function this libc does not have was called; it was named at start-up&quot;, 0); }
+<a href="#l288" class="line" id="l288">    288</a> 
+<a href="#l289" class="line" id="l289">    289</a> /* ---- relocating ---- */
+<a href="#l290" class="line" id="l290">    290</a> 
+<a href="#l291" class="line" id="l291">    291</a> static void reloc_list(struct obj *o, Rela *r, size_t sz, int pass)
+<a href="#l292" class="line" id="l292">    292</a> {
+<a href="#l293" class="line" id="l293">    293</a>     size_t i, n = sz / sizeof *r;
+<a href="#l294" class="line" id="l294">    294</a>     for (i = 0; i &lt; n; i++) {
+<a href="#l295" class="line" id="l295">    295</a>         uint32_t type = r[i].r_info &amp; 0xffffffff, si = r[i].r_info &gt;&gt; 32;
+<a href="#l296" class="line" id="l296">    296</a>         uint64_t *at = (uint64_t *)(o-&gt;base + r[i].r_offset);
+<a href="#l297" class="line" id="l297">    297</a>         Sym *s = si ? &amp;o-&gt;syms[si] : 0, *d = 0;
+<a href="#l298" class="line" id="l298">    298</a>         struct obj *def = o;
+<a href="#l299" class="line" id="l299">    299</a>         const char *name = s ? o-&gt;str + s-&gt;st_name : &quot;&quot;;
+<a href="#l300" class="line" id="l300">    300</a>         uintptr_t v = 0;
+<a href="#l301" class="line" id="l301">    301</a>         if (type == R_NONE) continue;
+<a href="#l302" class="line" id="l302">    302</a>         if (type == R_RELATIVE) { if (pass == 0) *at = o-&gt;base + r[i].r_addend; continue; }
+<a href="#l303" class="line" id="l303">    303</a>         if (type == R_IRELATIVE) { if (pass == 0) *at = ((uintptr_t (*)(void))(o-&gt;base + r[i].r_addend))(); continue; }
+<a href="#l304" class="line" id="l304">    304</a>         if (pass == 0) continue;
+<a href="#l305" class="line" id="l305">    305</a>         if (s) {
+<a href="#l306" class="line" id="l306">    306</a>             if (type == R_COPY) d = lookup(name, o, &amp;def);
+<a href="#l307" class="line" id="l307">    307</a>             else if (ELF_ST_BIND(s-&gt;st_info) == 0 &amp;&amp; s-&gt;st_shndx) d = s;        /* a local symbol: this object&#39;s own */
+<a href="#l308" class="line" id="l308">    308</a>             else d = lookup(name, 0, &amp;def);
+<a href="#l309" class="line" id="l309">    309</a>             if (!d) {
+<a href="#l310" class="line" id="l310">    310</a>                 if (ELF_ST_BIND(s-&gt;st_info) == STB_WEAK) { if (type != R_COPY &amp;&amp; type != R_TPOFF64) *at = 0; continue; }
+<a href="#l311" class="line" id="l311">    311</a>                 if (nmissing &lt; 256) missing_name[nmissing++] = name;
+<a href="#l312" class="line" id="l312">    312</a>                 say_(&quot;missing: &quot;, name, &quot;&quot;);
+<a href="#l313" class="line" id="l313">    313</a>                 *at = (uintptr_t)missing_called;
+<a href="#l314" class="line" id="l314">    314</a>                 continue;
+<a href="#l315" class="line" id="l315">    315</a>             }
+<a href="#l316" class="line" id="l316">    316</a>             v = ELF_ST_TYPE(d-&gt;st_info) == STT_TLS ? d-&gt;st_value : def-&gt;base + d-&gt;st_value;
+<a href="#l317" class="line" id="l317">    317</a>         }
+<a href="#l318" class="line" id="l318">    318</a>         switch (type) {
+<a href="#l319" class="line" id="l319">    319</a>         case R_GLOB_DAT: case R_JUMP_SLOT: *at = v; break;
+<a href="#l320" class="line" id="l320">    320</a>         case R_64: *at = v + r[i].r_addend; break;
+<a href="#l321" class="line" id="l321">    321</a>         case R_COPY: memcpy(at, (void *)v, s-&gt;st_size); break;
+<a href="#l322" class="line" id="l322">    322</a>         case R_DTPMOD64: *at = def-&gt;tlsid; break;
+<a href="#l323" class="line" id="l323">    323</a>         case R_DTPOFF64: *at = (s ? d-&gt;st_value : 0) + r[i].r_addend; break;
+<a href="#l324" class="line" id="l324">    324</a>         case R_TPOFF64: *at = (s ? d-&gt;st_value : 0) + r[i].r_addend - def-&gt;tlsoff; break;
+<a href="#l325" class="line" id="l325">    325</a>         default: say_(&quot;a relocation this linker does not know, in &quot;, o-&gt;name, 0); break;
+<a href="#l326" class="line" id="l326">    326</a>         }
+<a href="#l327" class="line" id="l327">    327</a>     }
+<a href="#l328" class="line" id="l328">    328</a> }
+<a href="#l329" class="line" id="l329">    329</a> 
+<a href="#l330" class="line" id="l330">    330</a> /* DT_RELR: relative relocations packed as an address, then bitmaps of the 63 words after it */
+<a href="#l331" class="line" id="l331">    331</a> static void relr_apply(uintptr_t base, uint64_t *r, size_t sz)
+<a href="#l332" class="line" id="l332">    332</a> {
+<a href="#l333" class="line" id="l333">    333</a>     uint64_t *where = 0;
+<a href="#l334" class="line" id="l334">    334</a>     size_t i;
+<a href="#l335" class="line" id="l335">    335</a>     for (i = 0; i &lt; sz / 8; i++) {
+<a href="#l336" class="line" id="l336">    336</a>         uint64_t w = r[i];
+<a href="#l337" class="line" id="l337">    337</a>         if (!(w &amp; 1)) { where = (uint64_t *)(base + w); *where++ += base; }
+<a href="#l338" class="line" id="l338">    338</a>         else {
+<a href="#l339" class="line" id="l339">    339</a>             int k;
+<a href="#l340" class="line" id="l340">    340</a>             for (k = 0, w &gt;&gt;= 1; w; w &gt;&gt;= 1, k++) if (w &amp; 1) where[k] += base;
+<a href="#l341" class="line" id="l341">    341</a>             where += 63;
+<a href="#l342" class="line" id="l342">    342</a>         }
+<a href="#l343" class="line" id="l343">    343</a>     }
+<a href="#l344" class="line" id="l344">    344</a> }
+<a href="#l345" class="line" id="l345">    345</a> 
+<a href="#l346" class="line" id="l346">    346</a> static void relocate(struct obj *o, int pass)
+<a href="#l347" class="line" id="l347">    347</a> {
+<a href="#l348" class="line" id="l348">    348</a>     if (pass == 0 &amp;&amp; o-&gt;relr) relr_apply(o-&gt;base, o-&gt;relr, o-&gt;relrsz);
+<a href="#l349" class="line" id="l349">    349</a>     if (o-&gt;rela) reloc_list(o, o-&gt;rela, o-&gt;relasz, pass);
+<a href="#l350" class="line" id="l350">    350</a>     if (o-&gt;jmprel) reloc_list(o, o-&gt;jmprel, o-&gt;pltrelsz, pass);
+<a href="#l351" class="line" id="l351">    351</a> }
+<a href="#l352" class="line" id="l352">    352</a> 
+<a href="#l353" class="line" id="l353">    353</a> /* the first thing that runs: no global variable is usable until this is done */
+<a href="#l354" class="line" id="l354">    354</a> static void self_relocate(uintptr_t base, Dyn *dyn)
+<a href="#l355" class="line" id="l355">    355</a> {
+<a href="#l356" class="line" id="l356">    356</a>     Rela *rela = 0, *jmp = 0;
+<a href="#l357" class="line" id="l357">    357</a>     Sym *syms = 0;
+<a href="#l358" class="line" id="l358">    358</a>     uint64_t *relr = 0;
+<a href="#l359" class="line" id="l359">    359</a>     size_t rsz = 0, jsz = 0, rrsz = 0, i;
+<a href="#l360" class="line" id="l360">    360</a>     for (; dyn-&gt;d_tag; dyn++) {
+<a href="#l361" class="line" id="l361">    361</a>         if (dyn-&gt;d_tag == DT_RELA) rela = (Rela *)(base + dyn-&gt;d_val);
+<a href="#l362" class="line" id="l362">    362</a>         else if (dyn-&gt;d_tag == DT_RELASZ) rsz = dyn-&gt;d_val;
+<a href="#l363" class="line" id="l363">    363</a>         else if (dyn-&gt;d_tag == DT_JMPREL) jmp = (Rela *)(base + dyn-&gt;d_val);
+<a href="#l364" class="line" id="l364">    364</a>         else if (dyn-&gt;d_tag == DT_PLTRELSZ) jsz = dyn-&gt;d_val;
+<a href="#l365" class="line" id="l365">    365</a>         else if (dyn-&gt;d_tag == DT_SYMTAB) syms = (Sym *)(base + dyn-&gt;d_val);
+<a href="#l366" class="line" id="l366">    366</a>         else if (dyn-&gt;d_tag == DT_RELR) relr = (uint64_t *)(base + dyn-&gt;d_val);
+<a href="#l367" class="line" id="l367">    367</a>         else if (dyn-&gt;d_tag == DT_RELRSZ) rrsz = dyn-&gt;d_val;
+<a href="#l368" class="line" id="l368">    368</a>     }
+<a href="#l369" class="line" id="l369">    369</a>     if (relr) relr_apply(base, relr, rrsz);
+<a href="#l370" class="line" id="l370">    370</a>     for (i = 0; i &lt; rsz / sizeof(Rela) + jsz / sizeof(Rela); i++) {
+<a href="#l371" class="line" id="l371">    371</a>         Rela *r = i &lt; rsz / sizeof(Rela) ? &amp;rela[i] : &amp;jmp[i - rsz / sizeof(Rela)];
+<a href="#l372" class="line" id="l372">    372</a>         uint32_t type = r-&gt;r_info &amp; 0xffffffff, si = r-&gt;r_info &gt;&gt; 32;
+<a href="#l373" class="line" id="l373">    373</a>         uint64_t *at = (uint64_t *)(base + r-&gt;r_offset);
+<a href="#l374" class="line" id="l374">    374</a>         if (type == R_RELATIVE) *at = base + r-&gt;r_addend;
+<a href="#l375" class="line" id="l375">    375</a>         else if ((type == R_GLOB_DAT || type == R_JUMP_SLOT || type == R_64) &amp;&amp; si &amp;&amp; syms[si].st_shndx)
+<a href="#l376" class="line" id="l376">    376</a>             *at = base + syms[si].st_value + (type == R_64 ? r-&gt;r_addend : 0);
+<a href="#l377" class="line" id="l377">    377</a>     }
+<a href="#l378" class="line" id="l378">    378</a> }
+<a href="#l379" class="line" id="l379">    379</a> 
+<a href="#l380" class="line" id="l380">    380</a> /* ---- mapping a library ---- */
+<a href="#l381" class="line" id="l381">    381</a> 
+<a href="#l382" class="line" id="l382">    382</a> static int is_libc(const char *n)
+<a href="#l383" class="line" id="l383">    383</a> {
+<a href="#l384" class="line" id="l384">    384</a>     const char *b = strrchr(n, &#39;/&#39;);
+<a href="#l385" class="line" id="l385">    385</a>     int i;
+<a href="#l386" class="line" id="l386">    386</a>     b = b ? b + 1 : n;
+<a href="#l387" class="line" id="l387">    387</a>     for (i = 0; libc_names[i]; i++) if (!strcmp(b, libc_names[i])) return 1;
+<a href="#l388" class="line" id="l388">    388</a>     return 0;
+<a href="#l389" class="line" id="l389">    389</a> }
+<a href="#l390" class="line" id="l390">    390</a> 
+<a href="#l391" class="line" id="l391">    391</a> static struct obj *map_file(const char *path)
+<a href="#l392" class="line" id="l392">    392</a> {
+<a href="#l393" class="line" id="l393">    393</a>     unsigned char buf[4096];
+<a href="#l394" class="line" id="l394">    394</a>     Ehdr *eh = (Ehdr *)buf;
+<a href="#l395" class="line" id="l395">    395</a>     Phdr *ph;
+<a href="#l396" class="line" id="l396">    396</a>     uintptr_t lo = ~(uintptr_t)0, hi = 0, base;
+<a href="#l397" class="line" id="l397">    397</a>     struct obj *o;
+<a href="#l398" class="line" id="l398">    398</a>     int fd = open(path, O_RDONLY), i;
+<a href="#l399" class="line" id="l399">    399</a>     if (fd &lt; 0) return 0;
+<a href="#l400" class="line" id="l400">    400</a>     if (pread(fd, buf, sizeof buf, 0) &lt; (ssize_t)sizeof(Ehdr) || memcmp(buf, &quot;\177ELF&quot;, 4) || buf[4] != 2 || eh-&gt;e_machine != 62
+<a href="#l401" class="line" id="l401">    401</a>         || eh-&gt;e_phoff + (size_t)eh-&gt;e_phnum * sizeof(Phdr) &gt; sizeof buf) { close(fd); return 0; }
+<a href="#l402" class="line" id="l402">    402</a>     ph = (Phdr *)(buf + eh-&gt;e_phoff);
+<a href="#l403" class="line" id="l403">    403</a>     for (i = 0; i &lt; eh-&gt;e_phnum; i++) if (ph[i].p_type == PT_LOAD) {
+<a href="#l404" class="line" id="l404">    404</a>         if (ph[i].p_vaddr &lt; lo) lo = ph[i].p_vaddr;
+<a href="#l405" class="line" id="l405">    405</a>         if (ph[i].p_vaddr + ph[i].p_memsz &gt; hi) hi = ph[i].p_vaddr + ph[i].p_memsz;
+<a href="#l406" class="line" id="l406">    406</a>     }
+<a href="#l407" class="line" id="l407">    407</a>     lo &amp;= ~4095UL;
+<a href="#l408" class="line" id="l408">    408</a>     hi = (hi + 4095) &amp; ~4095UL;
+<a href="#l409" class="line" id="l409">    409</a>     base = (uintptr_t)mmap(0, hi - lo, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+<a href="#l410" class="line" id="l410">    410</a>     if (base == (uintptr_t)MAP_FAILED) { close(fd); return 0; }
+<a href="#l411" class="line" id="l411">    411</a>     base -= lo;
+<a href="#l412" class="line" id="l412">    412</a>     for (i = 0; i &lt; eh-&gt;e_phnum; i++) {
+<a href="#l413" class="line" id="l413">    413</a>         Phdr *p = &amp;ph[i];
+<a href="#l414" class="line" id="l414">    414</a>         uintptr_t start, fend, mend;
+<a href="#l415" class="line" id="l415">    415</a>         int prot;
+<a href="#l416" class="line" id="l416">    416</a>         if (p-&gt;p_type != PT_LOAD) continue;
+<a href="#l417" class="line" id="l417">    417</a>         prot = (p-&gt;p_flags &amp; 4 ? PROT_READ : 0) | (p-&gt;p_flags &amp; 2 ? PROT_WRITE : 0) | (p-&gt;p_flags &amp; 1 ? PROT_EXEC : 0);
+<a href="#l418" class="line" id="l418">    418</a>         start = (base + p-&gt;p_vaddr) &amp; ~4095UL;
+<a href="#l419" class="line" id="l419">    419</a>         fend = base + p-&gt;p_vaddr + p-&gt;p_filesz;
+<a href="#l420" class="line" id="l420">    420</a>         mend = base + p-&gt;p_vaddr + p-&gt;p_memsz;
+<a href="#l421" class="line" id="l421">    421</a>         if (mmap((void *)start, fend - start, prot | PROT_WRITE, MAP_PRIVATE | MAP_FIXED, fd, p-&gt;p_offset &amp; ~4095UL) == MAP_FAILED) { close(fd); return 0; }
+<a href="#l422" class="line" id="l422">    422</a>         if (p-&gt;p_memsz &gt; p-&gt;p_filesz) {               /* .bss: the rest of the last file page, then fresh pages */
+<a href="#l423" class="line" id="l423">    423</a>             uintptr_t pe = (fend + 4095) &amp; ~4095UL;
+<a href="#l424" class="line" id="l424">    424</a>             memset((void *)fend, 0, pe - fend &lt; mend - fend ? pe - fend : mend - fend);
+<a href="#l425" class="line" id="l425">    425</a>             if (mend &gt; pe) mmap((void *)pe, ((mend + 4095) &amp; ~4095UL) - pe, prot, MAP_PRIVATE | MAP_FIXED | MAP_ANONYMOUS, -1, 0);
+<a href="#l426" class="line" id="l426">    426</a>         }
+<a href="#l427" class="line" id="l427">    427</a>         mprotect((void *)start, ((fend + 4095) &amp; ~4095UL) - start, prot);
+<a href="#l428" class="line" id="l428">    428</a>     }
+<a href="#l429" class="line" id="l429">    429</a>     close(fd);
+<a href="#l430" class="line" id="l430">    430</a>     o = calloc(1, sizeof *o);
+<a href="#l431" class="line" id="l431">    431</a>     o-&gt;base = base;
+<a href="#l432" class="line" id="l432">    432</a>     o-&gt;name = strdup(path);
+<a href="#l433" class="line" id="l433">    433</a>     o-&gt;phnum = eh-&gt;e_phnum;
+<a href="#l434" class="line" id="l434">    434</a>     o-&gt;phdr = malloc(eh-&gt;e_phnum * sizeof(Phdr));
+<a href="#l435" class="line" id="l435">    435</a>     memcpy(o-&gt;phdr, ph, eh-&gt;e_phnum * sizeof(Phdr));
+<a href="#l436" class="line" id="l436">    436</a>     obj_phdrs(o);
+<a href="#l437" class="line" id="l437">    437</a>     if (!o-&gt;dyn) { say_(path, &quot; has no dynamic section&quot;, 0); return 0; }
+<a href="#l438" class="line" id="l438">    438</a>     obj_dyn(o);
+<a href="#l439" class="line" id="l439">    439</a>     return o;
+<a href="#l440" class="line" id="l440">    440</a> }
+<a href="#l441" class="line" id="l441">    441</a> 
+<a href="#l442" class="line" id="l442">    442</a> static int try_dir(const char *dir, const char *name, char *out, size_t n)
+<a href="#l443" class="line" id="l443">    443</a> {
+<a href="#l444" class="line" id="l444">    444</a>     snprintf(out, n, &quot;%s/%s&quot;, dir, name);
+<a href="#l445" class="line" id="l445">    445</a>     return access(out, R_OK) == 0;
+<a href="#l446" class="line" id="l446">    446</a> }
+<a href="#l447" class="line" id="l447">    447</a> 
+<a href="#l448" class="line" id="l448">    448</a> static struct obj *find_lib(const char *name, struct obj *by)
+<a href="#l449" class="line" id="l449">    449</a> {
+<a href="#l450" class="line" id="l450">    450</a>     static const char *const dirs[] = { &quot;/lib&quot;, &quot;/usr/lib&quot;, &quot;/lib64&quot;, &quot;/usr/lib64&quot;, &quot;/usr/local/lib&quot;, &quot;/lib/x86_64-linux-gnu&quot;, &quot;/usr/lib/x86_64-linux-gnu&quot;, 0 };
+<a href="#l451" class="line" id="l451">    451</a>     char path[4096];
+<a href="#l452" class="line" id="l452">    452</a>     const char *e = getenv(&quot;LD_LIBRARY_PATH&quot;);
+<a href="#l453" class="line" id="l453">    453</a>     struct obj *o;
+<a href="#l454" class="line" id="l454">    454</a>     int i;
+<a href="#l455" class="line" id="l455">    455</a>     for (o = objs; o; o = o-&gt;next) { const char *b = strrchr(o-&gt;name, &#39;/&#39;); if (!strcmp(b ? b + 1 : o-&gt;name, name)) return o; }
+<a href="#l456" class="line" id="l456">    456</a>     if (strchr(name, &#39;/&#39;)) return map_file(name);
+<a href="#l457" class="line" id="l457">    457</a>     if (by &amp;&amp; by-&gt;runpath) {                          /* RUNPATH, with $ORIGIN */
+<a href="#l458" class="line" id="l458">    458</a>         char rp[4096], *s, *t;
+<a href="#l459" class="line" id="l459">    459</a>         snprintf(rp, sizeof rp, &quot;%s&quot;, by-&gt;runpath);
+<a href="#l460" class="line" id="l460">    460</a>         for (s = rp; s &amp;&amp; *s; s = t) {
+<a href="#l461" class="line" id="l461">    461</a>             char d[4096];
+<a href="#l462" class="line" id="l462">    462</a>             if ((t = strchr(s, &#39;:&#39;))) *t++ = 0;
+<a href="#l463" class="line" id="l463">    463</a>             if (!strncmp(s, &quot;$ORIGIN&quot;, 7)) { const char *sl = strrchr(by-&gt;name, &#39;/&#39;); snprintf(d, sizeof d, &quot;%.*s%s&quot;, sl ? (int)(sl - by-&gt;name) : 1, sl ? by-&gt;name : &quot;.&quot;, s + 7); }
+<a href="#l464" class="line" id="l464">    464</a>             else snprintf(d, sizeof d, &quot;%s&quot;, s);
+<a href="#l465" class="line" id="l465">    465</a>             if (try_dir(d, name, path, sizeof path)) return map_file(path);
+<a href="#l466" class="line" id="l466">    466</a>         }
+<a href="#l467" class="line" id="l467">    467</a>     }
+<a href="#l468" class="line" id="l468">    468</a>     if (e) {
+<a href="#l469" class="line" id="l469">    469</a>         char lp[4096], *s, *t;
+<a href="#l470" class="line" id="l470">    470</a>         snprintf(lp, sizeof lp, &quot;%s&quot;, e);
+<a href="#l471" class="line" id="l471">    471</a>         for (s = lp; s &amp;&amp; *s; s = t) { if ((t = strchr(s, &#39;:&#39;))) *t++ = 0; if (try_dir(s, name, path, sizeof path)) return map_file(path); }
+<a href="#l472" class="line" id="l472">    472</a>     }
+<a href="#l473" class="line" id="l473">    473</a>     /* a glibc program looks in /usr/lib-glibc first, a musl one in /usr/lib-musl: the two kinds side by side */
+<a href="#l474" class="line" id="l474">    474</a>     if (try_dir(musl_abi ? &quot;/usr/lib-musl&quot; : &quot;/usr/lib-glibc&quot;, name, path, sizeof path)) return map_file(path);
+<a href="#l475" class="line" id="l475">    475</a>     if (try_dir(musl_abi ? &quot;/lib-musl&quot; : &quot;/lib-glibc&quot;, name, path, sizeof path)) return map_file(path);
+<a href="#l476" class="line" id="l476">    476</a>     for (i = 0; dirs[i]; i++) if (try_dir(dirs[i], name, path, sizeof path)) return map_file(path);
+<a href="#l477" class="line" id="l477">    477</a>     return 0;
+<a href="#l478" class="line" id="l478">    478</a> }
+<a href="#l479" class="line" id="l479">    479</a> 
+<a href="#l480" class="line" id="l480">    480</a> static void append(struct obj *o) { if (objs_last) objs_last-&gt;next = o; else objs = o; objs_last = o; o-&gt;next = 0; }
+<a href="#l481" class="line" id="l481">    481</a> static int listed(struct obj *x) { struct obj *o; for (o = objs; o; o = o-&gt;next) if (o == x) return 1; return 0; }
+<a href="#l482" class="line" id="l482">    482</a> 
+<a href="#l483" class="line" id="l483">    483</a> /* every DT_NEEDED, breadth first from o; returns 0 or the name that could not be found */
+<a href="#l484" class="line" id="l484">    484</a> static const char *load_deps(struct obj *from)
+<a href="#l485" class="line" id="l485">    485</a> {
+<a href="#l486" class="line" id="l486">    486</a>     struct obj *o;
+<a href="#l487" class="line" id="l487">    487</a>     for (o = from; o; o = o-&gt;next) {
+<a href="#l488" class="line" id="l488">    488</a>         Dyn *d;
+<a href="#l489" class="line" id="l489">    489</a>         for (d = o-&gt;dyn; d-&gt;d_tag; d++) {
+<a href="#l490" class="line" id="l490">    490</a>             const char *n;
+<a href="#l491" class="line" id="l491">    491</a>             struct obj *l;
+<a href="#l492" class="line" id="l492">    492</a>             if (d-&gt;d_tag != DT_NEEDED) continue;
+<a href="#l493" class="line" id="l493">    493</a>             n = o-&gt;str + d-&gt;d_val;
+<a href="#l494" class="line" id="l494">    494</a>             if (is_libc(n)) { if (!listed(&amp;self_obj)) append(&amp;self_obj); continue; }
+<a href="#l495" class="line" id="l495">    495</a>             for (l = objs; l; l = l-&gt;next) { const char *b = strrchr(l-&gt;name, &#39;/&#39;); if (!strcmp(b ? b + 1 : l-&gt;name, n)) break; }
+<a href="#l496" class="line" id="l496">    496</a>             if (l) continue;
+<a href="#l497" class="line" id="l497">    497</a>             if (!(l = find_lib(n, o))) return n;
+<a href="#l498" class="line" id="l498">    498</a>             append(l);
+<a href="#l499" class="line" id="l499">    499</a>         }
+<a href="#l500" class="line" id="l500">    500</a>     }
+<a href="#l501" class="line" id="l501">    501</a>     return 0;
+<a href="#l502" class="line" id="l502">    502</a> }
+<a href="#l503" class="line" id="l503">    503</a> 
+<a href="#l504" class="line" id="l504">    504</a> /* ---- TLS: static blocks below the thread pointer, a glibc and musl shaped TCB above it ---- */
+<a href="#l505" class="line" id="l505">    505</a> 
+<a href="#l506" class="line" id="l506">    506</a> static void tls_place(struct obj *o)
+<a href="#l507" class="line" id="l507">    507</a> {
+<a href="#l508" class="line" id="l508">    508</a>     if (!o-&gt;tlssz) return;
+<a href="#l509" class="line" id="l509">    509</a>     if (tls_count &gt;= 63) die_(&quot;too many objects with TLS&quot;, 0);
+<a href="#l510" class="line" id="l510">    510</a>     o-&gt;tlsid = ++tls_count;
+<a href="#l511" class="line" id="l511">    511</a>     tls_mods[o-&gt;tlsid] = o;
+<a href="#l512" class="line" id="l512">    512</a>     if (o-&gt;tlsalign &gt; tls_maxalign) tls_maxalign = o-&gt;tlsalign;
+<a href="#l513" class="line" id="l513">    513</a>     tls_total = (tls_total + o-&gt;tlssz + o-&gt;tlsalign - 1) &amp; ~(o-&gt;tlsalign - 1);
+<a href="#l514" class="line" id="l514">    514</a>     o-&gt;tlsoff = tls_total;
+<a href="#l515" class="line" id="l515">    515</a> }
+<a href="#l516" class="line" id="l516">    516</a> 
+<a href="#l517" class="line" id="l517">    517</a> #define TCB_SIZE 8192
+<a href="#l518" class="line" id="l518">    518</a> static void thr_main_init(uintptr_t tp);
+<a href="#l519" class="line" id="l519">    519</a> static void tls_setup(const unsigned char *rnd)
+<a href="#l520" class="line" id="l520">    520</a> {
+<a href="#l521" class="line" id="l521">    521</a>     size_t tcb = TCB_SIZE, size = tls_total + tls_maxalign + tcb;
+<a href="#l522" class="line" id="l522">    522</a>     char *m = mmap(0, (size + 4095) &amp; ~4095UL, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+<a href="#l523" class="line" id="l523">    523</a>     struct obj *o;
+<a href="#l524" class="line" id="l524">    524</a>     uintptr_t tp = ((uintptr_t)m + tls_total + tls_maxalign - 1) &amp; ~(tls_maxalign - 1);
+<a href="#l525" class="line" id="l525">    525</a>     uintptr_t *t = (uintptr_t *)tp;
+<a href="#l526" class="line" id="l526">    526</a>     t[0] = tp;                       /* glibc and musl: the thread pointer points at itself */
+<a href="#l527" class="line" id="l527">    527</a>     t[2] = tp;                       /* glibc&#39;s self */
+<a href="#l528" class="line" id="l528">    528</a>     if (rnd) { memcpy(&amp;t[5], rnd, 8); t[5] &amp;= ~(uintptr_t)0xff; memcpy(&amp;t[6], rnd + 8, 8); }   /* stack guard at fs:0x28 */
+<a href="#l529" class="line" id="l529">    529</a>     for (o = objs; o; o = o-&gt;next) if (o-&gt;tlssz) memcpy((char *)tp - o-&gt;tlsoff, o-&gt;tlsimg, o-&gt;tlsfsz);
+<a href="#l530" class="line" id="l530">    530</a>     sys2(158, 0x1002, tp);           /* arch_prctl(ARCH_SET_FS) */
+<a href="#l531" class="line" id="l531">    531</a>     tp_addr = tp;
+<a href="#l532" class="line" id="l532">    532</a>     thr_main_init(tp);
+<a href="#l533" class="line" id="l533">    533</a> }
+<a href="#l534" class="line" id="l534">    534</a> 
+<a href="#l535" class="line" id="l535">    535</a> typedef struct { unsigned long mod, off; } tls_index;
+<a href="#l536" class="line" id="l536">    536</a> void *__tls_get_addr(tls_index *ti)
+<a href="#l537" class="line" id="l537">    537</a> {
+<a href="#l538" class="line" id="l538">    538</a>     struct obj *o = ti-&gt;mod &lt; 64 ? tls_mods[ti-&gt;mod] : 0;
+<a href="#l539" class="line" id="l539">    539</a>     return o ? (char *)tp_addr - o-&gt;tlsoff + ti-&gt;off : 0;
+<a href="#l540" class="line" id="l540">    540</a> }
+<a href="#l541" class="line" id="l541">    541</a> 
+<a href="#l542" class="line" id="l542">    542</a> /* ---- constructors and destructors ---- */
+<a href="#l543" class="line" id="l543">    543</a> 
+<a href="#l544" class="line" id="l544">    544</a> static int run_argc;
+<a href="#l545" class="line" id="l545">    545</a> static char **run_argv;
+<a href="#l546" class="line" id="l546">    546</a> 
+<a href="#l547" class="line" id="l547">    547</a> static void obj_init(struct obj *o)
+<a href="#l548" class="line" id="l548">    548</a> {
+<a href="#l549" class="line" id="l549">    549</a>     size_t i;
+<a href="#l550" class="line" id="l550">    550</a>     if (o-&gt;inited || o-&gt;self) return;
+<a href="#l551" class="line" id="l551">    551</a>     o-&gt;inited = 1;
+<a href="#l552" class="line" id="l552">    552</a>     if (o-&gt;init) ((void (*)(int, char **, char **))o-&gt;init)(run_argc, run_argv, environ);
+<a href="#l553" class="line" id="l553">    553</a>     for (i = 0; i &lt; o-&gt;ninit; i++) {
+<a href="#l554" class="line" id="l554">    554</a>         uintptr_t f = ((uintptr_t *)o-&gt;initarr)[i];
+<a href="#l555" class="line" id="l555">    555</a>         if (f &amp;&amp; f != (uintptr_t)-1) ((void (*)(int, char **, char **))f)(run_argc, run_argv, environ);
+<a href="#l556" class="line" id="l556">    556</a>     }
+<a href="#l557" class="line" id="l557">    557</a> }
+<a href="#l558" class="line" id="l558">    558</a> 
+<a href="#l559" class="line" id="l559">    559</a> static void fini_all(void)
+<a href="#l560" class="line" id="l560">    560</a> {
+<a href="#l561" class="line" id="l561">    561</a>     struct obj *list[256], *o;
+<a href="#l562" class="line" id="l562">    562</a>     int n = 0, i;
+<a href="#l563" class="line" id="l563">    563</a>     size_t k;
+<a href="#l564" class="line" id="l564">    564</a>     for (o = objs; o &amp;&amp; n &lt; 256; o = o-&gt;next) list[n++] = o;
+<a href="#l565" class="line" id="l565">    565</a>     for (i = 0; i &lt; n; i++) {        /* the program first, then the libraries: the reverse of how they started */
+<a href="#l566" class="line" id="l566">    566</a>         o = list[i];
+<a href="#l567" class="line" id="l567">    567</a>         if (!o-&gt;inited || o-&gt;self) continue;
+<a href="#l568" class="line" id="l568">    568</a>         for (k = o-&gt;nfini; k &gt; 0; k--) { uintptr_t f = ((uintptr_t *)o-&gt;finiarr)[k - 1]; if (f &amp;&amp; f != (uintptr_t)-1) ((void (*)(void))f)(); }
+<a href="#l569" class="line" id="l569">    569</a>         if (o-&gt;fini) ((void (*)(void))o-&gt;fini)();
+<a href="#l570" class="line" id="l570">    570</a>         o-&gt;inited = 0;
+<a href="#l571" class="line" id="l571">    571</a>     }
+<a href="#l572" class="line" id="l572">    572</a> }
+<a href="#l573" class="line" id="l573">    573</a> 
+<a href="#l574" class="line" id="l574">    574</a> /* ---- start ---- */
+<a href="#l575" class="line" id="l575">    575</a> 
+<a href="#l576" class="line" id="l576">    576</a> __asm__(&quot;.text\n.global _dl_start\n.type _dl_start,@function\n_dl_start:\n&quot;
+<a href="#l577" class="line" id="l577">    577</a>         &quot; xor %rbp,%rbp\n mov %rsp,%rdi\n and $-16,%rsp\n call _dl_start_c\n&quot;
+<a href="#l578" class="line" id="l578">    578</a>         /* rax: the stack to give the program (argv may have moved), rdx: the entry */
+<a href="#l579" class="line" id="l579">    579</a>         &quot; mov %rax,%rsp\n mov %rdx,%r11\n lea fini_all(%rip),%rdx\n xor %eax,%eax\n jmp *%r11\n&quot;);
+<a href="#l580" class="line" id="l580">    580</a> 
+<a href="#l581" class="line" id="l581">    581</a> struct start { long *sp; uintptr_t entry; };
+<a href="#l582" class="line" id="l582">    582</a> extern const char __ehdr_start[] __attribute__((visibility(&quot;hidden&quot;)));
+<a href="#l583" class="line" id="l583">    583</a> extern Dyn _DYNAMIC[] __attribute__((visibility(&quot;hidden&quot;)));
+<a href="#l584" class="line" id="l584">    584</a> static char self_name[] = &quot;libc-chamesle.so&quot;;
+<a href="#l585" class="line" id="l585">    585</a> 
+<a href="#l586" class="line" id="l586">    586</a> static unsigned long aux(long *a, long k) { for (; a[0]; a += 2) if (a[0] == k) return a[1]; return 0; }
+<a href="#l587" class="line" id="l587">    587</a> 
+<a href="#l588" class="line" id="l588">    588</a> __attribute__((used)) struct start _dl_start_c(long *sp)
+<a href="#l589" class="line" id="l589">    589</a> {
+<a href="#l590" class="line" id="l590">    590</a>     uintptr_t base = (uintptr_t)__ehdr_start;
+<a href="#l591" class="line" id="l591">    591</a>     struct start ret;
+<a href="#l592" class="line" id="l592">    592</a>     long argc, *av, *a;
+<a href="#l593" class="line" id="l593">    593</a>     char **argv, **envp;
+<a href="#l594" class="line" id="l594">    594</a>     const char *bad, *interp = 0;
+<a href="#l595" class="line" id="l595">    595</a>     struct obj *o;
+<a href="#l596" class="line" id="l596">    596</a>     int i;
+<a href="#l597" class="line" id="l597">    597</a>     self_relocate(base, _DYNAMIC);
+<a href="#l598" class="line" id="l598">    598</a> 
+<a href="#l599" class="line" id="l599">    599</a>     argc = sp[0];
+<a href="#l600" class="line" id="l600">    600</a>     argv = (char **)(sp + 1);
+<a href="#l601" class="line" id="l601">    601</a>     envp = argv + argc + 1;
+<a href="#l602" class="line" id="l602">    602</a>     for (av = (long *)envp; *av; av++) {}
+<a href="#l603" class="line" id="l603">    603</a>     auxv_p = av + 1;
+<a href="#l604" class="line" id="l604">    604</a>     environ = envp;
+<a href="#l605" class="line" id="l605">    605</a> 
+<a href="#l606" class="line" id="l606">    606</a>     self_obj.base = base;
+<a href="#l607" class="line" id="l607">    607</a>     self_obj.dyn = _DYNAMIC;
+<a href="#l608" class="line" id="l608">    608</a>     self_obj.self = 1;
+<a href="#l609" class="line" id="l609">    609</a>     self_obj.name = self_name;
+<a href="#l610" class="line" id="l610">    610</a>     obj_dyn(&amp;self_obj);
+<a href="#l611" class="line" id="l611">    611</a> 
+<a href="#l612" class="line" id="l612">    612</a>     main_obj.main = 1;
+<a href="#l613" class="line" id="l613">    613</a>     if (aux(auxv_p, AT_ENTRY) == base + ((Ehdr *)base)-&gt;e_entry) {
+<a href="#l614" class="line" id="l614">    614</a>         /* run as a program: ./libc-chamesle.so PROG ARGS, map PROG and hand it argv from 1 on */
+<a href="#l615" class="line" id="l615">    615</a>         struct obj *m;
+<a href="#l616" class="line" id="l616">    616</a>         if (argc &lt; 2) { write(2, &quot;usage: libc-chamesle.so PROGRAM [ARG]...\n&quot;, 41); _exit(1); }
+<a href="#l617" class="line" id="l617">    617</a>         if (!(m = map_file(argv[1]))) die_(&quot;cannot load &quot;, argv[1]);
+<a href="#l618" class="line" id="l618">    618</a>         main_obj = *m;
+<a href="#l619" class="line" id="l619">    619</a>         main_obj.main = 1;
+<a href="#l620" class="line" id="l620">    620</a>         {   /* the program&#39;s own header: its entry and phdrs */
+<a href="#l621" class="line" id="l621">    621</a>             unsigned char h[64];
+<a href="#l622" class="line" id="l622">    622</a>             int fd = open(argv[1], O_RDONLY);
+<a href="#l623" class="line" id="l623">    623</a>             pread(fd, h, 64, 0);
+<a href="#l624" class="line" id="l624">    624</a>             close(fd);
+<a href="#l625" class="line" id="l625">    625</a>             for (a = auxv_p; a[0]; a += 2) {
+<a href="#l626" class="line" id="l626">    626</a>                 if (a[0] == AT_ENTRY) a[1] = (long)(m-&gt;base + ((Ehdr *)h)-&gt;e_entry);
+<a href="#l627" class="line" id="l627">    627</a>                 if (a[0] == AT_PHDR) a[1] = (long)(m-&gt;base + ((Ehdr *)h)-&gt;e_phoff);
+<a href="#l628" class="line" id="l628">    628</a>                 if (a[0] == AT_PHNUM) a[1] = ((Ehdr *)h)-&gt;e_phnum;
+<a href="#l629" class="line" id="l629">    629</a>             }
+<a href="#l630" class="line" id="l630">    630</a>         }
+<a href="#l631" class="line" id="l631">    631</a>         sp[1] = argc - 1;
+<a href="#l632" class="line" id="l632">    632</a>         sp++;
+<a href="#l633" class="line" id="l633">    633</a>         argc--;
+<a href="#l634" class="line" id="l634">    634</a>         argv++;
+<a href="#l635" class="line" id="l635">    635</a>     } else {
+<a href="#l636" class="line" id="l636">    636</a>         Phdr *ph = (Phdr *)aux(auxv_p, AT_PHDR);
+<a href="#l637" class="line" id="l637">    637</a>         main_obj.phdr = ph;
+<a href="#l638" class="line" id="l638">    638</a>         main_obj.phnum = aux(auxv_p, AT_PHNUM);
+<a href="#l639" class="line" id="l639">    639</a>         for (i = 0; i &lt; main_obj.phnum; i++) if (ph[i].p_type == PT_PHDR) main_obj.base = (uintptr_t)ph - ph[i].p_vaddr;
+<a href="#l640" class="line" id="l640">    640</a>         if (!main_obj.base) for (i = 0; i &lt; main_obj.phnum; i++) if (ph[i].p_type == PT_LOAD) { main_obj.base = (uintptr_t)ph - ph[i].p_offset - ph[i].p_vaddr + ph[i].p_offset; break; }
+<a href="#l641" class="line" id="l641">    641</a>         obj_phdrs(&amp;main_obj);
+<a href="#l642" class="line" id="l642">    642</a>         if (!main_obj.dyn) die_(&quot;the program has no dynamic section&quot;, 0);
+<a href="#l643" class="line" id="l643">    643</a>         obj_dyn(&amp;main_obj);
+<a href="#l644" class="line" id="l644">    644</a>         main_obj.name = argv[0];
+<a href="#l645" class="line" id="l645">    645</a>     }
+<a href="#l646" class="line" id="l646">    646</a>     for (i = 0; i &lt; main_obj.phnum; i++)
+<a href="#l647" class="line" id="l647">    647</a>         if (main_obj.phdr[i].p_type == PT_INTERP) interp = (const char *)(main_obj.base + main_obj.phdr[i].p_vaddr);
+<a href="#l648" class="line" id="l648">    648</a>     musl_abi = interp &amp;&amp; strstr(interp, &quot;musl&quot;) != 0;
+<a href="#l649" class="line" id="l649">    649</a>     if (!main_obj.name) main_obj.name = argv[0];
+<a href="#l650" class="line" id="l650">    650</a> 
+<a href="#l651" class="line" id="l651">    651</a>     append(&amp;main_obj);
+<a href="#l652" class="line" id="l652">    652</a>     if ((bad = load_deps(&amp;main_obj))) die_(&quot;cannot find &quot;, bad);
+<a href="#l653" class="line" id="l653">    653</a>     if (!listed(&amp;self_obj)) append(&amp;self_obj);   /* this libc is in the scope even when the program names no libc */
+<a href="#l654" class="line" id="l654">    654</a>     for (o = objs; o; o = o-&gt;next) tls_place(o);
+<a href="#l655" class="line" id="l655">    655</a>     tls_setup((const unsigned char *)aux(auxv_p, AT_RANDOM));
+<a href="#l656" class="line" id="l656">    656</a>     for (o = objs; o; o = o-&gt;next) if (!o-&gt;self) relocate(o, 0);
+<a href="#l657" class="line" id="l657">    657</a>     for (o = objs; o; o = o-&gt;next) if (!o-&gt;self) relocate(o, 1);
+<a href="#l658" class="line" id="l658">    658</a>     relocate(&amp;self_obj, 1);           /* again, now that the program&#39;s copies of stdout, optind and the rest exist */
+<a href="#l659" class="line" id="l659">    659</a>     for (o = objs; o; o = o-&gt;next) if (o-&gt;relro &amp;&amp; !o-&gt;main) mprotect((void *)(o-&gt;relro &amp; ~4095UL), ((o-&gt;relro + o-&gt;relrosz + 4095) &amp; ~4095UL) - (o-&gt;relro &amp; ~4095UL), PROT_READ);
+<a href="#l660" class="line" id="l660">    660</a> 
+<a href="#l661" class="line" id="l661">    661</a>     run_argc = argc;
+<a href="#l662" class="line" id="l662">    662</a>     run_argv = argv;
+<a href="#l663" class="line" id="l663">    663</a>     {   /* the libraries&#39; constructors, the ones furthest from the program first */
+<a href="#l664" class="line" id="l664">    664</a>         struct obj *list[256];
+<a href="#l665" class="line" id="l665">    665</a>         int n = 0;
+<a href="#l666" class="line" id="l666">    666</a>         for (o = objs; o &amp;&amp; n &lt; 256; o = o-&gt;next) if (!o-&gt;main) list[n++] = o;
+<a href="#l667" class="line" id="l667">    667</a>         while (n--) obj_init(list[n]);
+<a href="#l668" class="line" id="l668">    668</a>     }
+<a href="#l669" class="line" id="l669">    669</a>     ret.sp = sp;
+<a href="#l670" class="line" id="l670">    670</a>     ret.entry = aux(auxv_p, AT_ENTRY);
+<a href="#l671" class="line" id="l671">    671</a>     return ret;
+<a href="#l672" class="line" id="l672">    672</a> }
+<a href="#l673" class="line" id="l673">    673</a> 
+<a href="#l674" class="line" id="l674">    674</a> /* ---- the program&#39;s start: glibc&#39;s and musl&#39;s __libc_start_main both land here ---- */
+<a href="#l675" class="line" id="l675">    675</a> 
+<a href="#l676" class="line" id="l676">    676</a> char *program_invocation_name, *program_invocation_short_name, *__progname, *__progname_full;
+<a href="#l677" class="line" id="l677">    677</a> char **__environ;
+<a href="#l678" class="line" id="l678">    678</a> 
+<a href="#l679" class="line" id="l679">    679</a> int __libc_start_main(int (*main)(int, char **, char **), int argc, char **argv, void (*init)(int, char **, char **),
+<a href="#l680" class="line" id="l680">    680</a>                       void (*fini)(void), void (*rtld_fini)(void), void *stack_end)
+<a href="#l681" class="line" id="l681">    681</a> {
+<a href="#l682" class="line" id="l682">    682</a>     char *sl;
+<a href="#l683" class="line" id="l683">    683</a>     (void)rtld_fini; (void)stack_end;
+<a href="#l684" class="line" id="l684">    684</a>     environ = __environ = argv + argc + 1;
+<a href="#l685" class="line" id="l685">    685</a>     program_invocation_name = __progname_full = argv[0];
+<a href="#l686" class="line" id="l686">    686</a>     sl = argv[0] ? strrchr(argv[0], &#39;/&#39;) : 0;
+<a href="#l687" class="line" id="l687">    687</a>     program_invocation_short_name = __progname = sl ? sl + 1 : argv[0];
+<a href="#l688" class="line" id="l688">    688</a>     atexit(fini_all);
+<a href="#l689" class="line" id="l689">    689</a>     if (!musl_abi &amp;&amp; init) {          /* glibc before 2.34: __libc_csu_init runs the program&#39;s constructors itself */
+<a href="#l690" class="line" id="l690">    690</a>         init(argc, argv, environ);
+<a href="#l691" class="line" id="l691">    691</a>         main_obj.inited = 1;
+<a href="#l692" class="line" id="l692">    692</a>         if (fini) atexit(fini);
+<a href="#l693" class="line" id="l693">    693</a>     } else {
+<a href="#l694" class="line" id="l694">    694</a>         size_t i;
+<a href="#l695" class="line" id="l695">    695</a>         for (i = 0; i &lt; main_obj.npreinit; i++) ((void (*)(int, char **, char **))((uintptr_t *)main_obj.preinit)[i])(argc, argv, environ);
+<a href="#l696" class="line" id="l696">    696</a>         obj_init(&amp;main_obj);
+<a href="#l697" class="line" id="l697">    697</a>     }
+<a href="#l698" class="line" id="l698">    698</a>     exit(main(argc, argv, environ));
+<a href="#l699" class="line" id="l699">    699</a> }
+<a href="#l700" class="line" id="l700">    700</a> 
+<a href="#l701" class="line" id="l701">    701</a> /* ---- dlopen and friends, on the same loader ---- */
+<a href="#l702" class="line" id="l702">    702</a> 
+<a href="#l703" class="line" id="l703">    703</a> #define RTLD_DEFAULT ((void *)0)
+<a href="#l704" class="line" id="l704">    704</a> #define RTLD_NEXT ((void *)-1)
+<a href="#l705" class="line" id="l705">    705</a> 
+<a href="#l706" class="line" id="l706">    706</a> void *dlopen(const char *name, int flags)
+<a href="#l707" class="line" id="l707">    707</a> {
+<a href="#l708" class="line" id="l708">    708</a>     struct obj *o, *first;
+<a href="#l709" class="line" id="l709">    709</a>     const char *bad;
+<a href="#l710" class="line" id="l710">    710</a>     (void)flags;
+<a href="#l711" class="line" id="l711">    711</a>     if (!name) return &amp;main_obj;
+<a href="#l712" class="line" id="l712">    712</a>     if (is_libc(name)) return &amp;self_obj;
+<a href="#l713" class="line" id="l713">    713</a>     for (o = objs; o; o = o-&gt;next) { const char *b = strrchr(o-&gt;name, &#39;/&#39;), *nb = strrchr(name, &#39;/&#39;); if (!strcmp(b ? b + 1 : o-&gt;name, nb ? nb + 1 : name)) { o-&gt;refs++; return o; } }
+<a href="#l714" class="line" id="l714">    714</a>     if (!(o = find_lib(name, &amp;main_obj))) { snprintf(dl_err, sizeof dl_err, &quot;%s: cannot open it&quot;, name); return 0; }
+<a href="#l715" class="line" id="l715">    715</a>     if (o-&gt;tlssz) { snprintf(dl_err, sizeof dl_err, &quot;%s: has TLS, which dlopen here cannot give it yet&quot;, name); return 0; }
+<a href="#l716" class="line" id="l716">    716</a>     first = o;
+<a href="#l717" class="line" id="l717">    717</a>     append(o);
+<a href="#l718" class="line" id="l718">    718</a>     if ((bad = load_deps(first))) { snprintf(dl_err, sizeof dl_err, &quot;%s: needs %s, which is not there&quot;, name, bad); return 0; }
+<a href="#l719" class="line" id="l719">    719</a>     for (o = first; o; o = o-&gt;next) relocate(o, 0);
+<a href="#l720" class="line" id="l720">    720</a>     for (o = first; o; o = o-&gt;next) relocate(o, 1);
+<a href="#l721" class="line" id="l721">    721</a>     {
+<a href="#l722" class="line" id="l722">    722</a>         struct obj *list[256];
+<a href="#l723" class="line" id="l723">    723</a>         int n = 0;
+<a href="#l724" class="line" id="l724">    724</a>         for (o = first; o &amp;&amp; n &lt; 256; o = o-&gt;next) list[n++] = o;
+<a href="#l725" class="line" id="l725">    725</a>         while (n--) obj_init(list[n]);
+<a href="#l726" class="line" id="l726">    726</a>     }
+<a href="#l727" class="line" id="l727">    727</a>     first-&gt;refs++;
+<a href="#l728" class="line" id="l728">    728</a>     return first;
+<a href="#l729" class="line" id="l729">    729</a> }
+<a href="#l730" class="line" id="l730">    730</a> 
+<a href="#l731" class="line" id="l731">    731</a> void *dlsym(void *h, const char *name)
+<a href="#l732" class="line" id="l732">    732</a> {
+<a href="#l733" class="line" id="l733">    733</a>     struct obj *def;
+<a href="#l734" class="line" id="l734">    734</a>     Sym *s;
+<a href="#l735" class="line" id="l735">    735</a>     if (h == RTLD_DEFAULT || h == RTLD_NEXT || h == &amp;main_obj) s = lookup(name, 0, &amp;def);
+<a href="#l736" class="line" id="l736">    736</a>     else { def = h; s = obj_sym(def, name, gnu_hash(name), sysv_hash(name)); }
+<a href="#l737" class="line" id="l737">    737</a>     if (!s) { snprintf(dl_err, sizeof dl_err, &quot;%s: no such symbol&quot;, name); return 0; }
+<a href="#l738" class="line" id="l738">    738</a>     return (void *)(def-&gt;base + s-&gt;st_value);
+<a href="#l739" class="line" id="l739">    739</a> }
+<a href="#l740" class="line" id="l740">    740</a> 
+<a href="#l741" class="line" id="l741">    741</a> int dlclose(void *h) { if (h &amp;&amp; h != &amp;main_obj &amp;&amp; h != &amp;self_obj) ((struct obj *)h)-&gt;refs--; return 0; }   /* nothing is unmapped */
+<a href="#l742" class="line" id="l742">    742</a> 
+<a href="#l743" class="line" id="l743">    743</a> char *dlerror(void)
+<a href="#l744" class="line" id="l744">    744</a> {
+<a href="#l745" class="line" id="l745">    745</a>     static char out[256];
+<a href="#l746" class="line" id="l746">    746</a>     if (!dl_err[0]) return 0;
+<a href="#l747" class="line" id="l747">    747</a>     memcpy(out, dl_err, sizeof out);
+<a href="#l748" class="line" id="l748">    748</a>     dl_err[0] = 0;
+<a href="#l749" class="line" id="l749">    749</a>     return out;
+<a href="#l750" class="line" id="l750">    750</a> }
+<a href="#l751" class="line" id="l751">    751</a> 
+<a href="#l752" class="line" id="l752">    752</a> typedef struct { const char *dli_fname; void *dli_fbase; const char *dli_sname; void *dli_saddr; } Dl_info;
+<a href="#l753" class="line" id="l753">    753</a> int dladdr(const void *addr, Dl_info *info)
+<a href="#l754" class="line" id="l754">    754</a> {
+<a href="#l755" class="line" id="l755">    755</a>     struct obj *o, *best = 0;
+<a href="#l756" class="line" id="l756">    756</a>     for (o = objs; o; o = o-&gt;next) if (o-&gt;base &lt;= (uintptr_t)addr &amp;&amp; (!best || o-&gt;base &gt; best-&gt;base)) best = o;
+<a href="#l757" class="line" id="l757">    757</a>     if (!best) return 0;
+<a href="#l758" class="line" id="l758">    758</a>     info-&gt;dli_fname = best-&gt;name; info-&gt;dli_fbase = (void *)best-&gt;base; info-&gt;dli_sname = 0; info-&gt;dli_saddr = 0;
+<a href="#l759" class="line" id="l759">    759</a>     return 1;
+<a href="#l760" class="line" id="l760">    760</a> }
+<a href="#l761" class="line" id="l761">    761</a> 
+<a href="#l762" class="line" id="l762">    762</a> struct dl_phdr_info { uintptr_t dlpi_addr; const char *dlpi_name; const Phdr *dlpi_phdr; uint16_t dlpi_phnum; };
+<a href="#l763" class="line" id="l763">    763</a> int dl_iterate_phdr(int (*cb)(struct dl_phdr_info *, size_t, void *), void *data)
+<a href="#l764" class="line" id="l764">    764</a> {
+<a href="#l765" class="line" id="l765">    765</a>     struct obj *o;
+<a href="#l766" class="line" id="l766">    766</a>     int r = 0;
+<a href="#l767" class="line" id="l767">    767</a>     for (o = objs; o &amp;&amp; !r; o = o-&gt;next) {
+<a href="#l768" class="line" id="l768">    768</a>         struct dl_phdr_info i;
+<a href="#l769" class="line" id="l769">    769</a>         if (o-&gt;self) {
+<a href="#l770" class="line" id="l770">    770</a>             Ehdr *e = (Ehdr *)o-&gt;base;
+<a href="#l771" class="line" id="l771">    771</a>             i.dlpi_phdr = (Phdr *)(o-&gt;base + e-&gt;e_phoff); i.dlpi_phnum = e-&gt;e_phnum;
+<a href="#l772" class="line" id="l772">    772</a>         } else { i.dlpi_phdr = o-&gt;phdr; i.dlpi_phnum = o-&gt;phnum; }
+<a href="#l773" class="line" id="l773">    773</a>         i.dlpi_addr = o-&gt;base; i.dlpi_name = o-&gt;main ? &quot;&quot; : o-&gt;name;
+<a href="#l774" class="line" id="l774">    774</a>         r = cb(&amp;i, sizeof i, data);
+<a href="#l775" class="line" id="l775">    775</a>     }
+<a href="#l776" class="line" id="l776">    776</a>     return r;
+<a href="#l777" class="line" id="l777">    777</a> }
+<a href="#l778" class="line" id="l778">    778</a> 
+<a href="#l779" class="line" id="l779">    779</a> unsigned long getauxval(unsigned long k) { return auxv_p ? aux(auxv_p, k) : 0; }
+<a href="#l780" class="line" id="l780">    780</a> 
+<a href="#l781" class="line" id="l781">    781</a> #include &quot;compat.h&quot;
+<a href="#l782" class="line" id="l782">    782</a> #include &quot;threads.h&quot;
+<a href="#l783" class="line" id="l783">    783</a> #include &quot;regex.h&quot;
+</pre>
+</div>
+</body>
+</html>

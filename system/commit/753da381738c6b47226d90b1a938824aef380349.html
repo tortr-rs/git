@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>iso: find the live medium inside an .iso file too, and mount FAT in the initramfs - system - the Chamesle handbook, init, live ISO and install helpers
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="system.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="system.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>system</h1><span class="desc">the Chamesle handbook, init, live ISO and install helpers
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/system">https://github.com/tortr-rs/system</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<pre><b>commit</b> <a href="../commit/753da381738c6b47226d90b1a938824aef380349.html">753da381738c6b47226d90b1a938824aef380349</a>
+<b>parent</b> <a href="../commit/61131dbad6a13c572460412b78e0079877e80c5b.html">61131dbad6a13c572460412b78e0079877e80c5b</a>
+<b>Author:</b> torter &lt;<a href="mailto:koubbamohamedrayan@gmail.com">koubbamohamedrayan@gmail.com</a>&gt;
+<b>Date:</b>   Sun, 20 Dec 2026 11:27:12 +0000
+
+iso: find the live medium inside an .iso file too, and mount FAT in the initramfs
+
+A stick made with Ventoy or Rufus, or with the ISO copied onto it as a file,
+dropped to the shell: init only looked for LiveOS/ on a disk, and FAT could
+not mount at all (the kernel&#39;s default charset is ascii and nls_ascii was not
+in the initramfs). init now looks in *.iso files one directory deep on every
+partition, exfat, ntfs3 and nls_ascii come along, and the failure names the
+disks it saw. The screen is /dev/console (console=tty0 last), without quiet,
+and linux-firmware-i915 is on the ISO for the Intel graphics.
+
+<b>Diffstat:</b>
+<table><tr><td class="M">M</td><td><a href="#h0">iso/init</a></td><td> | </td><td class="num">31</td><td><span class="i">++++++++++++++++++++++</span><span class="d">---------</span></td></tr>
+<tr><td class="M">M</td><td><a href="#h1">iso/profile/limine.conf</a></td><td> | </td><td class="num">2</td><td><span class="i">+</span><span class="d">-</span></td></tr>
+<tr><td class="M">M</td><td><a href="#h2">iso/profile/modules</a></td><td> | </td><td class="num">4</td><td><span class="i">++++</span><span class="d"></span></td></tr>
+<tr><td class="M">M</td><td><a href="#h3">iso/profile/packages</a></td><td> | </td><td class="num">1</td><td><span class="i">+</span><span class="d"></span></td></tr>
+</table></pre><pre>4 files changed, 28 insertions(+), 10 deletions(-)
+<hr/><b>diff --git a/<a id="h0" href="../file/iso/init.html">iso/init</a> b/<a href="../file/iso/init.html">iso/init</a></b>
+<a href="#h0-0" id="h0-0" class="h">@@ -39,26 +39,39 @@ elif [ -n &quot;$uuid$dev&quot; ]; then
+</a> 	[ -b &quot;$dev&quot; ] || fail &quot;root device not found&quot;
+ 	mount -o ro &quot;$dev&quot; /mnt/root || fail &quot;cannot mount $dev&quot;
+ else
+<a href="#h0-0-3" id="h0-0-3" class="d">-	mkdir -p /mnt/medium /mnt/lower /mnt/rw
+</a><a href="#h0-0-4" id="h0-0-4" class="i">+	# the live medium: LiveOS/rootfs.sfs on a disk or partition (the ISO written to the stick), or inside an .iso
+</a><a href="#h0-0-5" id="h0-0-5" class="i">+	# file on one (Ventoy, or the ISO copied onto a stick as a file)
+</a><a href="#h0-0-6" id="h0-0-6" class="i">+	mkdir -p /mnt/host /mnt/medium /mnt/lower /mnt/rw
+</a> 	n=0
+<a href="#h0-0-8" id="h0-0-8" class="d">-	found=
+</a><a href="#h0-0-9" id="h0-0-9" class="i">+	found= medium=
+</a> 	while [ -z &quot;$found&quot; ] &amp;&amp; [ $n -lt 20 ]; do
+<a href="#h0-0-11" id="h0-0-11" class="d">-		for d in /dev/sr* /dev/sd* /dev/nvme*n*p* /dev/vd* /dev/mmcblk*; do
+</a><a href="#h0-0-12" id="h0-0-12" class="i">+		seen=
+</a><a href="#h0-0-13" id="h0-0-13" class="i">+		for d in /dev/sr* /dev/sd* /dev/nvme*n* /dev/vd* /dev/mmcblk*; do
+</a> 			[ -b &quot;$d&quot; ] || continue
+<a href="#h0-0-15" id="h0-0-15" class="d">-			mount -o ro &quot;$d&quot; /mnt/medium 2&gt;/dev/null || continue
+</a><a href="#h0-0-16" id="h0-0-16" class="d">-			[ -f /mnt/medium/LiveOS/rootfs.sfs ] &amp;&amp; { found=$d; break; }
+</a><a href="#h0-0-17" id="h0-0-17" class="d">-			umount /mnt/medium
+</a><a href="#h0-0-18" id="h0-0-18" class="i">+			seen=&quot;$seen ${d#/dev/}&quot;
+</a><a href="#h0-0-19" id="h0-0-19" class="i">+			mount -o ro &quot;$d&quot; /mnt/host 2&gt;/dev/null || continue
+</a><a href="#h0-0-20" id="h0-0-20" class="i">+			if [ -f /mnt/host/LiveOS/rootfs.sfs ]; then found=$d medium=/mnt/host; break; fi
+</a><a href="#h0-0-21" id="h0-0-21" class="i">+			for f in /mnt/host/*.iso /mnt/host/*/*.iso; do
+</a><a href="#h0-0-22" id="h0-0-22" class="i">+				[ -f &quot;$f&quot; ] || continue
+</a><a href="#h0-0-23" id="h0-0-23" class="i">+				mount -t iso9660 -o loop,ro &quot;$f&quot; /mnt/medium 2&gt;/dev/null || continue
+</a><a href="#h0-0-24" id="h0-0-24" class="i">+				if [ -f /mnt/medium/LiveOS/rootfs.sfs ]; then found=&quot;${f#/mnt/host/} on $d&quot; medium=/mnt/medium; break; fi
+</a><a href="#h0-0-25" id="h0-0-25" class="i">+				umount /mnt/medium
+</a><a href="#h0-0-26" id="h0-0-26" class="i">+			done
+</a><a href="#h0-0-27" id="h0-0-27" class="i">+			[ -n &quot;$found&quot; ] &amp;&amp; break
+</a><a href="#h0-0-28" id="h0-0-28" class="i">+			umount /mnt/host
+</a> 		done
+ 		[ -n &quot;$found&quot; ] || { sleep 1; n=$((n + 1)); }
+ 	done
+<a href="#h0-0-32" id="h0-0-32" class="d">-	[ -n &quot;$found&quot; ] || fail &quot;no medium with LiveOS/rootfs.sfs&quot;
+</a><a href="#h0-0-33" id="h0-0-33" class="d">-	mount -t squashfs -o loop,ro /mnt/medium/LiveOS/rootfs.sfs /mnt/lower || fail &quot;cannot mount the squashfs&quot;
+</a><a href="#h0-0-34" id="h0-0-34" class="i">+	[ -n &quot;$found&quot; ] || fail &quot;no medium with LiveOS/rootfs.sfs, nor an .iso with it, on:${seen:- no disks at all}&quot;
+</a><a href="#h0-0-35" id="h0-0-35" class="i">+	echo &quot;init: the live medium is $found&quot;
+</a><a href="#h0-0-36" id="h0-0-36" class="i">+	mount -t squashfs -o loop,ro $medium/LiveOS/rootfs.sfs /mnt/lower || fail &quot;cannot mount the squashfs&quot;
+</a> 	mount -t tmpfs tmpfs /mnt/rw
+ 	mkdir -p /mnt/rw/up /mnt/rw/work
+ 	mount -t overlay overlay -o lowerdir=/mnt/lower,upperdir=/mnt/rw/up,workdir=/mnt/rw/work /mnt/root || fail &quot;cannot mount the overlay&quot;
+ 	mkdir -p /mnt/root/run/live/medium /mnt/root/run/live/rootfs
+<a href="#h0-0-41" id="h0-0-41" class="d">-	mount --move /mnt/medium /mnt/root/run/live/medium
+</a><a href="#h0-0-42" id="h0-0-42" class="i">+	mount --move $medium /mnt/root/run/live/medium
+</a> 	mount --move /mnt/lower /mnt/root/run/live/rootfs
+<a href="#h0-0-44" id="h0-0-44" class="i">+	if [ $medium = /mnt/medium ]; then mkdir -p /mnt/root/run/live/host; mount --move /mnt/host /mnt/root/run/live/host; fi
+</a> fi
+ 
+ exec switch_root /mnt/root /sbin/init
+<b>diff --git a/<a id="h1" href="../file/iso/profile/limine.conf.html">iso/profile/limine.conf</a> b/<a href="../file/iso/profile/limine.conf.html">iso/profile/limine.conf</a></b>
+<a href="#h1-0" id="h1-0" class="h">@@ -5,4 +5,4 @@ serial: yes
+</a>     protocol: linux
+     path: boot():/boot/vmlinuz
+     module_path: boot():/boot/initrd
+<a href="#h1-0-3" id="h1-0-3" class="d">-    cmdline: console=tty0 console=ttyS0,115200 quiet
+</a><a href="#h1-0-4" id="h1-0-4" class="i">+    cmdline: console=ttyS0,115200 console=tty0
+</a><b>diff --git a/<a id="h2" href="../file/iso/profile/modules.html">iso/profile/modules</a> b/<a href="../file/iso/profile/modules.html">iso/profile/modules</a></b>
+<a href="#h2-0" id="h2-0" class="h">@@ -20,7 +20,11 @@ virtio_pci
+</a> virtio_scsi
+ ext4
+ vfat
+<a href="#h2-0-3" id="h2-0-3" class="i">+exfat
+</a><a href="#h2-0-4" id="h2-0-4" class="i">+ntfs3
+</a> nls_cp437
+ nls_iso8859_1
+<a href="#h2-0-7" id="h2-0-7" class="i">+nls_ascii
+</a><a href="#h2-0-8" id="h2-0-8" class="i">+nls_utf8
+</a> [zfs]
+ zfs
+<b>diff --git a/<a id="h3" href="../file/iso/profile/packages.html">iso/profile/packages</a> b/<a href="../file/iso/profile/packages.html">iso/profile/packages</a></b>
+<a href="#h3-0" id="h3-0" class="h">@@ -16,6 +16,7 @@ iwd
+</a> wpa_supplicant
+ linux-firmware-none
+ linux-firmware-intel
+<a href="#h3-0-3" id="h3-0-3" class="i">+linux-firmware-i915
+</a> curl
+ dialog
+ btrfs-progs
+</pre>
+</div>
+</body>
+</html>
