@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>families: DragonFly&#39;s base from its disc, a devfs of their own - mag - Chamesle&#39;s system management in one C file: packages, services, the init and the boot loader
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="mag.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="mag.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>mag</h1><span class="desc">Chamesle&#39;s system management in one C file: packages, services, the init and the boot loader
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/mag">https://github.com/tortr-rs/mag</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<pre><b>commit</b> <a href="../commit/c213dc04caa511d4bd407328499f46f571313f3f.html">c213dc04caa511d4bd407328499f46f571313f3f</a>
+<b>parent</b> <a href="../commit/7005ac71bd7b6ac06ba6943e7d706c354f0b23dc.html">7005ac71bd7b6ac06ba6943e7d706c354f0b23dc</a>
+<b>Author:</b> torter &lt;<a href="mailto:koubbamohamedrayan@gmail.com">koubbamohamedrayan@gmail.com</a>&gt;
+<b>Date:</b>   Fri, 25 Dec 2026 16:26:52 +0000
+
+families: DragonFly&#39;s base from its disc, a devfs of their own
+
+<b>Diffstat:</b>
+<table><tr><td class="M">M</td><td><a href="#h0">mag.c</a></td><td> | </td><td class="num">44</td><td><span class="i">+++++++++++++++++++++++++++++++++++++++++</span><span class="d">---</span></td></tr>
+</table></pre><pre>1 file changed, 41 insertions(+), 3 deletions(-)
+<hr/><b>diff --git a/<a id="h0" href="../file/mag.c.html">mag.c</a> b/<a href="../file/mag.c.html">mag.c</a></b>
+<a href="#h0-0" id="h0-0" class="h">@@ -4770,8 +4770,17 @@ static int bsd_unpack(const struct pkg *p, const char *file, const char *stage, 
+</a>     struct in *r;
+     struct tar t;
+     int fd, ok = -1, i;
+<a href="#h0-0-3" id="h0-0-3" class="d">-    if (!bsd_sum_ok(file, p-&gt;csum)) { say(&quot;%s: the package does not match the index&quot;, p-&gt;name); return -1; }
+</a>     memset(ctl, 0, sizeof *ctl);
+<a href="#h0-0-5" id="h0-0-5" class="i">+    if (own == DFLY &amp;&amp; !strcmp(p-&gt;name, &quot;dragonfly-base&quot;)) {    /* the system&#39;s tar reads a disc as it is */
+</a><a href="#h0-0-6" id="h0-0-6" class="i">+        char *av[] = { &quot;/bin/sh&quot;, &quot;-c&quot;, &quot;tar -xpf \&quot;$0\&quot; -C \&quot;$1\&quot; --exclude &#39;./boot&#39; --exclude boot --exclude &#39;usr/share/man&#39; --exclude &#39;usr/share/doc&#39; &quot;
+</a><a href="#h0-0-7" id="h0-0-7" class="i">+            &quot;--exclude &#39;usr/share/examples&#39; --exclude &#39;usr/local&#39; --exclude &#39;usr/src&#39; --exclude &#39;usr/games&#39; --exclude &#39;usr/lib/profile&#39; --exclude dev --exclude var --exclude tmp &quot;
+</a><a href="#h0-0-8" id="h0-0-8" class="i">+            &quot;--exclude root --exclude home --exclude proc --exclude mnt --exclude &#39;README*&#39; --exclude &#39;index*&#39; --exclude &#39;autorun*&#39; --exclude &#39;usr/include&#39; --exclude sys --exclude build --exclude &#39;boot.catalog&#39; --exclude &#39;dflybsd.ico&#39; --exclude etc.hdd&quot;, (char *)file, (char *)stage, NULL };
+</a><a href="#h0-0-9" id="h0-0-9" class="i">+        rmtree(stage);
+</a><a href="#h0-0-10" id="h0-0-10" class="i">+        mkpath(stage, 0755);
+</a><a href="#h0-0-11" id="h0-0-11" class="i">+        if (run(av)) { say(&quot;%s: tar cannot read the disc&quot;, p-&gt;name); return -1; }
+</a><a href="#h0-0-12" id="h0-0-12" class="i">+        return 0;
+</a><a href="#h0-0-13" id="h0-0-13" class="i">+    }
+</a><a href="#h0-0-14" id="h0-0-14" class="i">+    if (!bsd_sum_ok(file, p-&gt;csum)) { say(&quot;%s: the package does not match the index&quot;, p-&gt;name); return -1; }
+</a>     if ((fd = open(file, O_RDONLY)) &lt; 0) return -1;
+     r = xmalloc(sizeof *r);
+     memset(&amp;t, 0, sizeof t);
+<a href="#h0-1" id="h0-1" class="h">@@ -4781,7 +4790,7 @@ static int bsd_unpack(const struct pkg *p, const char *file, const char *stage, 
+</a>     in_open(r, fd, 0);
+     do if (unpack_any(r, tar_out, &amp;t) || t.bad) { say(&quot;%s: cannot unpack it&quot;, p-&gt;name); goto out; } while (!in_eof(r));
+     f = fmt(&quot;%s/+MANIFEST&quot;, stage);
+<a href="#h0-1-3" id="h0-1-3" class="d">-    { char *m = slurp(f, NULL); if (m) bsd_scripts(p-&gt;name, m, ctl); free(m); }
+</a><a href="#h0-1-4" id="h0-1-4" class="i">+    { char *m = own == DFLY ? NULL : slurp(f, NULL); if (m) bsd_scripts(p-&gt;name, m, ctl); free(m); }
+</a>     free(f);
+     for (i = 0; i &lt; 4; i++) { f = fmt(&quot;%s/%s&quot;, stage, meta[i]); unlink(f); free(f); }
+     ok = 0;
+<a href="#h0-2" id="h0-2" class="h">@@ -5972,6 +5981,7 @@ static void bsd_entry(struct buf *b, const char *line)
+</a>     }
+     if (v[0] &amp;&amp; v[1]) {
+         for (k = 0; k &lt; 8; k++) field(b, lt[k], v[k]);
+<a href="#h0-2-3" id="h0-2-3" class="i">+        if (own == DFLY) buf_puts(&amp;deps, deps.n ? &quot; dragonfly-base&quot; : &quot;dragonfly-base&quot;);
+</a>         if (deps.n) field(b, &#39;D&#39;, (char *)deps.p);
+         buf_add(b, &quot;\n&quot;, 1);
+     }
+<a href="#h0-3" id="h0-3" class="h">@@ -5979,6 +5989,31 @@ static void bsd_entry(struct buf *b, const char *line)
+</a>     free(key.p); free(val.p); free(deps.p);
+ }
+ 
+<a href="#h0-3-3" id="h0-3-3" class="i">+/* DragonFly has no sets, only the disc: the newest 6.4.x for .../dragonfly:6.4:x86:64/LATEST */
+</a><a href="#h0-3-4" id="h0-3-4" class="i">+static void dfly_base(struct buf *b, const char *base)
+</a><a href="#h0-3-5" id="h0-3-5" class="i">+{
+</a><a href="#h0-3-6" id="h0-3-6" class="i">+    const char *v = strstr(base, &quot;/dragonfly:&quot;), *site = &quot;https://avalon.dragonflybsd.org/iso-images/&quot;;
+</a><a href="#h0-3-7" id="h0-3-7" class="i">+    char *tmp = fmt(&quot;%s/var/cache/mag/ports/dfly.list&quot;, root), *t, *p, *want, *best = NULL;
+</a><a href="#h0-3-8" id="h0-3-8" class="i">+    if (!v) return;
+</a><a href="#h0-3-9" id="h0-3-9" class="i">+    v += 11;
+</a><a href="#h0-3-10" id="h0-3-10" class="i">+    want = fmt(&quot;dfly-x86_64-%.*s.&quot;, (int)strcspn(v, &quot;:&quot;), v);
+</a><a href="#h0-3-11" id="h0-3-11" class="i">+    if (!download(site, tmp) &amp;&amp; (t = slurp(tmp, NULL))) {
+</a><a href="#h0-3-12" id="h0-3-12" class="i">+        for (p = t; (p = strstr(p, want)); p++) {
+</a><a href="#h0-3-13" id="h0-3-13" class="i">+            size_t n = strcspn(p + 12, &quot;_&lt;\&quot;&gt; &quot;);
+</a><a href="#h0-3-14" id="h0-3-14" class="i">+            char *c = xstrndup(p + 12, n);
+</a><a href="#h0-3-15" id="h0-3-15" class="i">+            if (!strncmp(p + 12 + n, &quot;_REL.iso.bz2&quot;, 12) &amp;&amp; (!best || vercmp(c, best) &gt; 0)) { free(best); best = c; } else free(c);
+</a><a href="#h0-3-16" id="h0-3-16" class="i">+        }
+</a><a href="#h0-3-17" id="h0-3-17" class="i">+        free(t);
+</a><a href="#h0-3-18" id="h0-3-18" class="i">+    }
+</a><a href="#h0-3-19" id="h0-3-19" class="i">+    unlink(tmp);
+</a><a href="#h0-3-20" id="h0-3-20" class="i">+    if (best) {
+</a><a href="#h0-3-21" id="h0-3-21" class="i">+        char *u = fmt(&quot;%sdfly-x86_64-%s_REL.iso.bz2&quot;, site, best);
+</a><a href="#h0-3-22" id="h0-3-22" class="i">+        field(b, &#39;P&#39;, &quot;dragonfly-base&quot;); field(b, &#39;V&#39;, best); field(b, &#39;T&#39;, &quot;DragonFly itself, from its disc&quot;); field(b, &#39;F&#39;, u); buf_add(b, &quot;\n&quot;, 1);
+</a><a href="#h0-3-23" id="h0-3-23" class="i">+        free(u);
+</a><a href="#h0-3-24" id="h0-3-24" class="i">+    } else say(&quot;no DragonFly %.*s disc found, its programs need one&quot;, (int)strcspn(v, &quot;:&quot;), v);
+</a><a href="#h0-3-25" id="h0-3-25" class="i">+    free(tmp); free(want); free(best);
+</a><a href="#h0-3-26" id="h0-3-26" class="i">+}
+</a><a href="#h0-3-27" id="h0-3-27" class="i">+
+</a> static int sync_freebsd(int i)
+ {
+     const char *base = repo_urls.v[i];
+<a href="#h0-4" id="h0-4" class="h">@@ -6005,6 +6040,7 @@ static int sync_freebsd(int i)
+</a>             bsd_entry(&amp;b, p);
+         }
+     }
+<a href="#h0-4-3" id="h0-4-3" class="i">+    if (own == DFLY) dfly_base(&amp;b, base);
+</a>     bad = write_index(i, &amp;b);
+ out:
+     tar_free(&amp;t);
+<a href="#h0-5" id="h0-5" class="h">@@ -7465,7 +7501,9 @@ static int fam_mounts(void)
+</a>         /* Gentoo&#39;s /bin and the rest are links into /usr, which its installer makes and not a package */
+         &quot;[ $1 != gentoo ] || [ -e $r/bin ] || { mkdir -p $r/usr/bin $r/usr/lib $r/usr/lib64; ln -s bin $r/usr/sbin; ln -s usr/bin $r/bin; ln -s usr/bin $r/sbin; ln -s usr/lib $r/lib; ln -s usr/lib64 $r/lib64; }\n&quot;
+         &quot;for d in dev proc sys tmp home root etc run; do mkdir -p $r/$d; done\n&quot;
+<a href="#h0-5-3" id="h0-5-3" class="d">-        &quot;m $r/dev || mount -t nullfs /dev $r/dev\n&quot;
+</a><a href="#h0-5-4" id="h0-5-4" class="i">+        /* a devfs of its own: reading a device through nullfs is ENXIO */
+</a><a href="#h0-5-5" id="h0-5-5" class="i">+        &quot;mount -p | awk -v d=$r/dev &#39;$2 == d &amp;&amp; $3 == \&quot;nullfs\&quot; { f = 1 } END { exit !f }&#39; &amp;&amp; umount -f $r/dev\n&quot;
+</a><a href="#h0-5-6" id="h0-5-6" class="i">+        &quot;m $r/dev || { mount -t devfs devfs $r/dev; devfs -m $r/dev ruleset 10 2&gt;/dev/null &amp;&amp; devfs -m $r/dev rule applyset; }\n&quot;
+</a>         &quot;case $1 in openbsd|netbsd|dragonfly) kldload -nq bsdpers;; *)\n&quot;
+         &quot;m $r/proc || mount -t linprocfs linprocfs $r/proc\n&quot;
+         &quot;m $r/sys || mount -t linsysfs linsysfs $r/sys;; esac\n&quot;
+</pre>
+</div>
+</body>
+</html>

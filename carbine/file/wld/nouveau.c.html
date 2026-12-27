@@ -1,0 +1,757 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>nouveau.c - carbine - The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</title>
+<link rel="icon" type="image/png" href="../../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed" href="../../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed (tags)" href="../../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../../"><img src="../../logo.png" alt="" width="32" height="32" /></a></td><td><h1>carbine</h1><span class="desc">The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/carbine">https://github.com/tortr-rs/carbine</a></td></tr><tr><td></td><td>
+<a href="../../log.html">Log</a> | <a href="../../files.html">Files</a> | <a href="../../refs.html">Refs</a> | <a href="../../file/README.md.html">README</a> | <a href="../../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> nouveau.c (19207B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> /* wld: nouveau.c
+<a href="#l2" class="line" id="l2">      2</a>  *
+<a href="#l3" class="line" id="l3">      3</a>  * Copyright (c) 2013, 2014 Michael Forney
+<a href="#l4" class="line" id="l4">      4</a>  *
+<a href="#l5" class="line" id="l5">      5</a>  * Based in part upon nvc0_exa.c from xf86-video-nouveau, which is:
+<a href="#l6" class="line" id="l6">      6</a>  *
+<a href="#l7" class="line" id="l7">      7</a>  *     Copyright 2007 NVIDIA, Corporation
+<a href="#l8" class="line" id="l8">      8</a>  *     Copyright 2008 Ben Skeggs
+<a href="#l9" class="line" id="l9">      9</a>  *
+<a href="#l10" class="line" id="l10">     10</a>  * Permission is hereby granted, free of charge, to any person obtaining a copy
+<a href="#l11" class="line" id="l11">     11</a>  * of this software and associated documentation files (the &quot;Software&quot;), to deal
+<a href="#l12" class="line" id="l12">     12</a>  * in the Software without restriction, including without limitation the rights
+<a href="#l13" class="line" id="l13">     13</a>  * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+<a href="#l14" class="line" id="l14">     14</a>  * copies of the Software, and to permit persons to whom the Software is
+<a href="#l15" class="line" id="l15">     15</a>  * furnished to do so, subject to the following conditions:
+<a href="#l16" class="line" id="l16">     16</a>  *
+<a href="#l17" class="line" id="l17">     17</a>  * The above copyright notice and this permission notice shall be included in
+<a href="#l18" class="line" id="l18">     18</a>  * all copies or substantial portions of the Software.
+<a href="#l19" class="line" id="l19">     19</a>  *
+<a href="#l20" class="line" id="l20">     20</a>  * THE SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+<a href="#l21" class="line" id="l21">     21</a>  * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+<a href="#l22" class="line" id="l22">     22</a>  * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+<a href="#l23" class="line" id="l23">     23</a>  * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+<a href="#l24" class="line" id="l24">     24</a>  * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+<a href="#l25" class="line" id="l25">     25</a>  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+<a href="#l26" class="line" id="l26">     26</a>  * SOFTWARE.
+<a href="#l27" class="line" id="l27">     27</a>  */
+<a href="#l28" class="line" id="l28">     28</a> 
+<a href="#l29" class="line" id="l29">     29</a> #include &quot;drm-private.h&quot;
+<a href="#l30" class="line" id="l30">     30</a> #include &quot;drm.h&quot;
+<a href="#l31" class="line" id="l31">     31</a> #include &quot;nouveau/g80_2d.xml.h&quot;
+<a href="#l32" class="line" id="l32">     32</a> #include &quot;nouveau/g80_defs.xml.h&quot;
+<a href="#l33" class="line" id="l33">     33</a> #include &quot;nouveau/nv_object.xml.h&quot;
+<a href="#l34" class="line" id="l34">     34</a> #include &quot;pixman.h&quot;
+<a href="#l35" class="line" id="l35">     35</a> 
+<a href="#l36" class="line" id="l36">     36</a> #include &lt;nouveau.h&gt;
+<a href="#l37" class="line" id="l37">     37</a> #include &lt;string.h&gt;
+<a href="#l38" class="line" id="l38">     38</a> #include &lt;sys/mman.h&gt;
+<a href="#l39" class="line" id="l39">     39</a> 
+<a href="#l40" class="line" id="l40">     40</a> enum nv_architecture {
+<a href="#l41" class="line" id="l41">     41</a> 	NV_ARCH_50 = 0x50,
+<a href="#l42" class="line" id="l42">     42</a> 	NV_ARCH_C0 = 0xc0,
+<a href="#l43" class="line" id="l43">     43</a> 	NV_ARCH_E0 = 0xe0
+<a href="#l44" class="line" id="l44">     44</a> };
+<a href="#l45" class="line" id="l45">     45</a> 
+<a href="#l46" class="line" id="l46">     46</a> struct nouveau_context {
+<a href="#l47" class="line" id="l47">     47</a> 	struct wld_context base;
+<a href="#l48" class="line" id="l48">     48</a> 	struct nouveau_device *device;
+<a href="#l49" class="line" id="l49">     49</a> 	struct nouveau_client *client;
+<a href="#l50" class="line" id="l50">     50</a> 	enum nv_architecture architecture;
+<a href="#l51" class="line" id="l51">     51</a> };
+<a href="#l52" class="line" id="l52">     52</a> 
+<a href="#l53" class="line" id="l53">     53</a> struct nouveau_renderer {
+<a href="#l54" class="line" id="l54">     54</a> 	struct wld_renderer base;
+<a href="#l55" class="line" id="l55">     55</a> 	struct nouveau_object *channel;
+<a href="#l56" class="line" id="l56">     56</a> 	struct nouveau_pushbuf *pushbuf;
+<a href="#l57" class="line" id="l57">     57</a> 	struct nouveau_bufctx *bufctx;
+<a href="#l58" class="line" id="l58">     58</a> 	struct nouveau_object *nvc0_2d;
+<a href="#l59" class="line" id="l59">     59</a> 
+<a href="#l60" class="line" id="l60">     60</a> 	struct nouveau_buffer *target;
+<a href="#l61" class="line" id="l61">     61</a> };
+<a href="#l62" class="line" id="l62">     62</a> 
+<a href="#l63" class="line" id="l63">     63</a> struct nouveau_buffer {
+<a href="#l64" class="line" id="l64">     64</a> 	struct buffer base;
+<a href="#l65" class="line" id="l65">     65</a> 	struct wld_exporter exporter;
+<a href="#l66" class="line" id="l66">     66</a> 	struct nouveau_context *context;
+<a href="#l67" class="line" id="l67">     67</a> 	struct nouveau_bo *bo;
+<a href="#l68" class="line" id="l68">     68</a> };
+<a href="#l69" class="line" id="l69">     69</a> 
+<a href="#l70" class="line" id="l70">     70</a> #include &quot;interface/buffer.h&quot;
+<a href="#l71" class="line" id="l71">     71</a> #include &quot;interface/context.h&quot;
+<a href="#l72" class="line" id="l72">     72</a> #include &quot;interface/renderer.h&quot;
+<a href="#l73" class="line" id="l73">     73</a> #define DRM_DRIVER_NAME nouveau
+<a href="#l74" class="line" id="l74">     74</a> #include &quot;interface/drm.h&quot;
+<a href="#l75" class="line" id="l75">     75</a> IMPL(nouveau_context, wld_context)
+<a href="#l76" class="line" id="l76">     76</a> IMPL(nouveau_renderer, wld_renderer)
+<a href="#l77" class="line" id="l77">     77</a> IMPL(nouveau_buffer, wld_buffer)
+<a href="#l78" class="line" id="l78">     78</a> 
+<a href="#l79" class="line" id="l79">     79</a> static void
+<a href="#l80" class="line" id="l80">     80</a> pack_gray_row_to_mono(uint8_t *dst, const uint8_t *src, uint32_t width)
+<a href="#l81" class="line" id="l81">     81</a> {
+<a href="#l82" class="line" id="l82">     82</a> 	uint32_t x, bytes_per_row;
+<a href="#l83" class="line" id="l83">     83</a> 
+<a href="#l84" class="line" id="l84">     84</a> 	bytes_per_row = (width + 7) / 8;
+<a href="#l85" class="line" id="l85">     85</a> 	memset(dst, 0, bytes_per_row);
+<a href="#l86" class="line" id="l86">     86</a> 
+<a href="#l87" class="line" id="l87">     87</a> 	for (x = 0; x &lt; width; ++x) {
+<a href="#l88" class="line" id="l88">     88</a> 		if (src[x] &gt;= 128)
+<a href="#l89" class="line" id="l89">     89</a> 			dst[x / 8] |= 0x80 &gt;&gt; (x &amp; 7);
+<a href="#l90" class="line" id="l90">     90</a> 	}
+<a href="#l91" class="line" id="l91">     91</a> }
+<a href="#l92" class="line" id="l92">     92</a> 
+<a href="#l93" class="line" id="l93">     93</a> /**** DRM driver ****/
+<a href="#l94" class="line" id="l94">     94</a> bool
+<a href="#l95" class="line" id="l95">     95</a> driver_device_supported(uint32_t vendor_id, uint32_t device_id)
+<a href="#l96" class="line" id="l96">     96</a> {
+<a href="#l97" class="line" id="l97">     97</a> 	return vendor_id == 0x10de;
+<a href="#l98" class="line" id="l98">     98</a> }
+<a href="#l99" class="line" id="l99">     99</a> 
+<a href="#l100" class="line" id="l100">    100</a> struct wld_context *
+<a href="#l101" class="line" id="l101">    101</a> driver_create_context(int drm_fd)
+<a href="#l102" class="line" id="l102">    102</a> {
+<a href="#l103" class="line" id="l103">    103</a> 	struct nouveau_context *context;
+<a href="#l104" class="line" id="l104">    104</a> 
+<a href="#l105" class="line" id="l105">    105</a> 	if (!(context = malloc(sizeof *context)))
+<a href="#l106" class="line" id="l106">    106</a> 		goto error0;
+<a href="#l107" class="line" id="l107">    107</a> 
+<a href="#l108" class="line" id="l108">    108</a> 	if (nouveau_device_wrap(drm_fd, 0, &amp;context-&gt;device) != 0)
+<a href="#l109" class="line" id="l109">    109</a> 		goto error1;
+<a href="#l110" class="line" id="l110">    110</a> 
+<a href="#l111" class="line" id="l111">    111</a> 	switch (context-&gt;device-&gt;chipset &amp; ~0xf) {
+<a href="#l112" class="line" id="l112">    112</a> 	/* TODO: Support NV50
+<a href="#l113" class="line" id="l113">    113</a> 	case 0x50:
+<a href="#l114" class="line" id="l114">    114</a> 	case 0x80:
+<a href="#l115" class="line" id="l115">    115</a> 	case 0x90:
+<a href="#l116" class="line" id="l116">    116</a> 	case 0xa0:
+<a href="#l117" class="line" id="l117">    117</a> 		context-&gt;architecture = NV_ARCH_50;
+<a href="#l118" class="line" id="l118">    118</a> 		break;
+<a href="#l119" class="line" id="l119">    119</a> 	*/
+<a href="#l120" class="line" id="l120">    120</a> 	case 0xc0:
+<a href="#l121" class="line" id="l121">    121</a> 	case 0xd0:
+<a href="#l122" class="line" id="l122">    122</a> 		context-&gt;architecture = NV_ARCH_C0;
+<a href="#l123" class="line" id="l123">    123</a> 		break;
+<a href="#l124" class="line" id="l124">    124</a> 	/* TODO: Support NVE0
+<a href="#l125" class="line" id="l125">    125</a> 	case 0xe0:
+<a href="#l126" class="line" id="l126">    126</a> 	case 0xf0:
+<a href="#l127" class="line" id="l127">    127</a> 	case 0x100:
+<a href="#l128" class="line" id="l128">    128</a> 		context-&gt;architecture = NV_ARCH_E0;
+<a href="#l129" class="line" id="l129">    129</a> 		break;
+<a href="#l130" class="line" id="l130">    130</a> 	*/
+<a href="#l131" class="line" id="l131">    131</a> 	default:
+<a href="#l132" class="line" id="l132">    132</a> 		return NULL;
+<a href="#l133" class="line" id="l133">    133</a> 	}
+<a href="#l134" class="line" id="l134">    134</a> 
+<a href="#l135" class="line" id="l135">    135</a> 	if (nouveau_client_new(context-&gt;device, &amp;context-&gt;client) != 0)
+<a href="#l136" class="line" id="l136">    136</a> 		goto error2;
+<a href="#l137" class="line" id="l137">    137</a> 
+<a href="#l138" class="line" id="l138">    138</a> 	context_initialize(&amp;context-&gt;base, &amp;wld_context_impl);
+<a href="#l139" class="line" id="l139">    139</a> 
+<a href="#l140" class="line" id="l140">    140</a> 	return &amp;context-&gt;base;
+<a href="#l141" class="line" id="l141">    141</a> 
+<a href="#l142" class="line" id="l142">    142</a> error2:
+<a href="#l143" class="line" id="l143">    143</a> 	nouveau_device_del(&amp;context-&gt;device);
+<a href="#l144" class="line" id="l144">    144</a> error1:
+<a href="#l145" class="line" id="l145">    145</a> 	free(context);
+<a href="#l146" class="line" id="l146">    146</a> error0:
+<a href="#l147" class="line" id="l147">    147</a> 	return NULL;
+<a href="#l148" class="line" id="l148">    148</a> }
+<a href="#l149" class="line" id="l149">    149</a> 
+<a href="#l150" class="line" id="l150">    150</a> /**** Context ****/
+<a href="#l151" class="line" id="l151">    151</a> static inline bool
+<a href="#l152" class="line" id="l152">    152</a> ensure_space(struct nouveau_pushbuf *push, uint32_t count)
+<a href="#l153" class="line" id="l153">    153</a> {
+<a href="#l154" class="line" id="l154">    154</a> 	if (push-&gt;end - push-&gt;cur &gt; count)
+<a href="#l155" class="line" id="l155">    155</a> 		return true;
+<a href="#l156" class="line" id="l156">    156</a> 
+<a href="#l157" class="line" id="l157">    157</a> 	return nouveau_pushbuf_space(push, count, 0, 0) == 0;
+<a href="#l158" class="line" id="l158">    158</a> }
+<a href="#l159" class="line" id="l159">    159</a> 
+<a href="#l160" class="line" id="l160">    160</a> static inline void
+<a href="#l161" class="line" id="l161">    161</a> nv_add_dword(struct nouveau_pushbuf *push, uint32_t dword)
+<a href="#l162" class="line" id="l162">    162</a> {
+<a href="#l163" class="line" id="l163">    163</a> 	*push-&gt;cur++ = dword;
+<a href="#l164" class="line" id="l164">    164</a> }
+<a href="#l165" class="line" id="l165">    165</a> 
+<a href="#l166" class="line" id="l166">    166</a> static inline void
+<a href="#l167" class="line" id="l167">    167</a> nv_add_dwords_va(struct nouveau_pushbuf *push, uint16_t count, va_list dwords)
+<a href="#l168" class="line" id="l168">    168</a> {
+<a href="#l169" class="line" id="l169">    169</a> 	while (count--)
+<a href="#l170" class="line" id="l170">    170</a> 		nv_add_dword(push, va_arg(dwords, uint32_t));
+<a href="#l171" class="line" id="l171">    171</a> }
+<a href="#l172" class="line" id="l172">    172</a> 
+<a href="#l173" class="line" id="l173">    173</a> static inline void
+<a href="#l174" class="line" id="l174">    174</a> nv_add_data(struct nouveau_pushbuf *push, void *data, uint32_t count)
+<a href="#l175" class="line" id="l175">    175</a> {
+<a href="#l176" class="line" id="l176">    176</a> 	memcpy(push-&gt;cur, data, count * 4);
+<a href="#l177" class="line" id="l177">    177</a> 	push-&gt;cur += count;
+<a href="#l178" class="line" id="l178">    178</a> }
+<a href="#l179" class="line" id="l179">    179</a> 
+<a href="#l180" class="line" id="l180">    180</a> static inline uint32_t
+<a href="#l181" class="line" id="l181">    181</a> nvc0_format(uint32_t format)
+<a href="#l182" class="line" id="l182">    182</a> {
+<a href="#l183" class="line" id="l183">    183</a> 	switch (format) {
+<a href="#l184" class="line" id="l184">    184</a> 	case WLD_FORMAT_XRGB8888:
+<a href="#l185" class="line" id="l185">    185</a> 		return G80_SURFACE_FORMAT_BGRX8_UNORM;
+<a href="#l186" class="line" id="l186">    186</a> 	case WLD_FORMAT_ARGB8888:
+<a href="#l187" class="line" id="l187">    187</a> 		return G80_SURFACE_FORMAT_BGRA8_UNORM;
+<a href="#l188" class="line" id="l188">    188</a> 	}
+<a href="#l189" class="line" id="l189">    189</a> 
+<a href="#l190" class="line" id="l190">    190</a> 	return 0;
+<a href="#l191" class="line" id="l191">    191</a> }
+<a href="#l192" class="line" id="l192">    192</a> 
+<a href="#l193" class="line" id="l193">    193</a> enum {
+<a href="#l194" class="line" id="l194">    194</a> 	GF100_COMMAND_TYPE_INCREASING = 1,
+<a href="#l195" class="line" id="l195">    195</a> 	GF100_COMMAND_TYPE_NON_INCREASING = 3,
+<a href="#l196" class="line" id="l196">    196</a> 	GF100_COMMAND_TYPE_INLINE = 4
+<a href="#l197" class="line" id="l197">    197</a> };
+<a href="#l198" class="line" id="l198">    198</a> 
+<a href="#l199" class="line" id="l199">    199</a> enum {
+<a href="#l200" class="line" id="l200">    200</a> 	GF100_SUBCHANNEL_2D = 3,
+<a href="#l201" class="line" id="l201">    201</a> };
+<a href="#l202" class="line" id="l202">    202</a> 
+<a href="#l203" class="line" id="l203">    203</a> static inline uint32_t
+<a href="#l204" class="line" id="l204">    204</a> nvc0_command(uint8_t type, uint8_t subchannel, uint16_t method, uint16_t count_or_value)
+<a href="#l205" class="line" id="l205">    205</a> {
+<a href="#l206" class="line" id="l206">    206</a> 	return type &lt;&lt; 29 | count_or_value &lt;&lt; 16 | subchannel &lt;&lt; 13 | method &gt;&gt; 2;
+<a href="#l207" class="line" id="l207">    207</a> }
+<a href="#l208" class="line" id="l208">    208</a> 
+<a href="#l209" class="line" id="l209">    209</a> static inline void
+<a href="#l210" class="line" id="l210">    210</a> nvc0_inline(struct nouveau_pushbuf *push, uint8_t subchannel, uint16_t method, uint16_t value)
+<a href="#l211" class="line" id="l211">    211</a> {
+<a href="#l212" class="line" id="l212">    212</a> 	nv_add_dword(push, nvc0_command(GF100_COMMAND_TYPE_INLINE,
+<a href="#l213" class="line" id="l213">    213</a> 	                                subchannel, method, value));
+<a href="#l214" class="line" id="l214">    214</a> }
+<a href="#l215" class="line" id="l215">    215</a> 
+<a href="#l216" class="line" id="l216">    216</a> static inline void
+<a href="#l217" class="line" id="l217">    217</a> nvc0_methods(struct nouveau_pushbuf *push,
+<a href="#l218" class="line" id="l218">    218</a>              uint8_t subchannel, uint16_t start_method,
+<a href="#l219" class="line" id="l219">    219</a>              uint16_t count, ...)
+<a href="#l220" class="line" id="l220">    220</a> {
+<a href="#l221" class="line" id="l221">    221</a> 	va_list dwords;
+<a href="#l222" class="line" id="l222">    222</a> 	nv_add_dword(push, nvc0_command(GF100_COMMAND_TYPE_INCREASING,
+<a href="#l223" class="line" id="l223">    223</a> 	                                subchannel, start_method, count));
+<a href="#l224" class="line" id="l224">    224</a> 	va_start(dwords, count);
+<a href="#l225" class="line" id="l225">    225</a> 	nv_add_dwords_va(push, count, dwords);
+<a href="#l226" class="line" id="l226">    226</a> 	va_end(dwords);
+<a href="#l227" class="line" id="l227">    227</a> }
+<a href="#l228" class="line" id="l228">    228</a> 
+<a href="#l229" class="line" id="l229">    229</a> #define nvc0_2d(push, method, count, ...) \
+<a href="#l230" class="line" id="l230">    230</a> 	nvc0_methods(push, GF100_SUBCHANNEL_2D, method, count, __VA_ARGS__)
+<a href="#l231" class="line" id="l231">    231</a> #define nvc0_2d_inline(push, method, value) \
+<a href="#l232" class="line" id="l232">    232</a> 	nvc0_inline(push, GF100_SUBCHANNEL_2D, method, value)
+<a href="#l233" class="line" id="l233">    233</a> 
+<a href="#l234" class="line" id="l234">    234</a> static bool
+<a href="#l235" class="line" id="l235">    235</a> nvc0_2d_initialize(struct nouveau_renderer *renderer)
+<a href="#l236" class="line" id="l236">    236</a> {
+<a href="#l237" class="line" id="l237">    237</a> 	int ret;
+<a href="#l238" class="line" id="l238">    238</a> 
+<a href="#l239" class="line" id="l239">    239</a> 	ret = nouveau_object_new(renderer-&gt;channel, GF100_2D, GF100_2D, NULL, 0,
+<a href="#l240" class="line" id="l240">    240</a> 	                         &amp;renderer-&gt;nvc0_2d);
+<a href="#l241" class="line" id="l241">    241</a> 
+<a href="#l242" class="line" id="l242">    242</a> 	if (ret != 0)
+<a href="#l243" class="line" id="l243">    243</a> 		goto error0;
+<a href="#l244" class="line" id="l244">    244</a> 
+<a href="#l245" class="line" id="l245">    245</a> 	if (!ensure_space(renderer-&gt;pushbuf, 5))
+<a href="#l246" class="line" id="l246">    246</a> 		goto error1;
+<a href="#l247" class="line" id="l247">    247</a> 
+<a href="#l248" class="line" id="l248">    248</a> 	nvc0_2d(renderer-&gt;pushbuf, NV1_SUBCHAN_OBJECT, 1,
+<a href="#l249" class="line" id="l249">    249</a> 	        renderer-&gt;nvc0_2d-&gt;handle);
+<a href="#l250" class="line" id="l250">    250</a> 	nvc0_2d_inline(renderer-&gt;pushbuf, G80_2D_OPERATION,
+<a href="#l251" class="line" id="l251">    251</a> 	               G80_2D_OPERATION_SRCCOPY_AND);
+<a href="#l252" class="line" id="l252">    252</a> 	nvc0_2d_inline(renderer-&gt;pushbuf, G80_2D_UNK0884, 0x3f);
+<a href="#l253" class="line" id="l253">    253</a> 	nvc0_2d_inline(renderer-&gt;pushbuf, G80_2D_UNK0888, 1);
+<a href="#l254" class="line" id="l254">    254</a> 
+<a href="#l255" class="line" id="l255">    255</a> 	return true;
+<a href="#l256" class="line" id="l256">    256</a> 
+<a href="#l257" class="line" id="l257">    257</a> error1:
+<a href="#l258" class="line" id="l258">    258</a> 	nouveau_object_del(&amp;renderer-&gt;nvc0_2d);
+<a href="#l259" class="line" id="l259">    259</a> error0:
+<a href="#l260" class="line" id="l260">    260</a> 	return false;
+<a href="#l261" class="line" id="l261">    261</a> }
+<a href="#l262" class="line" id="l262">    262</a> 
+<a href="#l263" class="line" id="l263">    263</a> static void
+<a href="#l264" class="line" id="l264">    264</a> nvc0_2d_finalize(struct nouveau_renderer *renderer)
+<a href="#l265" class="line" id="l265">    265</a> {
+<a href="#l266" class="line" id="l266">    266</a> 	nouveau_object_del(&amp;renderer-&gt;nvc0_2d);
+<a href="#l267" class="line" id="l267">    267</a> }
+<a href="#l268" class="line" id="l268">    268</a> 
+<a href="#l269" class="line" id="l269">    269</a> struct wld_renderer *
+<a href="#l270" class="line" id="l270">    270</a> context_create_renderer(struct wld_context *base)
+<a href="#l271" class="line" id="l271">    271</a> {
+<a href="#l272" class="line" id="l272">    272</a> 	struct nouveau_context *context = nouveau_context(base);
+<a href="#l273" class="line" id="l273">    273</a> 	struct nouveau_renderer *renderer;
+<a href="#l274" class="line" id="l274">    274</a> 	struct nvc0_fifo fifo = {};
+<a href="#l275" class="line" id="l275">    275</a> 	int ret;
+<a href="#l276" class="line" id="l276">    276</a> 
+<a href="#l277" class="line" id="l277">    277</a> 	if (!(renderer = malloc(sizeof *renderer)))
+<a href="#l278" class="line" id="l278">    278</a> 		goto error0;
+<a href="#l279" class="line" id="l279">    279</a> 
+<a href="#l280" class="line" id="l280">    280</a> 	ret = nouveau_object_new(&amp;context-&gt;device-&gt;object, 0,
+<a href="#l281" class="line" id="l281">    281</a> 	                         NOUVEAU_FIFO_CHANNEL_CLASS, &amp;fifo, sizeof fifo,
+<a href="#l282" class="line" id="l282">    282</a> 	                         &amp;renderer-&gt;channel);
+<a href="#l283" class="line" id="l283">    283</a> 
+<a href="#l284" class="line" id="l284">    284</a> 	if (ret != 0)
+<a href="#l285" class="line" id="l285">    285</a> 		goto error1;
+<a href="#l286" class="line" id="l286">    286</a> 
+<a href="#l287" class="line" id="l287">    287</a> 	ret = nouveau_pushbuf_new(context-&gt;client, renderer-&gt;channel, 4, 32 * 1024,
+<a href="#l288" class="line" id="l288">    288</a> 	                          true, &amp;renderer-&gt;pushbuf);
+<a href="#l289" class="line" id="l289">    289</a> 
+<a href="#l290" class="line" id="l290">    290</a> 	if (ret != 0)
+<a href="#l291" class="line" id="l291">    291</a> 		goto error2;
+<a href="#l292" class="line" id="l292">    292</a> 
+<a href="#l293" class="line" id="l293">    293</a> 	if (nouveau_bufctx_new(context-&gt;client, 1, &amp;renderer-&gt;bufctx) != 0)
+<a href="#l294" class="line" id="l294">    294</a> 		goto error3;
+<a href="#l295" class="line" id="l295">    295</a> 
+<a href="#l296" class="line" id="l296">    296</a> 	if (!nvc0_2d_initialize(renderer))
+<a href="#l297" class="line" id="l297">    297</a> 		goto error4;
+<a href="#l298" class="line" id="l298">    298</a> 
+<a href="#l299" class="line" id="l299">    299</a> 	renderer_initialize(&amp;renderer-&gt;base, &amp;wld_renderer_impl);
+<a href="#l300" class="line" id="l300">    300</a> 	renderer-&gt;target = NULL;
+<a href="#l301" class="line" id="l301">    301</a> 
+<a href="#l302" class="line" id="l302">    302</a> 	return &amp;renderer-&gt;base;
+<a href="#l303" class="line" id="l303">    303</a> 
+<a href="#l304" class="line" id="l304">    304</a> error4:
+<a href="#l305" class="line" id="l305">    305</a> 	nouveau_bufctx_del(&amp;renderer-&gt;bufctx);
+<a href="#l306" class="line" id="l306">    306</a> error3:
+<a href="#l307" class="line" id="l307">    307</a> 	nouveau_pushbuf_del(&amp;renderer-&gt;pushbuf);
+<a href="#l308" class="line" id="l308">    308</a> error2:
+<a href="#l309" class="line" id="l309">    309</a> 	nouveau_object_del(&amp;renderer-&gt;channel);
+<a href="#l310" class="line" id="l310">    310</a> error1:
+<a href="#l311" class="line" id="l311">    311</a> 	free(renderer);
+<a href="#l312" class="line" id="l312">    312</a> error0:
+<a href="#l313" class="line" id="l313">    313</a> 	return NULL;
+<a href="#l314" class="line" id="l314">    314</a> }
+<a href="#l315" class="line" id="l315">    315</a> 
+<a href="#l316" class="line" id="l316">    316</a> static bool export(struct wld_exporter *exporter, struct wld_buffer *base,
+<a href="#l317" class="line" id="l317">    317</a>                    uint32_t type, union wld_object *object)
+<a href="#l318" class="line" id="l318">    318</a> {
+<a href="#l319" class="line" id="l319">    319</a> 	struct nouveau_buffer *buffer = nouveau_buffer(base);
+<a href="#l320" class="line" id="l320">    320</a> 
+<a href="#l321" class="line" id="l321">    321</a> 	switch (type) {
+<a href="#l322" class="line" id="l322">    322</a> 	case WLD_DRM_OBJECT_HANDLE:
+<a href="#l323" class="line" id="l323">    323</a> 		object-&gt;u32 = buffer-&gt;bo-&gt;handle;
+<a href="#l324" class="line" id="l324">    324</a> 		return true;
+<a href="#l325" class="line" id="l325">    325</a> 	case WLD_DRM_OBJECT_PRIME_FD:
+<a href="#l326" class="line" id="l326">    326</a> 		if (nouveau_bo_set_prime(buffer-&gt;bo, &amp;object-&gt;i) != 0)
+<a href="#l327" class="line" id="l327">    327</a> 			return false;
+<a href="#l328" class="line" id="l328">    328</a> 		return true;
+<a href="#l329" class="line" id="l329">    329</a> 	default:
+<a href="#l330" class="line" id="l330">    330</a> 		return false;
+<a href="#l331" class="line" id="l331">    331</a> 	}
+<a href="#l332" class="line" id="l332">    332</a> }
+<a href="#l333" class="line" id="l333">    333</a> 
+<a href="#l334" class="line" id="l334">    334</a> static struct nouveau_buffer *
+<a href="#l335" class="line" id="l335">    335</a> new_buffer(struct nouveau_context *context,
+<a href="#l336" class="line" id="l336">    336</a>            uint32_t width, uint32_t height,
+<a href="#l337" class="line" id="l337">    337</a>            uint32_t format, uint32_t pitch)
+<a href="#l338" class="line" id="l338">    338</a> {
+<a href="#l339" class="line" id="l339">    339</a> 	struct nouveau_buffer *buffer;
+<a href="#l340" class="line" id="l340">    340</a> 
+<a href="#l341" class="line" id="l341">    341</a> 	if (!(buffer = malloc(sizeof *buffer)))
+<a href="#l342" class="line" id="l342">    342</a> 		return NULL;
+<a href="#l343" class="line" id="l343">    343</a> 
+<a href="#l344" class="line" id="l344">    344</a> 	buffer_initialize(&amp;buffer-&gt;base, &amp;wld_buffer_impl,
+<a href="#l345" class="line" id="l345">    345</a> 	                  width, height, format, pitch);
+<a href="#l346" class="line" id="l346">    346</a> 	buffer-&gt;context = context;
+<a href="#l347" class="line" id="l347">    347</a> 	buffer-&gt;exporter.export = &amp;export;
+<a href="#l348" class="line" id="l348">    348</a> 	wld_buffer_add_exporter(&amp;buffer-&gt;base.base, &amp;buffer-&gt;exporter);
+<a href="#l349" class="line" id="l349">    349</a> 
+<a href="#l350" class="line" id="l350">    350</a> 	return buffer;
+<a href="#l351" class="line" id="l351">    351</a> }
+<a href="#l352" class="line" id="l352">    352</a> 
+<a href="#l353" class="line" id="l353">    353</a> static inline uint32_t
+<a href="#l354" class="line" id="l354">    354</a> roundup(uint32_t value, uint32_t alignment)
+<a href="#l355" class="line" id="l355">    355</a> {
+<a href="#l356" class="line" id="l356">    356</a> 	return (value + alignment - 1) &amp; ~(alignment - 1);
+<a href="#l357" class="line" id="l357">    357</a> }
+<a href="#l358" class="line" id="l358">    358</a> 
+<a href="#l359" class="line" id="l359">    359</a> struct buffer *
+<a href="#l360" class="line" id="l360">    360</a> context_create_buffer(struct wld_context *base,
+<a href="#l361" class="line" id="l361">    361</a>                       uint32_t width, uint32_t height,
+<a href="#l362" class="line" id="l362">    362</a>                       uint32_t format, uint32_t flags)
+<a href="#l363" class="line" id="l363">    363</a> {
+<a href="#l364" class="line" id="l364">    364</a> 	struct nouveau_context *context = nouveau_context(base);
+<a href="#l365" class="line" id="l365">    365</a> 	struct nouveau_buffer *buffer;
+<a href="#l366" class="line" id="l366">    366</a> 	uint32_t bpp = format_bytes_per_pixel(format),
+<a href="#l367" class="line" id="l367">    367</a> 	         pitch = roundup(width * bpp, 64), bo_flags;
+<a href="#l368" class="line" id="l368">    368</a> 	union nouveau_bo_config config = {};
+<a href="#l369" class="line" id="l369">    369</a> 
+<a href="#l370" class="line" id="l370">    370</a> 	if (!(buffer = new_buffer(context, width, height, format, pitch)))
+<a href="#l371" class="line" id="l371">    371</a> 		goto error0;
+<a href="#l372" class="line" id="l372">    372</a> 
+<a href="#l373" class="line" id="l373">    373</a> 	bo_flags = NOUVEAU_BO_VRAM;
+<a href="#l374" class="line" id="l374">    374</a> 
+<a href="#l375" class="line" id="l375">    375</a> 	if (flags &amp; WLD_DRM_FLAG_SCANOUT)
+<a href="#l376" class="line" id="l376">    376</a> 		bo_flags |= NOUVEAU_BO_CONTIG;
+<a href="#l377" class="line" id="l377">    377</a> 
+<a href="#l378" class="line" id="l378">    378</a> 	if (height &gt; 0x40 &amp;&amp; !(flags &amp; WLD_FLAG_MAP)) {
+<a href="#l379" class="line" id="l379">    379</a> 		config.nvc0.tile_mode = 0x40;
+<a href="#l380" class="line" id="l380">    380</a> 		config.nvc0.memtype = 0xfe;
+<a href="#l381" class="line" id="l381">    381</a> 		height = roundup(height, 0x80);
+<a href="#l382" class="line" id="l382">    382</a> 	} else
+<a href="#l383" class="line" id="l383">    383</a> 		bo_flags |= NOUVEAU_BO_MAP;
+<a href="#l384" class="line" id="l384">    384</a> 
+<a href="#l385" class="line" id="l385">    385</a> 	if (nouveau_bo_new(context-&gt;device, bo_flags, 0, pitch * height,
+<a href="#l386" class="line" id="l386">    386</a> 	                   &amp;config, &amp;buffer-&gt;bo)
+<a href="#l387" class="line" id="l387">    387</a> 	    != 0) {
+<a href="#l388" class="line" id="l388">    388</a> 		goto error1;
+<a href="#l389" class="line" id="l389">    389</a> 	}
+<a href="#l390" class="line" id="l390">    390</a> 
+<a href="#l391" class="line" id="l391">    391</a> 	return &amp;buffer-&gt;base;
+<a href="#l392" class="line" id="l392">    392</a> 
+<a href="#l393" class="line" id="l393">    393</a> error1:
+<a href="#l394" class="line" id="l394">    394</a> 	free(buffer);
+<a href="#l395" class="line" id="l395">    395</a> error0:
+<a href="#l396" class="line" id="l396">    396</a> 	return NULL;
+<a href="#l397" class="line" id="l397">    397</a> }
+<a href="#l398" class="line" id="l398">    398</a> 
+<a href="#l399" class="line" id="l399">    399</a> struct buffer *
+<a href="#l400" class="line" id="l400">    400</a> context_import_buffer(struct wld_context *base,
+<a href="#l401" class="line" id="l401">    401</a>                       uint32_t type, union wld_object object,
+<a href="#l402" class="line" id="l402">    402</a>                       uint32_t width, uint32_t height,
+<a href="#l403" class="line" id="l403">    403</a>                       uint32_t format, uint32_t pitch)
+<a href="#l404" class="line" id="l404">    404</a> {
+<a href="#l405" class="line" id="l405">    405</a> 	struct nouveau_context *context = (void *)base;
+<a href="#l406" class="line" id="l406">    406</a> 	struct nouveau_buffer *buffer;
+<a href="#l407" class="line" id="l407">    407</a> 	struct nouveau_bo *bo = NULL;
+<a href="#l408" class="line" id="l408">    408</a> 
+<a href="#l409" class="line" id="l409">    409</a> 	switch (type) {
+<a href="#l410" class="line" id="l410">    410</a> 	case WLD_DRM_OBJECT_PRIME_FD:
+<a href="#l411" class="line" id="l411">    411</a> 		if (nouveau_bo_prime_handle_ref(context-&gt;device,
+<a href="#l412" class="line" id="l412">    412</a> 		                                object.i, &amp;bo)
+<a href="#l413" class="line" id="l413">    413</a> 		    != 0) {
+<a href="#l414" class="line" id="l414">    414</a> 			goto error0;
+<a href="#l415" class="line" id="l415">    415</a> 		}
+<a href="#l416" class="line" id="l416">    416</a> 		break;
+<a href="#l417" class="line" id="l417">    417</a> 	default:
+<a href="#l418" class="line" id="l418">    418</a> 		goto error0;
+<a href="#l419" class="line" id="l419">    419</a> 	}
+<a href="#l420" class="line" id="l420">    420</a> 
+<a href="#l421" class="line" id="l421">    421</a> 	if (!(buffer = new_buffer(context, width, height, format, pitch)))
+<a href="#l422" class="line" id="l422">    422</a> 		goto error1;
+<a href="#l423" class="line" id="l423">    423</a> 
+<a href="#l424" class="line" id="l424">    424</a> 	buffer-&gt;bo = bo;
+<a href="#l425" class="line" id="l425">    425</a> 
+<a href="#l426" class="line" id="l426">    426</a> 	return &amp;buffer-&gt;base;
+<a href="#l427" class="line" id="l427">    427</a> 
+<a href="#l428" class="line" id="l428">    428</a> error1:
+<a href="#l429" class="line" id="l429">    429</a> 	nouveau_bo_ref(NULL, &amp;buffer-&gt;bo);
+<a href="#l430" class="line" id="l430">    430</a> error0:
+<a href="#l431" class="line" id="l431">    431</a> 	return NULL;
+<a href="#l432" class="line" id="l432">    432</a> }
+<a href="#l433" class="line" id="l433">    433</a> 
+<a href="#l434" class="line" id="l434">    434</a> void
+<a href="#l435" class="line" id="l435">    435</a> context_destroy(struct wld_context *base)
+<a href="#l436" class="line" id="l436">    436</a> {
+<a href="#l437" class="line" id="l437">    437</a> 	struct nouveau_context *context = nouveau_context(base);
+<a href="#l438" class="line" id="l438">    438</a> 
+<a href="#l439" class="line" id="l439">    439</a> 	nouveau_client_del(&amp;context-&gt;client);
+<a href="#l440" class="line" id="l440">    440</a> 	nouveau_device_del(&amp;context-&gt;device);
+<a href="#l441" class="line" id="l441">    441</a> 	free(context);
+<a href="#l442" class="line" id="l442">    442</a> }
+<a href="#l443" class="line" id="l443">    443</a> 
+<a href="#l444" class="line" id="l444">    444</a> /**** Renderer ****/
+<a href="#l445" class="line" id="l445">    445</a> uint32_t
+<a href="#l446" class="line" id="l446">    446</a> renderer_capabilities(struct wld_renderer *renderer,
+<a href="#l447" class="line" id="l447">    447</a>                       struct buffer *buffer)
+<a href="#l448" class="line" id="l448">    448</a> {
+<a href="#l449" class="line" id="l449">    449</a> 	if (buffer-&gt;base.impl == &amp;wld_buffer_impl)
+<a href="#l450" class="line" id="l450">    450</a> 		return WLD_CAPABILITY_READ | WLD_CAPABILITY_WRITE;
+<a href="#l451" class="line" id="l451">    451</a> 
+<a href="#l452" class="line" id="l452">    452</a> 	return 0;
+<a href="#l453" class="line" id="l453">    453</a> }
+<a href="#l454" class="line" id="l454">    454</a> 
+<a href="#l455" class="line" id="l455">    455</a> bool
+<a href="#l456" class="line" id="l456">    456</a> renderer_set_target(struct wld_renderer *base, struct buffer *buffer)
+<a href="#l457" class="line" id="l457">    457</a> {
+<a href="#l458" class="line" id="l458">    458</a> 	struct nouveau_renderer *renderer = nouveau_renderer(base);
+<a href="#l459" class="line" id="l459">    459</a> 
+<a href="#l460" class="line" id="l460">    460</a> 	if (buffer &amp;&amp; buffer-&gt;base.impl != &amp;wld_buffer_impl)
+<a href="#l461" class="line" id="l461">    461</a> 		return false;
+<a href="#l462" class="line" id="l462">    462</a> 
+<a href="#l463" class="line" id="l463">    463</a> 	renderer-&gt;target = buffer ? nouveau_buffer(&amp;buffer-&gt;base) : NULL;
+<a href="#l464" class="line" id="l464">    464</a> 
+<a href="#l465" class="line" id="l465">    465</a> 	return true;
+<a href="#l466" class="line" id="l466">    466</a> }
+<a href="#l467" class="line" id="l467">    467</a> 
+<a href="#l468" class="line" id="l468">    468</a> static inline void
+<a href="#l469" class="line" id="l469">    469</a> nvc0_2d_use_buffer(struct nouveau_renderer *renderer,
+<a href="#l470" class="line" id="l470">    470</a>                    struct nouveau_buffer *buffer,
+<a href="#l471" class="line" id="l471">    471</a>                    uint16_t format_method, uint16_t format)
+<a href="#l472" class="line" id="l472">    472</a> {
+<a href="#l473" class="line" id="l473">    473</a> 	uint32_t access = format == G80_2D_SRC_FORMAT ? NOUVEAU_BO_RD
+<a href="#l474" class="line" id="l474">    474</a> 	                                              : NOUVEAU_BO_WR;
+<a href="#l475" class="line" id="l475">    475</a> 
+<a href="#l476" class="line" id="l476">    476</a> 	nvc0_2d_inline(renderer-&gt;pushbuf, format_method, format);
+<a href="#l477" class="line" id="l477">    477</a> 
+<a href="#l478" class="line" id="l478">    478</a> 	if (buffer-&gt;bo-&gt;config.nvc0.memtype) {
+<a href="#l479" class="line" id="l479">    479</a> 		nvc0_2d(renderer-&gt;pushbuf, format_method + 0x04, 2,
+<a href="#l480" class="line" id="l480">    480</a> 		        0, buffer-&gt;bo-&gt;config.nvc0.tile_mode);
+<a href="#l481" class="line" id="l481">    481</a> 	} else {
+<a href="#l482" class="line" id="l482">    482</a> 		nvc0_2d_inline(renderer-&gt;pushbuf, format_method + 0x04, 1);
+<a href="#l483" class="line" id="l483">    483</a> 		nvc0_2d(renderer-&gt;pushbuf, format_method + 0x14, 1,
+<a href="#l484" class="line" id="l484">    484</a> 		        buffer-&gt;base.base.pitch);
+<a href="#l485" class="line" id="l485">    485</a> 	}
+<a href="#l486" class="line" id="l486">    486</a> 
+<a href="#l487" class="line" id="l487">    487</a> 	nvc0_2d(renderer-&gt;pushbuf, format_method + 0x18, 4,
+<a href="#l488" class="line" id="l488">    488</a> 	        buffer-&gt;base.base.width, buffer-&gt;base.base.height,
+<a href="#l489" class="line" id="l489">    489</a> 	        buffer-&gt;bo-&gt;offset &gt;&gt; 32, buffer-&gt;bo-&gt;offset);
+<a href="#l490" class="line" id="l490">    490</a> 	nouveau_bufctx_refn(renderer-&gt;bufctx, 0, buffer-&gt;bo,
+<a href="#l491" class="line" id="l491">    491</a> 	                    NOUVEAU_BO_VRAM | access);
+<a href="#l492" class="line" id="l492">    492</a> }
+<a href="#l493" class="line" id="l493">    493</a> 
+<a href="#l494" class="line" id="l494">    494</a> void
+<a href="#l495" class="line" id="l495">    495</a> renderer_fill_rectangle(struct wld_renderer *base, uint32_t color,
+<a href="#l496" class="line" id="l496">    496</a>                         int32_t x, int32_t y,
+<a href="#l497" class="line" id="l497">    497</a>                         uint32_t width, uint32_t height)
+<a href="#l498" class="line" id="l498">    498</a> {
+<a href="#l499" class="line" id="l499">    499</a> 	struct nouveau_renderer *renderer = nouveau_renderer(base);
+<a href="#l500" class="line" id="l500">    500</a> 	struct nouveau_buffer *dst = renderer-&gt;target;
+<a href="#l501" class="line" id="l501">    501</a> 	uint32_t format;
+<a href="#l502" class="line" id="l502">    502</a> 
+<a href="#l503" class="line" id="l503">    503</a> 	if (!ensure_space(renderer-&gt;pushbuf, 18))
+<a href="#l504" class="line" id="l504">    504</a> 		return;
+<a href="#l505" class="line" id="l505">    505</a> 
+<a href="#l506" class="line" id="l506">    506</a> 	format = nvc0_format(dst-&gt;base.base.format);
+<a href="#l507" class="line" id="l507">    507</a> 
+<a href="#l508" class="line" id="l508">    508</a> 	nouveau_bufctx_reset(renderer-&gt;bufctx, 0);
+<a href="#l509" class="line" id="l509">    509</a> 	nvc0_2d_use_buffer(renderer, dst, G80_2D_DST_FORMAT, format);
+<a href="#l510" class="line" id="l510">    510</a> 	nvc0_2d(renderer-&gt;pushbuf, G80_2D_DRAW_SHAPE, 3,
+<a href="#l511" class="line" id="l511">    511</a> 	        G80_2D_DRAW_SHAPE_RECTANGLES, format, color);
+<a href="#l512" class="line" id="l512">    512</a> 	nouveau_pushbuf_bufctx(renderer-&gt;pushbuf, renderer-&gt;bufctx);
+<a href="#l513" class="line" id="l513">    513</a> 
+<a href="#l514" class="line" id="l514">    514</a> 	if (nouveau_pushbuf_validate(renderer-&gt;pushbuf) != 0)
+<a href="#l515" class="line" id="l515">    515</a> 		return;
+<a href="#l516" class="line" id="l516">    516</a> 
+<a href="#l517" class="line" id="l517">    517</a> 	nvc0_2d(renderer-&gt;pushbuf, G80_2D_DRAW_POINT32_X(0), 4,
+<a href="#l518" class="line" id="l518">    518</a> 	        x, y, x + width, y + height);
+<a href="#l519" class="line" id="l519">    519</a> }
+<a href="#l520" class="line" id="l520">    520</a> 
+<a href="#l521" class="line" id="l521">    521</a> void
+<a href="#l522" class="line" id="l522">    522</a> renderer_copy_rectangle(struct wld_renderer *base,
+<a href="#l523" class="line" id="l523">    523</a>                         struct buffer *buffer_base,
+<a href="#l524" class="line" id="l524">    524</a>                         int32_t dst_x, int32_t dst_y,
+<a href="#l525" class="line" id="l525">    525</a>                         int32_t src_x, int32_t src_y,
+<a href="#l526" class="line" id="l526">    526</a>                         uint32_t width, uint32_t height)
+<a href="#l527" class="line" id="l527">    527</a> {
+<a href="#l528" class="line" id="l528">    528</a> 	struct nouveau_renderer *renderer = nouveau_renderer(base);
+<a href="#l529" class="line" id="l529">    529</a> 
+<a href="#l530" class="line" id="l530">    530</a> 	if (buffer_base-&gt;base.impl != &amp;wld_buffer_impl)
+<a href="#l531" class="line" id="l531">    531</a> 		return;
+<a href="#l532" class="line" id="l532">    532</a> 
+<a href="#l533" class="line" id="l533">    533</a> 	struct nouveau_buffer *src = nouveau_buffer(&amp;buffer_base-&gt;base),
+<a href="#l534" class="line" id="l534">    534</a> 	                      *dst = renderer-&gt;target;
+<a href="#l535" class="line" id="l535">    535</a> 	uint32_t src_format, dst_format;
+<a href="#l536" class="line" id="l536">    536</a> 
+<a href="#l537" class="line" id="l537">    537</a> 	if (!ensure_space(renderer-&gt;pushbuf, 33))
+<a href="#l538" class="line" id="l538">    538</a> 		return;
+<a href="#l539" class="line" id="l539">    539</a> 
+<a href="#l540" class="line" id="l540">    540</a> 	src_format = nvc0_format(src-&gt;base.base.format);
+<a href="#l541" class="line" id="l541">    541</a> 	dst_format = nvc0_format(dst-&gt;base.base.format);
+<a href="#l542" class="line" id="l542">    542</a> 
+<a href="#l543" class="line" id="l543">    543</a> 	nouveau_bufctx_reset(renderer-&gt;bufctx, 0);
+<a href="#l544" class="line" id="l544">    544</a> 	nvc0_2d_use_buffer(renderer, src, G80_2D_SRC_FORMAT, src_format);
+<a href="#l545" class="line" id="l545">    545</a> 	nvc0_2d_use_buffer(renderer, dst, G80_2D_DST_FORMAT, dst_format);
+<a href="#l546" class="line" id="l546">    546</a> 	nouveau_pushbuf_bufctx(renderer-&gt;pushbuf, renderer-&gt;bufctx);
+<a href="#l547" class="line" id="l547">    547</a> 
+<a href="#l548" class="line" id="l548">    548</a> 	if (nouveau_pushbuf_validate(renderer-&gt;pushbuf) != 0)
+<a href="#l549" class="line" id="l549">    549</a> 		return;
+<a href="#l550" class="line" id="l550">    550</a> 
+<a href="#l551" class="line" id="l551">    551</a> 	nvc0_2d_inline(renderer-&gt;pushbuf, G80_GRAPH_SERIALIZE, 0);
+<a href="#l552" class="line" id="l552">    552</a> 	nvc0_2d_inline(renderer-&gt;pushbuf, G80_2D_BLIT_CONTROL,
+<a href="#l553" class="line" id="l553">    553</a> 	               G80_2D_BLIT_CONTROL_ORIGIN_CENTER
+<a href="#l554" class="line" id="l554">    554</a> 	                   | G80_2D_BLIT_CONTROL_FILTER_POINT_SAMPLE);
+<a href="#l555" class="line" id="l555">    555</a> 	nvc0_2d(renderer-&gt;pushbuf, G80_2D_BLIT_DST_X, 12,
+<a href="#l556" class="line" id="l556">    556</a> 	        dst_x, dst_y, width, height, 0, 1, 0, 1, 0, src_x, 0, src_y);
+<a href="#l557" class="line" id="l557">    557</a> 
+<a href="#l558" class="line" id="l558">    558</a> 	renderer_flush(base);
+<a href="#l559" class="line" id="l559">    559</a> }
+<a href="#l560" class="line" id="l560">    560</a> 
+<a href="#l561" class="line" id="l561">    561</a> void
+<a href="#l562" class="line" id="l562">    562</a> renderer_draw_text(struct wld_renderer *base,
+<a href="#l563" class="line" id="l563">    563</a>                    struct font *font, uint32_t color,
+<a href="#l564" class="line" id="l564">    564</a>                    int32_t x, int32_t y, const char *text,
+<a href="#l565" class="line" id="l565">    565</a>                    uint32_t length, struct wld_extents *extents)
+<a href="#l566" class="line" id="l566">    566</a> {
+<a href="#l567" class="line" id="l567">    567</a> 	struct nouveau_renderer *renderer = nouveau_renderer(base);
+<a href="#l568" class="line" id="l568">    568</a> 	struct nouveau_buffer *dst = renderer-&gt;target;
+<a href="#l569" class="line" id="l569">    569</a> 	uint32_t format;
+<a href="#l570" class="line" id="l570">    570</a> 	int ret;
+<a href="#l571" class="line" id="l571">    571</a> 	struct glyph *glyph;
+<a href="#l572" class="line" id="l572">    572</a> 	FT_UInt glyph_index;
+<a href="#l573" class="line" id="l573">    573</a> 	uint32_t c, count;
+<a href="#l574" class="line" id="l574">    574</a> 	int32_t origin_x = x;
+<a href="#l575" class="line" id="l575">    575</a> 
+<a href="#l576" class="line" id="l576">    576</a> 	if (!ensure_space(renderer-&gt;pushbuf, 17))
+<a href="#l577" class="line" id="l577">    577</a> 		return;
+<a href="#l578" class="line" id="l578">    578</a> 
+<a href="#l579" class="line" id="l579">    579</a> 	format = nvc0_format(dst-&gt;base.base.format);
+<a href="#l580" class="line" id="l580">    580</a> 
+<a href="#l581" class="line" id="l581">    581</a> 	nouveau_bufctx_reset(renderer-&gt;bufctx, 0);
+<a href="#l582" class="line" id="l582">    582</a> 	nvc0_2d_use_buffer(renderer, dst, G80_2D_DST_FORMAT, format);
+<a href="#l583" class="line" id="l583">    583</a> 	nvc0_2d_inline(renderer-&gt;pushbuf, G80_2D_SIFC_BITMAP_ENABLE, 1);
+<a href="#l584" class="line" id="l584">    584</a> 	nvc0_2d(renderer-&gt;pushbuf, G80_2D_SIFC_BITMAP_FORMAT, 6,
+<a href="#l585" class="line" id="l585">    585</a> 	        G80_2D_SIFC_BITMAP_FORMAT_I1,
+<a href="#l586" class="line" id="l586">    586</a> 	        0, /* SIFC_FORMAT */
+<a href="#l587" class="line" id="l587">    587</a> 	        G80_2D_SIFC_BITMAP_LINE_PACK_MODE_ALIGN_BYTE,
+<a href="#l588" class="line" id="l588">    588</a> 	        0, color, /* SIFC_BITMAP_COLOR_BIT0, SIFC_BITMAP_COLOR_BIT1 */
+<a href="#l589" class="line" id="l589">    589</a> 	        0         /* SIFC_BITMAP_WRITE_BIT0_ENABLE */
+<a href="#l590" class="line" id="l590">    590</a> 	);
+<a href="#l591" class="line" id="l591">    591</a> 	nouveau_pushbuf_bufctx(renderer-&gt;pushbuf, renderer-&gt;bufctx);
+<a href="#l592" class="line" id="l592">    592</a> 
+<a href="#l593" class="line" id="l593">    593</a> 	if (nouveau_pushbuf_validate(renderer-&gt;pushbuf) != 0)
+<a href="#l594" class="line" id="l594">    594</a> 		return;
+<a href="#l595" class="line" id="l595">    595</a> 
+<a href="#l596" class="line" id="l596">    596</a> 	if (length == -1)
+<a href="#l597" class="line" id="l597">    597</a> 		length = strlen(text);
+<a href="#l598" class="line" id="l598">    598</a> 
+<a href="#l599" class="line" id="l599">    599</a> 	while ((ret = FcUtf8ToUcs4((FcChar8 *)text, &amp;c, length)) &gt; 0 &amp;&amp; c != &#39;\0&#39;) {
+<a href="#l600" class="line" id="l600">    600</a> 		text += ret;
+<a href="#l601" class="line" id="l601">    601</a> 		length -= ret;
+<a href="#l602" class="line" id="l602">    602</a> 		glyph_index = FT_Get_Char_Index(font-&gt;face, c);
+<a href="#l603" class="line" id="l603">    603</a> 
+<a href="#l604" class="line" id="l604">    604</a> 		if (!font_ensure_glyph(font, glyph_index))
+<a href="#l605" class="line" id="l605">    605</a> 			continue;
+<a href="#l606" class="line" id="l606">    606</a> 
+<a href="#l607" class="line" id="l607">    607</a> 		glyph = font-&gt;glyphs[glyph_index];
+<a href="#l608" class="line" id="l608">    608</a> 
+<a href="#l609" class="line" id="l609">    609</a> 		if (glyph-&gt;bitmap.width == 0 || glyph-&gt;bitmap.rows == 0)
+<a href="#l610" class="line" id="l610">    610</a> 			goto advance;
+<a href="#l611" class="line" id="l611">    611</a> 
+<a href="#l612" class="line" id="l612">    612</a> 		if (glyph-&gt;bitmap.pixel_mode == FT_PIXEL_MODE_MONO) {
+<a href="#l613" class="line" id="l613">    613</a> 			count = (glyph-&gt;bitmap.pitch * glyph-&gt;bitmap.rows + 3) / 4;
+<a href="#l614" class="line" id="l614">    614</a> 		} else {
+<a href="#l615" class="line" id="l615">    615</a> 			uint32_t bytes_per_row = (glyph-&gt;bitmap.width + 7) / 8;
+<a href="#l616" class="line" id="l616">    616</a> 			count = (bytes_per_row * glyph-&gt;bitmap.rows + 3) / 4;
+<a href="#l617" class="line" id="l617">    617</a> 		}
+<a href="#l618" class="line" id="l618">    618</a> 
+<a href="#l619" class="line" id="l619">    619</a> 		if (!ensure_space(renderer-&gt;pushbuf, 12 + count))
+<a href="#l620" class="line" id="l620">    620</a> 			return;
+<a href="#l621" class="line" id="l621">    621</a> 
+<a href="#l622" class="line" id="l622">    622</a> 		if (glyph-&gt;bitmap.pixel_mode == FT_PIXEL_MODE_MONO) {
+<a href="#l623" class="line" id="l623">    623</a> 			nvc0_2d(renderer-&gt;pushbuf, G80_2D_SIFC_WIDTH, 10,
+<a href="#l624" class="line" id="l624">    624</a> 			        /* Use the pitch instead of width to ensure the correct
+<a href="#l625" class="line" id="l625">    625</a> 				 * alignment is used. */
+<a href="#l626" class="line" id="l626">    626</a> 			        glyph-&gt;bitmap.pitch * 8, glyph-&gt;bitmap.rows,
+<a href="#l627" class="line" id="l627">    627</a> 			        0, 1, 0, 1,
+<a href="#l628" class="line" id="l628">    628</a> 			        0, origin_x + glyph-&gt;x, 0, y + glyph-&gt;y);
+<a href="#l629" class="line" id="l629">    629</a> 			nv_add_dword(renderer-&gt;pushbuf,
+<a href="#l630" class="line" id="l630">    630</a> 			             nvc0_command(GF100_COMMAND_TYPE_NON_INCREASING,
+<a href="#l631" class="line" id="l631">    631</a> 			                          GF100_SUBCHANNEL_2D,
+<a href="#l632" class="line" id="l632">    632</a> 			                          G80_2D_SIFC_DATA, count));
+<a href="#l633" class="line" id="l633">    633</a> 			nv_add_data(renderer-&gt;pushbuf, glyph-&gt;bitmap.buffer, count);
+<a href="#l634" class="line" id="l634">    634</a> 		} else {
+<a href="#l635" class="line" id="l635">    635</a> 			uint32_t bytes_per_row = (glyph-&gt;bitmap.width + 7) / 8;
+<a href="#l636" class="line" id="l636">    636</a> 			uint32_t row;
+<a href="#l637" class="line" id="l637">    637</a> 			uint8_t *mono = malloc(bytes_per_row * glyph-&gt;bitmap.rows);
+<a href="#l638" class="line" id="l638">    638</a> 			uint8_t *dst = mono;
+<a href="#l639" class="line" id="l639">    639</a> 
+<a href="#l640" class="line" id="l640">    640</a> 			if (!mono)
+<a href="#l641" class="line" id="l641">    641</a> 				return;
+<a href="#l642" class="line" id="l642">    642</a> 
+<a href="#l643" class="line" id="l643">    643</a> 			for (row = 0; row &lt; glyph-&gt;bitmap.rows; ++row) {
+<a href="#l644" class="line" id="l644">    644</a> 				const uint8_t *src = glyph-&gt;bitmap.buffer +
+<a href="#l645" class="line" id="l645">    645</a> 				                     (row * glyph-&gt;bitmap.pitch);
+<a href="#l646" class="line" id="l646">    646</a> 				pack_gray_row_to_mono(dst, src, glyph-&gt;bitmap.width);
+<a href="#l647" class="line" id="l647">    647</a> 				dst += bytes_per_row;
+<a href="#l648" class="line" id="l648">    648</a> 			}
+<a href="#l649" class="line" id="l649">    649</a> 
+<a href="#l650" class="line" id="l650">    650</a> 			nvc0_2d(renderer-&gt;pushbuf, G80_2D_SIFC_WIDTH, 10,
+<a href="#l651" class="line" id="l651">    651</a> 			        bytes_per_row * 8, glyph-&gt;bitmap.rows,
+<a href="#l652" class="line" id="l652">    652</a> 			        0, 1, 0, 1,
+<a href="#l653" class="line" id="l653">    653</a> 			        0, origin_x + glyph-&gt;x, 0, y + glyph-&gt;y);
+<a href="#l654" class="line" id="l654">    654</a> 			nv_add_dword(renderer-&gt;pushbuf,
+<a href="#l655" class="line" id="l655">    655</a> 			             nvc0_command(GF100_COMMAND_TYPE_NON_INCREASING,
+<a href="#l656" class="line" id="l656">    656</a> 			                          GF100_SUBCHANNEL_2D,
+<a href="#l657" class="line" id="l657">    657</a> 			                          G80_2D_SIFC_DATA, count));
+<a href="#l658" class="line" id="l658">    658</a> 			nv_add_data(renderer-&gt;pushbuf, mono, count);
+<a href="#l659" class="line" id="l659">    659</a> 			free(mono);
+<a href="#l660" class="line" id="l660">    660</a> 		}
+<a href="#l661" class="line" id="l661">    661</a> 
+<a href="#l662" class="line" id="l662">    662</a> 	advance:
+<a href="#l663" class="line" id="l663">    663</a> 		origin_x += glyph-&gt;advance;
+<a href="#l664" class="line" id="l664">    664</a> 	}
+<a href="#l665" class="line" id="l665">    665</a> 
+<a href="#l666" class="line" id="l666">    666</a> 	if (extents)
+<a href="#l667" class="line" id="l667">    667</a> 		extents-&gt;advance = origin_x - x;
+<a href="#l668" class="line" id="l668">    668</a> }
+<a href="#l669" class="line" id="l669">    669</a> 
+<a href="#l670" class="line" id="l670">    670</a> void
+<a href="#l671" class="line" id="l671">    671</a> renderer_flush(struct wld_renderer *base)
+<a href="#l672" class="line" id="l672">    672</a> {
+<a href="#l673" class="line" id="l673">    673</a> 	struct nouveau_renderer *renderer = nouveau_renderer(base);
+<a href="#l674" class="line" id="l674">    674</a> 
+<a href="#l675" class="line" id="l675">    675</a> 	nouveau_pushbuf_kick(renderer-&gt;pushbuf, renderer-&gt;channel);
+<a href="#l676" class="line" id="l676">    676</a> 	nouveau_pushbuf_bufctx(renderer-&gt;pushbuf, NULL);
+<a href="#l677" class="line" id="l677">    677</a> }
+<a href="#l678" class="line" id="l678">    678</a> 
+<a href="#l679" class="line" id="l679">    679</a> void
+<a href="#l680" class="line" id="l680">    680</a> renderer_destroy(struct wld_renderer *base)
+<a href="#l681" class="line" id="l681">    681</a> {
+<a href="#l682" class="line" id="l682">    682</a> 	struct nouveau_renderer *renderer = nouveau_renderer(base);
+<a href="#l683" class="line" id="l683">    683</a> 
+<a href="#l684" class="line" id="l684">    684</a> 	nvc0_2d_finalize(renderer);
+<a href="#l685" class="line" id="l685">    685</a> 	nouveau_bufctx_del(&amp;renderer-&gt;bufctx);
+<a href="#l686" class="line" id="l686">    686</a> 	nouveau_pushbuf_del(&amp;renderer-&gt;pushbuf);
+<a href="#l687" class="line" id="l687">    687</a> 	nouveau_object_del(&amp;renderer-&gt;channel);
+<a href="#l688" class="line" id="l688">    688</a> 	free(renderer);
+<a href="#l689" class="line" id="l689">    689</a> }
+<a href="#l690" class="line" id="l690">    690</a> 
+<a href="#l691" class="line" id="l691">    691</a> /**** Buffer ****/
+<a href="#l692" class="line" id="l692">    692</a> bool
+<a href="#l693" class="line" id="l693">    693</a> buffer_map(struct buffer *base)
+<a href="#l694" class="line" id="l694">    694</a> {
+<a href="#l695" class="line" id="l695">    695</a> 	struct nouveau_buffer *buffer = nouveau_buffer(&amp;base-&gt;base);
+<a href="#l696" class="line" id="l696">    696</a> 
+<a href="#l697" class="line" id="l697">    697</a> 	/* If the buffer is tiled, it cannot be mapped into virtual memory in order
+<a href="#l698" class="line" id="l698">    698</a> 	 * to appear linear like intel can do with map_gtt. */
+<a href="#l699" class="line" id="l699">    699</a> 	if (buffer-&gt;bo-&gt;config.nvc0.tile_mode)
+<a href="#l700" class="line" id="l700">    700</a> 		return false;
+<a href="#l701" class="line" id="l701">    701</a> 
+<a href="#l702" class="line" id="l702">    702</a> 	if (nouveau_bo_map(buffer-&gt;bo, NOUVEAU_BO_WR,
+<a href="#l703" class="line" id="l703">    703</a> 	                   buffer-&gt;context-&gt;client)
+<a href="#l704" class="line" id="l704">    704</a> 	    != 0) {
+<a href="#l705" class="line" id="l705">    705</a> 		return false;
+<a href="#l706" class="line" id="l706">    706</a> 	}
+<a href="#l707" class="line" id="l707">    707</a> 
+<a href="#l708" class="line" id="l708">    708</a> 	buffer-&gt;base.base.map = buffer-&gt;bo-&gt;map;
+<a href="#l709" class="line" id="l709">    709</a> 
+<a href="#l710" class="line" id="l710">    710</a> 	return true;
+<a href="#l711" class="line" id="l711">    711</a> }
+<a href="#l712" class="line" id="l712">    712</a> 
+<a href="#l713" class="line" id="l713">    713</a> bool
+<a href="#l714" class="line" id="l714">    714</a> buffer_unmap(struct buffer *base)
+<a href="#l715" class="line" id="l715">    715</a> {
+<a href="#l716" class="line" id="l716">    716</a> 	struct nouveau_buffer *buffer = nouveau_buffer(&amp;base-&gt;base);
+<a href="#l717" class="line" id="l717">    717</a> 
+<a href="#l718" class="line" id="l718">    718</a> 	if (munmap(buffer-&gt;bo-&gt;map, buffer-&gt;bo-&gt;size) == -1)
+<a href="#l719" class="line" id="l719">    719</a> 		return false;
+<a href="#l720" class="line" id="l720">    720</a> 
+<a href="#l721" class="line" id="l721">    721</a> 	buffer-&gt;bo-&gt;map = NULL;
+<a href="#l722" class="line" id="l722">    722</a> 	base-&gt;base.map = NULL;
+<a href="#l723" class="line" id="l723">    723</a> 
+<a href="#l724" class="line" id="l724">    724</a> 	return true;
+<a href="#l725" class="line" id="l725">    725</a> }
+<a href="#l726" class="line" id="l726">    726</a> 
+<a href="#l727" class="line" id="l727">    727</a> void
+<a href="#l728" class="line" id="l728">    728</a> buffer_destroy(struct buffer *base)
+<a href="#l729" class="line" id="l729">    729</a> {
+<a href="#l730" class="line" id="l730">    730</a> 	struct nouveau_buffer *buffer = nouveau_buffer(&amp;base-&gt;base);
+<a href="#l731" class="line" id="l731">    731</a> 
+<a href="#l732" class="line" id="l732">    732</a> 	nouveau_bo_ref(NULL, &amp;buffer-&gt;bo);
+<a href="#l733" class="line" id="l733">    733</a> 	free(buffer);
+<a href="#l734" class="line" id="l734">    734</a> }
+</pre>
+</div>
+</body>
+</html>

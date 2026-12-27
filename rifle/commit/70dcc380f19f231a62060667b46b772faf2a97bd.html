@@ -1,0 +1,1094 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>net: interfaces, addresses, the default route, dhcp and wpa2-psk on Noel, from the kernel&#39;s ioctls, the routing socket and bpf; rifle finds itself by kern.proc.pathname on Noel, so --install works there; uname -o says Noel - rifle - Chamesle&#39;s system utils in one C file: the shell, the everyday commands, make, doas and net
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="rifle.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="rifle.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>rifle</h1><span class="desc">Chamesle&#39;s system utils in one C file: the shell, the everyday commands, make, doas and net
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/rifle">https://github.com/tortr-rs/rifle</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<pre><b>commit</b> <a href="../commit/70dcc380f19f231a62060667b46b772faf2a97bd.html">70dcc380f19f231a62060667b46b772faf2a97bd</a>
+<b>parent</b> <a href="../commit/56fb2f7e53f96368aba69a89aaf2369f74831db7.html">56fb2f7e53f96368aba69a89aaf2369f74831db7</a>
+<b>Author:</b> torter &lt;<a href="mailto:koubbamohamedrayan@gmail.com">koubbamohamedrayan@gmail.com</a>&gt;
+<b>Date:</b>   Wed, 23 Dec 2026 14:09:24 +0000
+
+net: interfaces, addresses, the default route, dhcp and wpa2-psk on Noel, from the kernel&#39;s ioctls, the routing socket and bpf; rifle finds itself by kern.proc.pathname on Noel, so --install works there; uname -o says Noel
+
+<b>Diffstat:</b>
+<table><tr><td class="M">M</td><td><a href="#h0">rifle.c</a></td><td> | </td><td class="num">1012</td><td><span class="i">++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++</span><span class="d">-</span></td></tr>
+</table></pre><pre>1 file changed, 1008 insertions(+), 4 deletions(-)
+<hr/><b>diff --git a/<a id="h0" href="../file/rifle.c.html">rifle.c</a> b/<a href="../file/rifle.c.html">rifle.c</a></b>
+<a href="#h0-0" id="h0-0" class="h">@@ -44,6 +44,17 @@ static void perr(const char *fmt, ...)
+</a>     va_start(ap, fmt); vfprintf(stderr, fmt, ap); va_end(ap);
+     fprintf(stderr, &quot;: %s\n&quot;, strerror(e));
+ }
+<a href="#h0-0-3" id="h0-0-3" class="i">+static ssize_t selfexe(char *buf, size_t n)
+</a><a href="#h0-0-4" id="h0-0-4" class="i">+{
+</a><a href="#h0-0-5" id="h0-0-5" class="i">+#ifdef __FreeBSD__
+</a><a href="#h0-0-6" id="h0-0-6" class="i">+    int mib[4] = { 1, 14, 12, -1 };  /* kern.proc.pathname.-1 */
+</a><a href="#h0-0-7" id="h0-0-7" class="i">+    size_t len = n;
+</a><a href="#h0-0-8" id="h0-0-8" class="i">+    if (sys6(SYS___sysctl, (long)mib, 4, (long)buf, (long)&amp;len, 0, 0) &lt; 0 || len &lt; 2) return -1;
+</a><a href="#h0-0-9" id="h0-0-9" class="i">+    return len - 1;
+</a><a href="#h0-0-10" id="h0-0-10" class="i">+#else
+</a><a href="#h0-0-11" id="h0-0-11" class="i">+    return readlink(&quot;/proc/self/exe&quot;, buf, n - 1);
+</a><a href="#h0-0-12" id="h0-0-12" class="i">+#endif
+</a><a href="#h0-0-13" id="h0-0-13" class="i">+}
+</a> static __attribute__((noreturn)) void die(int code, const char *fmt, ...)
+ {
+     va_list ap;
+<a href="#h0-1" id="h0-1" class="h">@@ -751,7 +762,7 @@ static int t_uname(int argc, char **argv)
+</a> #define PUT(flag, str) if (flag) { if (!first) putchar(&#39; &#39;); fputs(str, stdout); first = 0; }
+     PUT(s, u.sysname) PUT(n, u.nodename) PUT(r, u.release) PUT(v, u.version) PUT(m, u.machine)
+ #ifdef __FreeBSD__
+<a href="#h0-1-3" id="h0-1-3" class="d">-    PUT(p, &quot;unknown&quot;) PUT(hw, &quot;unknown&quot;) PUT(o, &quot;Chamesle&quot;)
+</a><a href="#h0-1-4" id="h0-1-4" class="i">+    PUT(p, &quot;unknown&quot;) PUT(hw, &quot;unknown&quot;) PUT(o, &quot;Noel&quot;)
+</a> #else
+     PUT(p, &quot;unknown&quot;) PUT(hw, &quot;unknown&quot;) PUT(o, &quot;Linux&quot;)
+ #endif
+<a href="#h0-2" id="h0-2" class="h">@@ -775,6 +786,998 @@ static int t_hostname(int argc, char **argv)
+</a>     return finish_stdout();
+ }
+ 
+<a href="#h0-2-3" id="h0-2-3" class="i">+/* ---- net ---- */
+</a><a href="#h0-2-4" id="h0-2-4" class="i">+#ifdef __FreeBSD__
+</a><a href="#h0-2-5" id="h0-2-5" class="i">+#define N_IOC(d, g, n, t) ((unsigned long)(d) | ((unsigned long)(sizeof(t) &amp; 0x1fff) &lt;&lt; 16) | ((unsigned long)(g) &lt;&lt; 8) | (n))
+</a><a href="#h0-2-6" id="h0-2-6" class="i">+#define N_IOW(g, n, t) N_IOC(0x80000000u, g, n, t)
+</a><a href="#h0-2-7" id="h0-2-7" class="i">+#define N_IOWR(g, n, t) N_IOC(0xc0000000u, g, n, t)
+</a><a href="#h0-2-8" id="h0-2-8" class="i">+
+</a><a href="#h0-2-9" id="h0-2-9" class="i">+struct n_ifreq { char name[16]; union { struct sockaddr sa; struct sockaddr_in in; short flags[2]; int i; void *data; } u; };
+</a><a href="#h0-2-10" id="h0-2-10" class="i">+struct n_ifconf { int len; char *buf; };
+</a><a href="#h0-2-11" id="h0-2-11" class="i">+struct n_aliasreq { char name[16]; struct sockaddr_in addr, broad, mask; int vhid; };
+</a><a href="#h0-2-12" id="h0-2-12" class="i">+struct n_sdl { unsigned char len, family; unsigned short index; unsigned char type, nlen, alen, slen; char data[46]; };
+</a><a href="#h0-2-13" id="h0-2-13" class="i">+struct n_rtmsg {
+</a><a href="#h0-2-14" id="h0-2-14" class="i">+    unsigned short msglen; unsigned char version, type; unsigned short index, spare;
+</a><a href="#h0-2-15" id="h0-2-15" class="i">+    int flags, addrs, pid, seq, err, fmask; unsigned long inits, rmx[14];
+</a><a href="#h0-2-16" id="h0-2-16" class="i">+};
+</a><a href="#h0-2-17" id="h0-2-17" class="i">+
+</a><a href="#h0-2-18" id="h0-2-18" class="i">+#define N_SIOCSIFFLAGS N_IOW(&#39;i&#39;, 16, struct n_ifreq)
+</a><a href="#h0-2-19" id="h0-2-19" class="i">+#define N_SIOCGIFFLAGS N_IOWR(&#39;i&#39;, 17, struct n_ifreq)
+</a><a href="#h0-2-20" id="h0-2-20" class="i">+#define N_SIOCDIFADDR N_IOW(&#39;i&#39;, 25, struct n_ifreq)
+</a><a href="#h0-2-21" id="h0-2-21" class="i">+#define N_SIOCGIFCONF N_IOWR(&#39;i&#39;, 36, struct n_ifconf)
+</a><a href="#h0-2-22" id="h0-2-22" class="i">+#define N_SIOCGIFNETMASK N_IOWR(&#39;i&#39;, 37, struct n_ifreq)
+</a><a href="#h0-2-23" id="h0-2-23" class="i">+#define N_SIOCAIFADDR N_IOW(&#39;i&#39;, 43, struct n_aliasreq)
+</a><a href="#h0-2-24" id="h0-2-24" class="i">+#define N_IFF_UP 0x1
+</a><a href="#h0-2-25" id="h0-2-25" class="i">+#define N_IFF_RUNNING 0x40
+</a><a href="#h0-2-26" id="h0-2-26" class="i">+#define N_AF_LINK 18
+</a><a href="#h0-2-27" id="h0-2-27" class="i">+#define N_PF_ROUTE 17
+</a><a href="#h0-2-28" id="h0-2-28" class="i">+
+</a><a href="#h0-2-29" id="h0-2-29" class="i">+static int n_sock(void)
+</a><a href="#h0-2-30" id="h0-2-30" class="i">+{
+</a><a href="#h0-2-31" id="h0-2-31" class="i">+    static int fd = -1;
+</a><a href="#h0-2-32" id="h0-2-32" class="i">+    if (fd &lt; 0 &amp;&amp; (fd = socket(AF_INET, SOCK_DGRAM, 0)) &lt; 0) perr(&quot;socket&quot;);
+</a><a href="#h0-2-33" id="h0-2-33" class="i">+    return fd;
+</a><a href="#h0-2-34" id="h0-2-34" class="i">+}
+</a><a href="#h0-2-35" id="h0-2-35" class="i">+
+</a><a href="#h0-2-36" id="h0-2-36" class="i">+static void n_name(char *dst, const char *ifname)
+</a><a href="#h0-2-37" id="h0-2-37" class="i">+{
+</a><a href="#h0-2-38" id="h0-2-38" class="i">+    memset(dst, 0, 16);
+</a><a href="#h0-2-39" id="h0-2-39" class="i">+    strncpy(dst, ifname, 15);
+</a><a href="#h0-2-40" id="h0-2-40" class="i">+}
+</a><a href="#h0-2-41" id="h0-2-41" class="i">+
+</a><a href="#h0-2-42" id="h0-2-42" class="i">+static int n_flags(const char *ifname, int *fl)
+</a><a href="#h0-2-43" id="h0-2-43" class="i">+{
+</a><a href="#h0-2-44" id="h0-2-44" class="i">+    struct n_ifreq r;
+</a><a href="#h0-2-45" id="h0-2-45" class="i">+    memset(&amp;r, 0, sizeof r);
+</a><a href="#h0-2-46" id="h0-2-46" class="i">+    n_name(r.name, ifname);
+</a><a href="#h0-2-47" id="h0-2-47" class="i">+    if (ioctl(n_sock(), N_SIOCGIFFLAGS, &amp;r) &lt; 0) return -1;
+</a><a href="#h0-2-48" id="h0-2-48" class="i">+    *fl = (r.u.flags[0] &amp; 0xffff) | (r.u.flags[1] &lt;&lt; 16);
+</a><a href="#h0-2-49" id="h0-2-49" class="i">+    return 0;
+</a><a href="#h0-2-50" id="h0-2-50" class="i">+}
+</a><a href="#h0-2-51" id="h0-2-51" class="i">+
+</a><a href="#h0-2-52" id="h0-2-52" class="i">+static int n_setflag(const char *ifname, int bit, int on)
+</a><a href="#h0-2-53" id="h0-2-53" class="i">+{
+</a><a href="#h0-2-54" id="h0-2-54" class="i">+    struct n_ifreq r;
+</a><a href="#h0-2-55" id="h0-2-55" class="i">+    int fl;
+</a><a href="#h0-2-56" id="h0-2-56" class="i">+    if (n_flags(ifname, &amp;fl) &lt; 0) { perr(&quot;%s&quot;, ifname); return 1; }
+</a><a href="#h0-2-57" id="h0-2-57" class="i">+    fl = on ? fl | bit : fl &amp; ~bit;
+</a><a href="#h0-2-58" id="h0-2-58" class="i">+    memset(&amp;r, 0, sizeof r);
+</a><a href="#h0-2-59" id="h0-2-59" class="i">+    n_name(r.name, ifname);
+</a><a href="#h0-2-60" id="h0-2-60" class="i">+    r.u.flags[0] = fl &amp; 0xffff; r.u.flags[1] = fl &gt;&gt; 16;
+</a><a href="#h0-2-61" id="h0-2-61" class="i">+    if (ioctl(n_sock(), N_SIOCSIFFLAGS, &amp;r) &lt; 0) { perr(&quot;%s&quot;, ifname); return 1; }
+</a><a href="#h0-2-62" id="h0-2-62" class="i">+    return 0;
+</a><a href="#h0-2-63" id="h0-2-63" class="i">+}
+</a><a href="#h0-2-64" id="h0-2-64" class="i">+
+</a><a href="#h0-2-65" id="h0-2-65" class="i">+static int n_bits(uint32_t mask)
+</a><a href="#h0-2-66" id="h0-2-66" class="i">+{
+</a><a href="#h0-2-67" id="h0-2-67" class="i">+    int n = 0;
+</a><a href="#h0-2-68" id="h0-2-68" class="i">+    for (; mask; mask &lt;&lt;= 1) n++;
+</a><a href="#h0-2-69" id="h0-2-69" class="i">+    return n;
+</a><a href="#h0-2-70" id="h0-2-70" class="i">+}
+</a><a href="#h0-2-71" id="h0-2-71" class="i">+
+</a><a href="#h0-2-72" id="h0-2-72" class="i">+/* a.b.c.d[/n] */
+</a><a href="#h0-2-73" id="h0-2-73" class="i">+static int n_prefix(const char *s, struct in_addr *a, struct in_addr *m)
+</a><a href="#h0-2-74" id="h0-2-74" class="i">+{
+</a><a href="#h0-2-75" id="h0-2-75" class="i">+    char buf[32];
+</a><a href="#h0-2-76" id="h0-2-76" class="i">+    const char *sl = strchr(s, &#39;/&#39;);
+</a><a href="#h0-2-77" id="h0-2-77" class="i">+    long n = 32;
+</a><a href="#h0-2-78" id="h0-2-78" class="i">+    size_t l = sl ? (size_t)(sl - s) : strlen(s);
+</a><a href="#h0-2-79" id="h0-2-79" class="i">+    if (l &gt;= sizeof buf) return -1;
+</a><a href="#h0-2-80" id="h0-2-80" class="i">+    memcpy(buf, s, l); buf[l] = 0;
+</a><a href="#h0-2-81" id="h0-2-81" class="i">+    if (!inet_aton(buf, a)) return -1;
+</a><a href="#h0-2-82" id="h0-2-82" class="i">+    if (sl) { char *e; n = strtol(sl + 1, &amp;e, 10); if (*e || n &lt; 0 || n &gt; 32) return -1; }
+</a><a href="#h0-2-83" id="h0-2-83" class="i">+    m-&gt;s_addr = htonl(n ? 0xffffffffu &lt;&lt; (32 - n) : 0);
+</a><a href="#h0-2-84" id="h0-2-84" class="i">+    return 0;
+</a><a href="#h0-2-85" id="h0-2-85" class="i">+}
+</a><a href="#h0-2-86" id="h0-2-86" class="i">+
+</a><a href="#h0-2-87" id="h0-2-87" class="i">+static int n_list(const char *only)
+</a><a href="#h0-2-88" id="h0-2-88" class="i">+{
+</a><a href="#h0-2-89" id="h0-2-89" class="i">+    static char buf[16384];
+</a><a href="#h0-2-90" id="h0-2-90" class="i">+    struct n_ifconf c;
+</a><a href="#h0-2-91" id="h0-2-91" class="i">+    char last[16] = &quot;&quot;, *p, *e;
+</a><a href="#h0-2-92" id="h0-2-92" class="i">+    int any = 0;
+</a><a href="#h0-2-93" id="h0-2-93" class="i">+    c.len = sizeof buf; c.buf = buf;
+</a><a href="#h0-2-94" id="h0-2-94" class="i">+    if (ioctl(n_sock(), N_SIOCGIFCONF, &amp;c) &lt; 0) { perr(&quot;interfaces&quot;); return 1; }
+</a><a href="#h0-2-95" id="h0-2-95" class="i">+    for (p = buf, e = buf + c.len; p &lt; e; ) {
+</a><a href="#h0-2-96" id="h0-2-96" class="i">+        struct n_ifreq *r = (struct n_ifreq *)p;
+</a><a href="#h0-2-97" id="h0-2-97" class="i">+        size_t sl = r-&gt;u.sa.sa_len &gt; sizeof(struct sockaddr) ? r-&gt;u.sa.sa_len : sizeof(struct sockaddr);
+</a><a href="#h0-2-98" id="h0-2-98" class="i">+        p += 16 + sl;
+</a><a href="#h0-2-99" id="h0-2-99" class="i">+        if (only &amp;&amp; strcmp(r-&gt;name, only)) continue;
+</a><a href="#h0-2-100" id="h0-2-100" class="i">+        if (strcmp(r-&gt;name, last)) {
+</a><a href="#h0-2-101" id="h0-2-101" class="i">+            int fl = 0;
+</a><a href="#h0-2-102" id="h0-2-102" class="i">+            if (any) putchar(&#39;\n&#39;);
+</a><a href="#h0-2-103" id="h0-2-103" class="i">+            memcpy(last, r-&gt;name, 16);
+</a><a href="#h0-2-104" id="h0-2-104" class="i">+            n_flags(r-&gt;name, &amp;fl);
+</a><a href="#h0-2-105" id="h0-2-105" class="i">+            printf(&quot;%-8s %s%s&quot;, r-&gt;name, fl &amp; N_IFF_UP ? &quot;up&quot; : &quot;down&quot;, fl &amp; N_IFF_RUNNING ? &quot; running&quot; : &quot;&quot;);
+</a><a href="#h0-2-106" id="h0-2-106" class="i">+            any = 1;
+</a><a href="#h0-2-107" id="h0-2-107" class="i">+        }
+</a><a href="#h0-2-108" id="h0-2-108" class="i">+        if (r-&gt;u.sa.sa_family == AF_INET) {
+</a><a href="#h0-2-109" id="h0-2-109" class="i">+            struct n_ifreq m;
+</a><a href="#h0-2-110" id="h0-2-110" class="i">+            uint32_t mask = 0;
+</a><a href="#h0-2-111" id="h0-2-111" class="i">+            memset(&amp;m, 0, sizeof m);
+</a><a href="#h0-2-112" id="h0-2-112" class="i">+            memcpy(m.name, r-&gt;name, 16);
+</a><a href="#h0-2-113" id="h0-2-113" class="i">+            m.u.in = r-&gt;u.in;
+</a><a href="#h0-2-114" id="h0-2-114" class="i">+            if (ioctl(n_sock(), N_SIOCGIFNETMASK, &amp;m) == 0) mask = ntohl(m.u.in.sin_addr.s_addr);
+</a><a href="#h0-2-115" id="h0-2-115" class="i">+            printf(&quot;  inet %s/%d&quot;, inet_ntoa(r-&gt;u.in.sin_addr), n_bits(mask));
+</a><a href="#h0-2-116" id="h0-2-116" class="i">+        } else if (r-&gt;u.sa.sa_family == N_AF_LINK) {
+</a><a href="#h0-2-117" id="h0-2-117" class="i">+            struct n_sdl *d = (struct n_sdl *)&amp;r-&gt;u.sa;
+</a><a href="#h0-2-118" id="h0-2-118" class="i">+            unsigned char *a = (unsigned char *)d-&gt;data + d-&gt;nlen;
+</a><a href="#h0-2-119" id="h0-2-119" class="i">+            if (d-&gt;alen == 6)
+</a><a href="#h0-2-120" id="h0-2-120" class="i">+                printf(&quot;  ether %02x:%02x:%02x:%02x:%02x:%02x&quot;, a[0], a[1], a[2], a[3], a[4], a[5]);
+</a><a href="#h0-2-121" id="h0-2-121" class="i">+        }
+</a><a href="#h0-2-122" id="h0-2-122" class="i">+    }
+</a><a href="#h0-2-123" id="h0-2-123" class="i">+    if (any) putchar(&#39;\n&#39;);
+</a><a href="#h0-2-124" id="h0-2-124" class="i">+    else if (only) { fprintf(stderr, &quot;%s: %s: no such interface\n&quot;, prog, only); return 1; }
+</a><a href="#h0-2-125" id="h0-2-125" class="i">+    return finish_stdout();
+</a><a href="#h0-2-126" id="h0-2-126" class="i">+}
+</a><a href="#h0-2-127" id="h0-2-127" class="i">+
+</a><a href="#h0-2-128" id="h0-2-128" class="i">+static int n_addr(const char *ifname, const char *arg, int del)
+</a><a href="#h0-2-129" id="h0-2-129" class="i">+{
+</a><a href="#h0-2-130" id="h0-2-130" class="i">+    struct in_addr a, m;
+</a><a href="#h0-2-131" id="h0-2-131" class="i">+    if (n_prefix(arg, &amp;a, &amp;m) &lt; 0) { fprintf(stderr, &quot;%s: %s: not an address\n&quot;, prog, arg); return 1; }
+</a><a href="#h0-2-132" id="h0-2-132" class="i">+    if (del) {
+</a><a href="#h0-2-133" id="h0-2-133" class="i">+        struct n_ifreq r;
+</a><a href="#h0-2-134" id="h0-2-134" class="i">+        memset(&amp;r, 0, sizeof r);
+</a><a href="#h0-2-135" id="h0-2-135" class="i">+        n_name(r.name, ifname);
+</a><a href="#h0-2-136" id="h0-2-136" class="i">+        r.u.in.sin_len = sizeof r.u.in; r.u.in.sin_family = AF_INET; r.u.in.sin_addr = a;
+</a><a href="#h0-2-137" id="h0-2-137" class="i">+        if (ioctl(n_sock(), N_SIOCDIFADDR, &amp;r) &lt; 0) { perr(&quot;%s: %s&quot;, ifname, arg); return 1; }
+</a><a href="#h0-2-138" id="h0-2-138" class="i">+    } else {
+</a><a href="#h0-2-139" id="h0-2-139" class="i">+        struct n_aliasreq q;
+</a><a href="#h0-2-140" id="h0-2-140" class="i">+        memset(&amp;q, 0, sizeof q);
+</a><a href="#h0-2-141" id="h0-2-141" class="i">+        n_name(q.name, ifname);
+</a><a href="#h0-2-142" id="h0-2-142" class="i">+        q.addr.sin_len = q.mask.sin_len = q.broad.sin_len = sizeof q.addr;
+</a><a href="#h0-2-143" id="h0-2-143" class="i">+        q.addr.sin_family = q.mask.sin_family = q.broad.sin_family = AF_INET;
+</a><a href="#h0-2-144" id="h0-2-144" class="i">+        q.addr.sin_addr = a; q.mask.sin_addr = m;
+</a><a href="#h0-2-145" id="h0-2-145" class="i">+        q.broad.sin_addr.s_addr = a.s_addr | ~m.s_addr;
+</a><a href="#h0-2-146" id="h0-2-146" class="i">+        if (ioctl(n_sock(), N_SIOCAIFADDR, &amp;q) &lt; 0) { perr(&quot;%s: %s&quot;, ifname, arg); return 1; }
+</a><a href="#h0-2-147" id="h0-2-147" class="i">+    }
+</a><a href="#h0-2-148" id="h0-2-148" class="i">+    return 0;
+</a><a href="#h0-2-149" id="h0-2-149" class="i">+}
+</a><a href="#h0-2-150" id="h0-2-150" class="i">+
+</a><a href="#h0-2-151" id="h0-2-151" class="i">+/* &quot;-&quot; only deletes */
+</a><a href="#h0-2-152" id="h0-2-152" class="i">+static int n_rt(int type, const char *gw)
+</a><a href="#h0-2-153" id="h0-2-153" class="i">+{
+</a><a href="#h0-2-154" id="h0-2-154" class="i">+    char buf[sizeof(struct n_rtmsg) + 3 * sizeof(struct sockaddr_in)];
+</a><a href="#h0-2-155" id="h0-2-155" class="i">+    struct n_rtmsg *h = (struct n_rtmsg *)buf;
+</a><a href="#h0-2-156" id="h0-2-156" class="i">+    struct sockaddr_in *s = (struct sockaddr_in *)(h + 1);
+</a><a href="#h0-2-157" id="h0-2-157" class="i">+    int fd, n, i;
+</a><a href="#h0-2-158" id="h0-2-158" class="i">+    memset(buf, 0, sizeof buf);
+</a><a href="#h0-2-159" id="h0-2-159" class="i">+    h-&gt;version = 5; h-&gt;type = type; h-&gt;seq = 1;
+</a><a href="#h0-2-160" id="h0-2-160" class="i">+    h-&gt;flags = 0x1 | 0x2 | 0x800;
+</a><a href="#h0-2-161" id="h0-2-161" class="i">+    h-&gt;addrs = 0x1 | 0x2 | 0x4;
+</a><a href="#h0-2-162" id="h0-2-162" class="i">+    for (i = 0; i &lt; 3; i++) { s[i].sin_len = sizeof *s; s[i].sin_family = AF_INET; }
+</a><a href="#h0-2-163" id="h0-2-163" class="i">+    if (gw &amp;&amp; !inet_aton(gw, &amp;s[1].sin_addr)) { fprintf(stderr, &quot;%s: %s: not an address\n&quot;, prog, gw); return -1; }
+</a><a href="#h0-2-164" id="h0-2-164" class="i">+    h-&gt;msglen = n = sizeof buf;
+</a><a href="#h0-2-165" id="h0-2-165" class="i">+    if ((fd = socket(N_PF_ROUTE, SOCK_RAW, 0)) &lt; 0) { perr(&quot;routing socket&quot;); return -1; }
+</a><a href="#h0-2-166" id="h0-2-166" class="i">+    i = write(fd, buf, n);
+</a><a href="#h0-2-167" id="h0-2-167" class="i">+    close(fd);
+</a><a href="#h0-2-168" id="h0-2-168" class="i">+    return i == n ? 0 : -1;
+</a><a href="#h0-2-169" id="h0-2-169" class="i">+}
+</a><a href="#h0-2-170" id="h0-2-170" class="i">+
+</a><a href="#h0-2-171" id="h0-2-171" class="i">+static int n_route(const char *gw)
+</a><a href="#h0-2-172" id="h0-2-172" class="i">+{
+</a><a href="#h0-2-173" id="h0-2-173" class="i">+    if (n_rt(2, NULL) &lt; 0 &amp;&amp; errno != ESRCH) { perr(&quot;delete default route&quot;); return 1; }
+</a><a href="#h0-2-174" id="h0-2-174" class="i">+    if (!strcmp(gw, &quot;-&quot;)) return 0;
+</a><a href="#h0-2-175" id="h0-2-175" class="i">+    if (n_rt(1, gw) &lt; 0) { perr(&quot;default route via %s&quot;, gw); return 1; }
+</a><a href="#h0-2-176" id="h0-2-176" class="i">+    return 0;
+</a><a href="#h0-2-177" id="h0-2-177" class="i">+}
+</a><a href="#h0-2-178" id="h0-2-178" class="i">+
+</a><a href="#h0-2-179" id="h0-2-179" class="i">+/* bpf, for dhcp with no address yet and eapol */
+</a><a href="#h0-2-180" id="h0-2-180" class="i">+struct n_bpfinsn { unsigned short code; unsigned char jt, jf; unsigned k; };
+</a><a href="#h0-2-181" id="h0-2-181" class="i">+struct n_bpfprog { unsigned len; struct n_bpfinsn *insns; };
+</a><a href="#h0-2-182" id="h0-2-182" class="i">+struct n_bpfhdr { struct timeval ts; unsigned caplen, datalen; unsigned short hdrlen; };
+</a><a href="#h0-2-183" id="h0-2-183" class="i">+#define N_BIOCGBLEN N_IOC(0x40000000u, &#39;B&#39;, 102, unsigned)
+</a><a href="#h0-2-184" id="h0-2-184" class="i">+#define N_BIOCSETF N_IOW(&#39;B&#39;, 103, struct n_bpfprog)
+</a><a href="#h0-2-185" id="h0-2-185" class="i">+#define N_BIOCSETIF N_IOW(&#39;B&#39;, 108, struct n_ifreq)
+</a><a href="#h0-2-186" id="h0-2-186" class="i">+#define N_BIOCIMMEDIATE N_IOW(&#39;B&#39;, 112, unsigned)
+</a><a href="#h0-2-187" id="h0-2-187" class="i">+#define N_BIOCSHDRCMPLT N_IOW(&#39;B&#39;, 117, unsigned)
+</a><a href="#h0-2-188" id="h0-2-188" class="i">+
+</a><a href="#h0-2-189" id="h0-2-189" class="i">+static int n_mac(const char *ifname, unsigned char *mac)
+</a><a href="#h0-2-190" id="h0-2-190" class="i">+{
+</a><a href="#h0-2-191" id="h0-2-191" class="i">+    static char buf[16384];
+</a><a href="#h0-2-192" id="h0-2-192" class="i">+    struct n_ifconf c;
+</a><a href="#h0-2-193" id="h0-2-193" class="i">+    char *p, *e;
+</a><a href="#h0-2-194" id="h0-2-194" class="i">+    c.len = sizeof buf; c.buf = buf;
+</a><a href="#h0-2-195" id="h0-2-195" class="i">+    if (ioctl(n_sock(), N_SIOCGIFCONF, &amp;c) &lt; 0) return -1;
+</a><a href="#h0-2-196" id="h0-2-196" class="i">+    for (p = buf, e = buf + c.len; p &lt; e; ) {
+</a><a href="#h0-2-197" id="h0-2-197" class="i">+        struct n_ifreq *r = (struct n_ifreq *)p;
+</a><a href="#h0-2-198" id="h0-2-198" class="i">+        size_t sl = r-&gt;u.sa.sa_len &gt; sizeof(struct sockaddr) ? r-&gt;u.sa.sa_len : sizeof(struct sockaddr);
+</a><a href="#h0-2-199" id="h0-2-199" class="i">+        p += 16 + sl;
+</a><a href="#h0-2-200" id="h0-2-200" class="i">+        if (!strcmp(r-&gt;name, ifname) &amp;&amp; r-&gt;u.sa.sa_family == N_AF_LINK) {
+</a><a href="#h0-2-201" id="h0-2-201" class="i">+            struct n_sdl *d = (struct n_sdl *)&amp;r-&gt;u.sa;
+</a><a href="#h0-2-202" id="h0-2-202" class="i">+            if (d-&gt;alen != 6) return -1;
+</a><a href="#h0-2-203" id="h0-2-203" class="i">+            memcpy(mac, d-&gt;data + d-&gt;nlen, 6);
+</a><a href="#h0-2-204" id="h0-2-204" class="i">+            return 0;
+</a><a href="#h0-2-205" id="h0-2-205" class="i">+        }
+</a><a href="#h0-2-206" id="h0-2-206" class="i">+    }
+</a><a href="#h0-2-207" id="h0-2-207" class="i">+    errno = ENXIO;
+</a><a href="#h0-2-208" id="h0-2-208" class="i">+    return -1;
+</a><a href="#h0-2-209" id="h0-2-209" class="i">+}
+</a><a href="#h0-2-210" id="h0-2-210" class="i">+
+</a><a href="#h0-2-211" id="h0-2-211" class="i">+/* one ethertype, udp only to port if set */
+</a><a href="#h0-2-212" id="h0-2-212" class="i">+static int n_bpf(const char *ifname, unsigned type, unsigned port, unsigned *blen)
+</a><a href="#h0-2-213" id="h0-2-213" class="i">+{
+</a><a href="#h0-2-214" id="h0-2-214" class="i">+    struct n_bpfinsn eth[] = {
+</a><a href="#h0-2-215" id="h0-2-215" class="i">+        { 0x28, 0, 0, 12 }, { 0x15, 0, 1, type }, { 0x06, 0, 0, 0x40000 }, { 0x06, 0, 0, 0 },
+</a><a href="#h0-2-216" id="h0-2-216" class="i">+    };
+</a><a href="#h0-2-217" id="h0-2-217" class="i">+    struct n_bpfinsn udp[] = {
+</a><a href="#h0-2-218" id="h0-2-218" class="i">+        { 0x28, 0, 0, 12 }, { 0x15, 0, 8, 0x0800 },
+</a><a href="#h0-2-219" id="h0-2-219" class="i">+        { 0x30, 0, 0, 23 }, { 0x15, 0, 6, 17 },
+</a><a href="#h0-2-220" id="h0-2-220" class="i">+        { 0x28, 0, 0, 20 }, { 0x45, 4, 0, 0x1fff },
+</a><a href="#h0-2-221" id="h0-2-221" class="i">+        { 0xb1, 0, 0, 14 }, { 0x48, 0, 0, 16 }, { 0x15, 0, 1, port },
+</a><a href="#h0-2-222" id="h0-2-222" class="i">+        { 0x06, 0, 0, 0x40000 }, { 0x06, 0, 0, 0 },
+</a><a href="#h0-2-223" id="h0-2-223" class="i">+    };
+</a><a href="#h0-2-224" id="h0-2-224" class="i">+    struct n_bpfprog pr;
+</a><a href="#h0-2-225" id="h0-2-225" class="i">+    struct n_ifreq r;
+</a><a href="#h0-2-226" id="h0-2-226" class="i">+    unsigned one = 1;
+</a><a href="#h0-2-227" id="h0-2-227" class="i">+    int fd = open(&quot;/dev/bpf&quot;, O_RDWR);
+</a><a href="#h0-2-228" id="h0-2-228" class="i">+    if (fd &lt; 0) return -1;
+</a><a href="#h0-2-229" id="h0-2-229" class="i">+    if (port) { pr.len = sizeof udp / sizeof *udp; pr.insns = udp; }
+</a><a href="#h0-2-230" id="h0-2-230" class="i">+    else { pr.len = sizeof eth / sizeof *eth; pr.insns = eth; }
+</a><a href="#h0-2-231" id="h0-2-231" class="i">+    memset(&amp;r, 0, sizeof r);
+</a><a href="#h0-2-232" id="h0-2-232" class="i">+    n_name(r.name, ifname);
+</a><a href="#h0-2-233" id="h0-2-233" class="i">+    if (ioctl(fd, N_BIOCSETIF, &amp;r) &lt; 0 || ioctl(fd, N_BIOCIMMEDIATE, &amp;one) &lt; 0 ||
+</a><a href="#h0-2-234" id="h0-2-234" class="i">+        ioctl(fd, N_BIOCSHDRCMPLT, &amp;one) &lt; 0 || ioctl(fd, N_BIOCSETF, &amp;pr) &lt; 0 || ioctl(fd, N_BIOCGBLEN, blen) &lt; 0) {
+</a><a href="#h0-2-235" id="h0-2-235" class="i">+        int e = errno; close(fd); errno = e; return -1;
+</a><a href="#h0-2-236" id="h0-2-236" class="i">+    }
+</a><a href="#h0-2-237" id="h0-2-237" class="i">+    return fd;
+</a><a href="#h0-2-238" id="h0-2-238" class="i">+}
+</a><a href="#h0-2-239" id="h0-2-239" class="i">+
+</a><a href="#h0-2-240" id="h0-2-240" class="i">+/* 0 on timeout */
+</a><a href="#h0-2-241" id="h0-2-241" class="i">+static int n_frame(int fd, char *buf, unsigned blen, int *off, int *len, unsigned char **fr, int ms)
+</a><a href="#h0-2-242" id="h0-2-242" class="i">+{
+</a><a href="#h0-2-243" id="h0-2-243" class="i">+    struct pollfd p;
+</a><a href="#h0-2-244" id="h0-2-244" class="i">+    for (;;) {
+</a><a href="#h0-2-245" id="h0-2-245" class="i">+        if (*off &lt; *len) {
+</a><a href="#h0-2-246" id="h0-2-246" class="i">+            struct n_bpfhdr *h = (struct n_bpfhdr *)(buf + *off);
+</a><a href="#h0-2-247" id="h0-2-247" class="i">+            int n = h-&gt;caplen;
+</a><a href="#h0-2-248" id="h0-2-248" class="i">+            *fr = (unsigned char *)buf + *off + h-&gt;hdrlen;
+</a><a href="#h0-2-249" id="h0-2-249" class="i">+            *off += (h-&gt;hdrlen + h-&gt;caplen + sizeof(long) - 1) &amp; ~(sizeof(long) - 1);
+</a><a href="#h0-2-250" id="h0-2-250" class="i">+            return n;
+</a><a href="#h0-2-251" id="h0-2-251" class="i">+        }
+</a><a href="#h0-2-252" id="h0-2-252" class="i">+        p.fd = fd; p.events = POLLIN;
+</a><a href="#h0-2-253" id="h0-2-253" class="i">+        if (poll(&amp;p, 1, ms) &lt;= 0) return 0;
+</a><a href="#h0-2-254" id="h0-2-254" class="i">+        if ((*len = read(fd, buf, blen)) &lt;= 0) return -1;
+</a><a href="#h0-2-255" id="h0-2-255" class="i">+        *off = 0;
+</a><a href="#h0-2-256" id="h0-2-256" class="i">+    }
+</a><a href="#h0-2-257" id="h0-2-257" class="i">+}
+</a><a href="#h0-2-258" id="h0-2-258" class="i">+
+</a><a href="#h0-2-259" id="h0-2-259" class="i">+static unsigned short n_cksum(const unsigned char *p, int n)
+</a><a href="#h0-2-260" id="h0-2-260" class="i">+{
+</a><a href="#h0-2-261" id="h0-2-261" class="i">+    unsigned long s = 0;
+</a><a href="#h0-2-262" id="h0-2-262" class="i">+    for (; n &gt; 1; p += 2, n -= 2) s += p[0] &lt;&lt; 8 | p[1];
+</a><a href="#h0-2-263" id="h0-2-263" class="i">+    if (n) s += p[0] &lt;&lt; 8;
+</a><a href="#h0-2-264" id="h0-2-264" class="i">+    while (s &gt;&gt; 16) s = (s &amp; 0xffff) + (s &gt;&gt; 16);
+</a><a href="#h0-2-265" id="h0-2-265" class="i">+    return ~s &amp; 0xffff;
+</a><a href="#h0-2-266" id="h0-2-266" class="i">+}
+</a><a href="#h0-2-267" id="h0-2-267" class="i">+
+</a><a href="#h0-2-268" id="h0-2-268" class="i">+struct n_lease { struct in_addr addr, mask, router, server, dns[3]; unsigned secs; int ndns; };
+</a><a href="#h0-2-269" id="h0-2-269" class="i">+
+</a><a href="#h0-2-270" id="h0-2-270" class="i">+static int n_dhcpsend(int fd, const unsigned char *mac, unsigned xid, int type, const struct n_lease *l)
+</a><a href="#h0-2-271" id="h0-2-271" class="i">+{
+</a><a href="#h0-2-272" id="h0-2-272" class="i">+    unsigned char f[14 + 20 + 8 + 300];
+</a><a href="#h0-2-273" id="h0-2-273" class="i">+    unsigned char *ip = f + 14, *udp = ip + 20, *b = udp + 8, *o = b + 240;
+</a><a href="#h0-2-274" id="h0-2-274" class="i">+    unsigned short ck;
+</a><a href="#h0-2-275" id="h0-2-275" class="i">+    memset(f, 0, sizeof f);
+</a><a href="#h0-2-276" id="h0-2-276" class="i">+    memset(f, 0xff, 6); memcpy(f + 6, mac, 6); f[12] = 0x08; f[13] = 0x00;
+</a><a href="#h0-2-277" id="h0-2-277" class="i">+    ip[0] = 0x45; ip[2] = (20 + 8 + 300) &gt;&gt; 8; ip[3] = (20 + 8 + 300) &amp; 0xff;
+</a><a href="#h0-2-278" id="h0-2-278" class="i">+    ip[8] = 64; ip[9] = 17; memset(ip + 16, 0xff, 4);
+</a><a href="#h0-2-279" id="h0-2-279" class="i">+    ck = n_cksum(ip, 20); ip[10] = ck &gt;&gt; 8; ip[11] = ck &amp; 0xff;
+</a><a href="#h0-2-280" id="h0-2-280" class="i">+    udp[0] = 0; udp[1] = 68; udp[2] = 0; udp[3] = 67; udp[4] = (8 + 300) &gt;&gt; 8; udp[5] = (8 + 300) &amp; 0xff;
+</a><a href="#h0-2-281" id="h0-2-281" class="i">+    b[0] = 1; b[1] = 1; b[2] = 6;
+</a><a href="#h0-2-282" id="h0-2-282" class="i">+    b[4] = xid &gt;&gt; 24; b[5] = xid &gt;&gt; 16; b[6] = xid &gt;&gt; 8; b[7] = xid;
+</a><a href="#h0-2-283" id="h0-2-283" class="i">+    b[10] = 0x80;
+</a><a href="#h0-2-284" id="h0-2-284" class="i">+    memcpy(b + 28, mac, 6);
+</a><a href="#h0-2-285" id="h0-2-285" class="i">+    b[236] = 99; b[237] = 130; b[238] = 83; b[239] = 99;
+</a><a href="#h0-2-286" id="h0-2-286" class="i">+    *o++ = 53; *o++ = 1; *o++ = type;
+</a><a href="#h0-2-287" id="h0-2-287" class="i">+    *o++ = 61; *o++ = 7; *o++ = 1; memcpy(o, mac, 6); o += 6;
+</a><a href="#h0-2-288" id="h0-2-288" class="i">+    if (type == 3) {
+</a><a href="#h0-2-289" id="h0-2-289" class="i">+        *o++ = 50; *o++ = 4; memcpy(o, &amp;l-&gt;addr, 4); o += 4;
+</a><a href="#h0-2-290" id="h0-2-290" class="i">+        *o++ = 54; *o++ = 4; memcpy(o, &amp;l-&gt;server, 4); o += 4;
+</a><a href="#h0-2-291" id="h0-2-291" class="i">+    }
+</a><a href="#h0-2-292" id="h0-2-292" class="i">+    *o++ = 55; *o++ = 4; *o++ = 1; *o++ = 3; *o++ = 6; *o++ = 51;
+</a><a href="#h0-2-293" id="h0-2-293" class="i">+    *o = 255;
+</a><a href="#h0-2-294" id="h0-2-294" class="i">+    return write(fd, f, sizeof f) == (ssize_t)sizeof f ? 0 : -1;
+</a><a href="#h0-2-295" id="h0-2-295" class="i">+}
+</a><a href="#h0-2-296" id="h0-2-296" class="i">+
+</a><a href="#h0-2-297" id="h0-2-297" class="i">+/* -1 unless a reply to xid */
+</a><a href="#h0-2-298" id="h0-2-298" class="i">+static int n_dhcpparse(const unsigned char *f, int n, unsigned xid, struct n_lease *l)
+</a><a href="#h0-2-299" id="h0-2-299" class="i">+{
+</a><a href="#h0-2-300" id="h0-2-300" class="i">+    const unsigned char *ip = f + 14, *b, *o, *e;
+</a><a href="#h0-2-301" id="h0-2-301" class="i">+    int hl, type = -1;
+</a><a href="#h0-2-302" id="h0-2-302" class="i">+    if (n &lt; 14 + 20 || f[12] != 0x08 || f[13] != 0x00) return -1;
+</a><a href="#h0-2-303" id="h0-2-303" class="i">+    hl = (ip[0] &amp; 15) * 4;
+</a><a href="#h0-2-304" id="h0-2-304" class="i">+    b = ip + hl + 8;
+</a><a href="#h0-2-305" id="h0-2-305" class="i">+    e = f + n;
+</a><a href="#h0-2-306" id="h0-2-306" class="i">+    if (b + 240 &gt; e || b[0] != 2) return -1;
+</a><a href="#h0-2-307" id="h0-2-307" class="i">+    if (((unsigned)b[4] &lt;&lt; 24 | b[5] &lt;&lt; 16 | b[6] &lt;&lt; 8 | b[7]) != xid) return -1;
+</a><a href="#h0-2-308" id="h0-2-308" class="i">+    if (b[236] != 99 || b[237] != 130 || b[238] != 83 || b[239] != 99) return -1;
+</a><a href="#h0-2-309" id="h0-2-309" class="i">+    memset(l, 0, sizeof *l);
+</a><a href="#h0-2-310" id="h0-2-310" class="i">+    memcpy(&amp;l-&gt;addr, b + 16, 4);
+</a><a href="#h0-2-311" id="h0-2-311" class="i">+    for (o = b + 240; o &lt; e &amp;&amp; *o != 255; ) {
+</a><a href="#h0-2-312" id="h0-2-312" class="i">+        int t = *o++, len;
+</a><a href="#h0-2-313" id="h0-2-313" class="i">+        if (!t) continue;
+</a><a href="#h0-2-314" id="h0-2-314" class="i">+        if (o &gt;= e) break;
+</a><a href="#h0-2-315" id="h0-2-315" class="i">+        len = *o++;
+</a><a href="#h0-2-316" id="h0-2-316" class="i">+        if (o + len &gt; e) break;
+</a><a href="#h0-2-317" id="h0-2-317" class="i">+        if (t == 53 &amp;&amp; len == 1) type = o[0];
+</a><a href="#h0-2-318" id="h0-2-318" class="i">+        else if (t == 1 &amp;&amp; len == 4) memcpy(&amp;l-&gt;mask, o, 4);
+</a><a href="#h0-2-319" id="h0-2-319" class="i">+        else if (t == 3 &amp;&amp; len &gt;= 4) memcpy(&amp;l-&gt;router, o, 4);
+</a><a href="#h0-2-320" id="h0-2-320" class="i">+        else if (t == 54 &amp;&amp; len == 4) memcpy(&amp;l-&gt;server, o, 4);
+</a><a href="#h0-2-321" id="h0-2-321" class="i">+        else if (t == 51 &amp;&amp; len == 4) l-&gt;secs = (unsigned)o[0] &lt;&lt; 24 | o[1] &lt;&lt; 16 | o[2] &lt;&lt; 8 | o[3];
+</a><a href="#h0-2-322" id="h0-2-322" class="i">+        else if (t == 6) for (l-&gt;ndns = 0; l-&gt;ndns &lt; 3 &amp;&amp; l-&gt;ndns * 4 + 4 &lt;= len; l-&gt;ndns++) memcpy(&amp;l-&gt;dns[l-&gt;ndns], o + l-&gt;ndns * 4, 4);
+</a><a href="#h0-2-323" id="h0-2-323" class="i">+        o += len;
+</a><a href="#h0-2-324" id="h0-2-324" class="i">+    }
+</a><a href="#h0-2-325" id="h0-2-325" class="i">+    return type;
+</a><a href="#h0-2-326" id="h0-2-326" class="i">+}
+</a><a href="#h0-2-327" id="h0-2-327" class="i">+
+</a><a href="#h0-2-328" id="h0-2-328" class="i">+/* 3 tries: 2, 4, 8 s */
+</a><a href="#h0-2-329" id="h0-2-329" class="i">+static int n_dhcpask(int fd, unsigned blen, const unsigned char *mac, unsigned xid, int type, int want, struct n_lease *l)
+</a><a href="#h0-2-330" id="h0-2-330" class="i">+{
+</a><a href="#h0-2-331" id="h0-2-331" class="i">+    static char buf[65536];
+</a><a href="#h0-2-332" id="h0-2-332" class="i">+    int try, off = 0, len = 0;
+</a><a href="#h0-2-333" id="h0-2-333" class="i">+    if (blen &gt; sizeof buf) blen = sizeof buf;
+</a><a href="#h0-2-334" id="h0-2-334" class="i">+    for (try = 0; try &lt; 3; try++) {
+</a><a href="#h0-2-335" id="h0-2-335" class="i">+        struct timespec t0, t1;
+</a><a href="#h0-2-336" id="h0-2-336" class="i">+        int ms = 2000 &lt;&lt; try;
+</a><a href="#h0-2-337" id="h0-2-337" class="i">+        if (n_dhcpsend(fd, mac, xid, type, l) &lt; 0) return -1;
+</a><a href="#h0-2-338" id="h0-2-338" class="i">+        clock_gettime(CLOCK_MONOTONIC, &amp;t0);
+</a><a href="#h0-2-339" id="h0-2-339" class="i">+        for (;;) {
+</a><a href="#h0-2-340" id="h0-2-340" class="i">+            unsigned char *fr;
+</a><a href="#h0-2-341" id="h0-2-341" class="i">+            struct n_lease r;
+</a><a href="#h0-2-342" id="h0-2-342" class="i">+            int n, left, got;
+</a><a href="#h0-2-343" id="h0-2-343" class="i">+            clock_gettime(CLOCK_MONOTONIC, &amp;t1);
+</a><a href="#h0-2-344" id="h0-2-344" class="i">+            left = ms - (int)((t1.tv_sec - t0.tv_sec) * 1000 + (t1.tv_nsec - t0.tv_nsec) / 1000000);
+</a><a href="#h0-2-345" id="h0-2-345" class="i">+            if (left &lt;= 0) break;
+</a><a href="#h0-2-346" id="h0-2-346" class="i">+            if ((n = n_frame(fd, buf, blen, &amp;off, &amp;len, &amp;fr, left)) &lt; 0) return -1;
+</a><a href="#h0-2-347" id="h0-2-347" class="i">+            if (!n) break;
+</a><a href="#h0-2-348" id="h0-2-348" class="i">+            got = n_dhcpparse(fr, n, xid, &amp;r);
+</a><a href="#h0-2-349" id="h0-2-349" class="i">+            if (got == want || got == 6) { if (got == want) *l = r; return got; }
+</a><a href="#h0-2-350" id="h0-2-350" class="i">+        }
+</a><a href="#h0-2-351" id="h0-2-351" class="i">+    }
+</a><a href="#h0-2-352" id="h0-2-352" class="i">+    errno = ETIMEDOUT;
+</a><a href="#h0-2-353" id="h0-2-353" class="i">+    return -1;
+</a><a href="#h0-2-354" id="h0-2-354" class="i">+}
+</a><a href="#h0-2-355" id="h0-2-355" class="i">+
+</a><a href="#h0-2-356" id="h0-2-356" class="i">+static int n_dhcp(const char *ifname, int dry)
+</a><a href="#h0-2-357" id="h0-2-357" class="i">+{
+</a><a href="#h0-2-358" id="h0-2-358" class="i">+    unsigned char mac[6];
+</a><a href="#h0-2-359" id="h0-2-359" class="i">+    struct n_lease l;
+</a><a href="#h0-2-360" id="h0-2-360" class="i">+    unsigned blen, xid;
+</a><a href="#h0-2-361" id="h0-2-361" class="i">+    int fd, got, i;
+</a><a href="#h0-2-362" id="h0-2-362" class="i">+    char a[16], m[16];
+</a><a href="#h0-2-363" id="h0-2-363" class="i">+    FILE *f;
+</a><a href="#h0-2-364" id="h0-2-364" class="i">+    if (n_mac(ifname, mac) &lt; 0) { perr(&quot;%s&quot;, ifname); return 1; }
+</a><a href="#h0-2-365" id="h0-2-365" class="i">+    if ((fd = n_bpf(ifname, 0x0800, 68, &amp;blen)) &lt; 0) { perr(&quot;bpf on %s&quot;, ifname); return 1; }
+</a><a href="#h0-2-366" id="h0-2-366" class="i">+    getrandom(&amp;xid, sizeof xid, 0);
+</a><a href="#h0-2-367" id="h0-2-367" class="i">+    memset(&amp;l, 0, sizeof l);
+</a><a href="#h0-2-368" id="h0-2-368" class="i">+    got = n_dhcpask(fd, blen, mac, xid, 1, 2, &amp;l);
+</a><a href="#h0-2-369" id="h0-2-369" class="i">+    if (got == 2 &amp;&amp; !dry) got = n_dhcpask(fd, blen, mac, xid, 3, 5, &amp;l);
+</a><a href="#h0-2-370" id="h0-2-370" class="i">+    close(fd);
+</a><a href="#h0-2-371" id="h0-2-371" class="i">+    if (got &lt; 0) { perr(&quot;%s: no dhcp server answered&quot;, ifname); return 1; }
+</a><a href="#h0-2-372" id="h0-2-372" class="i">+    if (got == 6) { fprintf(stderr, &quot;%s: %s: the dhcp server refused the address\n&quot;, prog, ifname); return 1; }
+</a><a href="#h0-2-373" id="h0-2-373" class="i">+    strcpy(a, inet_ntoa(l.addr)); strcpy(m, inet_ntoa(l.server));
+</a><a href="#h0-2-374" id="h0-2-374" class="i">+    printf(&quot;%s %s/%d router %s server %s lease %us&quot;, dry ? &quot;offered&quot; : ifname, a, n_bits(ntohl(l.mask.s_addr)),
+</a><a href="#h0-2-375" id="h0-2-375" class="i">+        inet_ntoa(l.router), m, l.secs);
+</a><a href="#h0-2-376" id="h0-2-376" class="i">+    for (i = 0; i &lt; l.ndns; i++) printf(&quot; dns %s&quot;, inet_ntoa(l.dns[i]));
+</a><a href="#h0-2-377" id="h0-2-377" class="i">+    putchar(&#39;\n&#39;);
+</a><a href="#h0-2-378" id="h0-2-378" class="i">+    if (dry) return finish_stdout();
+</a><a href="#h0-2-379" id="h0-2-379" class="i">+    snprintf(m, sizeof m, &quot;/%d&quot;, n_bits(ntohl(l.mask.s_addr)));
+</a><a href="#h0-2-380" id="h0-2-380" class="i">+    strcat(a, m);
+</a><a href="#h0-2-381" id="h0-2-381" class="i">+    if (n_addr(ifname, a, 0)) return 1;
+</a><a href="#h0-2-382" id="h0-2-382" class="i">+    if (l.router.s_addr &amp;&amp; n_route(inet_ntoa(l.router))) return 1;
+</a><a href="#h0-2-383" id="h0-2-383" class="i">+    if (l.ndns &amp;&amp; (f = fopen(&quot;/etc/resolv.conf&quot;, &quot;w&quot;))) {
+</a><a href="#h0-2-384" id="h0-2-384" class="i">+        for (i = 0; i &lt; l.ndns; i++) fprintf(f, &quot;nameserver %s\n&quot;, inet_ntoa(l.dns[i]));
+</a><a href="#h0-2-385" id="h0-2-385" class="i">+        fclose(f);
+</a><a href="#h0-2-386" id="h0-2-386" class="i">+    }
+</a><a href="#h0-2-387" id="h0-2-387" class="i">+    return finish_stdout();
+</a><a href="#h0-2-388" id="h0-2-388" class="i">+}
+</a><a href="#h0-2-389" id="h0-2-389" class="i">+
+</a><a href="#h0-2-390" id="h0-2-390" class="i">+/* ---- wpa2 crypto ---- */
+</a><a href="#h0-2-391" id="h0-2-391" class="i">+struct n_sha1 { uint32_t h[5]; uint64_t n; unsigned char b[64]; };
+</a><a href="#h0-2-392" id="h0-2-392" class="i">+
+</a><a href="#h0-2-393" id="h0-2-393" class="i">+static uint32_t n_rol(uint32_t x, int s) { return x &lt;&lt; s | x &gt;&gt; (32 - s); }
+</a><a href="#h0-2-394" id="h0-2-394" class="i">+
+</a><a href="#h0-2-395" id="h0-2-395" class="i">+static void n_sha1blk(struct n_sha1 *c, const unsigned char *p)
+</a><a href="#h0-2-396" id="h0-2-396" class="i">+{
+</a><a href="#h0-2-397" id="h0-2-397" class="i">+    uint32_t w[80], a = c-&gt;h[0], b = c-&gt;h[1], d = c-&gt;h[2], e = c-&gt;h[3], f = c-&gt;h[4], t;
+</a><a href="#h0-2-398" id="h0-2-398" class="i">+    int i;
+</a><a href="#h0-2-399" id="h0-2-399" class="i">+    for (i = 0; i &lt; 16; i++) w[i] = (uint32_t)p[4 * i] &lt;&lt; 24 | p[4 * i + 1] &lt;&lt; 16 | p[4 * i + 2] &lt;&lt; 8 | p[4 * i + 3];
+</a><a href="#h0-2-400" id="h0-2-400" class="i">+    for (; i &lt; 80; i++) w[i] = n_rol(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
+</a><a href="#h0-2-401" id="h0-2-401" class="i">+    for (i = 0; i &lt; 80; i++) {
+</a><a href="#h0-2-402" id="h0-2-402" class="i">+        if (i &lt; 20) t = ((b &amp; d) | (~b &amp; e)) + 0x5a827999;
+</a><a href="#h0-2-403" id="h0-2-403" class="i">+        else if (i &lt; 40) t = (b ^ d ^ e) + 0x6ed9eba1;
+</a><a href="#h0-2-404" id="h0-2-404" class="i">+        else if (i &lt; 60) t = ((b &amp; d) | (b &amp; e) | (d &amp; e)) + 0x8f1bbcdc;
+</a><a href="#h0-2-405" id="h0-2-405" class="i">+        else t = (b ^ d ^ e) + 0xca62c1d6;
+</a><a href="#h0-2-406" id="h0-2-406" class="i">+        t += n_rol(a, 5) + f + w[i];
+</a><a href="#h0-2-407" id="h0-2-407" class="i">+        f = e; e = d; d = n_rol(b, 30); b = a; a = t;
+</a><a href="#h0-2-408" id="h0-2-408" class="i">+    }
+</a><a href="#h0-2-409" id="h0-2-409" class="i">+    c-&gt;h[0] += a; c-&gt;h[1] += b; c-&gt;h[2] += d; c-&gt;h[3] += e; c-&gt;h[4] += f;
+</a><a href="#h0-2-410" id="h0-2-410" class="i">+}
+</a><a href="#h0-2-411" id="h0-2-411" class="i">+
+</a><a href="#h0-2-412" id="h0-2-412" class="i">+static void n_sha1init(struct n_sha1 *c)
+</a><a href="#h0-2-413" id="h0-2-413" class="i">+{
+</a><a href="#h0-2-414" id="h0-2-414" class="i">+    static const uint32_t iv[5] = { 0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0 };
+</a><a href="#h0-2-415" id="h0-2-415" class="i">+    memcpy(c-&gt;h, iv, sizeof iv);
+</a><a href="#h0-2-416" id="h0-2-416" class="i">+    c-&gt;n = 0;
+</a><a href="#h0-2-417" id="h0-2-417" class="i">+}
+</a><a href="#h0-2-418" id="h0-2-418" class="i">+
+</a><a href="#h0-2-419" id="h0-2-419" class="i">+static void n_sha1add(struct n_sha1 *c, const void *v, size_t n)
+</a><a href="#h0-2-420" id="h0-2-420" class="i">+{
+</a><a href="#h0-2-421" id="h0-2-421" class="i">+    const unsigned char *p = v;
+</a><a href="#h0-2-422" id="h0-2-422" class="i">+    while (n--) {
+</a><a href="#h0-2-423" id="h0-2-423" class="i">+        c-&gt;b[c-&gt;n++ % 64] = *p++;
+</a><a href="#h0-2-424" id="h0-2-424" class="i">+        if (!(c-&gt;n % 64)) n_sha1blk(c, c-&gt;b);
+</a><a href="#h0-2-425" id="h0-2-425" class="i">+    }
+</a><a href="#h0-2-426" id="h0-2-426" class="i">+}
+</a><a href="#h0-2-427" id="h0-2-427" class="i">+
+</a><a href="#h0-2-428" id="h0-2-428" class="i">+static void n_sha1end(struct n_sha1 *c, unsigned char *out)
+</a><a href="#h0-2-429" id="h0-2-429" class="i">+{
+</a><a href="#h0-2-430" id="h0-2-430" class="i">+    uint64_t bits = c-&gt;n * 8;
+</a><a href="#h0-2-431" id="h0-2-431" class="i">+    unsigned char z = 0x80;
+</a><a href="#h0-2-432" id="h0-2-432" class="i">+    int i;
+</a><a href="#h0-2-433" id="h0-2-433" class="i">+    n_sha1add(c, &amp;z, 1);
+</a><a href="#h0-2-434" id="h0-2-434" class="i">+    z = 0;
+</a><a href="#h0-2-435" id="h0-2-435" class="i">+    while (c-&gt;n % 64 != 56) n_sha1add(c, &amp;z, 1);
+</a><a href="#h0-2-436" id="h0-2-436" class="i">+    for (i = 7; i &gt;= 0; i--) { z = bits &gt;&gt; (8 * i); n_sha1add(c, &amp;z, 1); }
+</a><a href="#h0-2-437" id="h0-2-437" class="i">+    for (i = 0; i &lt; 20; i++) out[i] = c-&gt;h[i / 4] &gt;&gt; (24 - 8 * (i % 4));
+</a><a href="#h0-2-438" id="h0-2-438" class="i">+    memset(c, 0, sizeof *c);
+</a><a href="#h0-2-439" id="h0-2-439" class="i">+}
+</a><a href="#h0-2-440" id="h0-2-440" class="i">+
+</a><a href="#h0-2-441" id="h0-2-441" class="i">+static void n_hmac(const unsigned char *key, size_t klen, int n, const void **d, const size_t *l, unsigned char *out)
+</a><a href="#h0-2-442" id="h0-2-442" class="i">+{
+</a><a href="#h0-2-443" id="h0-2-443" class="i">+    unsigned char k[64], pad[64], in[20];
+</a><a href="#h0-2-444" id="h0-2-444" class="i">+    struct n_sha1 c;
+</a><a href="#h0-2-445" id="h0-2-445" class="i">+    int i;
+</a><a href="#h0-2-446" id="h0-2-446" class="i">+    memset(k, 0, sizeof k);
+</a><a href="#h0-2-447" id="h0-2-447" class="i">+    if (klen &gt; 64) { n_sha1init(&amp;c); n_sha1add(&amp;c, key, klen); n_sha1end(&amp;c, k); }
+</a><a href="#h0-2-448" id="h0-2-448" class="i">+    else memcpy(k, key, klen);
+</a><a href="#h0-2-449" id="h0-2-449" class="i">+    for (i = 0; i &lt; 64; i++) pad[i] = k[i] ^ 0x36;
+</a><a href="#h0-2-450" id="h0-2-450" class="i">+    n_sha1init(&amp;c); n_sha1add(&amp;c, pad, 64);
+</a><a href="#h0-2-451" id="h0-2-451" class="i">+    for (i = 0; i &lt; n; i++) n_sha1add(&amp;c, d[i], l[i]);
+</a><a href="#h0-2-452" id="h0-2-452" class="i">+    n_sha1end(&amp;c, in);
+</a><a href="#h0-2-453" id="h0-2-453" class="i">+    for (i = 0; i &lt; 64; i++) pad[i] = k[i] ^ 0x5c;
+</a><a href="#h0-2-454" id="h0-2-454" class="i">+    n_sha1init(&amp;c); n_sha1add(&amp;c, pad, 64); n_sha1add(&amp;c, in, 20); n_sha1end(&amp;c, out);
+</a><a href="#h0-2-455" id="h0-2-455" class="i">+    memset(k, 0, sizeof k); memset(pad, 0, sizeof pad); memset(in, 0, sizeof in);
+</a><a href="#h0-2-456" id="h0-2-456" class="i">+}
+</a><a href="#h0-2-457" id="h0-2-457" class="i">+
+</a><a href="#h0-2-458" id="h0-2-458" class="i">+/* pbkdf2-hmac-sha1, 4096 rounds */
+</a><a href="#h0-2-459" id="h0-2-459" class="i">+static void n_psk(const char *pass, const unsigned char *ssid, size_t slen, unsigned char *psk)
+</a><a href="#h0-2-460" id="h0-2-460" class="i">+{
+</a><a href="#h0-2-461" id="h0-2-461" class="i">+    unsigned char u[20], t[20], idx[4] = { 0, 0, 0, 0 };
+</a><a href="#h0-2-462" id="h0-2-462" class="i">+    size_t pl = strlen(pass);
+</a><a href="#h0-2-463" id="h0-2-463" class="i">+    int blk, i, j;
+</a><a href="#h0-2-464" id="h0-2-464" class="i">+    for (blk = 1; blk &lt;= 2; blk++) {
+</a><a href="#h0-2-465" id="h0-2-465" class="i">+        const void *d[2] = { ssid, idx };
+</a><a href="#h0-2-466" id="h0-2-466" class="i">+        size_t l[2] = { slen, 4 };
+</a><a href="#h0-2-467" id="h0-2-467" class="i">+        idx[3] = blk;
+</a><a href="#h0-2-468" id="h0-2-468" class="i">+        n_hmac((const unsigned char *)pass, pl, 2, d, l, u);
+</a><a href="#h0-2-469" id="h0-2-469" class="i">+        memcpy(t, u, 20);
+</a><a href="#h0-2-470" id="h0-2-470" class="i">+        for (i = 1; i &lt; 4096; i++) {
+</a><a href="#h0-2-471" id="h0-2-471" class="i">+            const void *d1[1] = { u };
+</a><a href="#h0-2-472" id="h0-2-472" class="i">+            size_t l1[1] = { 20 };
+</a><a href="#h0-2-473" id="h0-2-473" class="i">+            n_hmac((const unsigned char *)pass, pl, 1, d1, l1, u);
+</a><a href="#h0-2-474" id="h0-2-474" class="i">+            for (j = 0; j &lt; 20; j++) t[j] ^= u[j];
+</a><a href="#h0-2-475" id="h0-2-475" class="i">+        }
+</a><a href="#h0-2-476" id="h0-2-476" class="i">+        memcpy(psk + (blk - 1) * 20, t, blk == 1 ? 20 : 12);
+</a><a href="#h0-2-477" id="h0-2-477" class="i">+    }
+</a><a href="#h0-2-478" id="h0-2-478" class="i">+    memset(u, 0, sizeof u); memset(t, 0, sizeof t);
+</a><a href="#h0-2-479" id="h0-2-479" class="i">+}
+</a><a href="#h0-2-480" id="h0-2-480" class="i">+
+</a><a href="#h0-2-481" id="h0-2-481" class="i">+/* 802.11i prf */
+</a><a href="#h0-2-482" id="h0-2-482" class="i">+static void n_prf(const unsigned char *key, size_t klen, const char *label, const unsigned char *data, size_t dlen,
+</a><a href="#h0-2-483" id="h0-2-483" class="i">+    unsigned char *out, size_t n)
+</a><a href="#h0-2-484" id="h0-2-484" class="i">+{
+</a><a href="#h0-2-485" id="h0-2-485" class="i">+    unsigned char zero = 0, i, h[20];
+</a><a href="#h0-2-486" id="h0-2-486" class="i">+    size_t done;
+</a><a href="#h0-2-487" id="h0-2-487" class="i">+    for (i = 0, done = 0; done &lt; n; i++, done += 20) {
+</a><a href="#h0-2-488" id="h0-2-488" class="i">+        const void *d[4] = { label, &amp;zero, data, &amp;i };
+</a><a href="#h0-2-489" id="h0-2-489" class="i">+        size_t l[4] = { strlen(label), 1, dlen, 1 };
+</a><a href="#h0-2-490" id="h0-2-490" class="i">+        n_hmac(key, klen, 4, d, l, h);
+</a><a href="#h0-2-491" id="h0-2-491" class="i">+        memcpy(out + done, h, n - done &lt; 20 ? n - done : 20);
+</a><a href="#h0-2-492" id="h0-2-492" class="i">+    }
+</a><a href="#h0-2-493" id="h0-2-493" class="i">+    memset(h, 0, sizeof h);
+</a><a href="#h0-2-494" id="h0-2-494" class="i">+}
+</a><a href="#h0-2-495" id="h0-2-495" class="i">+
+</a><a href="#h0-2-496" id="h0-2-496" class="i">+static const unsigned char n_sbox[256] = {
+</a><a href="#h0-2-497" id="h0-2-497" class="i">+    0x63,0x7c,0x77,0x7b,0xf2,0x6b,0x6f,0xc5,0x30,0x01,0x67,0x2b,0xfe,0xd7,0xab,0x76,0xca,0x82,0xc9,0x7d,0xfa,0x59,0x47,0xf0,
+</a><a href="#h0-2-498" id="h0-2-498" class="i">+    0xad,0xd4,0xa2,0xaf,0x9c,0xa4,0x72,0xc0,0xb7,0xfd,0x93,0x26,0x36,0x3f,0xf7,0xcc,0x34,0xa5,0xe5,0xf1,0x71,0xd8,0x31,0x15,
+</a><a href="#h0-2-499" id="h0-2-499" class="i">+    0x04,0xc7,0x23,0xc3,0x18,0x96,0x05,0x9a,0x07,0x12,0x80,0xe2,0xeb,0x27,0xb2,0x75,0x09,0x83,0x2c,0x1a,0x1b,0x6e,0x5a,0xa0,
+</a><a href="#h0-2-500" id="h0-2-500" class="i">+    0x52,0x3b,0xd6,0xb3,0x29,0xe3,0x2f,0x84,0x53,0xd1,0x00,0xed,0x20,0xfc,0xb1,0x5b,0x6a,0xcb,0xbe,0x39,0x4a,0x4c,0x58,0xcf,
+</a><a href="#h0-2-501" id="h0-2-501" class="i">+    0xd0,0xef,0xaa,0xfb,0x43,0x4d,0x33,0x85,0x45,0xf9,0x02,0x7f,0x50,0x3c,0x9f,0xa8,0x51,0xa3,0x40,0x8f,0x92,0x9d,0x38,0xf5,
+</a><a href="#h0-2-502" id="h0-2-502" class="i">+    0xbc,0xb6,0xda,0x21,0x10,0xff,0xf3,0xd2,0xcd,0x0c,0x13,0xec,0x5f,0x97,0x44,0x17,0xc4,0xa7,0x7e,0x3d,0x64,0x5d,0x19,0x73,
+</a><a href="#h0-2-503" id="h0-2-503" class="i">+    0x60,0x81,0x4f,0xdc,0x22,0x2a,0x90,0x88,0x46,0xee,0xb8,0x14,0xde,0x5e,0x0b,0xdb,0xe0,0x32,0x3a,0x0a,0x49,0x06,0x24,0x5c,
+</a><a href="#h0-2-504" id="h0-2-504" class="i">+    0xc2,0xd3,0xac,0x62,0x91,0x95,0xe4,0x79,0xe7,0xc8,0x37,0x6d,0x8d,0xd5,0x4e,0xa9,0x6c,0x56,0xf4,0xea,0x65,0x7a,0xae,0x08,
+</a><a href="#h0-2-505" id="h0-2-505" class="i">+    0xba,0x78,0x25,0x2e,0x1c,0xa6,0xb4,0xc6,0xe8,0xdd,0x74,0x1f,0x4b,0xbd,0x8b,0x8a,0x70,0x3e,0xb5,0x66,0x48,0x03,0xf6,0x0e,
+</a><a href="#h0-2-506" id="h0-2-506" class="i">+    0x61,0x35,0x57,0xb9,0x86,0xc1,0x1d,0x9e,0xe1,0xf8,0x98,0x11,0x69,0xd9,0x8e,0x94,0x9b,0x1e,0x87,0xe9,0xce,0x55,0x28,0xdf,
+</a><a href="#h0-2-507" id="h0-2-507" class="i">+    0x8c,0xa1,0x89,0x0d,0xbf,0xe6,0x42,0x68,0x41,0x99,0x2d,0x0f,0xb0,0x54,0xbb,0x16,
+</a><a href="#h0-2-508" id="h0-2-508" class="i">+};
+</a><a href="#h0-2-509" id="h0-2-509" class="i">+
+</a><a href="#h0-2-510" id="h0-2-510" class="i">+static unsigned char n_xt(unsigned char x) { return x &lt;&lt; 1 ^ (x &amp; 0x80 ? 0x1b : 0); }
+</a><a href="#h0-2-511" id="h0-2-511" class="i">+
+</a><a href="#h0-2-512" id="h0-2-512" class="i">+static unsigned char n_mul(unsigned char a, unsigned char b)
+</a><a href="#h0-2-513" id="h0-2-513" class="i">+{
+</a><a href="#h0-2-514" id="h0-2-514" class="i">+    unsigned char r = 0;
+</a><a href="#h0-2-515" id="h0-2-515" class="i">+    for (; b; b &gt;&gt;= 1, a = n_xt(a)) if (b &amp; 1) r ^= a;
+</a><a href="#h0-2-516" id="h0-2-516" class="i">+    return r;
+</a><a href="#h0-2-517" id="h0-2-517" class="i">+}
+</a><a href="#h0-2-518" id="h0-2-518" class="i">+
+</a><a href="#h0-2-519" id="h0-2-519" class="i">+static void n_aeskeys(const unsigned char *key, unsigned char rk[176])
+</a><a href="#h0-2-520" id="h0-2-520" class="i">+{
+</a><a href="#h0-2-521" id="h0-2-521" class="i">+    unsigned char t[4], rc = 1;
+</a><a href="#h0-2-522" id="h0-2-522" class="i">+    int i, j;
+</a><a href="#h0-2-523" id="h0-2-523" class="i">+    memcpy(rk, key, 16);
+</a><a href="#h0-2-524" id="h0-2-524" class="i">+    for (i = 16; i &lt; 176; i += 4) {
+</a><a href="#h0-2-525" id="h0-2-525" class="i">+        memcpy(t, rk + i - 4, 4);
+</a><a href="#h0-2-526" id="h0-2-526" class="i">+        if (!(i % 16)) {
+</a><a href="#h0-2-527" id="h0-2-527" class="i">+            unsigned char u = t[0];
+</a><a href="#h0-2-528" id="h0-2-528" class="i">+            t[0] = n_sbox[t[1]] ^ rc; t[1] = n_sbox[t[2]]; t[2] = n_sbox[t[3]]; t[3] = n_sbox[u];
+</a><a href="#h0-2-529" id="h0-2-529" class="i">+            rc = n_xt(rc);
+</a><a href="#h0-2-530" id="h0-2-530" class="i">+        }
+</a><a href="#h0-2-531" id="h0-2-531" class="i">+        for (j = 0; j &lt; 4; j++) rk[i + j] = rk[i + j - 16] ^ t[j];
+</a><a href="#h0-2-532" id="h0-2-532" class="i">+    }
+</a><a href="#h0-2-533" id="h0-2-533" class="i">+}
+</a><a href="#h0-2-534" id="h0-2-534" class="i">+
+</a><a href="#h0-2-535" id="h0-2-535" class="i">+static void n_aesdec(const unsigned char rk[176], unsigned char *s)
+</a><a href="#h0-2-536" id="h0-2-536" class="i">+{
+</a><a href="#h0-2-537" id="h0-2-537" class="i">+    unsigned char inv[256], t[16];
+</a><a href="#h0-2-538" id="h0-2-538" class="i">+    int i, r, c;
+</a><a href="#h0-2-539" id="h0-2-539" class="i">+    for (i = 0; i &lt; 256; i++) inv[n_sbox[i]] = i;
+</a><a href="#h0-2-540" id="h0-2-540" class="i">+    for (i = 0; i &lt; 16; i++) s[i] ^= rk[160 + i];
+</a><a href="#h0-2-541" id="h0-2-541" class="i">+    for (r = 9; r &gt;= 0; r--) {
+</a><a href="#h0-2-542" id="h0-2-542" class="i">+        for (c = 0; c &lt; 4; c++) for (i = 0; i &lt; 4; i++) t[4 * ((c + i) % 4) + i] = s[4 * c + i];
+</a><a href="#h0-2-543" id="h0-2-543" class="i">+        for (i = 0; i &lt; 16; i++) s[i] = inv[t[i]] ^ rk[16 * r + i];
+</a><a href="#h0-2-544" id="h0-2-544" class="i">+        if (!r) break;
+</a><a href="#h0-2-545" id="h0-2-545" class="i">+        for (c = 0; c &lt; 4; c++) {
+</a><a href="#h0-2-546" id="h0-2-546" class="i">+            unsigned char *p = s + 4 * c, a0 = p[0], a1 = p[1], a2 = p[2], a3 = p[3];
+</a><a href="#h0-2-547" id="h0-2-547" class="i">+            p[0] = n_mul(a0, 14) ^ n_mul(a1, 11) ^ n_mul(a2, 13) ^ n_mul(a3, 9);
+</a><a href="#h0-2-548" id="h0-2-548" class="i">+            p[1] = n_mul(a0, 9) ^ n_mul(a1, 14) ^ n_mul(a2, 11) ^ n_mul(a3, 13);
+</a><a href="#h0-2-549" id="h0-2-549" class="i">+            p[2] = n_mul(a0, 13) ^ n_mul(a1, 9) ^ n_mul(a2, 14) ^ n_mul(a3, 11);
+</a><a href="#h0-2-550" id="h0-2-550" class="i">+            p[3] = n_mul(a0, 11) ^ n_mul(a1, 13) ^ n_mul(a2, 9) ^ n_mul(a3, 14);
+</a><a href="#h0-2-551" id="h0-2-551" class="i">+        }
+</a><a href="#h0-2-552" id="h0-2-552" class="i">+    }
+</a><a href="#h0-2-553" id="h0-2-553" class="i">+    memset(t, 0, sizeof t);
+</a><a href="#h0-2-554" id="h0-2-554" class="i">+}
+</a><a href="#h0-2-555" id="h0-2-555" class="i">+
+</a><a href="#h0-2-556" id="h0-2-556" class="i">+/* rfc 3394 */
+</a><a href="#h0-2-557" id="h0-2-557" class="i">+static int n_unwrap(const unsigned char *kek, const unsigned char *in, int n, unsigned char *out)
+</a><a href="#h0-2-558" id="h0-2-558" class="i">+{
+</a><a href="#h0-2-559" id="h0-2-559" class="i">+    unsigned char rk[176], a[8], b[16];
+</a><a href="#h0-2-560" id="h0-2-560" class="i">+    int i, j, k, m = n / 8, bad = 0;
+</a><a href="#h0-2-561" id="h0-2-561" class="i">+    if (n % 8 || n &lt; 16) return -1;
+</a><a href="#h0-2-562" id="h0-2-562" class="i">+    n_aeskeys(kek, rk);
+</a><a href="#h0-2-563" id="h0-2-563" class="i">+    memcpy(a, in, 8);
+</a><a href="#h0-2-564" id="h0-2-564" class="i">+    memcpy(out, in + 8, n);
+</a><a href="#h0-2-565" id="h0-2-565" class="i">+    for (j = 5; j &gt;= 0; j--)
+</a><a href="#h0-2-566" id="h0-2-566" class="i">+        for (i = m; i &gt;= 1; i--) {
+</a><a href="#h0-2-567" id="h0-2-567" class="i">+            unsigned t = m * j + i;
+</a><a href="#h0-2-568" id="h0-2-568" class="i">+            memcpy(b, a, 8);
+</a><a href="#h0-2-569" id="h0-2-569" class="i">+            for (k = 0; k &lt; 4; k++) b[7 - k] ^= t &gt;&gt; (8 * k);
+</a><a href="#h0-2-570" id="h0-2-570" class="i">+            memcpy(b + 8, out + 8 * (i - 1), 8);
+</a><a href="#h0-2-571" id="h0-2-571" class="i">+            n_aesdec(rk, b);
+</a><a href="#h0-2-572" id="h0-2-572" class="i">+            memcpy(a, b, 8);
+</a><a href="#h0-2-573" id="h0-2-573" class="i">+            memcpy(out + 8 * (i - 1), b + 8, 8);
+</a><a href="#h0-2-574" id="h0-2-574" class="i">+        }
+</a><a href="#h0-2-575" id="h0-2-575" class="i">+    for (i = 0; i &lt; 8; i++) bad |= a[i] ^ 0xa6;
+</a><a href="#h0-2-576" id="h0-2-576" class="i">+    memset(rk, 0, sizeof rk); memset(b, 0, sizeof b);
+</a><a href="#h0-2-577" id="h0-2-577" class="i">+    return bad ? -1 : 0;
+</a><a href="#h0-2-578" id="h0-2-578" class="i">+}
+</a><a href="#h0-2-579" id="h0-2-579" class="i">+
+</a><a href="#h0-2-580" id="h0-2-580" class="i">+static int n_ctcmp(const unsigned char *a, const unsigned char *b, size_t n)
+</a><a href="#h0-2-581" id="h0-2-581" class="i">+{
+</a><a href="#h0-2-582" id="h0-2-582" class="i">+    unsigned char d = 0;
+</a><a href="#h0-2-583" id="h0-2-583" class="i">+    while (n--) d |= *a++ ^ *b++;
+</a><a href="#h0-2-584" id="h0-2-584" class="i">+    return d;
+</a><a href="#h0-2-585" id="h0-2-585" class="i">+}
+</a><a href="#h0-2-586" id="h0-2-586" class="i">+
+</a><a href="#h0-2-587" id="h0-2-587" class="i">+static int n_hex(const char *s, unsigned char *out)
+</a><a href="#h0-2-588" id="h0-2-588" class="i">+{
+</a><a href="#h0-2-589" id="h0-2-589" class="i">+    int n = 0;
+</a><a href="#h0-2-590" id="h0-2-590" class="i">+    for (; s[0] &amp;&amp; s[1]; s += 2) {
+</a><a href="#h0-2-591" id="h0-2-591" class="i">+        int hi = isdigit((unsigned char)s[0]) ? s[0] - &#39;0&#39; : (s[0] | 32) - &#39;a&#39; + 10;
+</a><a href="#h0-2-592" id="h0-2-592" class="i">+        int lo = isdigit((unsigned char)s[1]) ? s[1] - &#39;0&#39; : (s[1] | 32) - &#39;a&#39; + 10;
+</a><a href="#h0-2-593" id="h0-2-593" class="i">+        out[n++] = hi &lt;&lt; 4 | lo;
+</a><a href="#h0-2-594" id="h0-2-594" class="i">+    }
+</a><a href="#h0-2-595" id="h0-2-595" class="i">+    return n;
+</a><a href="#h0-2-596" id="h0-2-596" class="i">+}
+</a><a href="#h0-2-597" id="h0-2-597" class="i">+
+</a><a href="#h0-2-598" id="h0-2-598" class="i">+static int n_check(const char *what, const unsigned char *got, const char *hex)
+</a><a href="#h0-2-599" id="h0-2-599" class="i">+{
+</a><a href="#h0-2-600" id="h0-2-600" class="i">+    unsigned char want[64];
+</a><a href="#h0-2-601" id="h0-2-601" class="i">+    int n = n_hex(hex, want), ok = !n_ctcmp(got, want, n);
+</a><a href="#h0-2-602" id="h0-2-602" class="i">+    printf(&quot;%-8s %s\n&quot;, what, ok ? &quot;ok&quot; : &quot;FAIL&quot;);
+</a><a href="#h0-2-603" id="h0-2-603" class="i">+    return !ok;
+</a><a href="#h0-2-604" id="h0-2-604" class="i">+}
+</a><a href="#h0-2-605" id="h0-2-605" class="i">+
+</a><a href="#h0-2-606" id="h0-2-606" class="i">+static int n_test(void)
+</a><a href="#h0-2-607" id="h0-2-607" class="i">+{
+</a><a href="#h0-2-608" id="h0-2-608" class="i">+    unsigned char k[20], out[64], key[16], unw[16], in[24];
+</a><a href="#h0-2-609" id="h0-2-609" class="i">+    struct n_sha1 c;
+</a><a href="#h0-2-610" id="h0-2-610" class="i">+    const void *d[1];
+</a><a href="#h0-2-611" id="h0-2-611" class="i">+    size_t l[1];
+</a><a href="#h0-2-612" id="h0-2-612" class="i">+    int bad = 0;
+</a><a href="#h0-2-613" id="h0-2-613" class="i">+    n_sha1init(&amp;c); n_sha1add(&amp;c, &quot;abc&quot;, 3); n_sha1end(&amp;c, out);
+</a><a href="#h0-2-614" id="h0-2-614" class="i">+    bad |= n_check(&quot;sha1&quot;, out, &quot;a9993e364706816aba3e25717850c26c9cd0d89d&quot;);
+</a><a href="#h0-2-615" id="h0-2-615" class="i">+    memset(k, 0x0b, 20); d[0] = &quot;Hi There&quot;; l[0] = 8;
+</a><a href="#h0-2-616" id="h0-2-616" class="i">+    n_hmac(k, 20, 1, d, l, out);
+</a><a href="#h0-2-617" id="h0-2-617" class="i">+    bad |= n_check(&quot;hmac&quot;, out, &quot;b617318655057264e28bc0b6fb378c8ef146be00&quot;);
+</a><a href="#h0-2-618" id="h0-2-618" class="i">+    n_psk(&quot;password&quot;, (const unsigned char *)&quot;IEEE&quot;, 4, out);
+</a><a href="#h0-2-619" id="h0-2-619" class="i">+    bad |= n_check(&quot;pbkdf2&quot;, out, &quot;f42c6fc52df0ebef9ebb4b90b38a5f902e83fe1b135a70e23aed762e9710a12e&quot;);
+</a><a href="#h0-2-620" id="h0-2-620" class="i">+    n_prf(k, 20, &quot;prefix&quot;, (const unsigned char *)&quot;Hi There&quot;, 8, out, 64);
+</a><a href="#h0-2-621" id="h0-2-621" class="i">+    bad |= n_check(&quot;prf&quot;, out, &quot;bcd4c650b30b9684951829e0d75f9d54b862175ed9f00606e17d8da35402ffee&quot;
+</a><a href="#h0-2-622" id="h0-2-622" class="i">+        &quot;75df78c3d31e0f889f012120c0862beb67753e7439ae242edb8373698356cf5a&quot;);
+</a><a href="#h0-2-623" id="h0-2-623" class="i">+    n_hex(&quot;000102030405060708090a0b0c0d0e0f&quot;, key);
+</a><a href="#h0-2-624" id="h0-2-624" class="i">+    n_hex(&quot;1fa68b0a8112b447aef34bd8fb5a7b829d3e862371d2cfe5&quot;, in);
+</a><a href="#h0-2-625" id="h0-2-625" class="i">+    bad |= n_unwrap(key, in, 16, unw) &lt; 0;
+</a><a href="#h0-2-626" id="h0-2-626" class="i">+    bad |= n_check(&quot;unwrap&quot;, unw, &quot;00112233445566778899aabbccddeeff&quot;);
+</a><a href="#h0-2-627" id="h0-2-627" class="i">+    in[23] ^= 1;
+</a><a href="#h0-2-628" id="h0-2-628" class="i">+    printf(&quot;%-8s %s\n&quot;, &quot;tamper&quot;, n_unwrap(key, in, 16, unw) &lt; 0 ? &quot;ok&quot; : &quot;FAIL&quot;);
+</a><a href="#h0-2-629" id="h0-2-629" class="i">+    bad |= n_unwrap(key, in, 16, unw) == 0;
+</a><a href="#h0-2-630" id="h0-2-630" class="i">+    return bad || finish_stdout();
+</a><a href="#h0-2-631" id="h0-2-631" class="i">+}
+</a><a href="#h0-2-632" id="h0-2-632" class="i">+
+</a><a href="#h0-2-633" id="h0-2-633" class="i">+/* ---- net80211 ---- */
+</a><a href="#h0-2-634" id="h0-2-634" class="i">+struct n_80211req { char name[16]; unsigned short type; short val; unsigned short len; void *data; };
+</a><a href="#h0-2-635" id="h0-2-635" class="i">+struct n_clone { char parent[16]; unsigned short opmode, flags; unsigned char bssid[6], mac[6]; };
+</a><a href="#h0-2-636" id="h0-2-636" class="i">+struct n_mlme { unsigned char op, ssidlen; unsigned short reason; unsigned char mac[6], ssid[32]; };
+</a><a href="#h0-2-637" id="h0-2-637" class="i">+struct n_scanreq { int flags; unsigned duration, mindwell, maxdwell; int nssid; struct { int len; unsigned char ssid[32]; } ssid[3]; };
+</a><a href="#h0-2-638" id="h0-2-638" class="i">+struct n_key {
+</a><a href="#h0-2-639" id="h0-2-639" class="i">+    unsigned char type, pad; unsigned short keyix; unsigned char keylen, flags, mac[6];
+</a><a href="#h0-2-640" id="h0-2-640" class="i">+    uint64_t rsc, tsc; unsigned char data[32];
+</a><a href="#h0-2-641" id="h0-2-641" class="i">+};
+</a><a href="#h0-2-642" id="h0-2-642" class="i">+#define N_SIOCIFCREATE2 N_IOWR(&#39;i&#39;, 124, struct n_ifreq)
+</a><a href="#h0-2-643" id="h0-2-643" class="i">+#define N_SIOCS80211 N_IOW(&#39;i&#39;, 234, struct n_80211req)
+</a><a href="#h0-2-644" id="h0-2-644" class="i">+#define N_SIOCG80211 N_IOWR(&#39;i&#39;, 235, struct n_80211req)
+</a><a href="#h0-2-645" id="h0-2-645" class="i">+enum { N_SSID = 1, N_ROAMING = 16, N_PRIVACY = 17, N_DROPUNENC = 18, N_WPAKEY = 19, N_MLME = 21, N_WPA = 26,
+</a><a href="#h0-2-646" id="h0-2-646" class="i">+    N_SCANRESULTS = 76, N_APPIE = 95, N_SCANREQ = 103 };
+</a><a href="#h0-2-647" id="h0-2-647" class="i">+
+</a><a href="#h0-2-648" id="h0-2-648" class="i">+static int n_80211(const char *ifname, int set, int type, int val, void *data, int len)
+</a><a href="#h0-2-649" id="h0-2-649" class="i">+{
+</a><a href="#h0-2-650" id="h0-2-650" class="i">+    struct n_80211req r;
+</a><a href="#h0-2-651" id="h0-2-651" class="i">+    memset(&amp;r, 0, sizeof r);
+</a><a href="#h0-2-652" id="h0-2-652" class="i">+    n_name(r.name, ifname);
+</a><a href="#h0-2-653" id="h0-2-653" class="i">+    r.type = type; r.val = val; r.len = len; r.data = data;
+</a><a href="#h0-2-654" id="h0-2-654" class="i">+    if (ioctl(n_sock(), set ? N_SIOCS80211 : N_SIOCG80211, &amp;r) &lt; 0) return -1;
+</a><a href="#h0-2-655" id="h0-2-655" class="i">+    return r.len;
+</a><a href="#h0-2-656" id="h0-2-656" class="i">+}
+</a><a href="#h0-2-657" id="h0-2-657" class="i">+
+</a><a href="#h0-2-658" id="h0-2-658" class="i">+static int n_wlan(const char *parent)
+</a><a href="#h0-2-659" id="h0-2-659" class="i">+{
+</a><a href="#h0-2-660" id="h0-2-660" class="i">+    struct n_ifreq r;
+</a><a href="#h0-2-661" id="h0-2-661" class="i">+    struct n_clone p;
+</a><a href="#h0-2-662" id="h0-2-662" class="i">+    memset(&amp;p, 0, sizeof p);
+</a><a href="#h0-2-663" id="h0-2-663" class="i">+    n_name(p.parent, parent);
+</a><a href="#h0-2-664" id="h0-2-664" class="i">+    p.opmode = 1;
+</a><a href="#h0-2-665" id="h0-2-665" class="i">+    memset(&amp;r, 0, sizeof r);
+</a><a href="#h0-2-666" id="h0-2-666" class="i">+    n_name(r.name, &quot;wlan&quot;);
+</a><a href="#h0-2-667" id="h0-2-667" class="i">+    r.u.data = &amp;p;
+</a><a href="#h0-2-668" id="h0-2-668" class="i">+    if (ioctl(n_sock(), N_SIOCIFCREATE2, &amp;r) &lt; 0) { perr(&quot;wlan on %s&quot;, parent); return 1; }
+</a><a href="#h0-2-669" id="h0-2-669" class="i">+    puts(r.name);
+</a><a href="#h0-2-670" id="h0-2-670" class="i">+    return finish_stdout();
+</a><a href="#h0-2-671" id="h0-2-671" class="i">+}
+</a><a href="#h0-2-672" id="h0-2-672" class="i">+
+</a><a href="#h0-2-673" id="h0-2-673" class="i">+struct n_bss { unsigned char bssid[6], ssid[32], rsn[64]; int ssidlen, rsnlen, rssi, freq; };
+</a><a href="#h0-2-674" id="h0-2-674" class="i">+
+</a><a href="#h0-2-675" id="h0-2-675" class="i">+static int n_scanlist(const char *ifname, int ask, struct n_bss *bs, int max)
+</a><a href="#h0-2-676" id="h0-2-676" class="i">+{
+</a><a href="#h0-2-677" id="h0-2-677" class="i">+    static unsigned char buf[24576];
+</a><a href="#h0-2-678" id="h0-2-678" class="i">+    int n, i, cnt = 0;
+</a><a href="#h0-2-679" id="h0-2-679" class="i">+    if (ask) {
+</a><a href="#h0-2-680" id="h0-2-680" class="i">+        struct n_scanreq s;
+</a><a href="#h0-2-681" id="h0-2-681" class="i">+        memset(&amp;s, 0, sizeof s);
+</a><a href="#h0-2-682" id="h0-2-682" class="i">+        s.flags = 0x2 | 0x10 | 0x40 | 0x10000 | 0x20000;
+</a><a href="#h0-2-683" id="h0-2-683" class="i">+        s.duration = 0x7fffffff;
+</a><a href="#h0-2-684" id="h0-2-684" class="i">+        if (n_80211(ifname, 1, N_SCANREQ, 0, &amp;s, sizeof s) &lt; 0 &amp;&amp; errno != EINPROGRESS) return -1;
+</a><a href="#h0-2-685" id="h0-2-685" class="i">+        sleep(4);
+</a><a href="#h0-2-686" id="h0-2-686" class="i">+    }
+</a><a href="#h0-2-687" id="h0-2-687" class="i">+    if ((n = n_80211(ifname, 0, N_SCANRESULTS, 0, buf, sizeof buf)) &lt; 0) return -1;
+</a><a href="#h0-2-688" id="h0-2-688" class="i">+    for (i = 0; i + 40 &lt;= n &amp;&amp; cnt &lt; max; ) {
+</a><a href="#h0-2-689" id="h0-2-689" class="i">+        unsigned char *e = buf + i, *ie, *end;
+</a><a href="#h0-2-690" id="h0-2-690" class="i">+        int len = e[0] | e[1] &lt;&lt; 8, ieoff = e[2] | e[3] &lt;&lt; 8, ielen = e[4] | e[5] &lt;&lt; 8;
+</a><a href="#h0-2-691" id="h0-2-691" class="i">+        struct n_bss *b = &amp;bs[cnt];
+</a><a href="#h0-2-692" id="h0-2-692" class="i">+        if (len &lt; 40 || i + len &gt; n) break;
+</a><a href="#h0-2-693" id="h0-2-693" class="i">+        memset(b, 0, sizeof *b);
+</a><a href="#h0-2-694" id="h0-2-694" class="i">+        memcpy(b-&gt;bssid, e + 16, 6);
+</a><a href="#h0-2-695" id="h0-2-695" class="i">+        b-&gt;freq = e[6] | e[7] &lt;&lt; 8;
+</a><a href="#h0-2-696" id="h0-2-696" class="i">+        b-&gt;rssi = (signed char)e[11];
+</a><a href="#h0-2-697" id="h0-2-697" class="i">+        b-&gt;ssidlen = e[38] &gt; 32 ? 32 : e[38];
+</a><a href="#h0-2-698" id="h0-2-698" class="i">+        memcpy(b-&gt;ssid, e + ieoff, b-&gt;ssidlen);
+</a><a href="#h0-2-699" id="h0-2-699" class="i">+        for (ie = e + ieoff + e[38] + e[39], end = ie + ielen; ie + 2 &lt;= end &amp;&amp; ie + 2 + ie[1] &lt;= end; ie += 2 + ie[1])
+</a><a href="#h0-2-700" id="h0-2-700" class="i">+            if (ie[0] == 48 &amp;&amp; ie[1] + 2 &lt;= (int)sizeof b-&gt;rsn) { b-&gt;rsnlen = ie[1] + 2; memcpy(b-&gt;rsn, ie, b-&gt;rsnlen); }
+</a><a href="#h0-2-701" id="h0-2-701" class="i">+        cnt++;
+</a><a href="#h0-2-702" id="h0-2-702" class="i">+        i += len;
+</a><a href="#h0-2-703" id="h0-2-703" class="i">+    }
+</a><a href="#h0-2-704" id="h0-2-704" class="i">+    return cnt;
+</a><a href="#h0-2-705" id="h0-2-705" class="i">+}
+</a><a href="#h0-2-706" id="h0-2-706" class="i">+
+</a><a href="#h0-2-707" id="h0-2-707" class="i">+/* ccmp + psk only */
+</a><a href="#h0-2-708" id="h0-2-708" class="i">+static int n_rsnok(const struct n_bss *b)
+</a><a href="#h0-2-709" id="h0-2-709" class="i">+{
+</a><a href="#h0-2-710" id="h0-2-710" class="i">+    const unsigned char *p = b-&gt;rsn, *e = p + b-&gt;rsnlen, ccmp[4] = { 0, 0x0f, 0xac, 4 }, psk[4] = { 0, 0x0f, 0xac, 2 };
+</a><a href="#h0-2-711" id="h0-2-711" class="i">+    int n, i, pw = 0, ak = 0;
+</a><a href="#h0-2-712" id="h0-2-712" class="i">+    if (b-&gt;rsnlen &lt; 8 || p[2] != 1 || p[3] != 0 || memcmp(p + 4, ccmp, 4)) return 0;
+</a><a href="#h0-2-713" id="h0-2-713" class="i">+    p += 8;
+</a><a href="#h0-2-714" id="h0-2-714" class="i">+    if (p + 2 &gt; e) return 0;
+</a><a href="#h0-2-715" id="h0-2-715" class="i">+    n = p[0] | p[1] &lt;&lt; 8; p += 2;
+</a><a href="#h0-2-716" id="h0-2-716" class="i">+    for (i = 0; i &lt; n &amp;&amp; p + 4 &lt;= e; i++, p += 4) pw |= !memcmp(p, ccmp, 4);
+</a><a href="#h0-2-717" id="h0-2-717" class="i">+    if (p + 2 &gt; e) return 0;
+</a><a href="#h0-2-718" id="h0-2-718" class="i">+    n = p[0] | p[1] &lt;&lt; 8; p += 2;
+</a><a href="#h0-2-719" id="h0-2-719" class="i">+    for (i = 0; i &lt; n &amp;&amp; p + 4 &lt;= e; i++, p += 4) ak |= !memcmp(p, psk, 4);
+</a><a href="#h0-2-720" id="h0-2-720" class="i">+    return pw &amp;&amp; ak;
+</a><a href="#h0-2-721" id="h0-2-721" class="i">+}
+</a><a href="#h0-2-722" id="h0-2-722" class="i">+
+</a><a href="#h0-2-723" id="h0-2-723" class="i">+static int n_scan(const char *ifname)
+</a><a href="#h0-2-724" id="h0-2-724" class="i">+{
+</a><a href="#h0-2-725" id="h0-2-725" class="i">+    static struct n_bss bs[64];
+</a><a href="#h0-2-726" id="h0-2-726" class="i">+    int n, i;
+</a><a href="#h0-2-727" id="h0-2-727" class="i">+    if ((n = n_scanlist(ifname, 1, bs, 64)) &lt; 0) { perr(&quot;scan on %s&quot;, ifname); return 1; }
+</a><a href="#h0-2-728" id="h0-2-728" class="i">+    for (i = 0; i &lt; n; i++)
+</a><a href="#h0-2-729" id="h0-2-729" class="i">+        printf(&quot;%02x:%02x:%02x:%02x:%02x:%02x %4d %5d %-5s %.*s\n&quot;, bs[i].bssid[0], bs[i].bssid[1], bs[i].bssid[2],
+</a><a href="#h0-2-730" id="h0-2-730" class="i">+            bs[i].bssid[3], bs[i].bssid[4], bs[i].bssid[5], bs[i].rssi, bs[i].freq,
+</a><a href="#h0-2-731" id="h0-2-731" class="i">+            n_rsnok(&amp;bs[i]) ? &quot;wpa2&quot; : bs[i].rsnlen ? &quot;other&quot; : &quot;open&quot;, bs[i].ssidlen, bs[i].ssid);
+</a><a href="#h0-2-732" id="h0-2-732" class="i">+    return finish_stdout();
+</a><a href="#h0-2-733" id="h0-2-733" class="i">+}
+</a><a href="#h0-2-734" id="h0-2-734" class="i">+
+</a><a href="#h0-2-735" id="h0-2-735" class="i">+/* /etc/net/wifi/SSID, root only */
+</a><a href="#h0-2-736" id="h0-2-736" class="i">+static int n_pass(const char *ssid, char *pass, size_t max)
+</a><a href="#h0-2-737" id="h0-2-737" class="i">+{
+</a><a href="#h0-2-738" id="h0-2-738" class="i">+    char path[128];
+</a><a href="#h0-2-739" id="h0-2-739" class="i">+    struct stat st;
+</a><a href="#h0-2-740" id="h0-2-740" class="i">+    int fd, n;
+</a><a href="#h0-2-741" id="h0-2-741" class="i">+    snprintf(path, sizeof path, &quot;/etc/net/wifi/%s&quot;, ssid);
+</a><a href="#h0-2-742" id="h0-2-742" class="i">+    if ((fd = open(path, O_RDONLY)) &lt; 0) { perr(&quot;%s&quot;, path); return -1; }
+</a><a href="#h0-2-743" id="h0-2-743" class="i">+    if (fstat(fd, &amp;st) &lt; 0 || st.st_uid != 0 || (st.st_mode &amp; 077)) {
+</a><a href="#h0-2-744" id="h0-2-744" class="i">+        fprintf(stderr, &quot;%s: %s: must be root&#39;s, mode 600\n&quot;, prog, path);
+</a><a href="#h0-2-745" id="h0-2-745" class="i">+        close(fd); return -1;
+</a><a href="#h0-2-746" id="h0-2-746" class="i">+    }
+</a><a href="#h0-2-747" id="h0-2-747" class="i">+    n = read(fd, pass, max - 1);
+</a><a href="#h0-2-748" id="h0-2-748" class="i">+    close(fd);
+</a><a href="#h0-2-749" id="h0-2-749" class="i">+    if (n &lt; 0) return -1;
+</a><a href="#h0-2-750" id="h0-2-750" class="i">+    while (n &amp;&amp; (pass[n - 1] == &#39;\n&#39; || pass[n - 1] == &#39;\r&#39;)) n--;
+</a><a href="#h0-2-751" id="h0-2-751" class="i">+    pass[n] = 0;
+</a><a href="#h0-2-752" id="h0-2-752" class="i">+    if (n &lt; 8 || n &gt; 63) { fprintf(stderr, &quot;%s: %s: a passphrase is 8 to 63 characters\n&quot;, prog, path); memset(pass, 0, max); return -1; }
+</a><a href="#h0-2-753" id="h0-2-753" class="i">+    return 0;
+</a><a href="#h0-2-754" id="h0-2-754" class="i">+}
+</a><a href="#h0-2-755" id="h0-2-755" class="i">+
+</a><a href="#h0-2-756" id="h0-2-756" class="i">+#define N_KI_PAIRWISE 0x0008
+</a><a href="#h0-2-757" id="h0-2-757" class="i">+#define N_KI_INSTALL 0x0040
+</a><a href="#h0-2-758" id="h0-2-758" class="i">+#define N_KI_ACK 0x0080
+</a><a href="#h0-2-759" id="h0-2-759" class="i">+#define N_KI_MIC 0x0100
+</a><a href="#h0-2-760" id="h0-2-760" class="i">+#define N_KI_SECURE 0x0200
+</a><a href="#h0-2-761" id="h0-2-761" class="i">+#define N_KI_ENC 0x1000
+</a><a href="#h0-2-762" id="h0-2-762" class="i">+
+</a><a href="#h0-2-763" id="h0-2-763" class="i">+struct n_wpa {
+</a><a href="#h0-2-764" id="h0-2-764" class="i">+    char ifname[16];
+</a><a href="#h0-2-765" id="h0-2-765" class="i">+    unsigned char mac[6], ap[6], pmk[32], kck[16], kek[16], tk[16], anonce[32], snonce[32], rsn[64], aprsn[64];
+</a><a href="#h0-2-766" id="h0-2-766" class="i">+    unsigned char replay[8];
+</a><a href="#h0-2-767" id="h0-2-767" class="i">+    int rsnlen, aprsnlen, havereplay, fd;
+</a><a href="#h0-2-768" id="h0-2-768" class="i">+    unsigned blen;
+</a><a href="#h0-2-769" id="h0-2-769" class="i">+};
+</a><a href="#h0-2-770" id="h0-2-770" class="i">+
+</a><a href="#h0-2-771" id="h0-2-771" class="i">+static unsigned n_get16(const unsigned char *p) { return p[0] &lt;&lt; 8 | p[1]; }
+</a><a href="#h0-2-772" id="h0-2-772" class="i">+
+</a><a href="#h0-2-773" id="h0-2-773" class="i">+static void n_eapolmic(const unsigned char *kck, unsigned char *body, int n)
+</a><a href="#h0-2-774" id="h0-2-774" class="i">+{
+</a><a href="#h0-2-775" id="h0-2-775" class="i">+    unsigned char h[20];
+</a><a href="#h0-2-776" id="h0-2-776" class="i">+    const void *d[1] = { body };
+</a><a href="#h0-2-777" id="h0-2-777" class="i">+    size_t l[1] = { (size_t)n };
+</a><a href="#h0-2-778" id="h0-2-778" class="i">+    memset(body + 4 + 77, 0, 16);
+</a><a href="#h0-2-779" id="h0-2-779" class="i">+    n_hmac(kck, 16, 1, d, l, h);
+</a><a href="#h0-2-780" id="h0-2-780" class="i">+    memcpy(body + 4 + 77, h, 16);
+</a><a href="#h0-2-781" id="h0-2-781" class="i">+    memset(h, 0, sizeof h);
+</a><a href="#h0-2-782" id="h0-2-782" class="i">+}
+</a><a href="#h0-2-783" id="h0-2-783" class="i">+
+</a><a href="#h0-2-784" id="h0-2-784" class="i">+static int n_eapolok(const unsigned char *kck, const unsigned char *body, int n)
+</a><a href="#h0-2-785" id="h0-2-785" class="i">+{
+</a><a href="#h0-2-786" id="h0-2-786" class="i">+    unsigned char copy[2048], want[16];
+</a><a href="#h0-2-787" id="h0-2-787" class="i">+    int bad;
+</a><a href="#h0-2-788" id="h0-2-788" class="i">+    if (n &gt; (int)sizeof copy) return 0;
+</a><a href="#h0-2-789" id="h0-2-789" class="i">+    memcpy(copy, body, n);
+</a><a href="#h0-2-790" id="h0-2-790" class="i">+    memcpy(want, body + 4 + 77, 16);
+</a><a href="#h0-2-791" id="h0-2-791" class="i">+    n_eapolmic(kck, copy, n);
+</a><a href="#h0-2-792" id="h0-2-792" class="i">+    bad = n_ctcmp(copy + 4 + 77, want, 16);
+</a><a href="#h0-2-793" id="h0-2-793" class="i">+    memset(copy, 0, sizeof copy);
+</a><a href="#h0-2-794" id="h0-2-794" class="i">+    return !bad;
+</a><a href="#h0-2-795" id="h0-2-795" class="i">+}
+</a><a href="#h0-2-796" id="h0-2-796" class="i">+
+</a><a href="#h0-2-797" id="h0-2-797" class="i">+static int n_eapolsend(struct n_wpa *w, unsigned ki, const unsigned char *nonce, const unsigned char *data, int dlen)
+</a><a href="#h0-2-798" id="h0-2-798" class="i">+{
+</a><a href="#h0-2-799" id="h0-2-799" class="i">+    unsigned char f[14 + 4 + 95 + 64], *b = f + 14, *k = b + 4;
+</a><a href="#h0-2-800" id="h0-2-800" class="i">+    int n = 4 + 95 + dlen;
+</a><a href="#h0-2-801" id="h0-2-801" class="i">+    if (dlen &gt; 64) return -1;
+</a><a href="#h0-2-802" id="h0-2-802" class="i">+    memset(f, 0, sizeof f);
+</a><a href="#h0-2-803" id="h0-2-803" class="i">+    memcpy(f, w-&gt;ap, 6); memcpy(f + 6, w-&gt;mac, 6); f[12] = 0x88; f[13] = 0x8e;
+</a><a href="#h0-2-804" id="h0-2-804" class="i">+    b[0] = 1; b[1] = 3; b[2] = (n - 4) &gt;&gt; 8; b[3] = (n - 4) &amp; 0xff;
+</a><a href="#h0-2-805" id="h0-2-805" class="i">+    k[0] = 2; k[1] = ki &gt;&gt; 8; k[2] = ki &amp; 0xff;
+</a><a href="#h0-2-806" id="h0-2-806" class="i">+    memcpy(k + 5, w-&gt;replay, 8);
+</a><a href="#h0-2-807" id="h0-2-807" class="i">+    if (nonce) memcpy(k + 13, nonce, 32);
+</a><a href="#h0-2-808" id="h0-2-808" class="i">+    k[93] = dlen &gt;&gt; 8; k[94] = dlen &amp; 0xff;
+</a><a href="#h0-2-809" id="h0-2-809" class="i">+    if (dlen) memcpy(k + 95, data, dlen);
+</a><a href="#h0-2-810" id="h0-2-810" class="i">+    n_eapolmic(w-&gt;kck, b, n);
+</a><a href="#h0-2-811" id="h0-2-811" class="i">+    return write(w-&gt;fd, f, 14 + n) == 14 + n ? 0 : -1;
+</a><a href="#h0-2-812" id="h0-2-812" class="i">+}
+</a><a href="#h0-2-813" id="h0-2-813" class="i">+
+</a><a href="#h0-2-814" id="h0-2-814" class="i">+static int n_setkey(struct n_wpa *w, const unsigned char *key, int ix, int group, const unsigned char *rsc)
+</a><a href="#h0-2-815" id="h0-2-815" class="i">+{
+</a><a href="#h0-2-816" id="h0-2-816" class="i">+    struct n_key k;
+</a><a href="#h0-2-817" id="h0-2-817" class="i">+    int i, r;
+</a><a href="#h0-2-818" id="h0-2-818" class="i">+    memset(&amp;k, 0, sizeof k);
+</a><a href="#h0-2-819" id="h0-2-819" class="i">+    k.type = 3;
+</a><a href="#h0-2-820" id="h0-2-820" class="i">+    k.keyix = group ? ix : 0xffff;
+</a><a href="#h0-2-821" id="h0-2-821" class="i">+    k.keylen = 16;
+</a><a href="#h0-2-822" id="h0-2-822" class="i">+    k.flags = group ? 0x2 | 0x4 : 0x1 | 0x2;
+</a><a href="#h0-2-823" id="h0-2-823" class="i">+    if (group) memset(k.mac, 0xff, 6); else memcpy(k.mac, w-&gt;ap, 6);
+</a><a href="#h0-2-824" id="h0-2-824" class="i">+    if (rsc) for (i = 0; i &lt; 6; i++) k.rsc |= (uint64_t)rsc[i] &lt;&lt; (8 * i);
+</a><a href="#h0-2-825" id="h0-2-825" class="i">+    memcpy(k.data, key, 16);
+</a><a href="#h0-2-826" id="h0-2-826" class="i">+    r = n_80211(w-&gt;ifname, 1, N_WPAKEY, 0, &amp;k, sizeof k);
+</a><a href="#h0-2-827" id="h0-2-827" class="i">+    memset(&amp;k, 0, sizeof k);
+</a><a href="#h0-2-828" id="h0-2-828" class="i">+    return r &lt; 0 ? -1 : 0;
+</a><a href="#h0-2-829" id="h0-2-829" class="i">+}
+</a><a href="#h0-2-830" id="h0-2-830" class="i">+
+</a><a href="#h0-2-831" id="h0-2-831" class="i">+/* gtk kde: dd len 00 0f ac 01 */
+</a><a href="#h0-2-832" id="h0-2-832" class="i">+static int n_gtk(struct n_wpa *w, const unsigned char *kd, int n, const unsigned char *rsc, int needrsn)
+</a><a href="#h0-2-833" id="h0-2-833" class="i">+{
+</a><a href="#h0-2-834" id="h0-2-834" class="i">+    const unsigned char *p, *e = kd + n, oui[4] = { 0, 0x0f, 0xac, 1 };
+</a><a href="#h0-2-835" id="h0-2-835" class="i">+    int gotrsn = 0;
+</a><a href="#h0-2-836" id="h0-2-836" class="i">+    for (p = kd; p + 2 &lt;= e &amp;&amp; p + 2 + p[1] &lt;= e; p += 2 + p[1]) {
+</a><a href="#h0-2-837" id="h0-2-837" class="i">+        if (p[0] == 48) {
+</a><a href="#h0-2-838" id="h0-2-838" class="i">+            if (p[1] + 2 != w-&gt;aprsnlen || n_ctcmp(p, w-&gt;aprsn, w-&gt;aprsnlen)) return -2;
+</a><a href="#h0-2-839" id="h0-2-839" class="i">+            gotrsn = 1;
+</a><a href="#h0-2-840" id="h0-2-840" class="i">+        } else if (p[0] == 0xdd &amp;&amp; p[1] &gt;= 6 + 16 &amp;&amp; !memcmp(p + 2, oui, 4)) {
+</a><a href="#h0-2-841" id="h0-2-841" class="i">+            if (needrsn &amp;&amp; !gotrsn) return -2;
+</a><a href="#h0-2-842" id="h0-2-842" class="i">+            return n_setkey(w, p + 8, p[6] &amp; 3, 1, rsc);
+</a><a href="#h0-2-843" id="h0-2-843" class="i">+        } else if (p[0] == 0xdd &amp;&amp; p[1] == 0) break;
+</a><a href="#h0-2-844" id="h0-2-844" class="i">+    }
+</a><a href="#h0-2-845" id="h0-2-845" class="i">+    return -1;
+</a><a href="#h0-2-846" id="h0-2-846" class="i">+}
+</a><a href="#h0-2-847" id="h0-2-847" class="i">+
+</a><a href="#h0-2-848" id="h0-2-848" class="i">+static int n_replaynew(struct n_wpa *w, const unsigned char *r)
+</a><a href="#h0-2-849" id="h0-2-849" class="i">+{
+</a><a href="#h0-2-850" id="h0-2-850" class="i">+    if (w-&gt;havereplay &amp;&amp; memcmp(r, w-&gt;replay, 8) &lt;= 0) return 0;
+</a><a href="#h0-2-851" id="h0-2-851" class="i">+    memcpy(w-&gt;replay, r, 8);
+</a><a href="#h0-2-852" id="h0-2-852" class="i">+    w-&gt;havereplay = 1;
+</a><a href="#h0-2-853" id="h0-2-853" class="i">+    return 1;
+</a><a href="#h0-2-854" id="h0-2-854" class="i">+}
+</a><a href="#h0-2-855" id="h0-2-855" class="i">+
+</a><a href="#h0-2-856" id="h0-2-856" class="i">+static int n_eapol(struct n_wpa *w, const unsigned char *f, int n, int *done)
+</a><a href="#h0-2-857" id="h0-2-857" class="i">+{
+</a><a href="#h0-2-858" id="h0-2-858" class="i">+    const unsigned char *b = f + 14, *k = b + 4;
+</a><a href="#h0-2-859" id="h0-2-859" class="i">+    unsigned ki, dlen;
+</a><a href="#h0-2-860" id="h0-2-860" class="i">+    unsigned char kd[256], ptk[48], data[76];
+</a><a href="#h0-2-861" id="h0-2-861" class="i">+    int blen, r;
+</a><a href="#h0-2-862" id="h0-2-862" class="i">+    if (n &lt; 14 + 4 + 95 || memcmp(f + 6, w-&gt;ap, 6) || b[1] != 3 || k[0] != 2) return 0;
+</a><a href="#h0-2-863" id="h0-2-863" class="i">+    blen = 4 + n_get16(b + 2);
+</a><a href="#h0-2-864" id="h0-2-864" class="i">+    if (blen &gt; n - 14) return 0;
+</a><a href="#h0-2-865" id="h0-2-865" class="i">+    ki = n_get16(k + 1);
+</a><a href="#h0-2-866" id="h0-2-866" class="i">+    dlen = n_get16(k + 93);
+</a><a href="#h0-2-867" id="h0-2-867" class="i">+    if ((ki &amp; 7) != 2 || 95 + dlen &gt; (unsigned)blen - 4) return 0;
+</a><a href="#h0-2-868" id="h0-2-868" class="i">+    if ((ki &amp; (N_KI_PAIRWISE | N_KI_ACK | N_KI_MIC)) == (N_KI_PAIRWISE | N_KI_ACK)) {
+</a><a href="#h0-2-869" id="h0-2-869" class="i">+        if (w-&gt;havereplay &amp;&amp; memcmp(k + 5, w-&gt;replay, 8) &lt; 0) return 0;
+</a><a href="#h0-2-870" id="h0-2-870" class="i">+        memcpy(w-&gt;replay, k + 5, 8); w-&gt;havereplay = 1;
+</a><a href="#h0-2-871" id="h0-2-871" class="i">+        memcpy(w-&gt;anonce, k + 13, 32);
+</a><a href="#h0-2-872" id="h0-2-872" class="i">+        getrandom(w-&gt;snonce, 32, 0);
+</a><a href="#h0-2-873" id="h0-2-873" class="i">+        {
+</a><a href="#h0-2-874" id="h0-2-874" class="i">+            unsigned char *m1 = memcmp(w-&gt;mac, w-&gt;ap, 6) &lt; 0 ? w-&gt;mac : w-&gt;ap, *m2 = m1 == w-&gt;mac ? w-&gt;ap : w-&gt;mac;
+</a><a href="#h0-2-875" id="h0-2-875" class="i">+            unsigned char *n1 = memcmp(w-&gt;anonce, w-&gt;snonce, 32) &lt; 0 ? w-&gt;anonce : w-&gt;snonce;
+</a><a href="#h0-2-876" id="h0-2-876" class="i">+            unsigned char *n2 = n1 == w-&gt;anonce ? w-&gt;snonce : w-&gt;anonce;
+</a><a href="#h0-2-877" id="h0-2-877" class="i">+            memcpy(data, m1, 6); memcpy(data + 6, m2, 6); memcpy(data + 12, n1, 32); memcpy(data + 44, n2, 32);
+</a><a href="#h0-2-878" id="h0-2-878" class="i">+        }
+</a><a href="#h0-2-879" id="h0-2-879" class="i">+        n_prf(w-&gt;pmk, 32, &quot;Pairwise key expansion&quot;, data, 76, ptk, 48);
+</a><a href="#h0-2-880" id="h0-2-880" class="i">+        memcpy(w-&gt;kck, ptk, 16); memcpy(w-&gt;kek, ptk + 16, 16); memcpy(w-&gt;tk, ptk + 32, 16);
+</a><a href="#h0-2-881" id="h0-2-881" class="i">+        memset(ptk, 0, sizeof ptk);
+</a><a href="#h0-2-882" id="h0-2-882" class="i">+        return n_eapolsend(w, 2 | N_KI_PAIRWISE | N_KI_MIC, w-&gt;snonce, w-&gt;rsn, w-&gt;rsnlen) &lt; 0 ? -1 : 0;
+</a><a href="#h0-2-883" id="h0-2-883" class="i">+    }
+</a><a href="#h0-2-884" id="h0-2-884" class="i">+    if (!(ki &amp; N_KI_MIC) || !n_eapolok(w-&gt;kck, (unsigned char *)b, blen)) return 0;
+</a><a href="#h0-2-885" id="h0-2-885" class="i">+    if (!n_replaynew(w, k + 5)) return 0;
+</a><a href="#h0-2-886" id="h0-2-886" class="i">+    if (dlen &amp;&amp; (!(ki &amp; N_KI_ENC) || dlen &lt; 24 || dlen &gt; sizeof kd + 8 || n_unwrap(w-&gt;kek, k + 95, dlen - 8, kd) &lt; 0)) return 0;
+</a><a href="#h0-2-887" id="h0-2-887" class="i">+    if (ki &amp; N_KI_PAIRWISE) {
+</a><a href="#h0-2-888" id="h0-2-888" class="i">+        if (!(ki &amp; N_KI_INSTALL) || memcmp(k + 13, w-&gt;anonce, 32)) return 0;
+</a><a href="#h0-2-889" id="h0-2-889" class="i">+        if (n_eapolsend(w, 2 | N_KI_PAIRWISE | N_KI_MIC | N_KI_SECURE, NULL, NULL, 0) &lt; 0) return -1;
+</a><a href="#h0-2-890" id="h0-2-890" class="i">+        if (n_setkey(w, w-&gt;tk, 0, 0, NULL) &lt; 0) return -1;
+</a><a href="#h0-2-891" id="h0-2-891" class="i">+        r = dlen ? n_gtk(w, kd, dlen - 8, k + 61, 1) : -1;
+</a><a href="#h0-2-892" id="h0-2-892" class="i">+        memset(kd, 0, sizeof kd);
+</a><a href="#h0-2-893" id="h0-2-893" class="i">+        if (r == -2) { errno = EPERM; return -1; }
+</a><a href="#h0-2-894" id="h0-2-894" class="i">+        *done = 1;
+</a><a href="#h0-2-895" id="h0-2-895" class="i">+        return 0;
+</a><a href="#h0-2-896" id="h0-2-896" class="i">+    }
+</a><a href="#h0-2-897" id="h0-2-897" class="i">+    if (!dlen) return 0;
+</a><a href="#h0-2-898" id="h0-2-898" class="i">+    r = n_gtk(w, kd, dlen - 8, k + 61, 0);
+</a><a href="#h0-2-899" id="h0-2-899" class="i">+    memset(kd, 0, sizeof kd);
+</a><a href="#h0-2-900" id="h0-2-900" class="i">+    if (r &lt; 0) return 0;
+</a><a href="#h0-2-901" id="h0-2-901" class="i">+    return n_eapolsend(w, 2 | N_KI_MIC | N_KI_SECURE, NULL, NULL, 0) &lt; 0 ? -1 : 0;
+</a><a href="#h0-2-902" id="h0-2-902" class="i">+}
+</a><a href="#h0-2-903" id="h0-2-903" class="i">+
+</a><a href="#h0-2-904" id="h0-2-904" class="i">+static int n_join(const char *ifname, const char *ssid)
+</a><a href="#h0-2-905" id="h0-2-905" class="i">+{
+</a><a href="#h0-2-906" id="h0-2-906" class="i">+    static struct n_bss bs[64];
+</a><a href="#h0-2-907" id="h0-2-907" class="i">+    static char buf[65536];
+</a><a href="#h0-2-908" id="h0-2-908" class="i">+    struct n_wpa w;
+</a><a href="#h0-2-909" id="h0-2-909" class="i">+    struct n_mlme m;
+</a><a href="#h0-2-910" id="h0-2-910" class="i">+    struct n_bss *best = NULL;
+</a><a href="#h0-2-911" id="h0-2-911" class="i">+    char pass[64];
+</a><a href="#h0-2-912" id="h0-2-912" class="i">+    size_t sl = strlen(ssid);
+</a><a href="#h0-2-913" id="h0-2-913" class="i">+    int n, i, off = 0, len = 0, done = 0;
+</a><a href="#h0-2-914" id="h0-2-914" class="i">+    unsigned char rsn[] = { 48, 20, 1, 0, 0, 0x0f, 0xac, 4, 1, 0, 0, 0x0f, 0xac, 4, 1, 0, 0, 0x0f, 0xac, 2, 0, 0 };
+</a><a href="#h0-2-915" id="h0-2-915" class="i">+    if (sl &gt; 32) { fprintf(stderr, &quot;%s: %s: an ssid is at most 32 bytes\n&quot;, prog, ssid); return 1; }
+</a><a href="#h0-2-916" id="h0-2-916" class="i">+    memset(&amp;w, 0, sizeof w);
+</a><a href="#h0-2-917" id="h0-2-917" class="i">+    if (n_pass(ssid, pass, sizeof pass) &lt; 0) return 1;
+</a><a href="#h0-2-918" id="h0-2-918" class="i">+    n_psk(pass, (const unsigned char *)ssid, sl, w.pmk);
+</a><a href="#h0-2-919" id="h0-2-919" class="i">+    memset(pass, 0, sizeof pass);
+</a><a href="#h0-2-920" id="h0-2-920" class="i">+    n_name(w.ifname, ifname);
+</a><a href="#h0-2-921" id="h0-2-921" class="i">+    if (n_mac(ifname, w.mac) &lt; 0) { perr(&quot;%s&quot;, ifname); goto fail; }
+</a><a href="#h0-2-922" id="h0-2-922" class="i">+    n_setflag(ifname, N_IFF_UP, 1);
+</a><a href="#h0-2-923" id="h0-2-923" class="i">+    n_80211(ifname, 1, N_ROAMING, 2, NULL, 0);
+</a><a href="#h0-2-924" id="h0-2-924" class="i">+    if ((n = n_scanlist(ifname, 1, bs, 64)) &lt; 0) { perr(&quot;scan on %s&quot;, ifname); goto fail; }
+</a><a href="#h0-2-925" id="h0-2-925" class="i">+    for (i = 0; i &lt; n; i++)
+</a><a href="#h0-2-926" id="h0-2-926" class="i">+        if (bs[i].ssidlen == (int)sl &amp;&amp; !memcmp(bs[i].ssid, ssid, sl) &amp;&amp; n_rsnok(&amp;bs[i]) &amp;&amp; (!best || bs[i].rssi &gt; best-&gt;rssi))
+</a><a href="#h0-2-927" id="h0-2-927" class="i">+            best = &amp;bs[i];
+</a><a href="#h0-2-928" id="h0-2-928" class="i">+    if (!best) { fprintf(stderr, &quot;%s: %s: no wpa2 network called %s\n&quot;, prog, ifname, ssid); goto fail; }
+</a><a href="#h0-2-929" id="h0-2-929" class="i">+    memcpy(w.ap, best-&gt;bssid, 6);
+</a><a href="#h0-2-930" id="h0-2-930" class="i">+    memcpy(w.aprsn, best-&gt;rsn, best-&gt;rsnlen); w.aprsnlen = best-&gt;rsnlen;
+</a><a href="#h0-2-931" id="h0-2-931" class="i">+    memcpy(w.rsn, rsn, sizeof rsn); w.rsnlen = sizeof rsn;
+</a><a href="#h0-2-932" id="h0-2-932" class="i">+    if ((w.fd = n_bpf(ifname, 0x888e, 0, &amp;w.blen)) &lt; 0) { perr(&quot;bpf on %s&quot;, ifname); goto fail; }
+</a><a href="#h0-2-933" id="h0-2-933" class="i">+    if (w.blen &gt; sizeof buf) w.blen = sizeof buf;
+</a><a href="#h0-2-934" id="h0-2-934" class="i">+    if (n_80211(ifname, 1, N_WPA, 2, NULL, 0) &lt; 0 || n_80211(ifname, 1, N_PRIVACY, 1, NULL, 0) &lt; 0 ||
+</a><a href="#h0-2-935" id="h0-2-935" class="i">+        n_80211(ifname, 1, N_DROPUNENC, 1, NULL, 0) &lt; 0 || n_80211(ifname, 1, N_APPIE, 208, rsn, sizeof rsn) &lt; 0) {
+</a><a href="#h0-2-936" id="h0-2-936" class="i">+        perr(&quot;wpa on %s&quot;, ifname); goto fail;
+</a><a href="#h0-2-937" id="h0-2-937" class="i">+    }
+</a><a href="#h0-2-938" id="h0-2-938" class="i">+    memset(&amp;m, 0, sizeof m);
+</a><a href="#h0-2-939" id="h0-2-939" class="i">+    m.op = 1; m.ssidlen = sl; memcpy(m.ssid, ssid, sl); memcpy(m.mac, w.ap, 6);
+</a><a href="#h0-2-940" id="h0-2-940" class="i">+    if (n_80211(ifname, 1, N_MLME, 0, &amp;m, sizeof m) &lt; 0) { perr(&quot;associate with %s&quot;, ssid); goto fail; }
+</a><a href="#h0-2-941" id="h0-2-941" class="i">+    while (!done) {
+</a><a href="#h0-2-942" id="h0-2-942" class="i">+        unsigned char *fr;
+</a><a href="#h0-2-943" id="h0-2-943" class="i">+        if ((n = n_frame(w.fd, buf, w.blen, &amp;off, &amp;len, &amp;fr, 10000)) &lt; 0) { perr(&quot;%s&quot;, ifname); goto fail; }
+</a><a href="#h0-2-944" id="h0-2-944" class="i">+        if (!n) { fprintf(stderr, &quot;%s: %s: no handshake from %s; wrong passphrase?\n&quot;, prog, ifname, ssid); goto fail; }
+</a><a href="#h0-2-945" id="h0-2-945" class="i">+        if (n_eapol(&amp;w, fr, n, &amp;done) &lt; 0) { perr(&quot;handshake with %s&quot;, ssid); goto fail; }
+</a><a href="#h0-2-946" id="h0-2-946" class="i">+    }
+</a><a href="#h0-2-947" id="h0-2-947" class="i">+    printf(&quot;%s: joined %s (%02x:%02x:%02x:%02x:%02x:%02x)\n&quot;, ifname, ssid, w.ap[0], w.ap[1], w.ap[2], w.ap[3], w.ap[4], w.ap[5]);
+</a><a href="#h0-2-948" id="h0-2-948" class="i">+    fflush(stdout);
+</a><a href="#h0-2-949" id="h0-2-949" class="i">+    for (;;) {
+</a><a href="#h0-2-950" id="h0-2-950" class="i">+        unsigned char *fr;
+</a><a href="#h0-2-951" id="h0-2-951" class="i">+        if ((n = n_frame(w.fd, buf, w.blen, &amp;off, &amp;len, &amp;fr, -1)) &lt; 0) break;
+</a><a href="#h0-2-952" id="h0-2-952" class="i">+        if (n &gt; 0 &amp;&amp; n_eapol(&amp;w, fr, n, &amp;done) &lt; 0) break;
+</a><a href="#h0-2-953" id="h0-2-953" class="i">+    }
+</a><a href="#h0-2-954" id="h0-2-954" class="i">+    perr(&quot;%s&quot;, ifname);
+</a><a href="#h0-2-955" id="h0-2-955" class="i">+fail:
+</a><a href="#h0-2-956" id="h0-2-956" class="i">+    memset(&amp;w, 0, sizeof w);
+</a><a href="#h0-2-957" id="h0-2-957" class="i">+    return 1;
+</a><a href="#h0-2-958" id="h0-2-958" class="i">+}
+</a><a href="#h0-2-959" id="h0-2-959" class="i">+
+</a><a href="#h0-2-960" id="h0-2-960" class="i">+static int t_net(int argc, char **argv)
+</a><a href="#h0-2-961" id="h0-2-961" class="i">+{
+</a><a href="#h0-2-962" id="h0-2-962" class="i">+    int c;
+</a><a href="#h0-2-963" id="h0-2-963" class="i">+    opts_reset();
+</a><a href="#h0-2-964" id="h0-2-964" class="i">+    while ((c = getopts(argc, argv, &quot;&quot;, NULL))) ;
+</a><a href="#h0-2-965" id="h0-2-965" class="i">+    if (!nops) return n_list(NULL);
+</a><a href="#h0-2-966" id="h0-2-966" class="i">+    if (nops == 1 &amp;&amp; !strcmp(ops[0], &quot;test&quot;)) return n_test();
+</a><a href="#h0-2-967" id="h0-2-967" class="i">+    if (nops == 2 &amp;&amp; !strcmp(ops[0], &quot;wlan&quot;)) return n_wlan(ops[1]);
+</a><a href="#h0-2-968" id="h0-2-968" class="i">+    if (nops == 2 &amp;&amp; !strcmp(ops[0], &quot;scan&quot;)) return n_scan(ops[1]);
+</a><a href="#h0-2-969" id="h0-2-969" class="i">+    if (nops == 3 &amp;&amp; !strcmp(ops[0], &quot;join&quot;)) return n_join(ops[1], ops[2]);
+</a><a href="#h0-2-970" id="h0-2-970" class="i">+    if (!strcmp(ops[0], &quot;dhcp&quot;)) {
+</a><a href="#h0-2-971" id="h0-2-971" class="i">+        int dry = nops == 3 &amp;&amp; !strcmp(ops[1], &quot;dry&quot;);
+</a><a href="#h0-2-972" id="h0-2-972" class="i">+        if (nops != 2 + dry) { fprintf(stderr, &quot;usage: net dhcp [dry] IF\n&quot;); return 2; }
+</a><a href="#h0-2-973" id="h0-2-973" class="i">+        return n_dhcp(ops[1 + dry], dry);
+</a><a href="#h0-2-974" id="h0-2-974" class="i">+    }
+</a><a href="#h0-2-975" id="h0-2-975" class="i">+    if (!strcmp(ops[0], &quot;route&quot;)) {
+</a><a href="#h0-2-976" id="h0-2-976" class="i">+        if (nops != 2) { fprintf(stderr, &quot;usage: net route GATEWAY|-\n&quot;); return 2; }
+</a><a href="#h0-2-977" id="h0-2-977" class="i">+        return n_route(ops[1]);
+</a><a href="#h0-2-978" id="h0-2-978" class="i">+    }
+</a><a href="#h0-2-979" id="h0-2-979" class="i">+    if (nops == 1) return n_list(ops[0]);
+</a><a href="#h0-2-980" id="h0-2-980" class="i">+    if (nops == 3 &amp;&amp; !strcmp(ops[1], &quot;del&quot;)) return n_addr(ops[0], ops[2], 1);
+</a><a href="#h0-2-981" id="h0-2-981" class="i">+    if (nops != 2) { fprintf(stderr, &quot;usage: net [IF [up|down|ADDR/N|del ADDR]] | net route GATEWAY|-\n&quot;); return 2; }
+</a><a href="#h0-2-982" id="h0-2-982" class="i">+    if (!strcmp(ops[1], &quot;up&quot;)) return n_setflag(ops[0], N_IFF_UP, 1);
+</a><a href="#h0-2-983" id="h0-2-983" class="i">+    if (!strcmp(ops[1], &quot;down&quot;)) return n_setflag(ops[0], N_IFF_UP, 0);
+</a><a href="#h0-2-984" id="h0-2-984" class="i">+    return n_addr(ops[0], ops[1], 0);
+</a><a href="#h0-2-985" id="h0-2-985" class="i">+}
+</a><a href="#h0-2-986" id="h0-2-986" class="i">+#else
+</a><a href="#h0-2-987" id="h0-2-987" class="i">+static int t_net(int argc, char **argv)
+</a><a href="#h0-2-988" id="h0-2-988" class="i">+{
+</a><a href="#h0-2-989" id="h0-2-989" class="i">+    (void)argc; (void)argv;
+</a><a href="#h0-2-990" id="h0-2-990" class="i">+    fprintf(stderr, &quot;%s: net: Noel only\n&quot;, prog);
+</a><a href="#h0-2-991" id="h0-2-991" class="i">+    return 1;
+</a><a href="#h0-2-992" id="h0-2-992" class="i">+}
+</a><a href="#h0-2-993" id="h0-2-993" class="i">+#endif
+</a><a href="#h0-2-994" id="h0-2-994" class="i">+
+</a> /* ---- printenv env ---- */
+ 
+ static int t_printenv(int argc, char **argv)
+<a href="#h0-3" id="h0-3" class="h">@@ -15978,7 +16981,7 @@ static int t_make(int argc, char **argv)
+</a>                 fflush(stdout);
+                 {
+                     char self[PATH_MAX];
+<a href="#h0-3-3" id="h0-3-3" class="d">-                    ssize_t l = readlink(&quot;/proc/self/exe&quot;, self, sizeof self - 1);
+</a><a href="#h0-3-4" id="h0-3-4" class="i">+                    ssize_t l = selfexe(self, sizeof self);
+</a>                     if (l &gt; 0) { self[l] = 0; execv(self, argv); }
+                 }
+                 fprintf(stderr, &quot;%s: cannot restart: %s\n&quot;, mk_prog, strerror(errno));
+<a href="#h0-4" id="h0-4" class="h">@@ -21481,7 +22484,7 @@ static int t_sh(int argc, char **argv)
+</a>     }
+     sh_rootpid = getpid();
+     {
+<a href="#h0-4-3" id="h0-4-3" class="d">-        ssize_t n = readlink(&quot;/proc/self/exe&quot;, sh_selfpath, sizeof sh_selfpath - 1);
+</a><a href="#h0-4-4" id="h0-4-4" class="i">+        ssize_t n = selfexe(sh_selfpath, sizeof sh_selfpath);
+</a>         if (n &gt; 0) { sh_selfpath[n] = 0; if (stat(sh_selfpath, &amp;sh_self) &lt; 0) memset(&amp;sh_self, 0, sizeof sh_self); }
+         else snprintf(sh_selfpath, sizeof sh_selfpath, &quot;/bin/sh&quot;);
+     }
+<a href="#h0-5" id="h0-5" class="h">@@ -21765,6 +22768,7 @@ static const struct applet applets[] = {
+</a>     { &quot;hexdump&quot;, t_hexdump, &quot;[-C] [-n LEN] [-s SKIP] [FILE]&quot;, &quot;Dump FILE in hexadecimal.&quot; },
+     { &quot;hostid&quot;, t_hostid, &quot;&quot;, &quot;Print the numeric identifier of this machine.&quot; },
+     { &quot;hostname&quot;, t_hostname, &quot;[NAME]&quot;, &quot;Print the name of this machine, or set it to NAME.&quot; },
+<a href="#h0-5-3" id="h0-5-3" class="i">+    { &quot;net&quot;, t_net, &quot;[IF [up|down|ADDR/N|del ADDR]] | route GW|- | dhcp [dry] IF | wlan DEV | scan IF | join IF SSID | test&quot;, &quot;Show or set interfaces, addresses and the default route; dhcp; scan and join wpa2 networks.&quot; },
+</a>     { &quot;id&quot;, t_id, &quot;[OPTION]... [USER]&quot;, &quot;Print user and group information for the specified USER, or for the current user.&quot; },
+     { &quot;install&quot;, t_install, &quot;[OPTION]... SOURCE... DIRECTORY&quot;, &quot;Copy files and set attributes.&quot; },
+     { &quot;joey&quot;, cmd_joey, &quot;FILE&quot;, &quot;Edit FILE.&quot; },
+<a href="#h0-6" id="h0-6" class="h">@@ -21874,7 +22878,7 @@ static const struct applet *find_applet(const char *name)
+</a> static int install_links(const char *dir)
+ {
+     char exe[PATH_MAX], target[PATH_MAX], link_path[PATH_MAX], *slash;
+<a href="#h0-6-3" id="h0-6-3" class="d">-    ssize_t n = readlink(&quot;/proc/self/exe&quot;, exe, sizeof exe - 1);
+</a><a href="#h0-6-4" id="h0-6-4" class="i">+    ssize_t n = selfexe(exe, sizeof exe);
+</a>     int i, st = 0;
+     if (n &lt; 0) { perr(&quot;cannot find myself&quot;); return 1; }
+     exe[n] = 0;
+</pre>
+</div>
+</body>
+</html>

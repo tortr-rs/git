@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>winchester: e2fsck checks a root on ext4 too, and what it repaired starts again - mag - Chamesle&#39;s system management in one C file: packages, services, the init and the boot loader
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="mag.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="mag.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>mag</h1><span class="desc">Chamesle&#39;s system management in one C file: packages, services, the init and the boot loader
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/mag">https://github.com/tortr-rs/mag</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<pre><b>commit</b> <a href="../commit/54eaa19a5e1a19ba6e5b66eca245b7b6ae19834a.html">54eaa19a5e1a19ba6e5b66eca245b7b6ae19834a</a>
+<b>parent</b> <a href="../commit/b48a26acb62223632c7f6003465c73979c6e7c69.html">b48a26acb62223632c7f6003465c73979c6e7c69</a>
+<b>Author:</b> torter &lt;<a href="mailto:koubbamohamedrayan@gmail.com">koubbamohamedrayan@gmail.com</a>&gt;
+<b>Date:</b>   Fri, 25 Dec 2026 18:33:57 +0000
+
+winchester: e2fsck checks a root on ext4 too, and what it repaired starts again
+
+<b>Diffstat:</b>
+<table><tr><td class="M">M</td><td><a href="#h0">mag.c</a></td><td> | </td><td class="num">12</td><td><span class="i">++++++++</span><span class="d">----</span></td></tr>
+</table></pre><pre>1 file changed, 8 insertions(+), 4 deletions(-)
+<hr/><b>diff --git a/<a id="h0" href="../file/mag.c.html">mag.c</a> b/<a href="../file/mag.c.html">mag.c</a></b>
+<a href="#h0-0" id="h0-0" class="h">@@ -9912,18 +9912,22 @@ static int root_run(const char *a, const char *b, const char *c, const char *d, 
+</a> static void root_check(void)
+ {
+     struct statfs f;
+<a href="#h0-0-3" id="h0-0-3" class="d">-    const char *how[] = { &quot;-p&quot;, &quot;-y&quot; };
+</a><a href="#h0-0-4" id="h0-0-4" class="d">-    int i, r, ext;
+</a><a href="#h0-0-5" id="h0-0-5" class="i">+    const char *how[] = { &quot;-p&quot;, &quot;-y&quot; }, *dev = f.f_mntfromname;
+</a><a href="#h0-0-6" id="h0-0-6" class="i">+    char other[1100];
+</a><a href="#h0-0-7" id="h0-0-7" class="i">+    int i, r = 0, ext;
+</a>     if (statfs(&quot;/&quot;, &amp;f) &lt; 0) return;
+     ext = !strcmp(f.f_fstypename, &quot;ext2fs&quot;);
+<a href="#h0-0-10" id="h0-0-10" class="i">+    /* e2fsck will not touch what is mounted, even read-only, and knows it by its name alone */
+</a><a href="#h0-0-11" id="h0-0-11" class="i">+    if (ext &amp;&amp; !strncmp(dev, &quot;/dev/&quot;, 5)) { snprintf(other, sizeof other, &quot;/dev//%s&quot;, dev + 5); dev = other; }
+</a>     if (!ext &amp;&amp; strcmp(f.f_fstypename, &quot;ufs&quot;)) return;
+     for (i = 0; i &lt; 2; i++) {
+<a href="#h0-0-14" id="h0-0-14" class="d">-        r = ext ? root_run(&quot;/usr/local/sbin/e2fsck&quot;, how[i], f.f_mntfromname, 0, 0) : root_run(&quot;/sbin/fsck_ffs&quot;, how[i], f.f_mntfromname, 0, 0);
+</a><a href="#h0-0-15" id="h0-0-15" class="i">+        r = ext ? root_run(&quot;/usr/local/sbin/e2fsck&quot;, how[i], dev, 0, 0) : root_run(&quot;/sbin/fsck_ffs&quot;, how[i], dev, 0, 0);
+</a>         if (ext ? r &lt; 4 : r == 0) break;
+         w_say(&quot;%s: the check said %d&quot;, f.f_mntfromname, r);
+     }
+     /* what the check wrote is on the disk, and what the kernel read before that is old */
+<a href="#h0-0-20" id="h0-0-20" class="d">-    root_run(&quot;/sbin/mount&quot;, &quot;-u&quot;, &quot;-o&quot;, &quot;reload&quot;, &quot;/&quot;);
+</a><a href="#h0-0-21" id="h0-0-21" class="i">+    if (!ext) root_run(&quot;/sbin/mount&quot;, &quot;-u&quot;, &quot;-o&quot;, &quot;reload&quot;, &quot;/&quot;);
+</a><a href="#h0-0-22" id="h0-0-22" class="i">+    else if (r &amp; 3) { w_say(&quot;%s was repaired, starting again&quot;, f.f_mntfromname); w_reboot(W_RB_AUTOBOOT); }
+</a> }
+ 
+ static void noel_boot(void)
+</pre>
+</div>
+</body>
+</html>

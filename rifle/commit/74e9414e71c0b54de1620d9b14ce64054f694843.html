@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>wifictl: scan, join, forget, on and off for a desktop, the one thing doas need let wheel do to the network - rifle - Chamesle&#39;s system utils in one C file: the shell, the everyday commands, make, doas and net
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="rifle.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="rifle.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>rifle</h1><span class="desc">Chamesle&#39;s system utils in one C file: the shell, the everyday commands, make, doas and net
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/rifle">https://github.com/tortr-rs/rifle</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<pre><b>commit</b> <a href="../commit/74e9414e71c0b54de1620d9b14ce64054f694843.html">74e9414e71c0b54de1620d9b14ce64054f694843</a>
+<b>parent</b> <a href="../commit/a234a630ebcfd2f149f0595c8ccc6e7781136daa.html">a234a630ebcfd2f149f0595c8ccc6e7781136daa</a>
+<b>Author:</b> torter &lt;<a href="mailto:koubbamohamedrayan@gmail.com">koubbamohamedrayan@gmail.com</a>&gt;
+<b>Date:</b>   Sun, 27 Dec 2026 04:16:38 +0000
+
+wifictl: scan, join, forget, on and off for a desktop, the one thing doas need let wheel do to the network
+
+<b>Diffstat:</b>
+<table><tr><td class="M">M</td><td><a href="#h0">README.md</a></td><td> | </td><td class="num">5</td><td><span class="i">+++++</span><span class="d"></span></td></tr>
+<tr><td class="M">M</td><td><a href="#h1">rifle.c</a></td><td> | </td><td class="num">106</td><td><span class="i">+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++</span><span class="d">----</span></td></tr>
+<tr><td class="A">A</td><td><a href="#h2">tests/wifictl.sh</a></td><td> | </td><td class="num">11</td><td><span class="i">+++++++++++</span><span class="d"></span></td></tr>
+</table></pre><pre>3 files changed, 117 insertions(+), 5 deletions(-)
+<hr/><b>diff --git a/<a id="h0" href="../file/README.md.html">README.md</a> b/<a href="../file/README.md.html">README.md</a></b>
+<a href="#h0-0" id="h0-0" class="h">@@ -89,6 +89,11 @@ renews it, writes /etc/resolv.conf, and moves the default route to a cable when 
+</a>     net save SSID            know a network, the passphrase from standard input, empty for an open one
+     net forget SSID          net known lists them; each is a file in /etc/net/wifi, root&#39;s own
+ 
+<a href="#h0-0-3" id="h0-0-3" class="i">+    wifictl scan|on|off wlan0   what a desktop may run as root, and no more: a scan as a list, on and off
+</a><a href="#h0-0-4" id="h0-0-4" class="i">+    wifictl join|use|forget SSID  join takes the passphrase from standard input
+</a><a href="#h0-0-5" id="h0-0-5" class="i">+
+</a><a href="#h0-0-6" id="h0-0-6" class="i">+In doas.conf: `permit nopass :wheel as root cmd wifictl`.
+</a><a href="#h0-0-7" id="h0-0-7" class="i">+
+</a> WPA2 with CCMP, hidden and open networks. A key that is in is never put in again (KRACK).
+ 
+ /etc/net/IF is for one interface what is wanted in place of DHCP, a line each: `address 10.0.0.2/24`, `route 10.0.0.1`,
+<b>diff --git a/<a id="h1" href="../file/rifle.c.html">rifle.c</a> b/<a href="../file/rifle.c.html">rifle.c</a></b>
+<a href="#h1-0" id="h1-0" class="h">@@ -1863,13 +1863,12 @@ static int n_event(const unsigned char *m, int n, int *type, char *ifname)
+</a> 
+ static int n_cmpbss(const void *a, const void *b) { return ((const struct n_bss *)b)-&gt;dbm - ((const struct n_bss *)a)-&gt;dbm; }
+ 
+<a href="#h1-0-3" id="h1-0-3" class="d">-static int n_scan(const char *ifname)
+</a><a href="#h1-0-4" id="h1-0-4" class="i">+static int n_doscan(const char *ifname, struct n_bss *bs, int max)
+</a> {
+<a href="#h1-0-6" id="h1-0-6" class="d">-    static struct n_bss bs[128];
+</a><a href="#h1-0-7" id="h1-0-7" class="d">-    int n, i, j, rt = socket(N_PF_ROUTE, SOCK_RAW, 0);
+</a><a href="#h1-0-8" id="h1-0-8" class="i">+    int n, rt = socket(N_PF_ROUTE, SOCK_RAW, 0);
+</a>     long long end = n_ms() + 12000;
+     n_setflag(ifname, N_IFF_UP, 1);
+<a href="#h1-0-11" id="h1-0-11" class="d">-    if (n_scanask(ifname, 0, 0, NULL) &lt; 0) { perr(&quot;scan on %s&quot;, ifname); return 1; }
+</a><a href="#h1-0-12" id="h1-0-12" class="i">+    if (n_scanask(ifname, 0, 0, NULL) &lt; 0) { perr(&quot;scan on %s&quot;, ifname); if (rt &gt;= 0) close(rt); return -1; }
+</a>     while (rt &gt;= 0 &amp;&amp; (n = end - n_ms()) &gt; 0) {
+         unsigned char m[2048];
+         struct pollfd p = { rt, POLLIN, 0 };
+<a href="#h1-1" id="h1-1" class="h">@@ -1880,8 +1879,16 @@ static int n_scan(const char *ifname)
+</a>         if (n_event(m, n, &amp;t, nm) == 105 &amp;&amp; !strcmp(nm, ifname)) break;
+     }
+     if (rt &gt;= 0) close(rt);
+<a href="#h1-1-3" id="h1-1-3" class="d">-    if ((n = n_scanlist(ifname, bs, 128)) &lt; 0) { perr(&quot;scan on %s&quot;, ifname); return 1; }
+</a><a href="#h1-1-4" id="h1-1-4" class="i">+    if ((n = n_scanlist(ifname, bs, max)) &lt; 0) { perr(&quot;scan on %s&quot;, ifname); return -1; }
+</a>     qsort(bs, n, sizeof *bs, n_cmpbss);
+<a href="#h1-1-6" id="h1-1-6" class="i">+    return n;
+</a><a href="#h1-1-7" id="h1-1-7" class="i">+}
+</a><a href="#h1-1-8" id="h1-1-8" class="i">+
+</a><a href="#h1-1-9" id="h1-1-9" class="i">+static int n_scan(const char *ifname)
+</a><a href="#h1-1-10" id="h1-1-10" class="i">+{
+</a><a href="#h1-1-11" id="h1-1-11" class="i">+    static struct n_bss bs[128];
+</a><a href="#h1-1-12" id="h1-1-12" class="i">+    int n, i, j;
+</a><a href="#h1-1-13" id="h1-1-13" class="i">+    if ((n = n_doscan(ifname, bs, 128)) &lt; 0) return 1;
+</a>     for (i = 0; i &lt; n; i++) {
+         printf(&quot;%02x:%02x:%02x:%02x:%02x:%02x %4d %5d %-5s &quot;, bs[i].bssid[0], bs[i].bssid[1], bs[i].bssid[2],
+             bs[i].bssid[3], bs[i].bssid[4], bs[i].bssid[5], bs[i].dbm, bs[i].freq, n_sec(&amp;bs[i]));
+<a href="#h1-2" id="h1-2" class="h">@@ -2928,6 +2935,93 @@ static int t_net(int argc, char **argv)
+</a>     if (!strcmp(ops[1], &quot;down&quot;)) return n_setflag(ops[0], N_IFF_UP, 0);
+     return n_addr(ops[0], ops[1], 0);
+ }
+<a href="#h1-2-3" id="h1-2-3" class="i">+
+</a><a href="#h1-2-4" id="h1-2-4" class="i">+/* wifictl: what a desktop may do to Wi-Fi, and nothing else, so that doas can let wheel run it without a password.
+</a><a href="#h1-2-5" id="h1-2-5" class="i">+ * Everything it takes is a network&#39;s name or a wlan&#39;s, checked here; a passphrase comes on standard input only. */
+</a><a href="#h1-2-6" id="h1-2-6" class="i">+
+</a><a href="#h1-2-7" id="h1-2-7" class="i">+static int n_wlanname(const char *s)
+</a><a href="#h1-2-8" id="h1-2-8" class="i">+{
+</a><a href="#h1-2-9" id="h1-2-9" class="i">+    size_t n = strlen(s);
+</a><a href="#h1-2-10" id="h1-2-10" class="i">+    return n &gt; 4 &amp;&amp; n &lt; 8 &amp;&amp; !strncmp(s, &quot;wlan&quot;, 4) &amp;&amp; strspn(s + 4, &quot;0123456789&quot;) == n - 4;
+</a><a href="#h1-2-11" id="h1-2-11" class="i">+}
+</a><a href="#h1-2-12" id="h1-2-12" class="i">+
+</a><a href="#h1-2-13" id="h1-2-13" class="i">+/* &quot;off&quot; in /etc/net/IF comes or goes; the other lines stay */
+</a><a href="#h1-2-14" id="h1-2-14" class="i">+static int n_offline(const char *ifname, int off)
+</a><a href="#h1-2-15" id="h1-2-15" class="i">+{
+</a><a href="#h1-2-16" id="h1-2-16" class="i">+    char path[64], tmp[64], line[128], word[8], keep[1024];
+</a><a href="#h1-2-17" id="h1-2-17" class="i">+    size_t len = 0;
+</a><a href="#h1-2-18" id="h1-2-18" class="i">+    FILE *f;
+</a><a href="#h1-2-19" id="h1-2-19" class="i">+    int fd;
+</a><a href="#h1-2-20" id="h1-2-20" class="i">+    snprintf(path, sizeof path, &quot;/etc/net/%s&quot;, ifname);
+</a><a href="#h1-2-21" id="h1-2-21" class="i">+    snprintf(tmp, sizeof tmp, &quot;/etc/net/.%s.new&quot;, ifname);
+</a><a href="#h1-2-22" id="h1-2-22" class="i">+    if ((f = fopen(path, &quot;r&quot;))) {
+</a><a href="#h1-2-23" id="h1-2-23" class="i">+        while (fgets(line, sizeof line, f)) {
+</a><a href="#h1-2-24" id="h1-2-24" class="i">+            if (sscanf(line, &quot;%7s&quot;, word) == 1 &amp;&amp; !strcmp(word, &quot;off&quot;)) continue;
+</a><a href="#h1-2-25" id="h1-2-25" class="i">+            if (len + strlen(line) &lt; sizeof keep) { strcpy(keep + len, line); len += strlen(line); }
+</a><a href="#h1-2-26" id="h1-2-26" class="i">+        }
+</a><a href="#h1-2-27" id="h1-2-27" class="i">+        fclose(f);
+</a><a href="#h1-2-28" id="h1-2-28" class="i">+    }
+</a><a href="#h1-2-29" id="h1-2-29" class="i">+    if (off &amp;&amp; len + 5 &lt; sizeof keep) len += snprintf(keep + len, sizeof keep - len, &quot;%soff\n&quot;, len &amp;&amp; keep[len - 1] != &#39;\n&#39; ? &quot;\n&quot; : &quot;&quot;);
+</a><a href="#h1-2-30" id="h1-2-30" class="i">+    mkdir(&quot;/etc/net&quot;, 0755);
+</a><a href="#h1-2-31" id="h1-2-31" class="i">+    unlink(tmp);
+</a><a href="#h1-2-32" id="h1-2-32" class="i">+    if ((fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL, 0644)) &lt; 0) { perr(&quot;%s&quot;, tmp); return 1; }
+</a><a href="#h1-2-33" id="h1-2-33" class="i">+    if (write(fd, keep, len) != (ssize_t)len || fchmod(fd, 0644) &lt; 0 || close(fd) &lt; 0 || rename(tmp, path) &lt; 0) { perr(&quot;%s&quot;, path); unlink(tmp); return 1; }
+</a><a href="#h1-2-34" id="h1-2-34" class="i">+    if (off) n_setflag(ifname, N_IFF_UP, 0);
+</a><a href="#h1-2-35" id="h1-2-35" class="i">+    if (n_poke() &lt; 0) { fprintf(stderr, &quot;%s: net run is not there\n&quot;, prog); return 1; }
+</a><a href="#h1-2-36" id="h1-2-36" class="i">+    return 0;
+</a><a href="#h1-2-37" id="h1-2-37" class="i">+}
+</a><a href="#h1-2-38" id="h1-2-38" class="i">+
+</a><a href="#h1-2-39" id="h1-2-39" class="i">+/* scan: a line for each: dBm, security, known or -, the name in hex */
+</a><a href="#h1-2-40" id="h1-2-40" class="i">+static int n_wifiscan(const char *ifname)
+</a><a href="#h1-2-41" id="h1-2-41" class="i">+{
+</a><a href="#h1-2-42" id="h1-2-42" class="i">+    static struct n_bss bs[128];
+</a><a href="#h1-2-43" id="h1-2-43" class="i">+    char p[64], line[16];
+</a><a href="#h1-2-44" id="h1-2-44" class="i">+    int n, i, j, off = 0;
+</a><a href="#h1-2-45" id="h1-2-45" class="i">+    FILE *f;
+</a><a href="#h1-2-46" id="h1-2-46" class="i">+    snprintf(p, sizeof p, &quot;/etc/net/%s&quot;, ifname);
+</a><a href="#h1-2-47" id="h1-2-47" class="i">+    if ((f = fopen(p, &quot;r&quot;))) {
+</a><a href="#h1-2-48" id="h1-2-48" class="i">+        while (fgets(line, sizeof line, f)) { char w[8]; if (sscanf(line, &quot;%7s&quot;, w) == 1 &amp;&amp; !strcmp(w, &quot;off&quot;)) off = 1; }
+</a><a href="#h1-2-49" id="h1-2-49" class="i">+        fclose(f);
+</a><a href="#h1-2-50" id="h1-2-50" class="i">+    }
+</a><a href="#h1-2-51" id="h1-2-51" class="i">+    if (off) { fprintf(stderr, &quot;%s: %s is off\n&quot;, prog, ifname); return 1; }
+</a><a href="#h1-2-52" id="h1-2-52" class="i">+    if ((n = n_doscan(ifname, bs, 128)) &lt; 0) return 1;
+</a><a href="#h1-2-53" id="h1-2-53" class="i">+    n_loadnets();
+</a><a href="#h1-2-54" id="h1-2-54" class="i">+    for (i = 0; i &lt; n; i++) {
+</a><a href="#h1-2-55" id="h1-2-55" class="i">+        int known = 0;
+</a><a href="#h1-2-56" id="h1-2-56" class="i">+        for (j = 0; j &lt; n_nnets; j++)
+</a><a href="#h1-2-57" id="h1-2-57" class="i">+            known |= n_nets[j].ssidlen == bs[i].ssidlen &amp;&amp; !memcmp(n_nets[j].ssid, bs[i].ssid, bs[i].ssidlen);
+</a><a href="#h1-2-58" id="h1-2-58" class="i">+        printf(&quot;%d %s %s &quot;, bs[i].dbm, n_sec(&amp;bs[i]), known ? &quot;known&quot; : &quot;-&quot;);
+</a><a href="#h1-2-59" id="h1-2-59" class="i">+        for (j = 0; j &lt; bs[i].ssidlen; j++) printf(&quot;%02x&quot;, bs[i].ssid[j]);
+</a><a href="#h1-2-60" id="h1-2-60" class="i">+        putchar(&#39;\n&#39;);
+</a><a href="#h1-2-61" id="h1-2-61" class="i">+    }
+</a><a href="#h1-2-62" id="h1-2-62" class="i">+    memset(n_nets, 0, sizeof n_nets);
+</a><a href="#h1-2-63" id="h1-2-63" class="i">+    return finish_stdout();
+</a><a href="#h1-2-64" id="h1-2-64" class="i">+}
+</a><a href="#h1-2-65" id="h1-2-65" class="i">+
+</a><a href="#h1-2-66" id="h1-2-66" class="i">+static int t_wifictl(int argc, char **argv)
+</a><a href="#h1-2-67" id="h1-2-67" class="i">+{
+</a><a href="#h1-2-68" id="h1-2-68" class="i">+    const char *verb = argc == 3 ? argv[1] : &quot;&quot;, *arg = argc == 3 ? argv[2] : &quot;&quot;;
+</a><a href="#h1-2-69" id="h1-2-69" class="i">+    int iface = !strcmp(verb, &quot;scan&quot;) || !strcmp(verb, &quot;on&quot;) || !strcmp(verb, &quot;off&quot;);
+</a><a href="#h1-2-70" id="h1-2-70" class="i">+    int name = !strcmp(verb, &quot;join&quot;) || !strcmp(verb, &quot;use&quot;) || !strcmp(verb, &quot;forget&quot;);
+</a><a href="#h1-2-71" id="h1-2-71" class="i">+    if ((!iface &amp;&amp; !name) || (iface &amp;&amp; !n_wlanname(arg)) || (name &amp;&amp; (!*arg || strlen(arg) &gt; 32))) {
+</a><a href="#h1-2-72" id="h1-2-72" class="i">+        fprintf(stderr, &quot;usage: wifictl scan|on|off wlanN | join|use|forget NAME\n&quot;);
+</a><a href="#h1-2-73" id="h1-2-73" class="i">+        return 2;
+</a><a href="#h1-2-74" id="h1-2-74" class="i">+    }
+</a><a href="#h1-2-75" id="h1-2-75" class="i">+    if (geteuid()) { fprintf(stderr, &quot;%s: needs root\n&quot;, prog); return 1; }
+</a><a href="#h1-2-76" id="h1-2-76" class="i">+    umask(022);
+</a><a href="#h1-2-77" id="h1-2-77" class="i">+    if (!strcmp(verb, &quot;scan&quot;)) return n_wifiscan(arg);
+</a><a href="#h1-2-78" id="h1-2-78" class="i">+    if (iface) return n_offline(arg, verb[1] == &#39;f&#39;);
+</a><a href="#h1-2-79" id="h1-2-79" class="i">+    if (!strcmp(verb, &quot;join&quot;)) return n_save(arg);
+</a><a href="#h1-2-80" id="h1-2-80" class="i">+    if (!strcmp(verb, &quot;forget&quot;)) return n_forget(arg);
+</a><a href="#h1-2-81" id="h1-2-81" class="i">+    /* shortcut: use only prefers it (+25 dB, n_wpick); a much stronger known one still wins, until net can be told */
+</a><a href="#h1-2-82" id="h1-2-82" class="i">+    {
+</a><a href="#h1-2-83" id="h1-2-83" class="i">+        char file[104], path[160];
+</a><a href="#h1-2-84" id="h1-2-84" class="i">+        n_ssidfile(arg, file);
+</a><a href="#h1-2-85" id="h1-2-85" class="i">+        snprintf(path, sizeof path, N_WIFI &quot;/%s&quot;, file);
+</a><a href="#h1-2-86" id="h1-2-86" class="i">+        if (utimensat(AT_FDCWD, path, NULL, 0) &lt; 0) { perr(&quot;%s&quot;, arg); return 1; }
+</a><a href="#h1-2-87" id="h1-2-87" class="i">+        return n_poke() &lt; 0;
+</a><a href="#h1-2-88" id="h1-2-88" class="i">+    }
+</a><a href="#h1-2-89" id="h1-2-89" class="i">+}
+</a> #else
+ static int t_net(int argc, char **argv)
+ {
+<a href="#h1-3" id="h1-3" class="h">@@ -2935,6 +3029,7 @@ static int t_net(int argc, char **argv)
+</a>     fprintf(stderr, &quot;%s: net: Noel only\n&quot;, prog);
+     return 1;
+ }
+<a href="#h1-3-3" id="h1-3-3" class="i">+static int t_wifictl(int argc, char **argv) { return t_net(argc, argv); }
+</a> #endif
+ 
+ /* ---- printenv env ---- */
+<a href="#h1-4" id="h1-4" class="h">@@ -24184,6 +24279,7 @@ static const struct applet applets[] = {
+</a>     { &quot;which&quot;, t_which, &quot;[-a] NAME...&quot;, &quot;Show the full path of a command, the way the shell would find it.&quot; },
+     { &quot;who&quot;, t_who, &quot;[OPTION]... [FILE] [am i]&quot;, &quot;Print information about users who are currently logged in.&quot; },
+     { &quot;whoami&quot;, t_whoami, &quot;&quot;, &quot;Print the user name for the current effective user ID.&quot; },
+<a href="#h1-4-3" id="h1-4-3" class="i">+    { &quot;wifictl&quot;, t_wifictl, &quot;scan|on|off wlanN | join|use|forget NAME&quot;, &quot;The little of net that a desktop may run as root: the passphrase of join comes on standard input.&quot; },
+</a>     { &quot;why&quot;, t_why, &quot;FILE...&quot;, &quot;Tell what FILE is and which processes made it (Noel).&quot; },
+     { &quot;xargs&quot;, t_xargs, &quot;[OPTION]... COMMAND [INITIAL-ARGS]...&quot;, &quot;Build and execute command lines from standard input.&quot; },
+     { &quot;xxd&quot;, t_xxd, &quot;[-p] [-c COLS] [-s SEEK] [-l LEN] [FILE]&quot;, &quot;Make a hex dump, or plain hex with -p.&quot; },
+<b>diff --git a/<a id="h2" href="../file/tests/wifictl.sh.html">tests/wifictl.sh</a> b/<a href="../file/tests/wifictl.sh.html">tests/wifictl.sh</a></b>
+<a href="#h2-0" id="h2-0" class="h">@@ -0,0 +1,11 @@
+</a><a href="#h2-0-0" id="h2-0-0" class="i">+#!/bin/sh
+</a><a href="#h2-0-1" id="h2-0-1" class="i">+# what wifictl must refuse: doas lets wheel run it as root without a password
+</a><a href="#h2-0-2" id="h2-0-2" class="i">+cd &quot;$(dirname &quot;$0&quot;)/..&quot;
+</a><a href="#h2-0-3" id="h2-0-3" class="i">+bad=0
+</a><a href="#h2-0-4" id="h2-0-4" class="i">+for a in &quot;&quot; &quot;join&quot; &quot;join a b&quot; &quot;join 123456789012345678901234567890123&quot; &quot;scan em0&quot; &quot;scan wlan&quot; &quot;scan wlan0x&quot; \
+</a><a href="#h2-0-5" id="h2-0-5" class="i">+    &quot;off ../x&quot; &quot;on wlan0/..&quot; &quot;run x&quot; &quot;save x&quot; &quot;known x&quot;; do
+</a><a href="#h2-0-6" id="h2-0-6" class="i">+	./bin/wifictl $a &lt;/dev/null &gt;/dev/null 2&gt;&amp;1
+</a><a href="#h2-0-7" id="h2-0-7" class="i">+	[ $? = 2 ] || { echo &quot;FAIL: wifictl $a&quot;; bad=1; }
+</a><a href="#h2-0-8" id="h2-0-8" class="i">+done
+</a><a href="#h2-0-9" id="h2-0-9" class="i">+[ $bad = 0 ] &amp;&amp; echo ok
+</a><a href="#h2-0-10" id="h2-0-10" class="i">+exit $bad
+</a></pre>
+</div>
+</body>
+</html>

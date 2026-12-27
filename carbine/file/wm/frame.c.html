@@ -1,0 +1,646 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>frame.c - carbine - The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</title>
+<link rel="icon" type="image/png" href="../../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed" href="../../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed (tags)" href="../../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../../"><img src="../../logo.png" alt="" width="32" height="32" /></a></td><td><h1>carbine</h1><span class="desc">The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/carbine">https://github.com/tortr-rs/carbine</a></td></tr><tr><td></td><td>
+<a href="../../log.html">Log</a> | <a href="../../files.html">Files</a> | <a href="../../refs.html">Refs</a> | <a href="../../file/README.md.html">README</a> | <a href="../../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> frame.c (16913B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> /*-
+<a href="#l2" class="line" id="l2">      2</a>  * SPDX-License-Identifier: BSD-2-Clause
+<a href="#l3" class="line" id="l3">      3</a>  *
+<a href="#l4" class="line" id="l4">      4</a>  * Copyright (c) 2026 The Chamesle Project
+<a href="#l5" class="line" id="l5">      5</a>  */
+<a href="#l6" class="line" id="l6">      6</a> 
+<a href="#l7" class="line" id="l7">      7</a> /* What the compositor draws itself: title bars, shadows, background, labels, the
+<a href="#l8" class="line" id="l8">      8</a>  * app switcher. Everything about the look is in this file. */
+<a href="#l9" class="line" id="l9">      9</a> #include &lt;pango/pangocairo.h&gt;
+<a href="#l10" class="line" id="l10">     10</a> #include &lt;limits.h&gt;
+<a href="#l11" class="line" id="l11">     11</a> #include &lt;math.h&gt;
+<a href="#l12" class="line" id="l12">     12</a> #include &lt;stdio.h&gt;
+<a href="#l13" class="line" id="l13">     13</a> #include &lt;stdlib.h&gt;
+<a href="#l14" class="line" id="l14">     14</a> #include &lt;string.h&gt;
+<a href="#l15" class="line" id="l15">     15</a> #include &lt;unistd.h&gt;
+<a href="#l16" class="line" id="l16">     16</a> 
+<a href="#l17" class="line" id="l17">     17</a> #include &quot;carbine.h&quot;
+<a href="#l18" class="line" id="l18">     18</a> #include &quot;kit.h&quot;
+<a href="#l19" class="line" id="l19">     19</a> 
+<a href="#l20" class="line" id="l20">     20</a> const int TITLE = 22;			/* height of a title bar */
+<a href="#l21" class="line" id="l21">     21</a> #define RADIUS 4.5			/* of its corners */
+<a href="#l22" class="line" id="l22">     22</a> #define FONT &quot;Go,Geist,sans-serif 13px&quot;
+<a href="#l23" class="line" id="l23">     23</a> #define BASE 15				/* where its text stands */
+<a href="#l24" class="line" id="l24">     24</a> 
+<a href="#l25" class="line" id="l25">     25</a> /* the other windows, and the one in front */
+<a href="#l26" class="line" id="l26">     26</a> static const uint32_t edge[] = { 0xf4f4f4, 0xe2e2e2 };	/* top row */
+<a href="#l27" class="line" id="l27">     27</a> static const uint32_t metal[][2] = { { 0xededed, 0xd8d8d8 }, { 0xcfcfcf, 0xa7a7a7 } };
+<a href="#l28" class="line" id="l28">     28</a> static const uint32_t line[] = { 0x999999, 0x515151 };	/* bottom row */
+<a href="#l29" class="line" id="l29">     29</a> static const uint32_t ink[] = { 0x808080, 0x000000 };
+<a href="#l30" class="line" id="l30">     30</a> static const int shadows[][4] = {	/* reach, down, alpha, line around: see swc.h */
+<a href="#l31" class="line" id="l31">     31</a> 	{ 16, 9, 90, 37 }, { 36, 15, 118, 46 }
+<a href="#l32" class="line" id="l32">     32</a> };
+<a href="#l33" class="line" id="l33">     33</a> 
+<a href="#l34" class="line" id="l34">     34</a> #define BALL 7				/* radius of a button */
+<a href="#l35" class="line" id="l35">     35</a> #define FIRST 15			/* centre of the first */
+<a href="#l36" class="line" id="l36">     36</a> #define STEP 21				/* from one to the next */
+<a href="#l37" class="line" id="l37">     37</a> #define BALL_Y 11
+<a href="#l38" class="line" id="l38">     38</a> #define SYMBOL .7			/* alpha */
+<a href="#l39" class="line" id="l39">     39</a> static const struct ball {
+<a href="#l40" class="line" id="l40">     40</a> 	uint32_t rim[3], body[3];	/* top, middle, foot */
+<a href="#l41" class="line" id="l41">     41</a> 	double	 cap, glow;		/* light at the top and at the foot */
+<a href="#l42" class="line" id="l42">     42</a> 	uint32_t symbol;
+<a href="#l43" class="line" id="l43">     43</a> } balls[] = {				/* close, minimise, zoom */
+<a href="#l44" class="line" id="l44">     44</a> 	{ { 0x6e3036, 0xa83d40, 0xc99494 }, { 0x8c2c2e, 0xf83c3b, 0xff9896 }, .85, .4, 0x4d0000 },
+<a href="#l45" class="line" id="l45">     45</a> 	{ { 0x98382f, 0xc2703a, 0xcca468 }, { 0xb0482a, 0xf8c064, 0xffe886 }, .85, .15, 0x7a3a00 },
+<a href="#l46" class="line" id="l46">     46</a> 	{ { 0x426a30, 0x648a50, 0x90ae6a }, { 0x42732c, 0x92d068, 0xc0e68a }, .8, .25, 0x1f4d00 },
+<a href="#l47" class="line" id="l47">     47</a> }, off =
+<a href="#l48" class="line" id="l48">     48</a> 	{ { 0x929292, 0xb1b1b1, 0xc8c8c8 }, { 0xb4b4b4, 0xd4d4d4, 0xe4e4e4 }, .7, .3, 0 };
+<a href="#l49" class="line" id="l49">     49</a> 
+<a href="#l50" class="line" id="l50">     50</a> static const char *const wallpapers[] = {	/* installed, or in the source tree */
+<a href="#l51" class="line" id="l51">     51</a> 	&quot;../share/carbine/wallpapers/crete-coast.jpg&quot;, &quot;../art/wallpaper/crete-coast.jpg&quot;
+<a href="#l52" class="line" id="l52">     52</a> };
+<a href="#l53" class="line" id="l53">     53</a> #define BACK_TOP 0x3c5a8c		/* with no picture */
+<a href="#l54" class="line" id="l54">     54</a> #define BACK_BOTTOM 0x8fa9cc
+<a href="#l55" class="line" id="l55">     55</a> 
+<a href="#l56" class="line" id="l56">     56</a> const int DIM = 120;			/* of what is behind the spread, 0 to 255 */
+<a href="#l57" class="line" id="l57">     57</a> #define PILL 0x191724			/* names in the spread */
+<a href="#l58" class="line" id="l58">     58</a> #define PILL_EDGE 0x2f2840
+<a href="#l59" class="line" id="l59">     59</a> #define PILL_FONT &quot;Go,Geist,sans-serif Bold 13px&quot;
+<a href="#l60" class="line" id="l60">     60</a> #define PILL_H 22
+<a href="#l61" class="line" id="l61">     61</a> #define GLOW 0x5fa8ff			/* around the window under the pointer */
+<a href="#l62" class="line" id="l62">     62</a> 
+<a href="#l63" class="line" id="l63">     63</a> #define CELL 133			/* the switcher: from one icon to the next */
+<a href="#l64" class="line" id="l64">     64</a> #define PAD 20
+<a href="#l65" class="line" id="l65">     65</a> #define PANEL .37			/* alpha of its black */
+<a href="#l66" class="line" id="l66">     66</a> #define PANEL_FONT &quot;Go,Geist,sans-serif Bold 14px&quot;
+<a href="#l67" class="line" id="l67">     67</a> 
+<a href="#l68" class="line" id="l68">     68</a> static struct swc_shadow *shadow[2];
+<a href="#l69" class="line" id="l69">     69</a> static int osd;				/* the overlay is the level */
+<a href="#l70" class="line" id="l70">     70</a> 
+<a href="#l71" class="line" id="l71">     71</a> static void
+<a href="#l72" class="line" id="l72">     72</a> colour(cairo_t *cr, uint32_t c, double a)
+<a href="#l73" class="line" id="l73">     73</a> {
+<a href="#l74" class="line" id="l74">     74</a> 	cairo_set_source_rgba(cr, (c &gt;&gt; 16 &amp; 255) / 255., (c &gt;&gt; 8 &amp; 255) / 255.,
+<a href="#l75" class="line" id="l75">     75</a> 	    (c &amp; 255) / 255., a);
+<a href="#l76" class="line" id="l76">     76</a> }
+<a href="#l77" class="line" id="l77">     77</a> 
+<a href="#l78" class="line" id="l78">     78</a> static void
+<a href="#l79" class="line" id="l79">     79</a> stop(cairo_pattern_t *g, double at, uint32_t c)
+<a href="#l80" class="line" id="l80">     80</a> {
+<a href="#l81" class="line" id="l81">     81</a> 	cairo_pattern_add_color_stop_rgb(g, at, (c &gt;&gt; 16 &amp; 255) / 255.,
+<a href="#l82" class="line" id="l82">     82</a> 	    (c &gt;&gt; 8 &amp; 255) / 255., (c &amp; 255) / 255.);
+<a href="#l83" class="line" id="l83">     83</a> }
+<a href="#l84" class="line" id="l84">     84</a> 
+<a href="#l85" class="line" id="l85">     85</a> static void
+<a href="#l86" class="line" id="l86">     86</a> picture(cairo_surface_t *s, struct swc_picture *p)
+<a href="#l87" class="line" id="l87">     87</a> {
+<a href="#l88" class="line" id="l88">     88</a> 	cairo_surface_flush(s);
+<a href="#l89" class="line" id="l89">     89</a> 	*p = (struct swc_picture){ cairo_image_surface_get_width(s),
+<a href="#l90" class="line" id="l90">     90</a> 	    cairo_image_surface_get_height(s), cairo_image_surface_get_stride(s),
+<a href="#l91" class="line" id="l91">     91</a> 	    (uint32_t *)cairo_image_surface_get_data(s) };
+<a href="#l92" class="line" id="l92">     92</a> }
+<a href="#l93" class="line" id="l93">     93</a> 
+<a href="#l94" class="line" id="l94">     94</a> static cairo_surface_t *
+<a href="#l95" class="line" id="l95">     95</a> painted(const char *file, int w, int h)
+<a href="#l96" class="line" id="l96">     96</a> {
+<a href="#l97" class="line" id="l97">     97</a> 	const char *env = getenv(&quot;CARBINE_BACKGROUND&quot;);
+<a href="#l98" class="line" id="l98">     98</a> 	cairo_surface_t *s, *im = NULL;
+<a href="#l99" class="line" id="l99">     99</a> 	cairo_t *cr;
+<a href="#l100" class="line" id="l100">    100</a> 	cairo_pattern_t *g;
+<a href="#l101" class="line" id="l101">    101</a> 	double iw, ih, k;
+<a href="#l102" class="line" id="l102">    102</a> 	char path[PATH_MAX + 64];
+<a href="#l103" class="line" id="l103">    103</a> 	int i;
+<a href="#l104" class="line" id="l104">    104</a> 
+<a href="#l105" class="line" id="l105">    105</a> 	if (file &amp;&amp; !(im = k_picture_at(file, w, h)))
+<a href="#l106" class="line" id="l106">    106</a> 		fprintf(stderr, &quot;carbine: %s: not a PNG or JPEG\n&quot;, file);
+<a href="#l107" class="line" id="l107">    107</a> 	for (i = 0; !env &amp;&amp; !im &amp;&amp; i &lt; (int)nitems(wallpapers); i++) {
+<a href="#l108" class="line" id="l108">    108</a> 		snprintf(path, sizeof(path), &quot;%s/%s&quot;, here, wallpapers[i]);
+<a href="#l109" class="line" id="l109">    109</a> 		im = k_picture_at(path, w, h);
+<a href="#l110" class="line" id="l110">    110</a> 	}
+<a href="#l111" class="line" id="l111">    111</a> 	s = cairo_image_surface_create(CAIRO_FORMAT_RGB24, w, h);
+<a href="#l112" class="line" id="l112">    112</a> 	cr = cairo_create(s);
+<a href="#l113" class="line" id="l113">    113</a> 	g = cairo_pattern_create_linear(0, 0, 0, h);
+<a href="#l114" class="line" id="l114">    114</a> 	stop(g, 0, BACK_TOP);
+<a href="#l115" class="line" id="l115">    115</a> 	stop(g, 1, BACK_BOTTOM);
+<a href="#l116" class="line" id="l116">    116</a> 	cairo_set_source(cr, g);
+<a href="#l117" class="line" id="l117">    117</a> 	cairo_paint(cr);
+<a href="#l118" class="line" id="l118">    118</a> 	cairo_pattern_destroy(g);
+<a href="#l119" class="line" id="l119">    119</a> 	if (im) {
+<a href="#l120" class="line" id="l120">    120</a> 		iw = cairo_image_surface_get_width(im);
+<a href="#l121" class="line" id="l121">    121</a> 		ih = cairo_image_surface_get_height(im);
+<a href="#l122" class="line" id="l122">    122</a> 		k = MAX(w / iw, h / ih);
+<a href="#l123" class="line" id="l123">    123</a> 		cairo_translate(cr, (w - iw * k) / 2, (h - ih * k) / 2);
+<a href="#l124" class="line" id="l124">    124</a> 		cairo_scale(cr, k, k);
+<a href="#l125" class="line" id="l125">    125</a> 		cairo_set_source_surface(cr, im, 0, 0);
+<a href="#l126" class="line" id="l126">    126</a> 		cairo_paint(cr);
+<a href="#l127" class="line" id="l127">    127</a> 		cairo_surface_destroy(im);
+<a href="#l128" class="line" id="l128">    128</a> 	}
+<a href="#l129" class="line" id="l129">    129</a> 	cairo_destroy(cr);
+<a href="#l130" class="line" id="l130">    130</a> 	return s;
+<a href="#l131" class="line" id="l131">    131</a> }
+<a href="#l132" class="line" id="l132">    132</a> 
+<a href="#l133" class="line" id="l133">    133</a> /* $CARBINE_BACKGROUND, a PNG or JPEG, the settings&#39; picture, or ours */
+<a href="#l134" class="line" id="l134">    134</a> void
+<a href="#l135" class="line" id="l135">    135</a> wallpaper(void)
+<a href="#l136" class="line" id="l136">    136</a> {
+<a href="#l137" class="line" id="l137">    137</a> 	const char *file = getenv(&quot;CARBINE_BACKGROUND&quot;);
+<a href="#l138" class="line" id="l138">    138</a> 	struct swc_picture p;
+<a href="#l139" class="line" id="l139">    139</a> 	cairo_surface_t *old;
+<a href="#l140" class="line" id="l140">    140</a> 	struct scr *s;
+<a href="#l141" class="line" id="l141">    141</a> 	int w, h;
+<a href="#l142" class="line" id="l142">    142</a> 
+<a href="#l143" class="line" id="l143">    143</a> 	if (!file &amp;&amp; (file = k_conf(&quot;wallpaper&quot;)) &amp;&amp; access(file, R_OK) != 0)
+<a href="#l144" class="line" id="l144">    144</a> 		file = NULL;
+<a href="#l145" class="line" id="l145">    145</a> 	wl_list_for_each(s, &amp;screens, link) {
+<a href="#l146" class="line" id="l146">    146</a> 		w = s-&gt;swc-&gt;geometry.width * s-&gt;swc-&gt;scale;
+<a href="#l147" class="line" id="l147">    147</a> 		h = s-&gt;swc-&gt;geometry.height * s-&gt;swc-&gt;scale;
+<a href="#l148" class="line" id="l148">    148</a> 		if (s-&gt;mirror || (s-&gt;wall &amp;&amp; strcmp(s-&gt;wallfile, file ? file : &quot;&quot;) == 0 &amp;&amp;
+<a href="#l149" class="line" id="l149">    149</a> 		    cairo_image_surface_get_width(s-&gt;wall) == w &amp;&amp;
+<a href="#l150" class="line" id="l150">    150</a> 		    cairo_image_surface_get_height(s-&gt;wall) == h))
+<a href="#l151" class="line" id="l151">    151</a> 			continue;
+<a href="#l152" class="line" id="l152">    152</a> 		old = s-&gt;wall;
+<a href="#l153" class="line" id="l153">    153</a> 		s-&gt;wall = painted(file, w, h);
+<a href="#l154" class="line" id="l154">    154</a> 		picture(s-&gt;wall, &amp;p);
+<a href="#l155" class="line" id="l155">    155</a> 		swc_screen_set_background(s-&gt;swc, &amp;p);
+<a href="#l156" class="line" id="l156">    156</a> 		cairo_surface_destroy(old);
+<a href="#l157" class="line" id="l157">    157</a> 		free(s-&gt;wallfile);
+<a href="#l158" class="line" id="l158">    158</a> 		s-&gt;wallfile = strdup(file ? file : &quot;&quot;);
+<a href="#l159" class="line" id="l159">    159</a> 	}
+<a href="#l160" class="line" id="l160">    160</a> }
+<a href="#l161" class="line" id="l161">    161</a> 
+<a href="#l162" class="line" id="l162">    162</a> /* The screen has gone, and shows nothing any more. */
+<a href="#l163" class="line" id="l163">    163</a> void
+<a href="#l164" class="line" id="l164">    164</a> wallpaper_free(struct scr *s)
+<a href="#l165" class="line" id="l165">    165</a> {
+<a href="#l166" class="line" id="l166">    166</a> 	cairo_surface_destroy(s-&gt;over);
+<a href="#l167" class="line" id="l167">    167</a> 	cairo_surface_destroy(s-&gt;wall);
+<a href="#l168" class="line" id="l168">    168</a> 	free(s-&gt;wallfile);
+<a href="#l169" class="line" id="l169">    169</a> }
+<a href="#l170" class="line" id="l170">    170</a> 
+<a href="#l171" class="line" id="l171">    171</a> void
+<a href="#l172" class="line" id="l172">    172</a> look_init(void)
+<a href="#l173" class="line" id="l173">    173</a> {
+<a href="#l174" class="line" id="l174">    174</a> 	int i;
+<a href="#l175" class="line" id="l175">    175</a> 
+<a href="#l176" class="line" id="l176">    176</a> 	for (i = 0; i &lt; 2; i++)
+<a href="#l177" class="line" id="l177">    177</a> 		shadow[i] = swc_shadow_new(shadows[i][0], shadows[i][1], shadows[i][2],
+<a href="#l178" class="line" id="l178">    178</a> 		    shadows[i][3]);
+<a href="#l179" class="line" id="l179">    179</a> }
+<a href="#l180" class="line" id="l180">    180</a> 
+<a href="#l181" class="line" id="l181">    181</a> static PangoLayout *
+<a href="#l182" class="line" id="l182">    182</a> text(cairo_t *cr, const char *font, const char *s, int width)
+<a href="#l183" class="line" id="l183">    183</a> {
+<a href="#l184" class="line" id="l184">    184</a> 	PangoLayout *l = pango_cairo_create_layout(cr);
+<a href="#l185" class="line" id="l185">    185</a> 	PangoFontDescription *d = pango_font_description_from_string(font);
+<a href="#l186" class="line" id="l186">    186</a> 
+<a href="#l187" class="line" id="l187">    187</a> 	pango_layout_set_font_description(l, d);
+<a href="#l188" class="line" id="l188">    188</a> 	pango_font_description_free(d);
+<a href="#l189" class="line" id="l189">    189</a> 	pango_layout_set_text(l, s, -1);
+<a href="#l190" class="line" id="l190">    190</a> 	pango_layout_set_single_paragraph_mode(l, TRUE);
+<a href="#l191" class="line" id="l191">    191</a> 	pango_layout_set_ellipsize(l, PANGO_ELLIPSIZE_END);
+<a href="#l192" class="line" id="l192">    192</a> 	pango_layout_set_width(l, width * PANGO_SCALE);
+<a href="#l193" class="line" id="l193">    193</a> 	pango_layout_set_alignment(l, PANGO_ALIGN_CENTER);
+<a href="#l194" class="line" id="l194">    194</a> 	return l;
+<a href="#l195" class="line" id="l195">    195</a> }
+<a href="#l196" class="line" id="l196">    196</a> 
+<a href="#l197" class="line" id="l197">    197</a> static void
+<a href="#l198" class="line" id="l198">    198</a> symbol(cairo_t *cr, int b, double x, double y)
+<a href="#l199" class="line" id="l199">    199</a> {
+<a href="#l200" class="line" id="l200">    200</a> 	double r = 3;
+<a href="#l201" class="line" id="l201">    201</a> 
+<a href="#l202" class="line" id="l202">    202</a> 	cairo_set_line_width(cr, 1.6);
+<a href="#l203" class="line" id="l203">    203</a> 	cairo_move_to(cr, x - r, y);
+<a href="#l204" class="line" id="l204">    204</a> 	switch (b) {
+<a href="#l205" class="line" id="l205">    205</a> 	case B_CLOSE:
+<a href="#l206" class="line" id="l206">    206</a> 		cairo_move_to(cr, x - r, y - r);
+<a href="#l207" class="line" id="l207">    207</a> 		cairo_line_to(cr, x + r, y + r);
+<a href="#l208" class="line" id="l208">    208</a> 		cairo_move_to(cr, x + r, y - r);
+<a href="#l209" class="line" id="l209">    209</a> 		cairo_line_to(cr, x - r, y + r);
+<a href="#l210" class="line" id="l210">    210</a> 		break;
+<a href="#l211" class="line" id="l211">    211</a> 	case B_ZOOM:
+<a href="#l212" class="line" id="l212">    212</a> 		cairo_line_to(cr, x + r, y);
+<a href="#l213" class="line" id="l213">    213</a> 		cairo_move_to(cr, x, y - r);
+<a href="#l214" class="line" id="l214">    214</a> 		cairo_line_to(cr, x, y + r);
+<a href="#l215" class="line" id="l215">    215</a> 		break;
+<a href="#l216" class="line" id="l216">    216</a> 	default:
+<a href="#l217" class="line" id="l217">    217</a> 		cairo_line_to(cr, x + r, y);
+<a href="#l218" class="line" id="l218">    218</a> 	}
+<a href="#l219" class="line" id="l219">    219</a> 	cairo_stroke(cr);
+<a href="#l220" class="line" id="l220">    220</a> }
+<a href="#l221" class="line" id="l221">    221</a> 
+<a href="#l222" class="line" id="l222">    222</a> static void
+<a href="#l223" class="line" id="l223">    223</a> shade(cairo_t *cr, double y, double h, const uint32_t c[3])
+<a href="#l224" class="line" id="l224">    224</a> {
+<a href="#l225" class="line" id="l225">    225</a> 	cairo_pattern_t *g = cairo_pattern_create_linear(0, y, 0, y + h);
+<a href="#l226" class="line" id="l226">    226</a> 	int i;
+<a href="#l227" class="line" id="l227">    227</a> 
+<a href="#l228" class="line" id="l228">    228</a> 	for (i = 0; i &lt; 3; i++)
+<a href="#l229" class="line" id="l229">    229</a> 		stop(g, i * (i + 3) / 10., c[i]);
+<a href="#l230" class="line" id="l230">    230</a> 	cairo_set_source(cr, g);
+<a href="#l231" class="line" id="l231">    231</a> 	cairo_fill(cr);
+<a href="#l232" class="line" id="l232">    232</a> 	cairo_pattern_destroy(g);
+<a href="#l233" class="line" id="l233">    233</a> }
+<a href="#l234" class="line" id="l234">    234</a> 
+<a href="#l235" class="line" id="l235">    235</a> /* A glass button: rim, body, a spark at the top, a glow at the foot. */
+<a href="#l236" class="line" id="l236">    236</a> static void
+<a href="#l237" class="line" id="l237">    237</a> ball(cairo_t *cr, const struct ball *b, double x, double y)
+<a href="#l238" class="line" id="l238">    238</a> {
+<a href="#l239" class="line" id="l239">    239</a> 	cairo_pattern_t *g;
+<a href="#l240" class="line" id="l240">    240</a> 
+<a href="#l241" class="line" id="l241">    241</a> 	cairo_arc(cr, x, y + 1, BALL, 0, 2 * M_PI);
+<a href="#l242" class="line" id="l242">    242</a> 	colour(cr, 0xffffff, .5);
+<a href="#l243" class="line" id="l243">    243</a> 	cairo_fill(cr);
+<a href="#l244" class="line" id="l244">    244</a> 	cairo_arc(cr, x, y, BALL, 0, 2 * M_PI);
+<a href="#l245" class="line" id="l245">    245</a> 	shade(cr, y - BALL, 2 * BALL, b-&gt;rim);
+<a href="#l246" class="line" id="l246">    246</a> 	cairo_arc(cr, x, y, BALL - 1, 0, 2 * M_PI);
+<a href="#l247" class="line" id="l247">    247</a> 	shade(cr, y - BALL + 1, 2 * BALL - 2, b-&gt;body);
+<a href="#l248" class="line" id="l248">    248</a> 
+<a href="#l249" class="line" id="l249">    249</a> 	cairo_save(cr);
+<a href="#l250" class="line" id="l250">    250</a> 	cairo_arc(cr, x, y, BALL - 1, 0, 2 * M_PI);
+<a href="#l251" class="line" id="l251">    251</a> 	cairo_clip(cr);
+<a href="#l252" class="line" id="l252">    252</a> 	g = cairo_pattern_create_radial(x, y + BALL - 2, 0, x, y + BALL - 2, BALL);
+<a href="#l253" class="line" id="l253">    253</a> 	cairo_pattern_add_color_stop_rgba(g, 0, 1, 1, 1, b-&gt;glow);
+<a href="#l254" class="line" id="l254">    254</a> 	cairo_pattern_add_color_stop_rgba(g, 1, 1, 1, 1, 0);
+<a href="#l255" class="line" id="l255">    255</a> 	cairo_set_source(cr, g);
+<a href="#l256" class="line" id="l256">    256</a> 	cairo_paint(cr);
+<a href="#l257" class="line" id="l257">    257</a> 	cairo_pattern_destroy(g);
+<a href="#l258" class="line" id="l258">    258</a> 	cairo_translate(cr, x, y - 4.2);
+<a href="#l259" class="line" id="l259">    259</a> 	cairo_scale(cr, 1.3, 1);
+<a href="#l260" class="line" id="l260">    260</a> 	g = cairo_pattern_create_radial(0, 0, 0, 0, 0, 2.4);
+<a href="#l261" class="line" id="l261">    261</a> 	cairo_pattern_add_color_stop_rgba(g, .15, 1, 1, 1, b-&gt;cap);
+<a href="#l262" class="line" id="l262">    262</a> 	cairo_pattern_add_color_stop_rgba(g, 1, 1, 1, 1, 0);
+<a href="#l263" class="line" id="l263">    263</a> 	cairo_set_source(cr, g);
+<a href="#l264" class="line" id="l264">    264</a> 	cairo_paint(cr);
+<a href="#l265" class="line" id="l265">    265</a> 	cairo_restore(cr);
+<a href="#l266" class="line" id="l266">    266</a> 	cairo_pattern_destroy(g);
+<a href="#l267" class="line" id="l267">    267</a> }
+<a href="#l268" class="line" id="l268">    268</a> 
+<a href="#l269" class="line" id="l269">    269</a> void
+<a href="#l270" class="line" id="l270">    270</a> frame_free(struct win *w)
+<a href="#l271" class="line" id="l271">    271</a> {
+<a href="#l272" class="line" id="l272">    272</a> 	if (w-&gt;bar) {
+<a href="#l273" class="line" id="l273">    273</a> 		swc_window_set_frame(w-&gt;swc, NULL, NULL);
+<a href="#l274" class="line" id="l274">    274</a> 		cairo_surface_destroy(w-&gt;bar);
+<a href="#l275" class="line" id="l275">    275</a> 		w-&gt;bar = NULL;
+<a href="#l276" class="line" id="l276">    276</a> 	}
+<a href="#l277" class="line" id="l277">    277</a> }
+<a href="#l278" class="line" id="l278">    278</a> 
+<a href="#l279" class="line" id="l279">    279</a> static void draw_at(struct win *, int);
+<a href="#l280" class="line" id="l280">    280</a> 
+<a href="#l281" class="line" id="l281">    281</a> /* With round corners; out is how much bigger. */
+<a href="#l282" class="line" id="l282">    282</a> static void
+<a href="#l283" class="line" id="l283">    283</a> bar_path(cairo_t *cr, double w, double out)
+<a href="#l284" class="line" id="l284">    284</a> {
+<a href="#l285" class="line" id="l285">    285</a> 	double r = RADIUS + out;
+<a href="#l286" class="line" id="l286">    286</a> 
+<a href="#l287" class="line" id="l287">    287</a> 	cairo_new_path(cr);
+<a href="#l288" class="line" id="l288">    288</a> 	cairo_arc(cr, RADIUS, RADIUS, r, M_PI, 1.5 * M_PI);
+<a href="#l289" class="line" id="l289">    289</a> 	cairo_arc(cr, w - RADIUS, RADIUS, r, 1.5 * M_PI, 2 * M_PI);
+<a href="#l290" class="line" id="l290">    290</a> 	cairo_line_to(cr, w + out, TITLE);
+<a href="#l291" class="line" id="l291">    291</a> 	cairo_line_to(cr, -out, TITLE);
+<a href="#l292" class="line" id="l292">    292</a> 	cairo_close_path(cr);
+<a href="#l293" class="line" id="l293">    293</a> }
+<a href="#l294" class="line" id="l294">    294</a> 
+<a href="#l295" class="line" id="l295">    295</a> /* Also decides whether the window has a title bar. */
+<a href="#l296" class="line" id="l296">    296</a> void
+<a href="#l297" class="line" id="l297">    297</a> frame_draw(struct win *w)
+<a href="#l298" class="line" id="l298">    298</a> {
+<a href="#l299" class="line" id="l299">    299</a> 	draw_at(w, win_screen(w)-&gt;scale);
+<a href="#l300" class="line" id="l300">    300</a> }
+<a href="#l301" class="line" id="l301">    301</a> 
+<a href="#l302" class="line" id="l302">    302</a> /* It has come to a screen of this scale. */
+<a href="#l303" class="line" id="l303">    303</a> void
+<a href="#l304" class="line" id="l304">    304</a> frame_scale(struct win *w, int scale)
+<a href="#l305" class="line" id="l305">    305</a> {
+<a href="#l306" class="line" id="l306">    306</a> 	if (w-&gt;bar &amp;&amp; w-&gt;scale != scale)
+<a href="#l307" class="line" id="l307">    307</a> 		draw_at(w, scale);
+<a href="#l308" class="line" id="l308">    308</a> }
+<a href="#l309" class="line" id="l309">    309</a> 
+<a href="#l310" class="line" id="l310">    310</a> static void
+<a href="#l311" class="line" id="l311">    311</a> draw_at(struct win *w, int k)
+<a href="#l312" class="line" id="l312">    312</a> {
+<a href="#l313" class="line" id="l313">    313</a> 	struct swc_rectangle g;
+<a href="#l314" class="line" id="l314">    314</a> 	struct swc_picture p;
+<a href="#l315" class="line" id="l315">    315</a> 	PangoLayout *l;
+<a href="#l316" class="line" id="l316">    316</a> 	cairo_pattern_t *m;
+<a href="#l317" class="line" id="l317">    317</a> 	cairo_t *cr;
+<a href="#l318" class="line" id="l318">    318</a> 	int b, active = w == focused;
+<a href="#l319" class="line" id="l319">    319</a> 	double x;
+<a href="#l320" class="line" id="l320">    320</a> 
+<a href="#l321" class="line" id="l321">    321</a> 	if (w-&gt;swc-&gt;client_decorated || w-&gt;full) {
+<a href="#l322" class="line" id="l322">    322</a> 		frame_free(w);
+<a href="#l323" class="line" id="l323">    323</a> 		return;
+<a href="#l324" class="line" id="l324">    324</a> 	}
+<a href="#l325" class="line" id="l325">    325</a> 	swc_window_get_geometry(w-&gt;swc, &amp;g);
+<a href="#l326" class="line" id="l326">    326</a> 	if (!g.width)
+<a href="#l327" class="line" id="l327">    327</a> 		return;
+<a href="#l328" class="line" id="l328">    328</a> 	if (!w-&gt;bar || w-&gt;scale != k ||
+<a href="#l329" class="line" id="l329">    329</a> 	    cairo_image_surface_get_width(w-&gt;bar) != (int)g.width * k) {
+<a href="#l330" class="line" id="l330">    330</a> 		if (w-&gt;bar)
+<a href="#l331" class="line" id="l331">    331</a> 			cairo_surface_destroy(w-&gt;bar);
+<a href="#l332" class="line" id="l332">    332</a> 		w-&gt;bar = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, g.width * k,
+<a href="#l333" class="line" id="l333">    333</a> 		    TITLE * k);
+<a href="#l334" class="line" id="l334">    334</a> 		cairo_surface_set_device_scale(w-&gt;bar, k, k);
+<a href="#l335" class="line" id="l335">    335</a> 		w-&gt;scale = k;
+<a href="#l336" class="line" id="l336">    336</a> 	}
+<a href="#l337" class="line" id="l337">    337</a> 	cr = cairo_create(w-&gt;bar);
+<a href="#l338" class="line" id="l338">    338</a> 	cairo_set_operator(cr, CAIRO_OPERATOR_CLEAR);
+<a href="#l339" class="line" id="l339">    339</a> 	cairo_paint(cr);
+<a href="#l340" class="line" id="l340">    340</a> 	cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
+<a href="#l341" class="line" id="l341">    341</a> 	bar_path(cr, g.width, 1);
+<a href="#l342" class="line" id="l342">    342</a> 	colour(cr, 0, shadows[active][3] / 255.);
+<a href="#l343" class="line" id="l343">    343</a> 	cairo_fill(cr);
+<a href="#l344" class="line" id="l344">    344</a> 	bar_path(cr, g.width, 0);
+<a href="#l345" class="line" id="l345">    345</a> 	cairo_clip(cr);
+<a href="#l346" class="line" id="l346">    346</a> 	m = cairo_pattern_create_linear(0, 1, 0, TITLE - 1 + w-&gt;toolbar);
+<a href="#l347" class="line" id="l347">    347</a> 	stop(m, 0, metal[active][0]);
+<a href="#l348" class="line" id="l348">    348</a> 	stop(m, 1, metal[active][1]);
+<a href="#l349" class="line" id="l349">    349</a> 	cairo_set_source(cr, m);
+<a href="#l350" class="line" id="l350">    350</a> 	cairo_paint(cr);
+<a href="#l351" class="line" id="l351">    351</a> 	cairo_pattern_destroy(m);
+<a href="#l352" class="line" id="l352">    352</a> 	colour(cr, edge[active], 1);
+<a href="#l353" class="line" id="l353">    353</a> 	cairo_rectangle(cr, 0, 0, g.width, 1);
+<a href="#l354" class="line" id="l354">    354</a> 	cairo_fill(cr);
+<a href="#l355" class="line" id="l355">    355</a> 	if (!w-&gt;toolbar) {
+<a href="#l356" class="line" id="l356">    356</a> 		colour(cr, line[active], 1);
+<a href="#l357" class="line" id="l357">    357</a> 		cairo_rectangle(cr, 0, TITLE - 1, g.width, 1);
+<a href="#l358" class="line" id="l358">    358</a> 		cairo_fill(cr);
+<a href="#l359" class="line" id="l359">    359</a> 	}
+<a href="#l360" class="line" id="l360">    360</a> 
+<a href="#l361" class="line" id="l361">    361</a> 	for (b = 0; b &lt; B_LAST; b++) {
+<a href="#l362" class="line" id="l362">    362</a> 		x = FIRST + b * STEP;
+<a href="#l363" class="line" id="l363">    363</a> 		ball(cr, (active || hot == w) &amp;&amp; (!alone || b == B_CLOSE) ? &amp;balls[b] : &amp;off, x, BALL_Y);
+<a href="#l364" class="line" id="l364">    364</a> 		if (hot != w || (alone &amp;&amp; b != B_CLOSE))
+<a href="#l365" class="line" id="l365">    365</a> 			continue;
+<a href="#l366" class="line" id="l366">    366</a> 		if (pressed == b) {
+<a href="#l367" class="line" id="l367">    367</a> 			cairo_arc(cr, x, BALL_Y, BALL, 0, 2 * M_PI);
+<a href="#l368" class="line" id="l368">    368</a> 			colour(cr, 0, .3);
+<a href="#l369" class="line" id="l369">    369</a> 			cairo_fill(cr);
+<a href="#l370" class="line" id="l370">    370</a> 		}
+<a href="#l371" class="line" id="l371">    371</a> 		colour(cr, balls[b].symbol, SYMBOL);
+<a href="#l372" class="line" id="l372">    372</a> 		symbol(cr, b, x, BALL_Y);
+<a href="#l373" class="line" id="l373">    373</a> 	}
+<a href="#l374" class="line" id="l374">    374</a> 
+<a href="#l375" class="line" id="l375">    375</a> 	b = FIRST + B_LAST * STEP;
+<a href="#l376" class="line" id="l376">    376</a> 	if ((int)g.width &gt; 2 * b + 20) {
+<a href="#l377" class="line" id="l377">    377</a> 		l = text(cr, FONT, win_title(w), g.width - 2 * b);
+<a href="#l378" class="line" id="l378">    378</a> 		x = b;
+<a href="#l379" class="line" id="l379">    379</a> 		b = BASE - pango_layout_get_baseline(l) / PANGO_SCALE;
+<a href="#l380" class="line" id="l380">    380</a> 		colour(cr, 0xffffff, .5);
+<a href="#l381" class="line" id="l381">    381</a> 		cairo_move_to(cr, x, b + 1);
+<a href="#l382" class="line" id="l382">    382</a> 		pango_cairo_show_layout(cr, l);
+<a href="#l383" class="line" id="l383">    383</a> 		colour(cr, ink[active], 1);
+<a href="#l384" class="line" id="l384">    384</a> 		cairo_move_to(cr, x, b);
+<a href="#l385" class="line" id="l385">    385</a> 		pango_cairo_show_layout(cr, l);
+<a href="#l386" class="line" id="l386">    386</a> 		g_object_unref(l);
+<a href="#l387" class="line" id="l387">    387</a> 	}
+<a href="#l388" class="line" id="l388">    388</a> 	cairo_destroy(cr);
+<a href="#l389" class="line" id="l389">    389</a> 	picture(w-&gt;bar, &amp;p);
+<a href="#l390" class="line" id="l390">    390</a> 	p.scale = k;
+<a href="#l391" class="line" id="l391">    391</a> 	swc_window_set_frame(w-&gt;swc, &amp;p, shadow[active]);
+<a href="#l392" class="line" id="l392">    392</a> }
+<a href="#l393" class="line" id="l393">    393</a> 
+<a href="#l394" class="line" id="l394">    394</a> /* The button at x, y on the screen. */
+<a href="#l395" class="line" id="l395">    395</a> int
+<a href="#l396" class="line" id="l396">    396</a> frame_hit(struct win *w, int x, int y)
+<a href="#l397" class="line" id="l397">    397</a> {
+<a href="#l398" class="line" id="l398">    398</a> 	struct swc_rectangle o = win_outer(w);
+<a href="#l399" class="line" id="l399">    399</a> 	int b;
+<a href="#l400" class="line" id="l400">    400</a> 
+<a href="#l401" class="line" id="l401">    401</a> 	x -= o.x;
+<a href="#l402" class="line" id="l402">    402</a> 	y -= o.y;
+<a href="#l403" class="line" id="l403">    403</a> 	if (!w-&gt;bar || abs(y - BALL_Y) &gt; BALL + 1)
+<a href="#l404" class="line" id="l404">    404</a> 		return B_NONE;
+<a href="#l405" class="line" id="l405">    405</a> 	for (b = 0; b &lt; (alone ? B_CLOSE + 1 : B_LAST); b++)
+<a href="#l406" class="line" id="l406">    406</a> 		if (abs(x - (FIRST + b * STEP)) &lt;= BALL + 1)
+<a href="#l407" class="line" id="l407">    407</a> 			return b;
+<a href="#l408" class="line" id="l408">    408</a> 	return B_NONE;
+<a href="#l409" class="line" id="l409">    409</a> }
+<a href="#l410" class="line" id="l410">    410</a> 
+<a href="#l411" class="line" id="l411">    411</a> /* The picture over a screen: draw it, then show it. */
+<a href="#l412" class="line" id="l412">    412</a> static cairo_t *
+<a href="#l413" class="line" id="l413">    413</a> overlay(struct scr *s, int width, int height)
+<a href="#l414" class="line" id="l414">    414</a> {
+<a href="#l415" class="line" id="l415">    415</a> 	int k = s-&gt;swc-&gt;scale;
+<a href="#l416" class="line" id="l416">    416</a> 
+<a href="#l417" class="line" id="l417">    417</a> 	if (s-&gt;over) {
+<a href="#l418" class="line" id="l418">    418</a> 		swc_screen_set_overlay(s-&gt;swc, NULL, 0, 0);
+<a href="#l419" class="line" id="l419">    419</a> 		cairo_surface_destroy(s-&gt;over);
+<a href="#l420" class="line" id="l420">    420</a> 	}
+<a href="#l421" class="line" id="l421">    421</a> 	s-&gt;over = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, width * k, height * k);
+<a href="#l422" class="line" id="l422">    422</a> 	cairo_surface_set_device_scale(s-&gt;over, k, k);
+<a href="#l423" class="line" id="l423">    423</a> 	return cairo_create(s-&gt;over);
+<a href="#l424" class="line" id="l424">    424</a> }
+<a href="#l425" class="line" id="l425">    425</a> 
+<a href="#l426" class="line" id="l426">    426</a> static void
+<a href="#l427" class="line" id="l427">    427</a> overlay_show(struct scr *s, cairo_t *cr, int x, int y)
+<a href="#l428" class="line" id="l428">    428</a> {
+<a href="#l429" class="line" id="l429">    429</a> 	struct swc_picture p;
+<a href="#l430" class="line" id="l430">    430</a> 
+<a href="#l431" class="line" id="l431">    431</a> 	cairo_destroy(cr);
+<a href="#l432" class="line" id="l432">    432</a> 	picture(s-&gt;over, &amp;p);
+<a href="#l433" class="line" id="l433">    433</a> 	swc_screen_set_overlay(s-&gt;swc, &amp;p, x * s-&gt;swc-&gt;scale, y * s-&gt;swc-&gt;scale);
+<a href="#l434" class="line" id="l434">    434</a> }
+<a href="#l435" class="line" id="l435">    435</a> 
+<a href="#l436" class="line" id="l436">    436</a> static void
+<a href="#l437" class="line" id="l437">    437</a> rounded(cairo_t *cr, double x, double y, double w, double h, double r)
+<a href="#l438" class="line" id="l438">    438</a> {
+<a href="#l439" class="line" id="l439">    439</a> 	cairo_new_sub_path(cr);
+<a href="#l440" class="line" id="l440">    440</a> 	cairo_arc(cr, x + r, y + r, r, M_PI, 1.5 * M_PI);
+<a href="#l441" class="line" id="l441">    441</a> 	cairo_arc(cr, x + w - r, y + r, r, 1.5 * M_PI, 2 * M_PI);
+<a href="#l442" class="line" id="l442">    442</a> 	cairo_arc(cr, x + w - r, y + h - r, r, 0, .5 * M_PI);
+<a href="#l443" class="line" id="l443">    443</a> 	cairo_arc(cr, x + r, y + h - r, r, .5 * M_PI, M_PI);
+<a href="#l444" class="line" id="l444">    444</a> 	cairo_close_path(cr);
+<a href="#l445" class="line" id="l445">    445</a> }
+<a href="#l446" class="line" id="l446">    446</a> 
+<a href="#l447" class="line" id="l447">    447</a> void
+<a href="#l448" class="line" id="l448">    448</a> overlay_clear(void)
+<a href="#l449" class="line" id="l449">    449</a> {
+<a href="#l450" class="line" id="l450">    450</a> 	struct scr *s;
+<a href="#l451" class="line" id="l451">    451</a> 
+<a href="#l452" class="line" id="l452">    452</a> 	osd = 0;
+<a href="#l453" class="line" id="l453">    453</a> 	wl_list_for_each(s, &amp;screens, link)
+<a href="#l454" class="line" id="l454">    454</a> 		if (s-&gt;over) {
+<a href="#l455" class="line" id="l455">    455</a> 			swc_screen_set_overlay(s-&gt;swc, NULL, 0, 0);
+<a href="#l456" class="line" id="l456">    456</a> 			cairo_surface_destroy(s-&gt;over);
+<a href="#l457" class="line" id="l457">    457</a> 			s-&gt;over = NULL;
+<a href="#l458" class="line" id="l458">    458</a> 		}
+<a href="#l459" class="line" id="l459">    459</a> }
+<a href="#l460" class="line" id="l460">    460</a> 
+<a href="#l461" class="line" id="l461">    461</a> /* A name in white, in the middle of x. */
+<a href="#l462" class="line" id="l462">    462</a> static void
+<a href="#l463" class="line" id="l463">    463</a> pill(cairo_t *cr, PangoLayout *l, double x, double y, double h, double in, uint32_t c,
+<a href="#l464" class="line" id="l464">    464</a>     double a, uint32_t rim)
+<a href="#l465" class="line" id="l465">    465</a> {
+<a href="#l466" class="line" id="l466">    466</a> 	int tw, th;
+<a href="#l467" class="line" id="l467">    467</a> 
+<a href="#l468" class="line" id="l468">    468</a> 	pango_layout_get_pixel_size(l, &amp;tw, &amp;th);
+<a href="#l469" class="line" id="l469">    469</a> 	x = floor(x - tw / 2. - in);
+<a href="#l470" class="line" id="l470">    470</a> 	rounded(cr, x + .5, y + .5, tw + 2 * in - 1, h - 1, h / 2 - .5);
+<a href="#l471" class="line" id="l471">    471</a> 	colour(cr, c, a);
+<a href="#l472" class="line" id="l472">    472</a> 	cairo_fill_preserve(cr);
+<a href="#l473" class="line" id="l473">    473</a> 	if (rim) {
+<a href="#l474" class="line" id="l474">    474</a> 		colour(cr, rim, 1);
+<a href="#l475" class="line" id="l475">    475</a> 		cairo_set_line_width(cr, 1);
+<a href="#l476" class="line" id="l476">    476</a> 		cairo_stroke(cr);
+<a href="#l477" class="line" id="l477">    477</a> 	}
+<a href="#l478" class="line" id="l478">    478</a> 	cairo_new_path(cr);
+<a href="#l479" class="line" id="l479">    479</a> 	x += in;
+<a href="#l480" class="line" id="l480">    480</a> 	y += floor((h - th) / 2);
+<a href="#l481" class="line" id="l481">    481</a> 	pango_layout_set_width(l, tw * PANGO_SCALE);
+<a href="#l482" class="line" id="l482">    482</a> 	colour(cr, 0, .6);
+<a href="#l483" class="line" id="l483">    483</a> 	cairo_move_to(cr, x + .5, y + 1);
+<a href="#l484" class="line" id="l484">    484</a> 	pango_cairo_show_layout(cr, l);
+<a href="#l485" class="line" id="l485">    485</a> 	colour(cr, 0xffffff, 1);
+<a href="#l486" class="line" id="l486">    486</a> 	cairo_move_to(cr, x, y);
+<a href="#l487" class="line" id="l487">    487</a> 	pango_cairo_show_layout(cr, l);
+<a href="#l488" class="line" id="l488">    488</a> }
+<a href="#l489" class="line" id="l489">    489</a> 
+<a href="#l490" class="line" id="l490">    490</a> static void
+<a href="#l491" class="line" id="l491">    491</a> names_on(struct scr *s, struct win *lit)
+<a href="#l492" class="line" id="l492">    492</a> {
+<a href="#l493" class="line" id="l493">    493</a> 	struct swc_rectangle *g = &amp;s-&gt;swc-&gt;geometry, r;
+<a href="#l494" class="line" id="l494">    494</a> 	cairo_t *cr = overlay(s, g-&gt;width, g-&gt;height);
+<a href="#l495" class="line" id="l495">    495</a> 	PangoLayout *l;
+<a href="#l496" class="line" id="l496">    496</a> 	struct win *w;
+<a href="#l497" class="line" id="l497">    497</a> 	int i;
+<a href="#l498" class="line" id="l498">    498</a> 
+<a href="#l499" class="line" id="l499">    499</a> 	cairo_translate(cr, -g-&gt;x, -g-&gt;y);
+<a href="#l500" class="line" id="l500">    500</a> 	wl_list_for_each(w, &amp;wins, link) {
+<a href="#l501" class="line" id="l501">    501</a> 		if (!win_shown(w) || win_screen(w) != s-&gt;swc)
+<a href="#l502" class="line" id="l502">    502</a> 			continue;
+<a href="#l503" class="line" id="l503">    503</a> 		r = w-&gt;slot;
+<a href="#l504" class="line" id="l504">    504</a> 		if (w == lit) {
+<a href="#l505" class="line" id="l505">    505</a> 			for (i = 0; i &lt; 4; i++) {
+<a href="#l506" class="line" id="l506">    506</a> 				rounded(cr, r.x - 2, r.y - 2, r.width + 4, r.height + 4, 5);
+<a href="#l507" class="line" id="l507">    507</a> 				colour(cr, GLOW, i ? .15 : .85);
+<a href="#l508" class="line" id="l508">    508</a> 				cairo_set_line_width(cr, 4 + 4 * i);
+<a href="#l509" class="line" id="l509">    509</a> 				cairo_stroke(cr);
+<a href="#l510" class="line" id="l510">    510</a> 			}
+<a href="#l511" class="line" id="l511">    511</a> 			cairo_set_operator(cr, CAIRO_OPERATOR_CLEAR);
+<a href="#l512" class="line" id="l512">    512</a> 			rounded(cr, r.x, r.y, r.width, r.height, 3);
+<a href="#l513" class="line" id="l513">    513</a> 			cairo_fill(cr);
+<a href="#l514" class="line" id="l514">    514</a> 			cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
+<a href="#l515" class="line" id="l515">    515</a> 		}
+<a href="#l516" class="line" id="l516">    516</a> 		l = text(cr, PILL_FONT, win_title(w), MAX((int)r.width - 18, 60));
+<a href="#l517" class="line" id="l517">    517</a> 		pill(cr, l, r.x + r.width / 2., r.y + r.height + 5, PILL_H, 9, PILL, .85,
+<a href="#l518" class="line" id="l518">    518</a> 		    PILL_EDGE);
+<a href="#l519" class="line" id="l519">    519</a> 		g_object_unref(l);
+<a href="#l520" class="line" id="l520">    520</a> 	}
+<a href="#l521" class="line" id="l521">    521</a> 	overlay_show(s, cr, 0, 0);
+<a href="#l522" class="line" id="l522">    522</a> }
+<a href="#l523" class="line" id="l523">    523</a> 
+<a href="#l524" class="line" id="l524">    524</a> /* All windows&#39; names below them in the spread, and light around one. */
+<a href="#l525" class="line" id="l525">    525</a> void
+<a href="#l526" class="line" id="l526">    526</a> names(struct win *lit)
+<a href="#l527" class="line" id="l527">    527</a> {
+<a href="#l528" class="line" id="l528">    528</a> 	struct scr *s;
+<a href="#l529" class="line" id="l529">    529</a> 
+<a href="#l530" class="line" id="l530">    530</a> 	wl_list_for_each(s, &amp;screens, link)
+<a href="#l531" class="line" id="l531">    531</a> 		if (!s-&gt;mirror)
+<a href="#l532" class="line" id="l532">    532</a> 			names_on(s, lit);
+<a href="#l533" class="line" id="l533">    533</a> }
+<a href="#l534" class="line" id="l534">    534</a> 
+<a href="#l535" class="line" id="l535">    535</a> /* The running apps, last used first, one of them chosen. */
+<a href="#l536" class="line" id="l536">    536</a> void
+<a href="#l537" class="line" id="l537">    537</a> switcher(struct app *chosen)
+<a href="#l538" class="line" id="l538">    538</a> {
+<a href="#l539" class="line" id="l539">    539</a> 	struct scr *s = screen_main();
+<a href="#l540" class="line" id="l540">    540</a> 	struct swc_rectangle *g = &amp;screen-&gt;geometry;
+<a href="#l541" class="line" id="l541">    541</a> 	int n = MAX(wl_list_length(&amp;apps), 1), i = 0;
+<a href="#l542" class="line" id="l542">    542</a> 	int cell = MIN(CELL, ((int)g-&gt;width - 4 * PAD) / n);
+<a href="#l543" class="line" id="l543">    543</a> 	int w = n * cell + 2 * PAD, h = cell + 53, x, y = 25;
+<a href="#l544" class="line" id="l544">    544</a> 	struct app *a;
+<a href="#l545" class="line" id="l545">    545</a> 	PangoLayout *l;
+<a href="#l546" class="line" id="l546">    546</a> 	cairo_t *cr = overlay(s, w, h);
+<a href="#l547" class="line" id="l547">    547</a> 
+<a href="#l548" class="line" id="l548">    548</a> 	rounded(cr, 0, 0, w, h, 22);
+<a href="#l549" class="line" id="l549">    549</a> 	colour(cr, 0, PANEL);
+<a href="#l550" class="line" id="l550">    550</a> 	cairo_fill(cr);
+<a href="#l551" class="line" id="l551">    551</a> 	wl_list_for_each(a, &amp;apps, link) {
+<a href="#l552" class="line" id="l552">    552</a> 		x = PAD + i++ * cell;
+<a href="#l553" class="line" id="l553">    553</a> 		if (a == chosen) {
+<a href="#l554" class="line" id="l554">    554</a> 			rounded(cr, x, y, cell, cell, 7);
+<a href="#l555" class="line" id="l555">    555</a> 			colour(cr, 0, .45);
+<a href="#l556" class="line" id="l556">    556</a> 			cairo_fill_preserve(cr);
+<a href="#l557" class="line" id="l557">    557</a> 			colour(cr, 0xfbfbfb, 1);
+<a href="#l558" class="line" id="l558">    558</a> 			cairo_set_line_width(cr, 3);
+<a href="#l559" class="line" id="l559">    559</a> 			cairo_stroke(cr);
+<a href="#l560" class="line" id="l560">    560</a> 			l = text(cr, PANEL_FONT, a-&gt;name, MAX(cell, 120));
+<a href="#l561" class="line" id="l561">    561</a> 			pill(cr, l, x + cell / 2., y + cell + 5, 18, 12, 0, .45, 0);
+<a href="#l562" class="line" id="l562">    562</a> 			g_object_unref(l);
+<a href="#l563" class="line" id="l563">    563</a> 		}
+<a href="#l564" class="line" id="l564">    564</a> 		k_icon(cr, a-&gt;icon, x + 3, y + 3, cell - 6);
+<a href="#l565" class="line" id="l565">    565</a> 	}
+<a href="#l566" class="line" id="l566">    566</a> 	overlay_show(s, cr, ((int)g-&gt;width - w) / 2, ((int)g-&gt;height - h) / 2);
+<a href="#l567" class="line" id="l567">    567</a> }
+<a href="#l568" class="line" id="l568">    568</a> 
+<a href="#l569" class="line" id="l569">    569</a> /* The level after a key for sound or light; NULL to take it away. */
+<a href="#l570" class="line" id="l570">    570</a> void
+<a href="#l571" class="line" id="l571">    571</a> osd_draw(const char *name, int steps, double a)
+<a href="#l572" class="line" id="l572">    572</a> {
+<a href="#l573" class="line" id="l573">    573</a> 	enum { SIDE = 200, UP = 140, ICON = 104 };
+<a href="#l574" class="line" id="l574">    574</a> 	struct scr *s = screen_main();
+<a href="#l575" class="line" id="l575">    575</a> 	struct swc_rectangle *g = &amp;screen-&gt;geometry;
+<a href="#l576" class="line" id="l576">    576</a> 	cairo_t *cr;
+<a href="#l577" class="line" id="l577">    577</a> 	int i;
+<a href="#l578" class="line" id="l578">    578</a> 
+<a href="#l579" class="line" id="l579">    579</a> 	if (s-&gt;over &amp;&amp; !osd)		/* the switcher or the spread has it */
+<a href="#l580" class="line" id="l580">    580</a> 		return;
+<a href="#l581" class="line" id="l581">    581</a> 	if (!name) {
+<a href="#l582" class="line" id="l582">    582</a> 		overlay_clear();
+<a href="#l583" class="line" id="l583">    583</a> 		return;
+<a href="#l584" class="line" id="l584">    584</a> 	}
+<a href="#l585" class="line" id="l585">    585</a> 	cr = overlay(s, SIDE, SIDE);
+<a href="#l586" class="line" id="l586">    586</a> 	osd = 1;
+<a href="#l587" class="line" id="l587">    587</a> 	cairo_push_group(cr);
+<a href="#l588" class="line" id="l588">    588</a> 	rounded(cr, 0, 0, SIDE, SIDE, 22);
+<a href="#l589" class="line" id="l589">    589</a> 	colour(cr, 0, .55);
+<a href="#l590" class="line" id="l590">    590</a> 	cairo_fill(cr);
+<a href="#l591" class="line" id="l591">    591</a> 	colour(cr, 0xffffff, .92);
+<a href="#l592" class="line" id="l592">    592</a> 	k_symbol(cr, name, (SIDE - ICON) / 2, 36, ICON);
+<a href="#l593" class="line" id="l593">    593</a> 	for (i = 0; i &lt; 16; i++) {
+<a href="#l594" class="line" id="l594">    594</a> 		colour(cr, i &lt; steps ? 0xffffff : 0, i &lt; steps ? .92 : .5);
+<a href="#l595" class="line" id="l595">    595</a> 		cairo_rectangle(cr, 13 + i * 11, SIDE - 30, 9, 9);
+<a href="#l596" class="line" id="l596">    596</a> 		cairo_fill(cr);
+<a href="#l597" class="line" id="l597">    597</a> 	}
+<a href="#l598" class="line" id="l598">    598</a> 	cairo_pop_group_to_source(cr);
+<a href="#l599" class="line" id="l599">    599</a> 	cairo_paint_with_alpha(cr, a);
+<a href="#l600" class="line" id="l600">    600</a> 	overlay_show(s, cr, ((int)g-&gt;width - SIDE) / 2, (int)g-&gt;height - SIDE - UP);
+<a href="#l601" class="line" id="l601">    601</a> }
+<a href="#l602" class="line" id="l602">    602</a> 
+<a href="#l603" class="line" id="l603">    603</a> /* What a screenshot will take: the dragged region, or a window. */
+<a href="#l604" class="line" id="l604">    604</a> void
+<a href="#l605" class="line" id="l605">    605</a> shot_draw(const struct swc_rectangle *r, int window)
+<a href="#l606" class="line" id="l606">    606</a> {
+<a href="#l607" class="line" id="l607">    607</a> 	struct swc_screen *on = screen_at(*r);
+<a href="#l608" class="line" id="l608">    608</a> 	struct scr *s;
+<a href="#l609" class="line" id="l609">    609</a> 	cairo_t *cr;
+<a href="#l610" class="line" id="l610">    610</a> 
+<a href="#l611" class="line" id="l611">    611</a> 	overlay_clear();
+<a href="#l612" class="line" id="l612">    612</a> 	wl_list_for_each(s, &amp;screens, link)
+<a href="#l613" class="line" id="l613">    613</a> 		if (s-&gt;swc == on)
+<a href="#l614" class="line" id="l614">    614</a> 			break;
+<a href="#l615" class="line" id="l615">    615</a> 	cr = overlay(s, r-&gt;width + 2, r-&gt;height + 2);
+<a href="#l616" class="line" id="l616">    616</a> 	rounded(cr, .5, .5, r-&gt;width + 1, r-&gt;height + 1, window ? RADIUS : 0);
+<a href="#l617" class="line" id="l617">    617</a> 	colour(cr, window ? GLOW : 0x808080, window ? .35 : .25);
+<a href="#l618" class="line" id="l618">    618</a> 	cairo_fill_preserve(cr);
+<a href="#l619" class="line" id="l619">    619</a> 	colour(cr, 0xffffff, .9);
+<a href="#l620" class="line" id="l620">    620</a> 	cairo_set_line_width(cr, 1);
+<a href="#l621" class="line" id="l621">    621</a> 	cairo_stroke(cr);
+<a href="#l622" class="line" id="l622">    622</a> 	overlay_show(s, cr, r-&gt;x - 1 - on-&gt;geometry.x, r-&gt;y - 1 - on-&gt;geometry.y);
+<a href="#l623" class="line" id="l623">    623</a> }
+</pre>
+</div>
+</body>
+</html>

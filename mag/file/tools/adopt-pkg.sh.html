@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>adopt-pkg.sh - mag - Chamesle&#39;s system management in one C file: packages, services, the init and the boot loader
+</title>
+<link rel="icon" type="image/png" href="../../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="mag.git Atom Feed" href="../../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="mag.git Atom Feed (tags)" href="../../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../../"><img src="../../logo.png" alt="" width="32" height="32" /></a></td><td><h1>mag</h1><span class="desc">Chamesle&#39;s system management in one C file: packages, services, the init and the boot loader
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/mag">https://github.com/tortr-rs/mag</a></td></tr><tr><td></td><td>
+<a href="../../log.html">Log</a> | <a href="../../files.html">Files</a> | <a href="../../refs.html">Refs</a> | <a href="../../file/README.md.html">README</a> | <a href="../../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> adopt-pkg.sh (1252B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> #!/bin/sh
+<a href="#l2" class="line" id="l2">      2</a> # tell mag about the packages FreeBSD&#39;s pkg installed: name, version, dependencies, files. Nothing is installed,
+<a href="#l3" class="line" id="l3">      3</a> # removed or changed outside mag&#39;s database, and pkg&#39;s own stays as it is. What mag already has is left alone.
+<a href="#l4" class="line" id="l4">      4</a> # usage: adopt-pkg.sh [ROOT]     writes ROOT/var/lib/mag
+<a href="#l5" class="line" id="l5">      5</a> set -e
+<a href="#l6" class="line" id="l6">      6</a> db=${1%/}/var/lib/mag
+<a href="#l7" class="line" id="l7">      7</a> t=$(mktemp -d /var/tmp/adopt.XXXXXX)
+<a href="#l8" class="line" id="l8">      8</a> trap &#39;rm -rf &quot;$t&quot;&#39; EXIT
+<a href="#l9" class="line" id="l9">      9</a> mkdir -p &quot;$db&quot;
+<a href="#l10" class="line" id="l10">     10</a> pkg query -a &#39;%n %v %a&#39; &gt;&quot;$t/pkgs&quot;
+<a href="#l11" class="line" id="l11">     11</a> pkg query -a &#39;%n %dn&#39; &gt;&quot;$t/deps&quot;
+<a href="#l12" class="line" id="l12">     12</a> pkg query -a &#39;%n %Fp&#39; &gt;&quot;$t/files&quot;
+<a href="#l13" class="line" id="l13">     13</a> mkdir &quot;$t/db&quot;
+<a href="#l14" class="line" id="l14">     14</a> awk &#39;{print $1}&#39; &quot;$t/pkgs&quot; | (cd &quot;$t/db&quot; &amp;&amp; xargs mkdir)
+<a href="#l15" class="line" id="l15">     15</a> awk -v d=&quot;$t/db&quot; &#39;
+<a href="#l16" class="line" id="l16">     16</a> 	FILENAME ~ /pkgs$/ { f = d &quot;/&quot; $1; print $2 &gt;(f &quot;/version&quot;); close(f &quot;/version&quot;); print &quot;&quot; &gt;(f &quot;/provides&quot;); close(f &quot;/provides&quot;)
+<a href="#l17" class="line" id="l17">     17</a> 		printf &quot;&quot; &gt;(f &quot;/deps&quot;); close(f &quot;/deps&quot;); printf &quot;&quot; &gt;(f &quot;/files&quot;); close(f &quot;/files&quot;); printf &quot;&quot; &gt;(f &quot;/etcsums&quot;); close(f &quot;/etcsums&quot;)
+<a href="#l18" class="line" id="l18">     18</a> 		if ($3 == 0) { printf &quot;&quot; &gt;(f &quot;/explicit&quot;); close(f &quot;/explicit&quot;) }
+<a href="#l19" class="line" id="l19">     19</a> 		next }
+<a href="#l20" class="line" id="l20">     20</a> 	{ out = d &quot;/&quot; $1 (FILENAME ~ /deps$/ ? &quot;/deps&quot; : &quot;/files&quot;); if (out != last) { if (last) close(last); last = out }
+<a href="#l21" class="line" id="l21">     21</a> 		sub(/^[^ ]* \/?/, &quot;&quot;); print &gt;&gt;out }
+<a href="#l22" class="line" id="l22">     22</a> &#39; &quot;$t/pkgs&quot; &quot;$t/deps&quot; &quot;$t/files&quot;
+<a href="#l23" class="line" id="l23">     23</a> n=0
+<a href="#l24" class="line" id="l24">     24</a> for p in &quot;$t&quot;/db/*; do
+<a href="#l25" class="line" id="l25">     25</a> 	[ -e &quot;$db/${p##*/}&quot; ] &amp;&amp; continue
+<a href="#l26" class="line" id="l26">     26</a> 	mv &quot;$p&quot; &quot;$db/&quot;; n=$((n + 1))
+<a href="#l27" class="line" id="l27">     27</a> done
+<a href="#l28" class="line" id="l28">     28</a> echo &quot;$n packages adopted from pkg&quot;
+</pre>
+</div>
+</body>
+</html>

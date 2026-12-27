@@ -1,0 +1,720 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>files: copy, move, rename and put back, and their test - carbine - The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>carbine</h1><span class="desc">The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/carbine">https://github.com/tortr-rs/carbine</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<pre><b>commit</b> <a href="../commit/52a885e246032a9dd448bf1e232b11f2f31e1a6f.html">52a885e246032a9dd448bf1e232b11f2f31e1a6f</a>
+<b>parent</b> <a href="../commit/56fe990dffef20292aaa9c20999eb1289be0f9ac.html">56fe990dffef20292aaa9c20999eb1289be0f9ac</a>
+<b>Author:</b> torter &lt;<a href="mailto:koubbamohamedrayan@gmail.com">koubbamohamedrayan@gmail.com</a>&gt;
+<b>Date:</b>   Sun, 27 Dec 2026 03:12:47 +0000
+
+files: copy, move, rename and put back, and their test
+
+<b>Diffstat:</b>
+<table><tr><td class="A">A</td><td><a href="#h0">files/ops.c</a></td><td> | </td><td class="num">462</td><td><span class="i">+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++</span><span class="d"></span></td></tr>
+<tr><td class="A">A</td><td><a href="#h1">files/ops.h</a></td><td> | </td><td class="num">29</td><td><span class="i">+++++++++++++++++++++++++++++</span><span class="d"></span></td></tr>
+<tr><td class="A">A</td><td><a href="#h2">files/test.c</a></td><td> | </td><td class="num">189</td><td><span class="i">+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++</span><span class="d"></span></td></tr>
+</table></pre><pre>3 files changed, 680 insertions(+), 0 deletions(-)
+<hr/><b>diff --git a/<a id="h0" href="../file/files/ops.c.html">files/ops.c</a> b/<a href="../file/files/ops.c.html">files/ops.c</a></b>
+<a href="#h0-0" id="h0-0" class="h">@@ -0,0 +1,462 @@
+</a><a href="#h0-0-0" id="h0-0-0" class="i">+/*-
+</a><a href="#h0-0-1" id="h0-0-1" class="i">+ * SPDX-License-Identifier: BSD-2-Clause
+</a><a href="#h0-0-2" id="h0-0-2" class="i">+ *
+</a><a href="#h0-0-3" id="h0-0-3" class="i">+ * Copyright (c) 2026 The Chamesle Project
+</a><a href="#h0-0-4" id="h0-0-4" class="i">+ */
+</a><a href="#h0-0-5" id="h0-0-5" class="i">+
+</a><a href="#h0-0-6" id="h0-0-6" class="i">+/* copying, moving, removing; no windows in here */
+</a><a href="#h0-0-7" id="h0-0-7" class="i">+
+</a><a href="#h0-0-8" id="h0-0-8" class="i">+#include &lt;sys/stat.h&gt;
+</a><a href="#h0-0-9" id="h0-0-9" class="i">+#include &lt;ctype.h&gt;
+</a><a href="#h0-0-10" id="h0-0-10" class="i">+#include &lt;dirent.h&gt;
+</a><a href="#h0-0-11" id="h0-0-11" class="i">+#include &lt;errno.h&gt;
+</a><a href="#h0-0-12" id="h0-0-12" class="i">+#include &lt;fcntl.h&gt;
+</a><a href="#h0-0-13" id="h0-0-13" class="i">+#include &lt;fts.h&gt;
+</a><a href="#h0-0-14" id="h0-0-14" class="i">+#include &lt;stdio.h&gt;
+</a><a href="#h0-0-15" id="h0-0-15" class="i">+#include &lt;stdlib.h&gt;
+</a><a href="#h0-0-16" id="h0-0-16" class="i">+#include &lt;string.h&gt;
+</a><a href="#h0-0-17" id="h0-0-17" class="i">+#include &lt;unistd.h&gt;
+</a><a href="#h0-0-18" id="h0-0-18" class="i">+
+</a><a href="#h0-0-19" id="h0-0-19" class="i">+#include &quot;../kit/kit.h&quot;
+</a><a href="#h0-0-20" id="h0-0-20" class="i">+#include &quot;ops.h&quot;
+</a><a href="#h0-0-21" id="h0-0-21" class="i">+
+</a><a href="#h0-0-22" id="h0-0-22" class="i">+static int
+</a><a href="#h0-0-23" id="h0-0-23" class="i">+fail(struct job *j, const char *path)
+</a><a href="#h0-0-24" id="h0-0-24" class="i">+{
+</a><a href="#h0-0-25" id="h0-0-25" class="i">+	if (!j-&gt;err[0])
+</a><a href="#h0-0-26" id="h0-0-26" class="i">+		snprintf(j-&gt;err, sizeof j-&gt;err, &quot;%s: %s&quot;, path, strerror(errno));
+</a><a href="#h0-0-27" id="h0-0-27" class="i">+	return -1;
+</a><a href="#h0-0-28" id="h0-0-28" class="i">+}
+</a><a href="#h0-0-29" id="h0-0-29" class="i">+
+</a><a href="#h0-0-30" id="h0-0-30" class="i">+static const char *
+</a><a href="#h0-0-31" id="h0-0-31" class="i">+base(const char *path)
+</a><a href="#h0-0-32" id="h0-0-32" class="i">+{
+</a><a href="#h0-0-33" id="h0-0-33" class="i">+	const char *s = strrchr(path, &#39;/&#39;);
+</a><a href="#h0-0-34" id="h0-0-34" class="i">+
+</a><a href="#h0-0-35" id="h0-0-35" class="i">+	return s ? s + 1 : path;
+</a><a href="#h0-0-36" id="h0-0-36" class="i">+}
+</a><a href="#h0-0-37" id="h0-0-37" class="i">+
+</a><a href="#h0-0-38" id="h0-0-38" class="i">+static void
+</a><a href="#h0-0-39" id="h0-0-39" class="i">+parent(const char *path, char *out, size_t n)
+</a><a href="#h0-0-40" id="h0-0-40" class="i">+{
+</a><a href="#h0-0-41" id="h0-0-41" class="i">+	char *s;
+</a><a href="#h0-0-42" id="h0-0-42" class="i">+
+</a><a href="#h0-0-43" id="h0-0-43" class="i">+	strlcpy(out, path, n);
+</a><a href="#h0-0-44" id="h0-0-44" class="i">+	if ((s = strrchr(out, &#39;/&#39;)))
+</a><a href="#h0-0-45" id="h0-0-45" class="i">+		s[s == out] = 0;
+</a><a href="#h0-0-46" id="h0-0-46" class="i">+}
+</a><a href="#h0-0-47" id="h0-0-47" class="i">+
+</a><a href="#h0-0-48" id="h0-0-48" class="i">+static int
+</a><a href="#h0-0-49" id="h0-0-49" class="i">+same(const struct stat *a, const struct stat *b)
+</a><a href="#h0-0-50" id="h0-0-50" class="i">+{
+</a><a href="#h0-0-51" id="h0-0-51" class="i">+	return a-&gt;st_dev == b-&gt;st_dev &amp;&amp; a-&gt;st_ino == b-&gt;st_ino;
+</a><a href="#h0-0-52" id="h0-0-52" class="i">+}
+</a><a href="#h0-0-53" id="h0-0-53" class="i">+
+</a><a href="#h0-0-54" id="h0-0-54" class="i">+/* is dir, or anything above it, st? */
+</a><a href="#h0-0-55" id="h0-0-55" class="i">+static int
+</a><a href="#h0-0-56" id="h0-0-56" class="i">+under(const char *dir, const struct stat *st)
+</a><a href="#h0-0-57" id="h0-0-57" class="i">+{
+</a><a href="#h0-0-58" id="h0-0-58" class="i">+	char p[PATH_MAX];
+</a><a href="#h0-0-59" id="h0-0-59" class="i">+	struct stat d;
+</a><a href="#h0-0-60" id="h0-0-60" class="i">+	char *s;
+</a><a href="#h0-0-61" id="h0-0-61" class="i">+
+</a><a href="#h0-0-62" id="h0-0-62" class="i">+	if (realpath(dir, p) == NULL)
+</a><a href="#h0-0-63" id="h0-0-63" class="i">+		return 0;
+</a><a href="#h0-0-64" id="h0-0-64" class="i">+	for (;;) {
+</a><a href="#h0-0-65" id="h0-0-65" class="i">+		if (stat(p, &amp;d) == 0 &amp;&amp; same(&amp;d, st))
+</a><a href="#h0-0-66" id="h0-0-66" class="i">+			return 1;
+</a><a href="#h0-0-67" id="h0-0-67" class="i">+		if ((s = strrchr(p, &#39;/&#39;)) == NULL || p[1] == 0)
+</a><a href="#h0-0-68" id="h0-0-68" class="i">+			return 0;
+</a><a href="#h0-0-69" id="h0-0-69" class="i">+		s[s == p] = 0;
+</a><a href="#h0-0-70" id="h0-0-70" class="i">+	}
+</a><a href="#h0-0-71" id="h0-0-71" class="i">+}
+</a><a href="#h0-0-72" id="h0-0-72" class="i">+
+</a><a href="#h0-0-73" id="h0-0-73" class="i">+/* &quot;name 2.ext&quot;, or with a word &quot;name copy.ext&quot;, &quot;name copy 2.ext&quot; */
+</a><a href="#h0-0-74" id="h0-0-74" class="i">+int
+</a><a href="#h0-0-75" id="h0-0-75" class="i">+op_unique(char *out, size_t n, const char *path, const char *word)
+</a><a href="#h0-0-76" id="h0-0-76" class="i">+{
+</a><a href="#h0-0-77" id="h0-0-77" class="i">+	const char *name = base(path), *ext = strrchr(name, &#39;.&#39;);
+</a><a href="#h0-0-78" id="h0-0-78" class="i">+	struct stat st;
+</a><a href="#h0-0-79" id="h0-0-79" class="i">+	int i, len, r, dir = lstat(path, &amp;st) == 0 &amp;&amp; S_ISDIR(st.st_mode);
+</a><a href="#h0-0-80" id="h0-0-80" class="i">+
+</a><a href="#h0-0-81" id="h0-0-81" class="i">+	if (dir || ext == NULL || ext == name)
+</a><a href="#h0-0-82" id="h0-0-82" class="i">+		ext = name + strlen(name);
+</a><a href="#h0-0-83" id="h0-0-83" class="i">+	else if (ext - name &gt; 4 &amp;&amp; strncmp(ext - 4, &quot;.tar&quot;, 4) == 0)
+</a><a href="#h0-0-84" id="h0-0-84" class="i">+		ext -= 4;
+</a><a href="#h0-0-85" id="h0-0-85" class="i">+	len = ext - path;
+</a><a href="#h0-0-86" id="h0-0-86" class="i">+	for (i = 1; i &lt; 10000; i++) {
+</a><a href="#h0-0-87" id="h0-0-87" class="i">+		if (word &amp;&amp; i == 1)
+</a><a href="#h0-0-88" id="h0-0-88" class="i">+			r = snprintf(out, n, &quot;%.*s %s%s&quot;, len, path, word, ext);
+</a><a href="#h0-0-89" id="h0-0-89" class="i">+		else if (word)
+</a><a href="#h0-0-90" id="h0-0-90" class="i">+			r = snprintf(out, n, &quot;%.*s %s %d%s&quot;, len, path, word, i, ext);
+</a><a href="#h0-0-91" id="h0-0-91" class="i">+		else if (i == 1)
+</a><a href="#h0-0-92" id="h0-0-92" class="i">+			r = snprintf(out, n, &quot;%s&quot;, path);
+</a><a href="#h0-0-93" id="h0-0-93" class="i">+		else
+</a><a href="#h0-0-94" id="h0-0-94" class="i">+			r = snprintf(out, n, &quot;%.*s %d%s&quot;, len, path, i, ext);
+</a><a href="#h0-0-95" id="h0-0-95" class="i">+		if (r &gt;= (int)n)
+</a><a href="#h0-0-96" id="h0-0-96" class="i">+			break;
+</a><a href="#h0-0-97" id="h0-0-97" class="i">+		if (lstat(out, &amp;st) &lt; 0)
+</a><a href="#h0-0-98" id="h0-0-98" class="i">+			return errno == ENOENT ? 0 : -1;
+</a><a href="#h0-0-99" id="h0-0-99" class="i">+	}
+</a><a href="#h0-0-100" id="h0-0-100" class="i">+	errno = ENAMETOOLONG;
+</a><a href="#h0-0-101" id="h0-0-101" class="i">+	return -1;
+</a><a href="#h0-0-102" id="h0-0-102" class="i">+}
+</a><a href="#h0-0-103" id="h0-0-103" class="i">+
+</a><a href="#h0-0-104" id="h0-0-104" class="i">+/* a name not yet taken beside dst */
+</a><a href="#h0-0-105" id="h0-0-105" class="i">+int
+</a><a href="#h0-0-106" id="h0-0-106" class="i">+op_temp(char *out, size_t n, const char *dst, const char *suffix)
+</a><a href="#h0-0-107" id="h0-0-107" class="i">+{
+</a><a href="#h0-0-108" id="h0-0-108" class="i">+	static unsigned seq;
+</a><a href="#h0-0-109" id="h0-0-109" class="i">+	char dir[PATH_MAX];
+</a><a href="#h0-0-110" id="h0-0-110" class="i">+	struct stat st;
+</a><a href="#h0-0-111" id="h0-0-111" class="i">+
+</a><a href="#h0-0-112" id="h0-0-112" class="i">+	parent(dst, dir, sizeof dir);
+</a><a href="#h0-0-113" id="h0-0-113" class="i">+	do
+</a><a href="#h0-0-114" id="h0-0-114" class="i">+		if (snprintf(out, n, &quot;%s/.carbine-%d-%u%s&quot;, dir, (int)getpid(), seq++, suffix) &gt;= (int)n) {
+</a><a href="#h0-0-115" id="h0-0-115" class="i">+			errno = ENAMETOOLONG;
+</a><a href="#h0-0-116" id="h0-0-116" class="i">+			return -1;
+</a><a href="#h0-0-117" id="h0-0-117" class="i">+		}
+</a><a href="#h0-0-118" id="h0-0-118" class="i">+	while (lstat(out, &amp;st) == 0);
+</a><a href="#h0-0-119" id="h0-0-119" class="i">+	return 0;
+</a><a href="#h0-0-120" id="h0-0-120" class="i">+}
+</a><a href="#h0-0-121" id="h0-0-121" class="i">+
+</a><a href="#h0-0-122" id="h0-0-122" class="i">+off_t
+</a><a href="#h0-0-123" id="h0-0-123" class="i">+op_size(const char *path)
+</a><a href="#h0-0-124" id="h0-0-124" class="i">+{
+</a><a href="#h0-0-125" id="h0-0-125" class="i">+	char *v[] = { (char *)path, NULL };
+</a><a href="#h0-0-126" id="h0-0-126" class="i">+	off_t n = 0;
+</a><a href="#h0-0-127" id="h0-0-127" class="i">+	FTSENT *e;
+</a><a href="#h0-0-128" id="h0-0-128" class="i">+	FTS *f;
+</a><a href="#h0-0-129" id="h0-0-129" class="i">+
+</a><a href="#h0-0-130" id="h0-0-130" class="i">+	if ((f = fts_open(v, FTS_PHYSICAL | FTS_NOCHDIR, NULL)) == NULL)
+</a><a href="#h0-0-131" id="h0-0-131" class="i">+		return 0;
+</a><a href="#h0-0-132" id="h0-0-132" class="i">+	while ((e = fts_read(f)))
+</a><a href="#h0-0-133" id="h0-0-133" class="i">+		if (e-&gt;fts_info == FTS_F)
+</a><a href="#h0-0-134" id="h0-0-134" class="i">+			n += e-&gt;fts_statp-&gt;st_size;
+</a><a href="#h0-0-135" id="h0-0-135" class="i">+	fts_close(f);
+</a><a href="#h0-0-136" id="h0-0-136" class="i">+	return n;
+</a><a href="#h0-0-137" id="h0-0-137" class="i">+}
+</a><a href="#h0-0-138" id="h0-0-138" class="i">+
+</a><a href="#h0-0-139" id="h0-0-139" class="i">+/* no links followed, no other disk entered */
+</a><a href="#h0-0-140" id="h0-0-140" class="i">+int
+</a><a href="#h0-0-141" id="h0-0-141" class="i">+op_remove(const char *path)
+</a><a href="#h0-0-142" id="h0-0-142" class="i">+{
+</a><a href="#h0-0-143" id="h0-0-143" class="i">+	char *v[] = { (char *)path, NULL };
+</a><a href="#h0-0-144" id="h0-0-144" class="i">+	int bad = 0;
+</a><a href="#h0-0-145" id="h0-0-145" class="i">+	FTSENT *e;
+</a><a href="#h0-0-146" id="h0-0-146" class="i">+	FTS *f;
+</a><a href="#h0-0-147" id="h0-0-147" class="i">+
+</a><a href="#h0-0-148" id="h0-0-148" class="i">+	if ((f = fts_open(v, FTS_PHYSICAL | FTS_NOCHDIR | FTS_XDEV, NULL)) == NULL)
+</a><a href="#h0-0-149" id="h0-0-149" class="i">+		return -1;
+</a><a href="#h0-0-150" id="h0-0-150" class="i">+	while ((e = fts_read(f)))
+</a><a href="#h0-0-151" id="h0-0-151" class="i">+		switch (e-&gt;fts_info) {
+</a><a href="#h0-0-152" id="h0-0-152" class="i">+		case FTS_D:
+</a><a href="#h0-0-153" id="h0-0-153" class="i">+			if ((e-&gt;fts_statp-&gt;st_mode &amp; S_IRWXU) != S_IRWXU)
+</a><a href="#h0-0-154" id="h0-0-154" class="i">+				chmod(e-&gt;fts_accpath, e-&gt;fts_statp-&gt;st_mode | S_IRWXU);
+</a><a href="#h0-0-155" id="h0-0-155" class="i">+			break;
+</a><a href="#h0-0-156" id="h0-0-156" class="i">+		case FTS_DP:
+</a><a href="#h0-0-157" id="h0-0-157" class="i">+			if (rmdir(e-&gt;fts_accpath) &lt; 0)
+</a><a href="#h0-0-158" id="h0-0-158" class="i">+				bad = errno;
+</a><a href="#h0-0-159" id="h0-0-159" class="i">+			break;
+</a><a href="#h0-0-160" id="h0-0-160" class="i">+		case FTS_DNR:
+</a><a href="#h0-0-161" id="h0-0-161" class="i">+		case FTS_ERR:
+</a><a href="#h0-0-162" id="h0-0-162" class="i">+		case FTS_NS:
+</a><a href="#h0-0-163" id="h0-0-163" class="i">+			bad = e-&gt;fts_errno;
+</a><a href="#h0-0-164" id="h0-0-164" class="i">+			break;
+</a><a href="#h0-0-165" id="h0-0-165" class="i">+		default:
+</a><a href="#h0-0-166" id="h0-0-166" class="i">+			if (unlink(e-&gt;fts_accpath) &lt; 0)
+</a><a href="#h0-0-167" id="h0-0-167" class="i">+				bad = errno;
+</a><a href="#h0-0-168" id="h0-0-168" class="i">+		}
+</a><a href="#h0-0-169" id="h0-0-169" class="i">+	fts_close(f);
+</a><a href="#h0-0-170" id="h0-0-170" class="i">+	errno = bad;
+</a><a href="#h0-0-171" id="h0-0-171" class="i">+	return bad ? -1 : 0;
+</a><a href="#h0-0-172" id="h0-0-172" class="i">+}
+</a><a href="#h0-0-173" id="h0-0-173" class="i">+
+</a><a href="#h0-0-174" id="h0-0-174" class="i">+/* a copy that is not ours does not get to be setuid */
+</a><a href="#h0-0-175" id="h0-0-175" class="i">+static mode_t
+</a><a href="#h0-0-176" id="h0-0-176" class="i">+mode(const struct stat *st)
+</a><a href="#h0-0-177" id="h0-0-177" class="i">+{
+</a><a href="#h0-0-178" id="h0-0-178" class="i">+	return st-&gt;st_mode &amp; (st-&gt;st_uid == getuid() ? 07777 : 01777);
+</a><a href="#h0-0-179" id="h0-0-179" class="i">+}
+</a><a href="#h0-0-180" id="h0-0-180" class="i">+
+</a><a href="#h0-0-181" id="h0-0-181" class="i">+static int
+</a><a href="#h0-0-182" id="h0-0-182" class="i">+copy_data(struct job *j, const char *src, const char *dst, int sync)
+</a><a href="#h0-0-183" id="h0-0-183" class="i">+{
+</a><a href="#h0-0-184" id="h0-0-184" class="i">+	static char buf[1 &lt;&lt; 17];
+</a><a href="#h0-0-185" id="h0-0-185" class="i">+	struct stat st;
+</a><a href="#h0-0-186" id="h0-0-186" class="i">+	ssize_t r = -1, w, o;
+</a><a href="#h0-0-187" id="h0-0-187" class="i">+	int in, out = -1, e;
+</a><a href="#h0-0-188" id="h0-0-188" class="i">+
+</a><a href="#h0-0-189" id="h0-0-189" class="i">+	if ((in = open(src, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)) &lt; 0)
+</a><a href="#h0-0-190" id="h0-0-190" class="i">+		return fail(j, src);
+</a><a href="#h0-0-191" id="h0-0-191" class="i">+	if (fstat(in, &amp;st) &lt; 0 || (out = open(dst, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600)) &lt; 0)
+</a><a href="#h0-0-192" id="h0-0-192" class="i">+		goto bad;
+</a><a href="#h0-0-193" id="h0-0-193" class="i">+	while ((r = read(in, buf, sizeof buf)) &gt; 0) {
+</a><a href="#h0-0-194" id="h0-0-194" class="i">+		for (o = 0; o &lt; r; o += w)
+</a><a href="#h0-0-195" id="h0-0-195" class="i">+			if ((w = write(out, buf + o, r - o)) &lt; 0)
+</a><a href="#h0-0-196" id="h0-0-196" class="i">+				goto bad;
+</a><a href="#h0-0-197" id="h0-0-197" class="i">+		j-&gt;done += r;
+</a><a href="#h0-0-198" id="h0-0-198" class="i">+		if (j-&gt;tick)
+</a><a href="#h0-0-199" id="h0-0-199" class="i">+			j-&gt;tick(j, src);
+</a><a href="#h0-0-200" id="h0-0-200" class="i">+		if (j-&gt;stop) {
+</a><a href="#h0-0-201" id="h0-0-201" class="i">+			errno = ECANCELED;
+</a><a href="#h0-0-202" id="h0-0-202" class="i">+			goto bad;
+</a><a href="#h0-0-203" id="h0-0-203" class="i">+		}
+</a><a href="#h0-0-204" id="h0-0-204" class="i">+	}
+</a><a href="#h0-0-205" id="h0-0-205" class="i">+	if (r &lt; 0)
+</a><a href="#h0-0-206" id="h0-0-206" class="i">+		goto bad;
+</a><a href="#h0-0-207" id="h0-0-207" class="i">+	/* sticks may take no modes or times; that is no reason to fail */
+</a><a href="#h0-0-208" id="h0-0-208" class="i">+	fchmod(out, mode(&amp;st));
+</a><a href="#h0-0-209" id="h0-0-209" class="i">+	futimens(out, (struct timespec[]){ st.st_atim, st.st_mtim });
+</a><a href="#h0-0-210" id="h0-0-210" class="i">+	if (sync &amp;&amp; fsync(out) &lt; 0)
+</a><a href="#h0-0-211" id="h0-0-211" class="i">+		goto bad;
+</a><a href="#h0-0-212" id="h0-0-212" class="i">+	close(in);
+</a><a href="#h0-0-213" id="h0-0-213" class="i">+	return close(out) &lt; 0 ? fail(j, dst) : 0;
+</a><a href="#h0-0-214" id="h0-0-214" class="i">+bad:
+</a><a href="#h0-0-215" id="h0-0-215" class="i">+	e = errno;
+</a><a href="#h0-0-216" id="h0-0-216" class="i">+	close(in);
+</a><a href="#h0-0-217" id="h0-0-217" class="i">+	if (out &gt;= 0)
+</a><a href="#h0-0-218" id="h0-0-218" class="i">+		close(out);
+</a><a href="#h0-0-219" id="h0-0-219" class="i">+	errno = e;
+</a><a href="#h0-0-220" id="h0-0-220" class="i">+	return fail(j, dst);
+</a><a href="#h0-0-221" id="h0-0-221" class="i">+}
+</a><a href="#h0-0-222" id="h0-0-222" class="i">+
+</a><a href="#h0-0-223" id="h0-0-223" class="i">+static int
+</a><a href="#h0-0-224" id="h0-0-224" class="i">+copy_tree(struct job *j, const char *src, const char *dst, int sync)
+</a><a href="#h0-0-225" id="h0-0-225" class="i">+{
+</a><a href="#h0-0-226" id="h0-0-226" class="i">+	char s[PATH_MAX], d[PATH_MAX], to[PATH_MAX];
+</a><a href="#h0-0-227" id="h0-0-227" class="i">+	struct timespec t[2];
+</a><a href="#h0-0-228" id="h0-0-228" class="i">+	struct dirent *e;
+</a><a href="#h0-0-229" id="h0-0-229" class="i">+	struct stat st;
+</a><a href="#h0-0-230" id="h0-0-230" class="i">+	ssize_t n;
+</a><a href="#h0-0-231" id="h0-0-231" class="i">+	DIR *dir;
+</a><a href="#h0-0-232" id="h0-0-232" class="i">+	int r = 0, fd;
+</a><a href="#h0-0-233" id="h0-0-233" class="i">+
+</a><a href="#h0-0-234" id="h0-0-234" class="i">+	if (j-&gt;stop) {
+</a><a href="#h0-0-235" id="h0-0-235" class="i">+		errno = ECANCELED;
+</a><a href="#h0-0-236" id="h0-0-236" class="i">+		return fail(j, src);
+</a><a href="#h0-0-237" id="h0-0-237" class="i">+	}
+</a><a href="#h0-0-238" id="h0-0-238" class="i">+	if (lstat(src, &amp;st) &lt; 0)
+</a><a href="#h0-0-239" id="h0-0-239" class="i">+		return fail(j, src);
+</a><a href="#h0-0-240" id="h0-0-240" class="i">+	t[0] = st.st_atim;
+</a><a href="#h0-0-241" id="h0-0-241" class="i">+	t[1] = st.st_mtim;
+</a><a href="#h0-0-242" id="h0-0-242" class="i">+	if (S_ISREG(st.st_mode))
+</a><a href="#h0-0-243" id="h0-0-243" class="i">+		return copy_data(j, src, dst, sync);
+</a><a href="#h0-0-244" id="h0-0-244" class="i">+	if (S_ISLNK(st.st_mode)) {
+</a><a href="#h0-0-245" id="h0-0-245" class="i">+		if ((n = readlink(src, to, sizeof to - 1)) &lt; 0)
+</a><a href="#h0-0-246" id="h0-0-246" class="i">+			return fail(j, src);
+</a><a href="#h0-0-247" id="h0-0-247" class="i">+		to[n] = 0;
+</a><a href="#h0-0-248" id="h0-0-248" class="i">+		if (symlink(to, dst) &lt; 0)
+</a><a href="#h0-0-249" id="h0-0-249" class="i">+			return fail(j, dst);
+</a><a href="#h0-0-250" id="h0-0-250" class="i">+		utimensat(AT_FDCWD, dst, t, AT_SYMLINK_NOFOLLOW);
+</a><a href="#h0-0-251" id="h0-0-251" class="i">+		return 0;
+</a><a href="#h0-0-252" id="h0-0-252" class="i">+	}
+</a><a href="#h0-0-253" id="h0-0-253" class="i">+	if (S_ISFIFO(st.st_mode))
+</a><a href="#h0-0-254" id="h0-0-254" class="i">+		return mkfifo(dst, mode(&amp;st)) &lt; 0 ? fail(j, dst) : 0;
+</a><a href="#h0-0-255" id="h0-0-255" class="i">+	if (!S_ISDIR(st.st_mode)) {
+</a><a href="#h0-0-256" id="h0-0-256" class="i">+		errno = EOPNOTSUPP;
+</a><a href="#h0-0-257" id="h0-0-257" class="i">+		return fail(j, src);
+</a><a href="#h0-0-258" id="h0-0-258" class="i">+	}
+</a><a href="#h0-0-259" id="h0-0-259" class="i">+	if (mkdir(dst, 0700) &lt; 0)
+</a><a href="#h0-0-260" id="h0-0-260" class="i">+		return fail(j, dst);
+</a><a href="#h0-0-261" id="h0-0-261" class="i">+	if ((dir = opendir(src)) == NULL)
+</a><a href="#h0-0-262" id="h0-0-262" class="i">+		return fail(j, src);
+</a><a href="#h0-0-263" id="h0-0-263" class="i">+	while (r == 0 &amp;&amp; (errno = 0, e = readdir(dir))) {
+</a><a href="#h0-0-264" id="h0-0-264" class="i">+		if (strcmp(e-&gt;d_name, &quot;.&quot;) == 0 || strcmp(e-&gt;d_name, &quot;..&quot;) == 0)
+</a><a href="#h0-0-265" id="h0-0-265" class="i">+			continue;
+</a><a href="#h0-0-266" id="h0-0-266" class="i">+		if (snprintf(s, sizeof s, &quot;%s/%s&quot;, src, e-&gt;d_name) &gt;= (int)sizeof s ||
+</a><a href="#h0-0-267" id="h0-0-267" class="i">+		    snprintf(d, sizeof d, &quot;%s/%s&quot;, dst, e-&gt;d_name) &gt;= (int)sizeof d) {
+</a><a href="#h0-0-268" id="h0-0-268" class="i">+			errno = ENAMETOOLONG;
+</a><a href="#h0-0-269" id="h0-0-269" class="i">+			r = fail(j, src);
+</a><a href="#h0-0-270" id="h0-0-270" class="i">+		} else
+</a><a href="#h0-0-271" id="h0-0-271" class="i">+			r = copy_tree(j, s, d, sync);
+</a><a href="#h0-0-272" id="h0-0-272" class="i">+	}
+</a><a href="#h0-0-273" id="h0-0-273" class="i">+	if (r == 0 &amp;&amp; errno)
+</a><a href="#h0-0-274" id="h0-0-274" class="i">+		r = fail(j, src);
+</a><a href="#h0-0-275" id="h0-0-275" class="i">+	closedir(dir);
+</a><a href="#h0-0-276" id="h0-0-276" class="i">+	chmod(dst, mode(&amp;st));
+</a><a href="#h0-0-277" id="h0-0-277" class="i">+	utimensat(AT_FDCWD, dst, t, 0);
+</a><a href="#h0-0-278" id="h0-0-278" class="i">+	if (r == 0 &amp;&amp; sync &amp;&amp; (fd = open(dst, O_RDONLY | O_DIRECTORY | O_CLOEXEC)) &gt;= 0) {
+</a><a href="#h0-0-279" id="h0-0-279" class="i">+		if (fsync(fd) &lt; 0)
+</a><a href="#h0-0-280" id="h0-0-280" class="i">+			r = fail(j, dst);
+</a><a href="#h0-0-281" id="h0-0-281" class="i">+		close(fd);
+</a><a href="#h0-0-282" id="h0-0-282" class="i">+	}
+</a><a href="#h0-0-283" id="h0-0-283" class="i">+	return r;
+</a><a href="#h0-0-284" id="h0-0-284" class="i">+}
+</a><a href="#h0-0-285" id="h0-0-285" class="i">+
+</a><a href="#h0-0-286" id="h0-0-286" class="i">+int
+</a><a href="#h0-0-287" id="h0-0-287" class="i">+op_intrash(const char *path)
+</a><a href="#h0-0-288" id="h0-0-288" class="i">+{
+</a><a href="#h0-0-289" id="h0-0-289" class="i">+	char dir[PATH_MAX], files[PATH_MAX];
+</a><a href="#h0-0-290" id="h0-0-290" class="i">+	struct stat a, b;
+</a><a href="#h0-0-291" id="h0-0-291" class="i">+
+</a><a href="#h0-0-292" id="h0-0-292" class="i">+	parent(path, dir, sizeof dir);
+</a><a href="#h0-0-293" id="h0-0-293" class="i">+	snprintf(files, sizeof files, &quot;%s/files&quot;, k_trashdir());
+</a><a href="#h0-0-294" id="h0-0-294" class="i">+	return stat(dir, &amp;a) == 0 &amp;&amp; stat(files, &amp;b) == 0 &amp;&amp; same(&amp;a, &amp;b);
+</a><a href="#h0-0-295" id="h0-0-295" class="i">+}
+</a><a href="#h0-0-296" id="h0-0-296" class="i">+
+</a><a href="#h0-0-297" id="h0-0-297" class="i">+static void
+</a><a href="#h0-0-298" id="h0-0-298" class="i">+forget(const char *name)
+</a><a href="#h0-0-299" id="h0-0-299" class="i">+{
+</a><a href="#h0-0-300" id="h0-0-300" class="i">+	char info[PATH_MAX];
+</a><a href="#h0-0-301" id="h0-0-301" class="i">+
+</a><a href="#h0-0-302" id="h0-0-302" class="i">+	snprintf(info, sizeof info, &quot;%s/info/%s.trashinfo&quot;, k_trashdir(), name);
+</a><a href="#h0-0-303" id="h0-0-303" class="i">+	unlink(info);
+</a><a href="#h0-0-304" id="h0-0-304" class="i">+}
+</a><a href="#h0-0-305" id="h0-0-305" class="i">+
+</a><a href="#h0-0-306" id="h0-0-306" class="i">+/* where a file in the trash came from */
+</a><a href="#h0-0-307" id="h0-0-307" class="i">+int
+</a><a href="#h0-0-308" id="h0-0-308" class="i">+op_origin(const char *trashed, char *out, size_t n)
+</a><a href="#h0-0-309" id="h0-0-309" class="i">+{
+</a><a href="#h0-0-310" id="h0-0-310" class="i">+	char path[PATH_MAX], line[3 * PATH_MAX + 8], *s;
+</a><a href="#h0-0-311" id="h0-0-311" class="i">+	unsigned c;
+</a><a href="#h0-0-312" id="h0-0-312" class="i">+	size_t i = 0;
+</a><a href="#h0-0-313" id="h0-0-313" class="i">+	FILE *f;
+</a><a href="#h0-0-314" id="h0-0-314" class="i">+
+</a><a href="#h0-0-315" id="h0-0-315" class="i">+	snprintf(path, sizeof path, &quot;%s/info/%s.trashinfo&quot;, k_trashdir(), base(trashed));
+</a><a href="#h0-0-316" id="h0-0-316" class="i">+	if ((f = fopen(path, &quot;r&quot;)) == NULL)
+</a><a href="#h0-0-317" id="h0-0-317" class="i">+		return -1;
+</a><a href="#h0-0-318" id="h0-0-318" class="i">+	while (fgets(line, sizeof line, f)) {
+</a><a href="#h0-0-319" id="h0-0-319" class="i">+		if (strncmp(line, &quot;Path=/&quot;, 6) != 0)
+</a><a href="#h0-0-320" id="h0-0-320" class="i">+			continue;
+</a><a href="#h0-0-321" id="h0-0-321" class="i">+		line[strcspn(line, &quot;\r\n&quot;)] = 0;
+</a><a href="#h0-0-322" id="h0-0-322" class="i">+		for (s = line + 5; *s &amp;&amp; i + 1 &lt; n; s++)
+</a><a href="#h0-0-323" id="h0-0-323" class="i">+			if (*s == &#39;%&#39; &amp;&amp; isxdigit((unsigned char)s[1]) &amp;&amp; isxdigit((unsigned char)s[2])) {
+</a><a href="#h0-0-324" id="h0-0-324" class="i">+				sscanf(s + 1, &quot;%2x&quot;, &amp;c);
+</a><a href="#h0-0-325" id="h0-0-325" class="i">+				out[i++] = c;
+</a><a href="#h0-0-326" id="h0-0-326" class="i">+				s += 2;
+</a><a href="#h0-0-327" id="h0-0-327" class="i">+			} else
+</a><a href="#h0-0-328" id="h0-0-328" class="i">+				out[i++] = *s;
+</a><a href="#h0-0-329" id="h0-0-329" class="i">+		break;
+</a><a href="#h0-0-330" id="h0-0-330" class="i">+	}
+</a><a href="#h0-0-331" id="h0-0-331" class="i">+	fclose(f);
+</a><a href="#h0-0-332" id="h0-0-332" class="i">+	out[i] = 0;
+</a><a href="#h0-0-333" id="h0-0-333" class="i">+	return i ? 0 : -1;
+</a><a href="#h0-0-334" id="h0-0-334" class="i">+}
+</a><a href="#h0-0-335" id="h0-0-335" class="i">+
+</a><a href="#h0-0-336" id="h0-0-336" class="i">+/*
+</a><a href="#h0-0-337" id="h0-0-337" class="i">+ * src becomes dst.  The new one is made under another name and takes its place
+</a><a href="#h0-0-338" id="h0-0-338" class="i">+ * when it is whole; a source goes only after that.
+</a><a href="#h0-0-339" id="h0-0-339" class="i">+ */
+</a><a href="#h0-0-340" id="h0-0-340" class="i">+int
+</a><a href="#h0-0-341" id="h0-0-341" class="i">+op_put(struct job *j, const char *src, const char *dst, int how)
+</a><a href="#h0-0-342" id="h0-0-342" class="i">+{
+</a><a href="#h0-0-343" id="h0-0-343" class="i">+	char dir[PATH_MAX], to[PATH_MAX], tmp[PATH_MAX], aside[PATH_MAX];
+</a><a href="#h0-0-344" id="h0-0-344" class="i">+	struct stat st, dt, old;
+</a><a href="#h0-0-345" id="h0-0-345" class="i">+	int move, replace = 0, trashed = op_intrash(src);
+</a><a href="#h0-0-346" id="h0-0-346" class="i">+
+</a><a href="#h0-0-347" id="h0-0-347" class="i">+	if (lstat(src, &amp;st) &lt; 0)
+</a><a href="#h0-0-348" id="h0-0-348" class="i">+		return fail(j, src);
+</a><a href="#h0-0-349" id="h0-0-349" class="i">+	parent(dst, dir, sizeof dir);
+</a><a href="#h0-0-350" id="h0-0-350" class="i">+	if (stat(dir, &amp;dt) &lt; 0)
+</a><a href="#h0-0-351" id="h0-0-351" class="i">+		return fail(j, dir);
+</a><a href="#h0-0-352" id="h0-0-352" class="i">+	if (S_ISDIR(st.st_mode) &amp;&amp; under(dir, &amp;st)) {
+</a><a href="#h0-0-353" id="h0-0-353" class="i">+		snprintf(j-&gt;err, sizeof j-&gt;err, &quot;“%s” cannot be put into itself.&quot;, base(src));
+</a><a href="#h0-0-354" id="h0-0-354" class="i">+		return -1;
+</a><a href="#h0-0-355" id="h0-0-355" class="i">+	}
+</a><a href="#h0-0-356" id="h0-0-356" class="i">+	strlcpy(to, dst, sizeof to);
+</a><a href="#h0-0-357" id="h0-0-357" class="i">+	if (lstat(dst, &amp;old) == 0) {
+</a><a href="#h0-0-358" id="h0-0-358" class="i">+		if (same(&amp;st, &amp;old)) {
+</a><a href="#h0-0-359" id="h0-0-359" class="i">+			if (how != OP_COPY)
+</a><a href="#h0-0-360" id="h0-0-360" class="i">+				return 0;	/* it is there already */
+</a><a href="#h0-0-361" id="h0-0-361" class="i">+			if (op_unique(to, sizeof to, dst, &quot;copy&quot;) &lt; 0)
+</a><a href="#h0-0-362" id="h0-0-362" class="i">+				return fail(j, dst);
+</a><a href="#h0-0-363" id="h0-0-363" class="i">+		} else
+</a><a href="#h0-0-364" id="h0-0-364" class="i">+			switch (j-&gt;clash ? j-&gt;clash(j, dst) : CL_STOP) {
+</a><a href="#h0-0-365" id="h0-0-365" class="i">+			case CL_REPLACE:
+</a><a href="#h0-0-366" id="h0-0-366" class="i">+				if (S_ISDIR(old.st_mode) &amp;&amp; under(src, &amp;old)) {
+</a><a href="#h0-0-367" id="h0-0-367" class="i">+					snprintf(j-&gt;err, sizeof j-&gt;err,
+</a><a href="#h0-0-368" id="h0-0-368" class="i">+					    &quot;“%s” is inside what it would replace.&quot;, base(src));
+</a><a href="#h0-0-369" id="h0-0-369" class="i">+					return -1;
+</a><a href="#h0-0-370" id="h0-0-370" class="i">+				}
+</a><a href="#h0-0-371" id="h0-0-371" class="i">+				replace = 1;
+</a><a href="#h0-0-372" id="h0-0-372" class="i">+				break;
+</a><a href="#h0-0-373" id="h0-0-373" class="i">+			case CL_KEEP:
+</a><a href="#h0-0-374" id="h0-0-374" class="i">+				if (op_unique(to, sizeof to, dst, NULL) &lt; 0)
+</a><a href="#h0-0-375" id="h0-0-375" class="i">+					return fail(j, dst);
+</a><a href="#h0-0-376" id="h0-0-376" class="i">+				break;
+</a><a href="#h0-0-377" id="h0-0-377" class="i">+			default:
+</a><a href="#h0-0-378" id="h0-0-378" class="i">+				j-&gt;stop = 1;
+</a><a href="#h0-0-379" id="h0-0-379" class="i">+				return -1;
+</a><a href="#h0-0-380" id="h0-0-380" class="i">+			}
+</a><a href="#h0-0-381" id="h0-0-381" class="i">+	}
+</a><a href="#h0-0-382" id="h0-0-382" class="i">+	move = how == OP_MOVE || (how == OP_DRAG &amp;&amp; st.st_dev == dt.st_dev);
+</a><a href="#h0-0-383" id="h0-0-383" class="i">+	if (replace &amp;&amp; op_temp(aside, sizeof aside, to, &quot;&quot;) &lt; 0)
+</a><a href="#h0-0-384" id="h0-0-384" class="i">+		return fail(j, to);
+</a><a href="#h0-0-385" id="h0-0-385" class="i">+	if (move &amp;&amp; st.st_dev == dt.st_dev) {
+</a><a href="#h0-0-386" id="h0-0-386" class="i">+		if (replace) {
+</a><a href="#h0-0-387" id="h0-0-387" class="i">+			if (rename(to, aside) &lt; 0)
+</a><a href="#h0-0-388" id="h0-0-388" class="i">+				return fail(j, to);
+</a><a href="#h0-0-389" id="h0-0-389" class="i">+		} else if (lstat(to, &amp;old) == 0) {
+</a><a href="#h0-0-390" id="h0-0-390" class="i">+			errno = EEXIST;
+</a><a href="#h0-0-391" id="h0-0-391" class="i">+			return fail(j, to);
+</a><a href="#h0-0-392" id="h0-0-392" class="i">+		}
+</a><a href="#h0-0-393" id="h0-0-393" class="i">+		if (rename(src, to) == 0)
+</a><a href="#h0-0-394" id="h0-0-394" class="i">+			goto done;
+</a><a href="#h0-0-395" id="h0-0-395" class="i">+		if (replace &amp;&amp; rename(aside, to) &lt; 0)
+</a><a href="#h0-0-396" id="h0-0-396" class="i">+			return fail(j, aside);
+</a><a href="#h0-0-397" id="h0-0-397" class="i">+		if (errno != EXDEV)
+</a><a href="#h0-0-398" id="h0-0-398" class="i">+			return fail(j, src);
+</a><a href="#h0-0-399" id="h0-0-399" class="i">+	}
+</a><a href="#h0-0-400" id="h0-0-400" class="i">+	if (op_temp(tmp, sizeof tmp, to, &quot;&quot;) &lt; 0)
+</a><a href="#h0-0-401" id="h0-0-401" class="i">+		return fail(j, to);
+</a><a href="#h0-0-402" id="h0-0-402" class="i">+	if (copy_tree(j, src, tmp, move) &lt; 0) {
+</a><a href="#h0-0-403" id="h0-0-403" class="i">+		op_remove(tmp);
+</a><a href="#h0-0-404" id="h0-0-404" class="i">+		return -1;
+</a><a href="#h0-0-405" id="h0-0-405" class="i">+	}
+</a><a href="#h0-0-406" id="h0-0-406" class="i">+	if (replace) {
+</a><a href="#h0-0-407" id="h0-0-407" class="i">+		if (rename(to, aside) &lt; 0) {
+</a><a href="#h0-0-408" id="h0-0-408" class="i">+			fail(j, to);
+</a><a href="#h0-0-409" id="h0-0-409" class="i">+			op_remove(tmp);
+</a><a href="#h0-0-410" id="h0-0-410" class="i">+			return -1;
+</a><a href="#h0-0-411" id="h0-0-411" class="i">+		}
+</a><a href="#h0-0-412" id="h0-0-412" class="i">+	} else if (lstat(to, &amp;old) == 0) {
+</a><a href="#h0-0-413" id="h0-0-413" class="i">+		errno = EEXIST;
+</a><a href="#h0-0-414" id="h0-0-414" class="i">+		fail(j, to);
+</a><a href="#h0-0-415" id="h0-0-415" class="i">+		op_remove(tmp);
+</a><a href="#h0-0-416" id="h0-0-416" class="i">+		return -1;
+</a><a href="#h0-0-417" id="h0-0-417" class="i">+	}
+</a><a href="#h0-0-418" id="h0-0-418" class="i">+	if (rename(tmp, to) &lt; 0) {
+</a><a href="#h0-0-419" id="h0-0-419" class="i">+		fail(j, to);
+</a><a href="#h0-0-420" id="h0-0-420" class="i">+		if (replace)
+</a><a href="#h0-0-421" id="h0-0-421" class="i">+			rename(aside, to);
+</a><a href="#h0-0-422" id="h0-0-422" class="i">+		op_remove(tmp);
+</a><a href="#h0-0-423" id="h0-0-423" class="i">+		return -1;
+</a><a href="#h0-0-424" id="h0-0-424" class="i">+	}
+</a><a href="#h0-0-425" id="h0-0-425" class="i">+	if (move &amp;&amp; op_remove(src) &lt; 0) {
+</a><a href="#h0-0-426" id="h0-0-426" class="i">+		snprintf(j-&gt;err, sizeof j-&gt;err, &quot;“%s” was copied, but the original could not be removed: %s&quot;,
+</a><a href="#h0-0-427" id="h0-0-427" class="i">+		    base(src), strerror(errno));
+</a><a href="#h0-0-428" id="h0-0-428" class="i">+		if (replace)
+</a><a href="#h0-0-429" id="h0-0-429" class="i">+			op_remove(aside);
+</a><a href="#h0-0-430" id="h0-0-430" class="i">+		return -1;
+</a><a href="#h0-0-431" id="h0-0-431" class="i">+	}
+</a><a href="#h0-0-432" id="h0-0-432" class="i">+done:
+</a><a href="#h0-0-433" id="h0-0-433" class="i">+	if (move &amp;&amp; trashed)
+</a><a href="#h0-0-434" id="h0-0-434" class="i">+		forget(base(src));
+</a><a href="#h0-0-435" id="h0-0-435" class="i">+	if (replace &amp;&amp; op_remove(aside) &lt; 0)
+</a><a href="#h0-0-436" id="h0-0-436" class="i">+		return fail(j, aside);
+</a><a href="#h0-0-437" id="h0-0-437" class="i">+	return 0;
+</a><a href="#h0-0-438" id="h0-0-438" class="i">+}
+</a><a href="#h0-0-439" id="h0-0-439" class="i">+
+</a><a href="#h0-0-440" id="h0-0-440" class="i">+int
+</a><a href="#h0-0-441" id="h0-0-441" class="i">+op_rename(const char *path, const char *name)
+</a><a href="#h0-0-442" id="h0-0-442" class="i">+{
+</a><a href="#h0-0-443" id="h0-0-443" class="i">+	char dir[PATH_MAX], to[PATH_MAX];
+</a><a href="#h0-0-444" id="h0-0-444" class="i">+	struct stat a, b;
+</a><a href="#h0-0-445" id="h0-0-445" class="i">+
+</a><a href="#h0-0-446" id="h0-0-446" class="i">+	parent(path, dir, sizeof dir);
+</a><a href="#h0-0-447" id="h0-0-447" class="i">+	if (!name[0] || strchr(name, &#39;/&#39;) || strcmp(name, &quot;.&quot;) == 0 || strcmp(name, &quot;..&quot;) == 0 ||
+</a><a href="#h0-0-448" id="h0-0-448" class="i">+	    snprintf(to, sizeof to, &quot;%s/%s&quot;, strcmp(dir, &quot;/&quot;) ? dir : &quot;&quot;, name) &gt;= (int)sizeof to) {
+</a><a href="#h0-0-449" id="h0-0-449" class="i">+		errno = EINVAL;
+</a><a href="#h0-0-450" id="h0-0-450" class="i">+		return -1;
+</a><a href="#h0-0-451" id="h0-0-451" class="i">+	}
+</a><a href="#h0-0-452" id="h0-0-452" class="i">+	if (strcmp(path, to) == 0)
+</a><a href="#h0-0-453" id="h0-0-453" class="i">+		return 0;
+</a><a href="#h0-0-454" id="h0-0-454" class="i">+	if (lstat(path, &amp;a) &lt; 0)
+</a><a href="#h0-0-455" id="h0-0-455" class="i">+		return -1;
+</a><a href="#h0-0-456" id="h0-0-456" class="i">+	if (lstat(to, &amp;b) == 0 &amp;&amp; !same(&amp;a, &amp;b)) {
+</a><a href="#h0-0-457" id="h0-0-457" class="i">+		errno = EEXIST;
+</a><a href="#h0-0-458" id="h0-0-458" class="i">+		return -1;
+</a><a href="#h0-0-459" id="h0-0-459" class="i">+	}
+</a><a href="#h0-0-460" id="h0-0-460" class="i">+	return rename(path, to);
+</a><a href="#h0-0-461" id="h0-0-461" class="i">+}
+</a><b>diff --git a/<a id="h1" href="../file/files/ops.h.html">files/ops.h</a> b/<a href="../file/files/ops.h.html">files/ops.h</a></b>
+<a href="#h1-0" id="h1-0" class="h">@@ -0,0 +1,29 @@
+</a><a href="#h1-0-0" id="h1-0-0" class="i">+/*-
+</a><a href="#h1-0-1" id="h1-0-1" class="i">+ * SPDX-License-Identifier: BSD-2-Clause
+</a><a href="#h1-0-2" id="h1-0-2" class="i">+ *
+</a><a href="#h1-0-3" id="h1-0-3" class="i">+ * Copyright (c) 2026 The Chamesle Project
+</a><a href="#h1-0-4" id="h1-0-4" class="i">+ */
+</a><a href="#h1-0-5" id="h1-0-5" class="i">+
+</a><a href="#h1-0-6" id="h1-0-6" class="i">+#include &lt;sys/types.h&gt;
+</a><a href="#h1-0-7" id="h1-0-7" class="i">+#include &lt;limits.h&gt;
+</a><a href="#h1-0-8" id="h1-0-8" class="i">+#include &lt;signal.h&gt;
+</a><a href="#h1-0-9" id="h1-0-9" class="i">+
+</a><a href="#h1-0-10" id="h1-0-10" class="i">+enum { OP_COPY, OP_MOVE, OP_DRAG };	/* a drag moves on the same disk, else copies */
+</a><a href="#h1-0-11" id="h1-0-11" class="i">+enum { CL_REPLACE, CL_KEEP, CL_STOP };
+</a><a href="#h1-0-12" id="h1-0-12" class="i">+
+</a><a href="#h1-0-13" id="h1-0-13" class="i">+struct job {
+</a><a href="#h1-0-14" id="h1-0-14" class="i">+	int	(*clash)(struct job *, const char *dst);	/* CL_ */
+</a><a href="#h1-0-15" id="h1-0-15" class="i">+	void	(*tick)(struct job *, const char *path);
+</a><a href="#h1-0-16" id="h1-0-16" class="i">+	volatile sig_atomic_t stop;
+</a><a href="#h1-0-17" id="h1-0-17" class="i">+	off_t	done;
+</a><a href="#h1-0-18" id="h1-0-18" class="i">+	char	err[PATH_MAX + 128];
+</a><a href="#h1-0-19" id="h1-0-19" class="i">+};
+</a><a href="#h1-0-20" id="h1-0-20" class="i">+
+</a><a href="#h1-0-21" id="h1-0-21" class="i">+int	op_put(struct job *, const char *src, const char *dst, int how);
+</a><a href="#h1-0-22" id="h1-0-22" class="i">+int	op_remove(const char *path);
+</a><a href="#h1-0-23" id="h1-0-23" class="i">+int	op_rename(const char *path, const char *name);
+</a><a href="#h1-0-24" id="h1-0-24" class="i">+int	op_unique(char *out, size_t, const char *path, const char *word);
+</a><a href="#h1-0-25" id="h1-0-25" class="i">+int	op_temp(char *out, size_t, const char *dst, const char *suffix);
+</a><a href="#h1-0-26" id="h1-0-26" class="i">+int	op_origin(const char *trashed, char *out, size_t);
+</a><a href="#h1-0-27" id="h1-0-27" class="i">+int	op_intrash(const char *path);
+</a><a href="#h1-0-28" id="h1-0-28" class="i">+off_t	op_size(const char *path);
+</a><b>diff --git a/<a id="h2" href="../file/files/test.c.html">files/test.c</a> b/<a href="../file/files/test.c.html">files/test.c</a></b>
+<a href="#h2-0" id="h2-0" class="h">@@ -0,0 +1,189 @@
+</a><a href="#h2-0-0" id="h2-0-0" class="i">+/*-
+</a><a href="#h2-0-1" id="h2-0-1" class="i">+ * SPDX-License-Identifier: BSD-2-Clause
+</a><a href="#h2-0-2" id="h2-0-2" class="i">+ *
+</a><a href="#h2-0-3" id="h2-0-3" class="i">+ * Copyright (c) 2026 The Chamesle Project
+</a><a href="#h2-0-4" id="h2-0-4" class="i">+ */
+</a><a href="#h2-0-5" id="h2-0-5" class="i">+
+</a><a href="#h2-0-6" id="h2-0-6" class="i">+/* test DIR: copies, moves, clashes, renaming and the trash, in scratch directories */
+</a><a href="#h2-0-7" id="h2-0-7" class="i">+
+</a><a href="#h2-0-8" id="h2-0-8" class="i">+#include &lt;sys/stat.h&gt;
+</a><a href="#h2-0-9" id="h2-0-9" class="i">+#include &lt;assert.h&gt;
+</a><a href="#h2-0-10" id="h2-0-10" class="i">+#include &lt;errno.h&gt;
+</a><a href="#h2-0-11" id="h2-0-11" class="i">+#include &lt;fcntl.h&gt;
+</a><a href="#h2-0-12" id="h2-0-12" class="i">+#include &lt;stdio.h&gt;
+</a><a href="#h2-0-13" id="h2-0-13" class="i">+#include &lt;stdlib.h&gt;
+</a><a href="#h2-0-14" id="h2-0-14" class="i">+#include &lt;string.h&gt;
+</a><a href="#h2-0-15" id="h2-0-15" class="i">+#include &lt;unistd.h&gt;
+</a><a href="#h2-0-16" id="h2-0-16" class="i">+
+</a><a href="#h2-0-17" id="h2-0-17" class="i">+#include &quot;../kit/kit.h&quot;
+</a><a href="#h2-0-18" id="h2-0-18" class="i">+#include &quot;ops.h&quot;
+</a><a href="#h2-0-19" id="h2-0-19" class="i">+
+</a><a href="#h2-0-20" id="h2-0-20" class="i">+static int answer;
+</a><a href="#h2-0-21" id="h2-0-21" class="i">+
+</a><a href="#h2-0-22" id="h2-0-22" class="i">+static int clash(struct job *j, const char *dst) { return answer; }
+</a><a href="#h2-0-23" id="h2-0-23" class="i">+static void cancel(struct job *j, const char *p) { j-&gt;stop = 1; }
+</a><a href="#h2-0-24" id="h2-0-24" class="i">+
+</a><a href="#h2-0-25" id="h2-0-25" class="i">+static const char *
+</a><a href="#h2-0-26" id="h2-0-26" class="i">+at(const char *dir, const char *name)
+</a><a href="#h2-0-27" id="h2-0-27" class="i">+{
+</a><a href="#h2-0-28" id="h2-0-28" class="i">+	static char v[8][PATH_MAX];
+</a><a href="#h2-0-29" id="h2-0-29" class="i">+	static int i;
+</a><a href="#h2-0-30" id="h2-0-30" class="i">+
+</a><a href="#h2-0-31" id="h2-0-31" class="i">+	i = (i + 1) % 8;
+</a><a href="#h2-0-32" id="h2-0-32" class="i">+	snprintf(v[i], sizeof v[i], &quot;%s/%s&quot;, dir, name);
+</a><a href="#h2-0-33" id="h2-0-33" class="i">+	return v[i];
+</a><a href="#h2-0-34" id="h2-0-34" class="i">+}
+</a><a href="#h2-0-35" id="h2-0-35" class="i">+
+</a><a href="#h2-0-36" id="h2-0-36" class="i">+static void
+</a><a href="#h2-0-37" id="h2-0-37" class="i">+put(const char *path, const char *text)
+</a><a href="#h2-0-38" id="h2-0-38" class="i">+{
+</a><a href="#h2-0-39" id="h2-0-39" class="i">+	FILE *f = fopen(path, &quot;w&quot;);
+</a><a href="#h2-0-40" id="h2-0-40" class="i">+
+</a><a href="#h2-0-41" id="h2-0-41" class="i">+	assert(f);
+</a><a href="#h2-0-42" id="h2-0-42" class="i">+	fputs(text, f);
+</a><a href="#h2-0-43" id="h2-0-43" class="i">+	fclose(f);
+</a><a href="#h2-0-44" id="h2-0-44" class="i">+}
+</a><a href="#h2-0-45" id="h2-0-45" class="i">+
+</a><a href="#h2-0-46" id="h2-0-46" class="i">+static int
+</a><a href="#h2-0-47" id="h2-0-47" class="i">+holds(const char *path, const char *text)
+</a><a href="#h2-0-48" id="h2-0-48" class="i">+{
+</a><a href="#h2-0-49" id="h2-0-49" class="i">+	char buf[64] = &quot;&quot;;
+</a><a href="#h2-0-50" id="h2-0-50" class="i">+	FILE *f = fopen(path, &quot;r&quot;);
+</a><a href="#h2-0-51" id="h2-0-51" class="i">+
+</a><a href="#h2-0-52" id="h2-0-52" class="i">+	if (f == NULL)
+</a><a href="#h2-0-53" id="h2-0-53" class="i">+		return 0;
+</a><a href="#h2-0-54" id="h2-0-54" class="i">+	fread(buf, 1, sizeof buf - 1, f);
+</a><a href="#h2-0-55" id="h2-0-55" class="i">+	fclose(f);
+</a><a href="#h2-0-56" id="h2-0-56" class="i">+	return strcmp(buf, text) == 0;
+</a><a href="#h2-0-57" id="h2-0-57" class="i">+}
+</a><a href="#h2-0-58" id="h2-0-58" class="i">+
+</a><a href="#h2-0-59" id="h2-0-59" class="i">+static int gone(const char *path) { struct stat st; return lstat(path, &amp;st) &lt; 0 &amp;&amp; errno == ENOENT; }
+</a><a href="#h2-0-60" id="h2-0-60" class="i">+
+</a><a href="#h2-0-61" id="h2-0-61" class="i">+static int
+</a><a href="#h2-0-62" id="h2-0-62" class="i">+run(const char *src, const char *dst, int how)
+</a><a href="#h2-0-63" id="h2-0-63" class="i">+{
+</a><a href="#h2-0-64" id="h2-0-64" class="i">+	struct job j = { .clash = clash };
+</a><a href="#h2-0-65" id="h2-0-65" class="i">+	int r = op_put(&amp;j, src, dst, how);
+</a><a href="#h2-0-66" id="h2-0-66" class="i">+
+</a><a href="#h2-0-67" id="h2-0-67" class="i">+	if (r &lt; 0 &amp;&amp; j.err[0])
+</a><a href="#h2-0-68" id="h2-0-68" class="i">+		printf(&quot;  (%s)\n&quot;, j.err);
+</a><a href="#h2-0-69" id="h2-0-69" class="i">+	return r;
+</a><a href="#h2-0-70" id="h2-0-70" class="i">+}
+</a><a href="#h2-0-71" id="h2-0-71" class="i">+
+</a><a href="#h2-0-72" id="h2-0-72" class="i">+static void
+</a><a href="#h2-0-73" id="h2-0-73" class="i">+tests(const char *a, const char *b)
+</a><a href="#h2-0-74" id="h2-0-74" class="i">+{
+</a><a href="#h2-0-75" id="h2-0-75" class="i">+	struct timespec old[2] = { { 1000000, 0 }, { 1000000, 0 } };
+</a><a href="#h2-0-76" id="h2-0-76" class="i">+	struct job j = { .clash = clash };
+</a><a href="#h2-0-77" id="h2-0-77" class="i">+	char buf[PATH_MAX];
+</a><a href="#h2-0-78" id="h2-0-78" class="i">+	struct stat st;
+</a><a href="#h2-0-79" id="h2-0-79" class="i">+	ssize_t n;
+</a><a href="#h2-0-80" id="h2-0-80" class="i">+
+</a><a href="#h2-0-81" id="h2-0-81" class="i">+	mkdir(at(a, &quot;d&quot;), 0755);
+</a><a href="#h2-0-82" id="h2-0-82" class="i">+	mkdir(at(a, &quot;d/sub&quot;), 0755);
+</a><a href="#h2-0-83" id="h2-0-83" class="i">+	put(at(a, &quot;d/f&quot;), &quot;one&quot;);
+</a><a href="#h2-0-84" id="h2-0-84" class="i">+	put(at(a, &quot;d/sub/g&quot;), &quot;two&quot;);
+</a><a href="#h2-0-85" id="h2-0-85" class="i">+	chmod(at(a, &quot;d/f&quot;), 0751);
+</a><a href="#h2-0-86" id="h2-0-86" class="i">+	utimensat(AT_FDCWD, at(a, &quot;d/f&quot;), old, 0);
+</a><a href="#h2-0-87" id="h2-0-87" class="i">+	assert(symlink(&quot;nowhere&quot;, at(a, &quot;d/l&quot;)) == 0);
+</a><a href="#h2-0-88" id="h2-0-88" class="i">+	chmod(at(a, &quot;d/sub&quot;), 0555);
+</a><a href="#h2-0-89" id="h2-0-89" class="i">+
+</a><a href="#h2-0-90" id="h2-0-90" class="i">+	/* modes, times and links are kept */
+</a><a href="#h2-0-91" id="h2-0-91" class="i">+	assert(run(at(a, &quot;d&quot;), at(b, &quot;d&quot;), OP_COPY) == 0);
+</a><a href="#h2-0-92" id="h2-0-92" class="i">+	assert(holds(at(b, &quot;d/sub/g&quot;), &quot;two&quot;));
+</a><a href="#h2-0-93" id="h2-0-93" class="i">+	assert(stat(at(b, &quot;d/f&quot;), &amp;st) == 0 &amp;&amp; (st.st_mode &amp; 07777) == 0751 &amp;&amp; st.st_mtime == 1000000);
+</a><a href="#h2-0-94" id="h2-0-94" class="i">+	assert(stat(at(b, &quot;d/sub&quot;), &amp;st) == 0 &amp;&amp; (st.st_mode &amp; 07777) == 0555);
+</a><a href="#h2-0-95" id="h2-0-95" class="i">+	n = readlink(at(b, &quot;d/l&quot;), buf, sizeof buf);
+</a><a href="#h2-0-96" id="h2-0-96" class="i">+	assert(n == 7 &amp;&amp; memcmp(buf, &quot;nowhere&quot;, 7) == 0);
+</a><a href="#h2-0-97" id="h2-0-97" class="i">+
+</a><a href="#h2-0-98" id="h2-0-98" class="i">+	/* clashes */
+</a><a href="#h2-0-99" id="h2-0-99" class="i">+	put(at(a, &quot;x&quot;), &quot;new&quot;);
+</a><a href="#h2-0-100" id="h2-0-100" class="i">+	put(at(b, &quot;x&quot;), &quot;old&quot;);
+</a><a href="#h2-0-101" id="h2-0-101" class="i">+	answer = CL_STOP;
+</a><a href="#h2-0-102" id="h2-0-102" class="i">+	assert(run(at(a, &quot;x&quot;), at(b, &quot;x&quot;), OP_COPY) &lt; 0 &amp;&amp; holds(at(b, &quot;x&quot;), &quot;old&quot;));
+</a><a href="#h2-0-103" id="h2-0-103" class="i">+	answer = CL_KEEP;
+</a><a href="#h2-0-104" id="h2-0-104" class="i">+	assert(run(at(a, &quot;x&quot;), at(b, &quot;x&quot;), OP_COPY) == 0 &amp;&amp; holds(at(b, &quot;x&quot;), &quot;old&quot;) &amp;&amp; holds(at(b, &quot;x 2&quot;), &quot;new&quot;));
+</a><a href="#h2-0-105" id="h2-0-105" class="i">+	answer = CL_REPLACE;
+</a><a href="#h2-0-106" id="h2-0-106" class="i">+	assert(run(at(a, &quot;x&quot;), at(b, &quot;x&quot;), OP_COPY) == 0 &amp;&amp; holds(at(b, &quot;x&quot;), &quot;new&quot;) &amp;&amp; holds(at(a, &quot;x&quot;), &quot;new&quot;));
+</a><a href="#h2-0-107" id="h2-0-107" class="i">+
+</a><a href="#h2-0-108" id="h2-0-108" class="i">+	/* onto itself */
+</a><a href="#h2-0-109" id="h2-0-109" class="i">+	assert(run(at(a, &quot;x&quot;), at(a, &quot;x&quot;), OP_DRAG) == 0 &amp;&amp; holds(at(a, &quot;x&quot;), &quot;new&quot;));
+</a><a href="#h2-0-110" id="h2-0-110" class="i">+	assert(run(at(a, &quot;x&quot;), at(a, &quot;x&quot;), OP_COPY) == 0 &amp;&amp; holds(at(a, &quot;x copy&quot;), &quot;new&quot;));
+</a><a href="#h2-0-111" id="h2-0-111" class="i">+
+</a><a href="#h2-0-112" id="h2-0-112" class="i">+	/* a folder does not go into itself, nor replace what it is in */
+</a><a href="#h2-0-113" id="h2-0-113" class="i">+	assert(run(at(a, &quot;d&quot;), at(a, &quot;d/sub/d&quot;), OP_COPY) &lt; 0);
+</a><a href="#h2-0-114" id="h2-0-114" class="i">+	assert(run(at(a, &quot;d&quot;), at(a, &quot;d/d&quot;), OP_MOVE) &lt; 0);
+</a><a href="#h2-0-115" id="h2-0-115" class="i">+	mkdir(at(a, &quot;n&quot;), 0755);
+</a><a href="#h2-0-116" id="h2-0-116" class="i">+	mkdir(at(a, &quot;n/n&quot;), 0755);
+</a><a href="#h2-0-117" id="h2-0-117" class="i">+	put(at(a, &quot;n/n/k&quot;), &quot;k&quot;);
+</a><a href="#h2-0-118" id="h2-0-118" class="i">+	assert(run(at(a, &quot;n/n&quot;), at(a, &quot;n&quot;), OP_MOVE) &lt; 0 &amp;&amp; holds(at(a, &quot;n/n/k&quot;), &quot;k&quot;));
+</a><a href="#h2-0-119" id="h2-0-119" class="i">+
+</a><a href="#h2-0-120" id="h2-0-120" class="i">+	/* a cancelled copy leaves nothing, and the source */
+</a><a href="#h2-0-121" id="h2-0-121" class="i">+	j.tick = cancel;
+</a><a href="#h2-0-122" id="h2-0-122" class="i">+	assert(op_put(&amp;j, at(a, &quot;d&quot;), at(b, &quot;c&quot;), OP_MOVE) &lt;= 0);
+</a><a href="#h2-0-123" id="h2-0-123" class="i">+	if (j.stop &amp;&amp; !gone(at(a, &quot;d&quot;)))
+</a><a href="#h2-0-124" id="h2-0-124" class="i">+		assert(gone(at(b, &quot;c&quot;)));
+</a><a href="#h2-0-125" id="h2-0-125" class="i">+
+</a><a href="#h2-0-126" id="h2-0-126" class="i">+	/* moving, to the other place and back */
+</a><a href="#h2-0-127" id="h2-0-127" class="i">+	assert(run(at(a, &quot;n&quot;), at(b, &quot;n&quot;), OP_MOVE) == 0 &amp;&amp; gone(at(a, &quot;n&quot;)) &amp;&amp; holds(at(b, &quot;n/n/k&quot;), &quot;k&quot;));
+</a><a href="#h2-0-128" id="h2-0-128" class="i">+
+</a><a href="#h2-0-129" id="h2-0-129" class="i">+	/* what cannot be read stays, and nothing half is left */
+</a><a href="#h2-0-130" id="h2-0-130" class="i">+	mkdir(at(a, &quot;u&quot;), 0755);
+</a><a href="#h2-0-131" id="h2-0-131" class="i">+	put(at(a, &quot;u/1&quot;), &quot;1&quot;);
+</a><a href="#h2-0-132" id="h2-0-132" class="i">+	put(at(a, &quot;u/2&quot;), &quot;2&quot;);
+</a><a href="#h2-0-133" id="h2-0-133" class="i">+	chmod(at(a, &quot;u/2&quot;), 0);
+</a><a href="#h2-0-134" id="h2-0-134" class="i">+	if (getuid() != 0) {
+</a><a href="#h2-0-135" id="h2-0-135" class="i">+		assert(run(at(a, &quot;u&quot;), at(b, &quot;u&quot;), OP_COPY) &lt; 0 &amp;&amp; gone(at(b, &quot;u&quot;)) &amp;&amp; holds(at(a, &quot;u/1&quot;), &quot;1&quot;));
+</a><a href="#h2-0-136" id="h2-0-136" class="i">+	}
+</a><a href="#h2-0-137" id="h2-0-137" class="i">+
+</a><a href="#h2-0-138" id="h2-0-138" class="i">+	/* renaming never writes over another */
+</a><a href="#h2-0-139" id="h2-0-139" class="i">+	assert(op_rename(at(a, &quot;x&quot;), &quot;x copy&quot;) &lt; 0 &amp;&amp; errno == EEXIST);
+</a><a href="#h2-0-140" id="h2-0-140" class="i">+	assert(op_rename(at(a, &quot;x&quot;), &quot;../y&quot;) &lt; 0 &amp;&amp; op_rename(at(a, &quot;x&quot;), &quot;..&quot;) &lt; 0);
+</a><a href="#h2-0-141" id="h2-0-141" class="i">+	assert(op_rename(at(a, &quot;x&quot;), &quot;y&quot;) == 0 &amp;&amp; holds(at(a, &quot;y&quot;), &quot;new&quot;));
+</a><a href="#h2-0-142" id="h2-0-142" class="i">+
+</a><a href="#h2-0-143" id="h2-0-143" class="i">+	/* the trash and back */
+</a><a href="#h2-0-144" id="h2-0-144" class="i">+	put(at(a, &quot;t %1&quot;), &quot;t&quot;);
+</a><a href="#h2-0-145" id="h2-0-145" class="i">+	assert(k_trash(at(a, &quot;t %1&quot;)) == 0 || errno == EXDEV);
+</a><a href="#h2-0-146" id="h2-0-146" class="i">+	snprintf(buf, sizeof buf, &quot;%s/files/t %%1&quot;, k_trashdir());
+</a><a href="#h2-0-147" id="h2-0-147" class="i">+	if (!gone(buf)) {
+</a><a href="#h2-0-148" id="h2-0-148" class="i">+		char from[PATH_MAX];
+</a><a href="#h2-0-149" id="h2-0-149" class="i">+
+</a><a href="#h2-0-150" id="h2-0-150" class="i">+		assert(op_intrash(buf) &amp;&amp; op_origin(buf, from, sizeof from) == 0);
+</a><a href="#h2-0-151" id="h2-0-151" class="i">+		assert(strcmp(from, at(a, &quot;t %1&quot;)) == 0);
+</a><a href="#h2-0-152" id="h2-0-152" class="i">+		assert(run(buf, from, OP_MOVE) == 0 &amp;&amp; holds(from, &quot;t&quot;) &amp;&amp; gone(buf));
+</a><a href="#h2-0-153" id="h2-0-153" class="i">+		assert(k_trashcount() == 0 &amp;&amp; op_origin(buf, from, sizeof from) &lt; 0);
+</a><a href="#h2-0-154" id="h2-0-154" class="i">+	}
+</a><a href="#h2-0-155" id="h2-0-155" class="i">+
+</a><a href="#h2-0-156" id="h2-0-156" class="i">+	/* removing follows no link */
+</a><a href="#h2-0-157" id="h2-0-157" class="i">+	mkdir(at(a, &quot;r&quot;), 0755);
+</a><a href="#h2-0-158" id="h2-0-158" class="i">+	assert(symlink(at(b, &quot;n&quot;), at(a, &quot;r/n&quot;)) == 0);
+</a><a href="#h2-0-159" id="h2-0-159" class="i">+	assert(op_remove(at(a, &quot;r&quot;)) == 0 &amp;&amp; gone(at(a, &quot;r&quot;)) &amp;&amp; holds(at(b, &quot;n/n/k&quot;), &quot;k&quot;));
+</a><a href="#h2-0-160" id="h2-0-160" class="i">+}
+</a><a href="#h2-0-161" id="h2-0-161" class="i">+
+</a><a href="#h2-0-162" id="h2-0-162" class="i">+int
+</a><a href="#h2-0-163" id="h2-0-163" class="i">+main(int argc, char **argv)
+</a><a href="#h2-0-164" id="h2-0-164" class="i">+{
+</a><a href="#h2-0-165" id="h2-0-165" class="i">+	char a[PATH_MAX], b[PATH_MAX], c[PATH_MAX], data[PATH_MAX];
+</a><a href="#h2-0-166" id="h2-0-166" class="i">+	struct stat x, y;
+</a><a href="#h2-0-167" id="h2-0-167" class="i">+
+</a><a href="#h2-0-168" id="h2-0-168" class="i">+	assert(argc == 2 &amp;&amp; realpath(argv[1], c));
+</a><a href="#h2-0-169" id="h2-0-169" class="i">+	strlcat(c, &quot;/test.XXXXXX&quot;, sizeof c);
+</a><a href="#h2-0-170" id="h2-0-170" class="i">+	strlcpy(a, &quot;/tmp/files.XXXXXX&quot;, sizeof a);
+</a><a href="#h2-0-171" id="h2-0-171" class="i">+	assert(mkdtemp(a) &amp;&amp; mkdtemp(c));
+</a><a href="#h2-0-172" id="h2-0-172" class="i">+	snprintf(data, sizeof data, &quot;%s/data&quot;, a);
+</a><a href="#h2-0-173" id="h2-0-173" class="i">+	setenv(&quot;XDG_DATA_HOME&quot;, data, 1);
+</a><a href="#h2-0-174" id="h2-0-174" class="i">+	snprintf(b, sizeof b, &quot;%s/b&quot;, a);
+</a><a href="#h2-0-175" id="h2-0-175" class="i">+	assert(mkdir(b, 0755) == 0);
+</a><a href="#h2-0-176" id="h2-0-176" class="i">+	puts(&quot;one disk&quot;);
+</a><a href="#h2-0-177" id="h2-0-177" class="i">+	tests(a, b);
+</a><a href="#h2-0-178" id="h2-0-178" class="i">+	assert(op_remove(a) == 0 &amp;&amp; mkdir(a, 0700) == 0);
+</a><a href="#h2-0-179" id="h2-0-179" class="i">+	if (stat(a, &amp;x) == 0 &amp;&amp; stat(c, &amp;y) == 0 &amp;&amp; x.st_dev != y.st_dev) {
+</a><a href="#h2-0-180" id="h2-0-180" class="i">+		puts(&quot;two disks&quot;);
+</a><a href="#h2-0-181" id="h2-0-181" class="i">+		tests(a, c);
+</a><a href="#h2-0-182" id="h2-0-182" class="i">+	} else
+</a><a href="#h2-0-183" id="h2-0-183" class="i">+		puts(&quot;two disks: not tried, only one here&quot;);
+</a><a href="#h2-0-184" id="h2-0-184" class="i">+	op_remove(a);
+</a><a href="#h2-0-185" id="h2-0-185" class="i">+	op_remove(c);
+</a><a href="#h2-0-186" id="h2-0-186" class="i">+	puts(&quot;ok&quot;);
+</a><a href="#h2-0-187" id="h2-0-187" class="i">+	return 0;
+</a><a href="#h2-0-188" id="h2-0-188" class="i">+}
+</a></pre>
+</div>
+</body>
+</html>

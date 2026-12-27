@@ -1,0 +1,1646 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>The GPU composes the screen; pixman does where it cannot - carbine - The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>carbine</h1><span class="desc">The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/carbine">https://github.com/tortr-rs/carbine</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<pre><b>commit</b> <a href="../commit/980bd87cd22fe1fcc57ff3e48d9f465d0a26943d.html">980bd87cd22fe1fcc57ff3e48d9f465d0a26943d</a>
+<b>parent</b> <a href="../commit/4b75424243564f48dd74146c23a56253c1e9e04f.html">4b75424243564f48dd74146c23a56253c1e9e04f</a>
+<b>Author:</b> torter &lt;<a href="mailto:koubbamohamedrayan@gmail.com">koubbamohamedrayan@gmail.com</a>&gt;
+<b>Date:</b>   Sun, 27 Dec 2026 13:56:04 +0000
+
+The GPU composes the screen; pixman does where it cannot
+
+<b>Diffstat:</b>
+<table><tr><td class="M">M</td><td><a href="#h0">Makefile</a></td><td> | </td><td class="num">5</td><td><span class="i">+++</span><span class="d">--</span></td></tr>
+<tr><td class="M">M</td><td><a href="#h1">swc/gputest.c</a></td><td> | </td><td class="num">42</td><td><span class="i">+++++++++++++++++++++++++++++</span><span class="d">-------------</span></td></tr>
+<tr><td class="M">M</td><td><a href="#h2">swc/libswc/compositor.c</a></td><td> | </td><td class="num">98</td><td><span class="i">+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++</span><span class="d">----------------</span></td></tr>
+<tr><td class="M">M</td><td><a href="#h3">swc/libswc/compositor.h</a></td><td> | </td><td class="num">6</td><td><span class="i">++++++</span><span class="d"></span></td></tr>
+<tr><td class="M">M</td><td><a href="#h4">swc/libswc/gpu.c</a></td><td> | </td><td class="num">757</td><td><span class="i">+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++</span><span class="d">--</span></td></tr>
+<tr><td class="M">M</td><td><a href="#h5">swc/libswc/gpu.h</a></td><td> | </td><td class="num">40</td><td><span class="i">+++++++++++++++++++++++++++++++++++++++</span><span class="d">-</span></td></tr>
+<tr><td class="M">M</td><td><a href="#h6">swc/libswc/mem.c</a></td><td> | </td><td class="num">34</td><td><span class="i">++++++++++++++++++++++++++++++++++</span><span class="d"></span></td></tr>
+<tr><td class="A">A</td><td><a href="#h7">swc/libswc/paint.h</a></td><td> | </td><td class="num">32</td><td><span class="i">++++++++++++++++++++++++++++++++</span><span class="d"></span></td></tr>
+<tr><td class="M">M</td><td><a href="#h8">swc/libswc/primary_plane.c</a></td><td> | </td><td class="num">37</td><td><span class="i">++++++++++++++++++++++++++++</span><span class="d">---------</span></td></tr>
+<tr><td class="M">M</td><td><a href="#h9">swc/libswc/primary_plane.h</a></td><td> | </td><td class="num">2</td><td><span class="i">++</span><span class="d"></span></td></tr>
+<tr><td class="M">M</td><td><a href="#h10">swc/planetest.c</a></td><td> | </td><td class="num">19</td><td><span class="i">++++++++++++++++++</span><span class="d">-</span></td></tr>
+<tr><td class="M">M</td><td><a href="#h11">swc/test</a></td><td> | </td><td class="num">60</td><td><span class="i">+++++++++++++++++++++++++++++++++++++++++++++++++++++++++</span><span class="d">---</span></td></tr>
+<tr><td class="M">M</td><td><a href="#h12">wm/README</a></td><td> | </td><td class="num">11</td><td><span class="i">+++++++++++</span><span class="d"></span></td></tr>
+</table></pre><pre>13 files changed, 1085 insertions(+), 58 deletions(-)
+<hr/><b>diff --git a/<a id="h0" href="../file/Makefile.html">Makefile</a> b/<a href="../file/Makefile.html">Makefile</a></b>
+<a href="#h0-0" id="h0-0" class="h">@@ -122,9 +122,10 @@ ${O}/planetest: swc/planetest.c ${O}/libswc.a ${O}/libwld.a
+</a> 	${CC} ${CFLAGS} -Iswc/libswc -I${O}/include ${WCF} -o ${.TARGET} swc/planetest.c \
+ 	    ${O}/libswc.a ${O}/libwld.a ${WLIB} -lm
+ 
+<a href="#h0-0-3" id="h0-0-3" class="d">-${O}/gputest: swc/gputest.c ${HDRS} ${O}/proto/linux-dmabuf-v1.o ${O}/proto/xdg-shell.o
+</a><a href="#h0-0-4" id="h0-0-4" class="i">+GPUTEST = linux-dmabuf-v1 viewporter xdg-shell
+</a><a href="#h0-0-5" id="h0-0-5" class="i">+${O}/gputest: swc/gputest.c ${HDRS} ${GPUTEST:S,^,${O}/proto/,:S,$,.o,}
+</a> 	${CC} ${CFLAGS} `${P} --cflags wayland-client libdrm gbm cairo` -o ${.TARGET} swc/gputest.c \
+<a href="#h0-0-7" id="h0-0-7" class="d">-	    ${O}/proto/linux-dmabuf-v1.o ${O}/proto/xdg-shell.o `${P} --libs wayland-client libdrm gbm cairo`
+</a><a href="#h0-0-8" id="h0-0-8" class="i">+	    ${GPUTEST:S,^,${O}/proto/,:S,$,.o,} `${P} --libs wayland-client libdrm gbm cairo`
+</a> 
+ # in memory, with a few windows of kit&#39;s demo
+ test: all ${O}/locktest/carbine ${O}/planetest ${O}/gputest
+<b>diff --git a/<a id="h1" href="../file/swc/gputest.c.html">swc/gputest.c</a> b/<a href="../file/swc/gputest.c.html">swc/gputest.c</a></b>
+<a href="#h1-0" id="h1-0" class="h">@@ -1,5 +1,6 @@
+</a><a href="#h1-0-0" id="h1-0-0" class="d">-/* gputest show shm|MODIFIER [FRAMES]	a window with a pattern; MODIFIER as in the
+</a><a href="#h1-0-1" id="h1-0-1" class="d">- *	formats&#39; table, or &quot;any&quot;
+</a><a href="#h1-0-2" id="h1-0-2" class="i">+/* gputest show shm|MODIFIER [FRAMES [crop|wide]]	a window with a pattern; MODIFIER
+</a><a href="#h1-0-3" id="h1-0-3" class="i">+ *	as in the formats&#39; table, or &quot;any&quot;; crop: a part of it, stretched; wide: more
+</a><a href="#h1-0-4" id="h1-0-4" class="i">+ *	than a texture can be
+</a>  * gputest bad	buffers that are none, each of which may only end its own client
+  * gputest same A.png B.png MOST X Y WIDTH HEIGHT	no channel there differs by more
+  * gputest	the modifiers there are */
+<a href="#h1-1" id="h1-1" class="h">@@ -21,6 +22,7 @@
+</a> #include &lt;xf86drm.h&gt;
+ 
+ #include &quot;linux-dmabuf-v1-client-protocol.h&quot;
+<a href="#h1-1-3" id="h1-1-3" class="i">+#include &quot;viewporter-client-protocol.h&quot;
+</a> #include &quot;xdg-shell-client-protocol.h&quot;
+ 
+ enum { W = 301, H = 203 };
+<a href="#h1-2" id="h1-2" class="h">@@ -33,6 +35,7 @@ struct format {
+</a> static struct wl_display *display;
+ static struct wl_compositor *compositor;
+ static struct wl_shm *shm;
+<a href="#h1-2-3" id="h1-2-3" class="i">+static struct wp_viewporter *viewporter;
+</a> static struct xdg_wm_base *wm;
+ static struct zwp_linux_dmabuf_v1 *dmabuf;
+ static struct format *formats;
+<a href="#h1-3" id="h1-3" class="h">@@ -123,6 +126,8 @@ global(void *data, struct wl_registry *r, uint32_t name, const char *interface,
+</a> 		compositor = wl_registry_bind(r, name, &amp;wl_compositor_interface, 4);
+ 	} else if (strcmp(interface, &quot;wl_shm&quot;) == 0) {
+ 		shm = wl_registry_bind(r, name, &amp;wl_shm_interface, 1);
+<a href="#h1-3-3" id="h1-3-3" class="i">+	} else if (strcmp(interface, &quot;wp_viewporter&quot;) == 0) {
+</a><a href="#h1-3-4" id="h1-3-4" class="i">+		viewporter = wl_registry_bind(r, name, &amp;wp_viewporter_interface, 1);
+</a> 	} else if (strcmp(interface, &quot;xdg_wm_base&quot;) == 0) {
+ 		wm = wl_registry_bind(r, name, &amp;xdg_wm_base_interface, 1);
+ 		xdg_wm_base_add_listener(wm, &amp;wm_listener, NULL);
+<a href="#h1-4" id="h1-4" class="h">@@ -174,19 +179,19 @@ pixel(int x, int y, int n)
+</a> }
+ 
+ static struct wl_buffer *
+<a href="#h1-4-3" id="h1-4-3" class="d">-draw_shm(int n)
+</a><a href="#h1-4-4" id="h1-4-4" class="i">+draw_shm(int w, int n)
+</a> {
+ 	int fd = memfd_create(&quot;pattern&quot;, MFD_CLOEXEC), i;
+ 	struct wl_shm_pool *pool;
+ 	uint32_t *p;
+ 
+<a href="#h1-4-10" id="h1-4-10" class="d">-	ftruncate(fd, W * H * 4);
+</a><a href="#h1-4-11" id="h1-4-11" class="d">-	p = mmap(NULL, W * H * 4, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+</a><a href="#h1-4-12" id="h1-4-12" class="d">-	for (i = 0; i &lt; W * H; ++i) {
+</a><a href="#h1-4-13" id="h1-4-13" class="d">-		p[i] = pixel(i % W, i / W, n);
+</a><a href="#h1-4-14" id="h1-4-14" class="i">+	ftruncate(fd, w * H * 4);
+</a><a href="#h1-4-15" id="h1-4-15" class="i">+	p = mmap(NULL, w * H * 4, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+</a><a href="#h1-4-16" id="h1-4-16" class="i">+	for (i = 0; i &lt; w * H; ++i) {
+</a><a href="#h1-4-17" id="h1-4-17" class="i">+		p[i] = pixel(i % w, i / w, n);
+</a> 	}
+<a href="#h1-4-19" id="h1-4-19" class="d">-	pool = wl_shm_create_pool(shm, fd, W * H * 4);
+</a><a href="#h1-4-20" id="h1-4-20" class="d">-	return wl_shm_pool_create_buffer(pool, 0, W, H, W * 4,
+</a><a href="#h1-4-21" id="h1-4-21" class="i">+	pool = wl_shm_create_pool(shm, fd, w * H * 4);
+</a><a href="#h1-4-22" id="h1-4-22" class="i">+	return wl_shm_pool_create_buffer(pool, 0, w, H, w * 4,
+</a> 	                                 WL_SHM_FORMAT_XRGB8888);
+ }
+ 
+<a href="#h1-5" id="h1-5" class="h">@@ -228,8 +233,10 @@ draw_dmabuf(uint64_t modifier, int n)
+</a> }
+ 
+ static int
+<a href="#h1-5-3" id="h1-5-3" class="d">-show(const char *how, int frames)
+</a><a href="#h1-5-4" id="h1-5-4" class="i">+show(const char *how, int frames, const char *special)
+</a> {
+<a href="#h1-5-6" id="h1-5-6" class="i">+	int width = strcmp(special, &quot;wide&quot;) == 0 ? 20000 : W;
+</a><a href="#h1-5-7" id="h1-5-7" class="i">+	struct wp_viewport *viewport;
+</a> 	struct wl_surface *s;
+ 	struct xdg_surface *xdg;
+ 	struct xdg_toplevel *top;
+<a href="#h1-6" id="h1-6" class="h">@@ -245,10 +252,18 @@ show(const char *how, int frames)
+</a> 		return 1;
+ 	}
+ 	for (i = 0; i &lt; 4; ++i) {
+<a href="#h1-6-3" id="h1-6-3" class="d">-		b[i] = strcmp(how, &quot;shm&quot;) == 0 ? draw_shm(i) : draw_dmabuf(modifier, i);
+</a><a href="#h1-6-4" id="h1-6-4" class="i">+		b[i] = strcmp(how, &quot;shm&quot;) == 0 ? draw_shm(width, i)
+</a><a href="#h1-6-5" id="h1-6-5" class="i">+		                                : draw_dmabuf(modifier, i);
+</a> 		wl_buffer_add_listener(b[i], &amp;buffer_listener, &amp;busy[i]);
+ 	}
+ 	s = wl_compositor_create_surface(compositor);
+<a href="#h1-6-9" id="h1-6-9" class="i">+	if (strcmp(special, &quot;crop&quot;) == 0) {
+</a><a href="#h1-6-10" id="h1-6-10" class="i">+		viewport = wp_viewporter_get_viewport(viewporter, s);
+</a><a href="#h1-6-11" id="h1-6-11" class="i">+		wp_viewport_set_source(viewport, wl_fixed_from_double(20.5),
+</a><a href="#h1-6-12" id="h1-6-12" class="i">+		                       wl_fixed_from_int(30), wl_fixed_from_int(100),
+</a><a href="#h1-6-13" id="h1-6-13" class="i">+		                       wl_fixed_from_double(77.25));
+</a><a href="#h1-6-14" id="h1-6-14" class="i">+		wp_viewport_set_destination(viewport, 260, 190);
+</a><a href="#h1-6-15" id="h1-6-15" class="i">+	}
+</a> 	xdg = xdg_wm_base_get_xdg_surface(wm, s);
+ 	xdg_surface_add_listener(xdg, &amp;surface_listener, NULL);
+ 	top = xdg_surface_get_toplevel(xdg);
+<a href="#h1-7" id="h1-7" class="h">@@ -268,7 +283,7 @@ show(const char *how, int frames)
+</a> 		most = i &gt; most ? i : most;
+ 		busy[i] = true;
+ 		wl_surface_attach(s, b[i], 0, 0);
+<a href="#h1-7-3" id="h1-7-3" class="d">-		wl_surface_damage_buffer(s, 0, 0, W, H);
+</a><a href="#h1-7-4" id="h1-7-4" class="i">+		wl_surface_damage_buffer(s, 0, 0, width, H);
+</a> 		wl_callback_add_listener(wl_surface_frame(s), &amp;frame_listener, NULL);
+ 		wl_surface_commit(s);
+ 		framed = false;
+<a href="#h1-8" id="h1-8" class="h">@@ -430,7 +445,8 @@ main(int argc, char **argv)
+</a> 	}
+ 
+ 	if (argc &gt; 2 &amp;&amp; strcmp(argv[1], &quot;show&quot;) == 0) {
+<a href="#h1-8-3" id="h1-8-3" class="d">-		return show(argv[2], argc &gt; 3 ? atoi(argv[3]) : 1);
+</a><a href="#h1-8-4" id="h1-8-4" class="i">+		return show(argv[2], argc &gt; 3 ? atoi(argv[3]) : 1,
+</a><a href="#h1-8-5" id="h1-8-5" class="i">+		            argc &gt; 4 ? argv[4] : &quot;&quot;);
+</a> 	}
+ 	if (argc &gt; 1 &amp;&amp; strcmp(argv[1], &quot;bad&quot;) == 0) {
+ 		return bad();
+<b>diff --git a/<a id="h2" href="../file/swc/libswc/compositor.c.html">swc/libswc/compositor.c</a> b/<a href="../file/swc/libswc/compositor.c.html">swc/libswc/compositor.c</a></b>
+<a href="#h2-0" id="h2-0" class="h">@@ -35,6 +35,7 @@
+</a> #include &quot;internal.h&quot;
+ #include &quot;launch.h&quot;
+ #include &quot;output.h&quot;
+<a href="#h2-0-3" id="h2-0-3" class="i">+#include &quot;paint.h&quot;
+</a> #include &quot;pointer.h&quot;
+ #include &quot;region.h&quot;
+ #include &quot;screen.h&quot;
+<a href="#h2-1" id="h2-1" class="h">@@ -59,6 +60,7 @@
+</a> struct target {
+ 	struct wld_buffer *buffer;
+ 	pixman_image_t *image;
+<a href="#h2-1-3" id="h2-1-3" class="i">+	struct gpu_screen *gpu;
+</a> 	struct screen *screen;
+ 	pixman_region32_t damage;
+ 	struct view_handler view_handler;
+<a href="#h2-2" id="h2-2" class="h">@@ -120,6 +122,7 @@ handle_screen_destroy(struct wl_listener *listener, void *data)
+</a> 	struct target *target =
+ 	    wl_container_of(listener, target, screen_destroy_listener);
+ 
+<a href="#h2-2-3" id="h2-2-3" class="i">+	gpu_screen_free(target-&gt;gpu);
+</a> 	pixman_image_unref(target-&gt;image);
+ 	wld_buffer_unreference(target-&gt;buffer);
+ 	pixman_region32_fini(&amp;target-&gt;damage);
+<a href="#h2-3" id="h2-3" class="h">@@ -153,6 +156,7 @@ handle_screen_frame(struct view_handler *handler, uint32_t time)
+</a> 	struct compositor_view *view;
+ 
+ 	target-&gt;pending = false;
+<a href="#h2-3-3" id="h2-3-3" class="i">+	gpu_shown(target-&gt;gpu);
+</a> 	wl_list_for_each(view, &amp;compositor.views, link)
+ 	{
+ 		if (view-&gt;base.screens &amp; screen_mask(target-&gt;screen)) {
+<a href="#h2-4" id="h2-4" class="h">@@ -524,7 +528,6 @@ content_image(struct compositor_view *view, struct swc_rectangle *r,
+</a> 	struct viewport v;
+ 	double sx, sy;
+ 
+<a href="#h2-4-3" id="h2-4-3" class="d">-	gpu_sync(b);
+</a> 	if (b &amp;&amp; view-&gt;surface-&gt;viewport &amp;&amp; surface_viewport(view-&gt;surface, view-&gt;base.buffer, &amp;v)) {
+ 		if (!view-&gt;look.frame) {
+ 			x = y = 0;
+<a href="#h2-5" id="h2-5" class="h">@@ -607,6 +610,7 @@ paint_view(struct target *target, struct compositor_view *view,
+</a> 	if (!(src = content_image(view, &amp;r, &amp;c))) {
+ 		goto done;
+ 	}
+<a href="#h2-5-3" id="h2-5-3" class="i">+	gpu_contents_use(&amp;view-&gt;contents, view-&gt;base.buffer, src);
+</a> 	if (plain(root)) {
+ 		opaque_region(view, &amp;opaque);
+ 		pixman_region32_translate(&amp;opaque, -screen-&gt;x, -screen-&gt;y);
+<a href="#h2-6" id="h2-6" class="h">@@ -687,41 +691,53 @@ paint_top(struct target *target)
+</a> 	}
+ }
+ 
+<a href="#h2-6-3" id="h2-6-3" class="i">+/* Compose the damage, and turn it into pixels of the target. */
+</a> static void
+<a href="#h2-6-5" id="h2-6-5" class="d">-update_screen(struct target *target)
+</a><a href="#h2-6-6" id="h2-6-6" class="i">+paint(struct target *target, pixman_region32_t *damage)
+</a> {
+ 	const struct swc_rectangle *g = &amp;target-&gt;screen-&gt;base.geometry;
+<a href="#h2-6-9" id="h2-6-9" class="d">-	pixman_region32_t damage, background;
+</a><a href="#h2-6-10" id="h2-6-10" class="d">-	struct timespec t0, t1;
+</a><a href="#h2-6-11" id="h2-6-11" class="d">-	uint32_t us;
+</a><a href="#h2-6-12" id="h2-6-12" class="i">+	pixman_region32_t background;
+</a> 	int dim = compositor.locked ? 0 : compositor.dim;
+ 
+<a href="#h2-6-15" id="h2-6-15" class="d">-	clock_gettime(CLOCK_MONOTONIC, &amp;t0);
+</a><a href="#h2-6-16" id="h2-6-16" class="d">-	pixman_region32_init(&amp;damage);
+</a><a href="#h2-6-17" id="h2-6-17" class="d">-	pixman_region32_copy(&amp;damage, &amp;target-&gt;damage);
+</a><a href="#h2-6-18" id="h2-6-18" class="d">-	pixman_region32_clear(&amp;target-&gt;damage);
+</a><a href="#h2-6-19" id="h2-6-19" class="d">-
+</a> 	pixman_region32_init(&amp;background);
+<a href="#h2-6-21" id="h2-6-21" class="d">-	pixman_region32_subtract(&amp;background, &amp;damage, &amp;compositor.opaque);
+</a><a href="#h2-6-22" id="h2-6-22" class="i">+	pixman_region32_subtract(&amp;background, damage, &amp;compositor.opaque);
+</a> 	pixman_region32_translate(&amp;background, -g-&gt;x, -g-&gt;y);
+ 	paint_background(target, &amp;background);
+ 	pixman_region32_fini(&amp;background);
+ 
+ 	/* what is dimmed goes below the windows */
+ 	if (dim) {
+<a href="#h2-6-29" id="h2-6-29" class="d">-		paint_views(target, &amp;damage, true, false);
+</a><a href="#h2-6-30" id="h2-6-30" class="d">-		pixman_region32_translate(&amp;damage, -g-&gt;x, -g-&gt;y);
+</a><a href="#h2-6-31" id="h2-6-31" class="d">-		pixman_image_set_clip_region32(target-&gt;image, &amp;damage);
+</a><a href="#h2-6-32" id="h2-6-32" class="d">-		pixman_region32_translate(&amp;damage, g-&gt;x, g-&gt;y);
+</a><a href="#h2-6-33" id="h2-6-33" class="i">+		paint_views(target, damage, true, false);
+</a><a href="#h2-6-34" id="h2-6-34" class="i">+		pixman_region32_translate(damage, -g-&gt;x, -g-&gt;y);
+</a><a href="#h2-6-35" id="h2-6-35" class="i">+		pixman_image_set_clip_region32(target-&gt;image, damage);
+</a><a href="#h2-6-36" id="h2-6-36" class="i">+		pixman_region32_translate(damage, g-&gt;x, g-&gt;y);
+</a> 		pixman_image_fill_boxes(
+ 		    PIXMAN_OP_OVER, target-&gt;image,
+ 		    &amp;(pixman_color_t){.alpha = dim * 257}, 1,
+ 		    &amp;(pixman_box32_t){0, 0, g-&gt;width, g-&gt;height});
+ 	}
+<a href="#h2-6-42" id="h2-6-42" class="d">-	paint_views(target, &amp;damage, !dim, true);
+</a><a href="#h2-6-43" id="h2-6-43" class="d">-	pixman_region32_translate(&amp;damage, -g-&gt;x, -g-&gt;y);
+</a><a href="#h2-6-44" id="h2-6-44" class="d">-	pixman_image_set_clip_region32(target-&gt;image, &amp;damage);
+</a><a href="#h2-6-45" id="h2-6-45" class="i">+	paint_views(target, damage, !dim, true);
+</a><a href="#h2-6-46" id="h2-6-46" class="i">+	pixman_region32_translate(damage, -g-&gt;x, -g-&gt;y);
+</a><a href="#h2-6-47" id="h2-6-47" class="i">+	pixman_image_set_clip_region32(target-&gt;image, damage);
+</a> 	paint_top(target);
+<a href="#h2-6-49" id="h2-6-49" class="i">+}
+</a><a href="#h2-6-50" id="h2-6-50" class="i">+
+</a><a href="#h2-6-51" id="h2-6-51" class="i">+static void
+</a><a href="#h2-6-52" id="h2-6-52" class="i">+update_screen(struct target *target)
+</a><a href="#h2-6-53" id="h2-6-53" class="i">+{
+</a><a href="#h2-6-54" id="h2-6-54" class="i">+	const struct swc_rectangle *g = &amp;target-&gt;screen-&gt;base.geometry;
+</a><a href="#h2-6-55" id="h2-6-55" class="i">+	pixman_region32_t damage;
+</a><a href="#h2-6-56" id="h2-6-56" class="i">+	struct timespec t0, t1;
+</a><a href="#h2-6-57" id="h2-6-57" class="i">+	uint32_t us;
+</a><a href="#h2-6-58" id="h2-6-58" class="i">+
+</a><a href="#h2-6-59" id="h2-6-59" class="i">+	clock_gettime(CLOCK_MONOTONIC, &amp;t0);
+</a><a href="#h2-6-60" id="h2-6-60" class="i">+	pixman_region32_init(&amp;damage);
+</a><a href="#h2-6-61" id="h2-6-61" class="i">+	do {
+</a><a href="#h2-6-62" id="h2-6-62" class="i">+		pixman_region32_copy(&amp;damage, &amp;target-&gt;damage);
+</a><a href="#h2-6-63" id="h2-6-63" class="i">+		gpu_begin(&amp;target-&gt;gpu, target-&gt;image, &amp;damage, g);
+</a><a href="#h2-6-64" id="h2-6-64" class="i">+		paint(target, &amp;damage);
+</a><a href="#h2-6-65" id="h2-6-65" class="i">+	} while (!gpu_end(target-&gt;gpu, &amp;target-&gt;screen-&gt;planes.primary.gpu_frame));
+</a><a href="#h2-6-66" id="h2-6-66" class="i">+	pixman_region32_clear(&amp;target-&gt;damage);
+</a> 
+ 	target-&gt;pending = true;
+ 	switch (swc.backend-&gt;present(&amp;target-&gt;screen-&gt;planes.primary,
+<a href="#h2-7" id="h2-7" class="h">@@ -734,6 +750,7 @@ update_screen(struct target *target)
+</a> 		swc_deactivate();
+ 		break;
+ 	default: /* once more, a frame later */
+<a href="#h2-7-3" id="h2-7-3" class="i">+		gpu_not_shown(target-&gt;gpu);
+</a> 		pixman_region32_union_rect(&amp;target-&gt;damage, &amp;target-&gt;damage, g-&gt;x, g-&gt;y,
+ 		                           g-&gt;width, g-&gt;height);
+ 		target-&gt;due = true;
+<a href="#h2-8" id="h2-8" class="h">@@ -944,6 +961,8 @@ update(struct view *base)
+</a> 	struct compositor_view *view = (void *)base;
+ 	pixman_region32_t *damage = &amp;view-&gt;surface-&gt;state.damage;
+ 
+<a href="#h2-8-3" id="h2-8-3" class="i">+	gpu_contents_damage(&amp;view-&gt;contents,
+</a><a href="#h2-8-4" id="h2-8-4" class="i">+	                    view-&gt;surface-&gt;viewport ? NULL : damage);
+</a> 	if (view-&gt;visible &amp;&amp; pixman_region32_not_empty(damage)) {
+ 		if (compositor_view_root(view)-&gt;look.scaled) {
+ 			damage_box(&amp;view-&gt;extents);
+<a href="#h2-9" id="h2-9" class="h">@@ -1085,6 +1104,7 @@ compositor_view_destroy(struct compositor_view *view)
+</a> 	if (view-&gt;look.frame) {
+ 		pixman_image_unref(view-&gt;look.frame);
+ 	}
+<a href="#h2-9-3" id="h2-9-3" class="i">+	gpu_contents_free(&amp;view-&gt;contents);
+</a> 	pixman_region32_fini(&amp;view-&gt;clip);
+ 	wl_list_remove(&amp;view-&gt;sibling);
+ 	wl_list_remove(&amp;view-&gt;link);
+<a href="#h2-10" id="h2-10" class="h">@@ -1214,6 +1234,7 @@ paint_whole(pixman_image_t *dst, struct compositor_view *view,
+</a> 			}
+ 			pixman_image_set_clip_region32(dst, &amp;clip);
+ 			if ((src = content_image(view, &amp;r, &amp;c))) {
+<a href="#h2-10-3" id="h2-10-3" class="i">+				gpu_contents_use(&amp;view-&gt;contents, view-&gt;base.buffer, src);
+</a> 				paint_image(dst, PIXMAN_OP_OVER, src, &amp;c, root, r, at);
+ 				pixman_image_unref(src);
+ 			}
+<a href="#h2-11" id="h2-11" class="h">@@ -1498,7 +1519,46 @@ compositor_get_buffer(struct screen *screen)
+</a> {
+ 	struct target *target = target_get(screen);
+ 
+<a href="#h2-11-3" id="h2-11-3" class="d">-	return target ? target-&gt;buffer : NULL;
+</a><a href="#h2-11-4" id="h2-11-4" class="i">+	if (!target) {
+</a><a href="#h2-11-5" id="h2-11-5" class="i">+		return NULL;
+</a><a href="#h2-11-6" id="h2-11-6" class="i">+	}
+</a><a href="#h2-11-7" id="h2-11-7" class="i">+	gpu_read(target-&gt;gpu);
+</a><a href="#h2-11-8" id="h2-11-8" class="i">+	return target-&gt;buffer;
+</a><a href="#h2-11-9" id="h2-11-9" class="i">+}
+</a><a href="#h2-11-10" id="h2-11-10" class="i">+
+</a><a href="#h2-11-11" id="h2-11-11" class="i">+int
+</a><a href="#h2-11-12" id="h2-11-12" class="i">+compositor_compare(struct screen *screen, pixman_region32_t *where, int most)
+</a><a href="#h2-11-13" id="h2-11-13" class="i">+{
+</a><a href="#h2-11-14" id="h2-11-14" class="i">+	struct target *target = target_get(screen);
+</a><a href="#h2-11-15" id="h2-11-15" class="i">+	struct swc_rectangle *g = &amp;screen-&gt;base.geometry;
+</a><a href="#h2-11-16" id="h2-11-16" class="i">+	struct wld_buffer *b;
+</a><a href="#h2-11-17" id="h2-11-17" class="i">+	uint8_t *was, *p, *q;
+</a><a href="#h2-11-18" id="h2-11-18" class="i">+	pixman_region32_t all;
+</a><a href="#h2-11-19" id="h2-11-19" class="i">+	uint32_t x, y;
+</a><a href="#h2-11-20" id="h2-11-20" class="i">+	int d, worst = 0;
+</a><a href="#h2-11-21" id="h2-11-21" class="i">+
+</a><a href="#h2-11-22" id="h2-11-22" class="i">+	compositor_flush();
+</a><a href="#h2-11-23" id="h2-11-23" class="i">+	b = target-&gt;buffer;
+</a><a href="#h2-11-24" id="h2-11-24" class="i">+	if (!gpu_read(target-&gt;gpu) || !(was = malloc(b-&gt;pitch * b-&gt;height))) {
+</a><a href="#h2-11-25" id="h2-11-25" class="i">+		return -1;
+</a><a href="#h2-11-26" id="h2-11-26" class="i">+	}
+</a><a href="#h2-11-27" id="h2-11-27" class="i">+	memcpy(was, b-&gt;map, b-&gt;pitch * b-&gt;height);
+</a><a href="#h2-11-28" id="h2-11-28" class="i">+	pixman_region32_init_rect(&amp;all, g-&gt;x, g-&gt;y, g-&gt;width, g-&gt;height);
+</a><a href="#h2-11-29" id="h2-11-29" class="i">+	paint(target, &amp;all);
+</a><a href="#h2-11-30" id="h2-11-30" class="i">+	pixman_region32_fini(&amp;all);
+</a><a href="#h2-11-31" id="h2-11-31" class="i">+	for (y = 0; y &lt; b-&gt;height; ++y) {
+</a><a href="#h2-11-32" id="h2-11-32" class="i">+		p = was + y * b-&gt;pitch;
+</a><a href="#h2-11-33" id="h2-11-33" class="i">+		q = (uint8_t *)b-&gt;map + y * b-&gt;pitch;
+</a><a href="#h2-11-34" id="h2-11-34" class="i">+		for (x = 0; x &lt; b-&gt;width * 4; ++x) {
+</a><a href="#h2-11-35" id="h2-11-35" class="i">+			d = x % 4 == 3 ? 0 : abs(p[x] - q[x]);
+</a><a href="#h2-11-36" id="h2-11-36" class="i">+			worst = MAX(worst, d);
+</a><a href="#h2-11-37" id="h2-11-37" class="i">+			if (d &gt; most) {
+</a><a href="#h2-11-38" id="h2-11-38" class="i">+				pixman_region32_union_rect(where, where, x / 4, y, 1, 1);
+</a><a href="#h2-11-39" id="h2-11-39" class="i">+			}
+</a><a href="#h2-11-40" id="h2-11-40" class="i">+		}
+</a><a href="#h2-11-41" id="h2-11-41" class="i">+	}
+</a><a href="#h2-11-42" id="h2-11-42" class="i">+	free(was);
+</a><a href="#h2-11-43" id="h2-11-43" class="i">+	return worst;
+</a> }
+ 
+ static void
+<b>diff --git a/<a id="h3" href="../file/swc/libswc/compositor.h.html">swc/libswc/compositor.h</a> b/<a href="../file/swc/libswc/compositor.h.html">swc/libswc/compositor.h</a></b>
+<a href="#h3-0" id="h3-0" class="h">@@ -79,6 +79,8 @@ struct compositor_view {
+</a> 	uint32_t stack_layer;
+ 	struct compositor_look look;
+ 
+<a href="#h3-0-3" id="h3-0-3" class="i">+	struct gpu_contents *contents;
+</a><a href="#h3-0-4" id="h3-0-4" class="i">+
+</a> 	/* everything the view draws on */
+ 	pixman_box32_t extents;
+ 	/* covered by opaque views above */
+<a href="#h3-1" id="h3-1" class="h">@@ -103,6 +105,10 @@ void
+</a> compositor_damage_cursor(void);
+ struct wld_buffer *
+ compositor_get_buffer(struct screen *screen);
+<a href="#h3-1-3" id="h3-1-3" class="i">+/* For tests: paint what the GPU has painted with pixman. Returns by how much a
+</a><a href="#h3-1-4" id="h3-1-4" class="i">+ * channel differs, and where that is more than most; -1 if the GPU did not. */
+</a><a href="#h3-1-5" id="h3-1-5" class="i">+int
+</a><a href="#h3-1-6" id="h3-1-6" class="i">+compositor_compare(struct screen *screen, pixman_region32_t *where, int most);
+</a> /* &quot;title&quot; x y width height, topmost first, for tests */
+ void
+ compositor_list(char *buf, size_t size);
+<b>diff --git a/<a id="h4" href="../file/swc/libswc/gpu.c.html">swc/libswc/gpu.c</a> b/<a href="../file/swc/libswc/gpu.c.html">swc/libswc/gpu.c</a></b>
+<a href="#h4-0" id="h4-0" class="h">@@ -2,7 +2,9 @@
+</a> #include &quot;gpu.h&quot;
+ #include &quot;drm.h&quot;
+ #include &quot;internal.h&quot;
+<a href="#h4-0-3" id="h4-0-3" class="i">+#include &quot;paint.h&quot;
+</a> #include &quot;shm.h&quot;
+<a href="#h4-0-5" id="h4-0-5" class="i">+#include &quot;swc.h&quot;
+</a> #include &quot;util.h&quot;
+ 
+ #include &lt;EGL/egl.h&gt;
+<a href="#h4-1" id="h4-1" class="h">@@ -17,6 +19,15 @@
+</a> #include &lt;unistd.h&gt;
+ #include &lt;wld/wld.h&gt;
+ #include &lt;xf86drm.h&gt;
+<a href="#h4-1-3" id="h4-1-3" class="i">+#include &lt;xf86drmMode.h&gt;
+</a><a href="#h4-1-4" id="h4-1-4" class="i">+
+</a><a href="#h4-1-5" id="h4-1-5" class="i">+/* here they are pixman&#39;s own */
+</a><a href="#h4-1-6" id="h4-1-6" class="i">+#undef pixman_image_composite32
+</a><a href="#h4-1-7" id="h4-1-7" class="i">+#undef pixman_image_fill_boxes
+</a><a href="#h4-1-8" id="h4-1-8" class="i">+#undef pixman_image_set_clip_region32
+</a><a href="#h4-1-9" id="h4-1-9" class="i">+#undef pixman_image_set_source_clipping
+</a><a href="#h4-1-10" id="h4-1-10" class="i">+#undef pixman_image_set_transform
+</a><a href="#h4-1-11" id="h4-1-11" class="i">+#undef pixman_image_set_repeat
+</a> 
+ enum { GPU_OBJECT_IMPORT = WLD_USER_ID + 1 };
+ 
+<a href="#h4-2" id="h4-2" class="h">@@ -35,6 +46,37 @@ struct import {
+</a> 	bool stale; /* the memory is */
+ };
+ 
+<a href="#h4-2-3" id="h4-2-3" class="i">+struct gpu_contents {
+</a><a href="#h4-2-4" id="h4-2-4" class="i">+	struct gpu_texture texture;
+</a><a href="#h4-2-5" id="h4-2-5" class="i">+	pixman_region32_t damage;
+</a><a href="#h4-2-6" id="h4-2-6" class="i">+	bool all;
+</a><a href="#h4-2-7" id="h4-2-7" class="i">+};
+</a><a href="#h4-2-8" id="h4-2-8" class="i">+
+</a><a href="#h4-2-9" id="h4-2-9" class="i">+/* what is known of an image that is painted from */
+</a><a href="#h4-2-10" id="h4-2-10" class="i">+struct picture {
+</a><a href="#h4-2-11" id="h4-2-11" class="i">+	struct gpu_texture texture; /* if it is not a surface&#39;s */
+</a><a href="#h4-2-12" id="h4-2-12" class="i">+	struct gpu_contents **contents;
+</a><a href="#h4-2-13" id="h4-2-13" class="i">+	struct wld_buffer *buffer;
+</a><a href="#h4-2-14" id="h4-2-14" class="i">+	double x, y, dx, dy;
+</a><a href="#h4-2-15" id="h4-2-15" class="i">+	bool turned, repeats, clips;
+</a><a href="#h4-2-16" id="h4-2-16" class="i">+	pixman_region32_t clip;
+</a><a href="#h4-2-17" id="h4-2-17" class="i">+};
+</a><a href="#h4-2-18" id="h4-2-18" class="i">+
+</a><a href="#h4-2-19" id="h4-2-19" class="i">+struct frame {
+</a><a href="#h4-2-20" id="h4-2-20" class="i">+	struct gbm_bo *bo;
+</a><a href="#h4-2-21" id="h4-2-21" class="i">+	struct gpu_texture texture;
+</a><a href="#h4-2-22" id="h4-2-22" class="i">+	GLuint framebuffer;
+</a><a href="#h4-2-23" id="h4-2-23" class="i">+	uint32_t id;             /* for KMS */
+</a><a href="#h4-2-24" id="h4-2-24" class="i">+	pixman_region32_t lacks; /* what the others were given since */
+</a><a href="#h4-2-25" id="h4-2-25" class="i">+};
+</a><a href="#h4-2-26" id="h4-2-26" class="i">+
+</a><a href="#h4-2-27" id="h4-2-27" class="i">+struct gpu_screen {
+</a><a href="#h4-2-28" id="h4-2-28" class="i">+	struct wl_list link;
+</a><a href="#h4-2-29" id="h4-2-29" class="i">+	pixman_image_t *image;
+</a><a href="#h4-2-30" id="h4-2-30" class="i">+	struct frame frames[3], *drawn, *next, *shown;
+</a><a href="#h4-2-31" id="h4-2-31" class="i">+	int failures;
+</a><a href="#h4-2-32" id="h4-2-32" class="i">+};
+</a><a href="#h4-2-33" id="h4-2-33" class="i">+
+</a> struct vertex {
+ 	GLfloat x, y, u, v;
+ };
+<a href="#h4-3" id="h4-3" class="h">@@ -54,20 +96,27 @@ static struct {
+</a> 	EGLDisplay display;
+ 	EGLContext context;
+ 	bool modifiers;
+<a href="#h4-3-3" id="h4-3-3" class="i">+	bool paints; /* the screens too */
+</a><a href="#h4-3-4" id="h4-3-4" class="i">+	bool lost;
+</a> 	GLint most; /* pixels, across or down */
+ 	struct gpu_format *formats;
+ 	size_t formats_count;
+ 
+<a href="#h4-3-9" id="h4-3-9" class="d">-	GLint screen, texel, bounds, colour, opaque;
+</a><a href="#h4-3-10" id="h4-3-10" class="i">+	GLint size, texel, bounds, colour, opaque;
+</a> 	struct pen pen;
+ 	struct vertex quads[6 * 256];
+ 	int count;
+ 	pixman_region32_t clip;
+<a href="#h4-3-15" id="h4-3-15" class="i">+
+</a><a href="#h4-3-16" id="h4-3-16" class="i">+	struct wl_list screens;
+</a><a href="#h4-3-17" id="h4-3-17" class="i">+	struct gpu_screen *screen; /* that is painted now */
+</a><a href="#h4-3-18" id="h4-3-18" class="i">+	struct gpu_texture white;
+</a> } gpu = {.fd = -1};
+ 
+ static PFNEGLCREATEIMAGEKHRPROC create_image;
+ static PFNEGLDESTROYIMAGEKHRPROC destroy_image;
+ static PFNGLEGLIMAGETARGETTEXTURE2DOESPROC image_texture;
+<a href="#h4-3-24" id="h4-3-24" class="i">+static PFNGLGETGRAPHICSRESETSTATUSEXTPROC reset_status;
+</a> 
+ static const struct {
+ 	uint32_t format;
+<a href="#h4-4" id="h4-4" class="h">@@ -140,7 +189,7 @@ start_drawing(void)
+</a> 		return false;
+ 	}
+ 	glUseProgram(program);
+<a href="#h4-4-3" id="h4-4-3" class="d">-	gpu.screen = glGetUniformLocation(program, &quot;screen&quot;);
+</a><a href="#h4-4-4" id="h4-4-4" class="i">+	gpu.size = glGetUniformLocation(program, &quot;screen&quot;);
+</a> 	gpu.texel = glGetUniformLocation(program, &quot;texel&quot;);
+ 	gpu.bounds = glGetUniformLocation(program, &quot;bounds&quot;);
+ 	gpu.colour = glGetUniformLocation(program, &quot;colour&quot;);
+<a href="#h4-5" id="h4-5" class="h">@@ -152,6 +201,7 @@ start_drawing(void)
+</a> 	glPixelStorei(GL_PACK_ALIGNMENT, 4);
+ 	glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+ 	pixman_region32_init(&amp;gpu.clip);
+<a href="#h4-5-3" id="h4-5-3" class="i">+	wl_list_init(&amp;gpu.screens);
+</a> 	return glGetError() == GL_NO_ERROR;
+ }
+ 
+<a href="#h4-6" id="h4-6" class="h">@@ -182,7 +232,7 @@ set_target(GLuint framebuffer, uint32_t width, uint32_t height)
+</a> 	flush();
+ 	glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+ 	glViewport(0, 0, width, height);
+<a href="#h4-6-3" id="h4-6-3" class="d">-	glUniform2f(gpu.screen, 2.f / width, 2.f / height);
+</a><a href="#h4-6-4" id="h4-6-4" class="i">+	glUniform2f(gpu.size, 2.f / width, 2.f / height);
+</a> }
+ 
+ /* The part of the texture from u, v on, stretched by du, dv texels a pixel, to
+<a href="#h4-7" id="h4-7" class="h">@@ -360,8 +410,8 @@ gpu_import(const struct gpu_plane *planes, int count, uint32_t width,
+</a> 	struct wld_buffer *buffer;
+ 	union wld_object object;
+ 
+<a href="#h4-7-3" id="h4-7-3" class="d">-	if (width &gt; (uint32_t)gpu.most || height &gt; (uint32_t)gpu.most ||
+</a><a href="#h4-7-4" id="h4-7-4" class="d">-	    !(import = calloc(1, sizeof(*import)))) {
+</a><a href="#h4-7-5" id="h4-7-5" class="i">+	if (gpu.lost || width &gt; (uint32_t)gpu.most ||
+</a><a href="#h4-7-6" id="h4-7-6" class="i">+	    height &gt; (uint32_t)gpu.most || !(import = calloc(1, sizeof(*import)))) {
+</a> 		return NULL;
+ 	}
+ 	/* only touched if it is read */
+<a href="#h4-8" id="h4-8" class="h">@@ -411,7 +461,7 @@ gpu_sync(struct wld_buffer *buffer)
+</a> 	struct pen pen = {.colour = {1, 1, 1, 1}, .filter = GL_NEAREST};
+ 	GLuint copy, framebuffer;
+ 
+<a href="#h4-8-3" id="h4-8-3" class="d">-	if (!import || !import-&gt;stale || !gpu.context) {
+</a><a href="#h4-8-4" id="h4-8-4" class="i">+	if (!import || !import-&gt;stale || !gpu.context || gpu.lost) {
+</a> 		return;
+ 	}
+ 	import-&gt;stale = false;
+<a href="#h4-9" id="h4-9" class="h">@@ -439,6 +489,679 @@ gpu_sync(struct wld_buffer *buffer)
+</a> 
+ /* }}} */
+ 
+<a href="#h4-9-3" id="h4-9-3" class="i">+/* Textures from memory {{{ */
+</a><a href="#h4-9-4" id="h4-9-4" class="i">+
+</a><a href="#h4-9-5" id="h4-9-5" class="i">+static void
+</a><a href="#h4-9-6" id="h4-9-6" class="i">+texture_free(struct gpu_texture *texture)
+</a><a href="#h4-9-7" id="h4-9-7" class="i">+{
+</a><a href="#h4-9-8" id="h4-9-8" class="i">+	if (texture-&gt;name &amp;&amp; gpu.context) {
+</a><a href="#h4-9-9" id="h4-9-9" class="i">+		flush(); /* it may be painted from yet */
+</a><a href="#h4-9-10" id="h4-9-10" class="i">+		glDeleteTextures(1, &amp;texture-&gt;name);
+</a><a href="#h4-9-11" id="h4-9-11" class="i">+	}
+</a><a href="#h4-9-12" id="h4-9-12" class="i">+	texture-&gt;name = 0;
+</a><a href="#h4-9-13" id="h4-9-13" class="i">+}
+</a><a href="#h4-9-14" id="h4-9-14" class="i">+
+</a><a href="#h4-9-15" id="h4-9-15" class="i">+static void
+</a><a href="#h4-9-16" id="h4-9-16" class="i">+texture_new(struct gpu_texture *texture, uint32_t width, uint32_t height,
+</a><a href="#h4-9-17" id="h4-9-17" class="i">+            bool opaque)
+</a><a href="#h4-9-18" id="h4-9-18" class="i">+{
+</a><a href="#h4-9-19" id="h4-9-19" class="i">+	texture_free(texture);
+</a><a href="#h4-9-20" id="h4-9-20" class="i">+	*texture = (struct gpu_texture){0, width, height, opaque};
+</a><a href="#h4-9-21" id="h4-9-21" class="i">+	glGenTextures(1, &amp;texture-&gt;name);
+</a><a href="#h4-9-22" id="h4-9-22" class="i">+	glBindTexture(GL_TEXTURE_2D, texture-&gt;name);
+</a><a href="#h4-9-23" id="h4-9-23" class="i">+	glTexImage2D(GL_TEXTURE_2D, 0, GL_BGRA_EXT, width, height, 0, GL_BGRA_EXT,
+</a><a href="#h4-9-24" id="h4-9-24" class="i">+	             GL_UNSIGNED_BYTE, NULL);
+</a><a href="#h4-9-25" id="h4-9-25" class="i">+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+</a><a href="#h4-9-26" id="h4-9-26" class="i">+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+</a><a href="#h4-9-27" id="h4-9-27" class="i">+}
+</a><a href="#h4-9-28" id="h4-9-28" class="i">+
+</a><a href="#h4-9-29" id="h4-9-29" class="i">+/* pitch is in bytes, and whole pixels */
+</a><a href="#h4-9-30" id="h4-9-30" class="i">+static void
+</a><a href="#h4-9-31" id="h4-9-31" class="i">+texture_write(struct gpu_texture *texture, const void *data, uint32_t pitch,
+</a><a href="#h4-9-32" id="h4-9-32" class="i">+              const pixman_box32_t *box)
+</a><a href="#h4-9-33" id="h4-9-33" class="i">+{
+</a><a href="#h4-9-34" id="h4-9-34" class="i">+	const uint8_t *p = data;
+</a><a href="#h4-9-35" id="h4-9-35" class="i">+
+</a><a href="#h4-9-36" id="h4-9-36" class="i">+	flush(); /* that may be of the old one */
+</a><a href="#h4-9-37" id="h4-9-37" class="i">+	glBindTexture(GL_TEXTURE_2D, texture-&gt;name);
+</a><a href="#h4-9-38" id="h4-9-38" class="i">+	glPixelStorei(GL_UNPACK_ROW_LENGTH_EXT, pitch / 4);
+</a><a href="#h4-9-39" id="h4-9-39" class="i">+	glTexSubImage2D(GL_TEXTURE_2D, 0, box-&gt;x1, box-&gt;y1, box-&gt;x2 - box-&gt;x1,
+</a><a href="#h4-9-40" id="h4-9-40" class="i">+	                box-&gt;y2 - box-&gt;y1, GL_BGRA_EXT, GL_UNSIGNED_BYTE,
+</a><a href="#h4-9-41" id="h4-9-41" class="i">+	                p + (size_t)box-&gt;y1 * pitch + (size_t)box-&gt;x1 * 4);
+</a><a href="#h4-9-42" id="h4-9-42" class="i">+}
+</a><a href="#h4-9-43" id="h4-9-43" class="i">+
+</a><a href="#h4-9-44" id="h4-9-44" class="i">+static void
+</a><a href="#h4-9-45" id="h4-9-45" class="i">+picture_free(pixman_image_t *image, void *data)
+</a><a href="#h4-9-46" id="h4-9-46" class="i">+{
+</a><a href="#h4-9-47" id="h4-9-47" class="i">+	struct picture *picture = data;
+</a><a href="#h4-9-48" id="h4-9-48" class="i">+
+</a><a href="#h4-9-49" id="h4-9-49" class="i">+	texture_free(&amp;picture-&gt;texture);
+</a><a href="#h4-9-50" id="h4-9-50" class="i">+	pixman_region32_fini(&amp;picture-&gt;clip);
+</a><a href="#h4-9-51" id="h4-9-51" class="i">+	free(picture);
+</a><a href="#h4-9-52" id="h4-9-52" class="i">+}
+</a><a href="#h4-9-53" id="h4-9-53" class="i">+
+</a><a href="#h4-9-54" id="h4-9-54" class="i">+/* NULL without a GPU, which nobody minds */
+</a><a href="#h4-9-55" id="h4-9-55" class="i">+static struct picture *
+</a><a href="#h4-9-56" id="h4-9-56" class="i">+picture_of(pixman_image_t *image)
+</a><a href="#h4-9-57" id="h4-9-57" class="i">+{
+</a><a href="#h4-9-58" id="h4-9-58" class="i">+	struct picture *picture = pixman_image_get_destroy_data(image);
+</a><a href="#h4-9-59" id="h4-9-59" class="i">+
+</a><a href="#h4-9-60" id="h4-9-60" class="i">+	if (!picture &amp;&amp; gpu.context &amp;&amp; (picture = calloc(1, sizeof(*picture)))) {
+</a><a href="#h4-9-61" id="h4-9-61" class="i">+		pixman_region32_init(&amp;picture-&gt;clip);
+</a><a href="#h4-9-62" id="h4-9-62" class="i">+		pixman_image_set_destroy_function(image, &amp;picture_free, picture);
+</a><a href="#h4-9-63" id="h4-9-63" class="i">+	}
+</a><a href="#h4-9-64" id="h4-9-64" class="i">+	return picture;
+</a><a href="#h4-9-65" id="h4-9-65" class="i">+}
+</a><a href="#h4-9-66" id="h4-9-66" class="i">+
+</a><a href="#h4-9-67" id="h4-9-67" class="i">+void
+</a><a href="#h4-9-68" id="h4-9-68" class="i">+gpu_contents_damage(struct gpu_contents **contents,
+</a><a href="#h4-9-69" id="h4-9-69" class="i">+                    const pixman_region32_t *damage)
+</a><a href="#h4-9-70" id="h4-9-70" class="i">+{
+</a><a href="#h4-9-71" id="h4-9-71" class="i">+	struct gpu_contents *c = *contents;
+</a><a href="#h4-9-72" id="h4-9-72" class="i">+
+</a><a href="#h4-9-73" id="h4-9-73" class="i">+	if (!c) { /* it is all new when it is painted */
+</a><a href="#h4-9-74" id="h4-9-74" class="i">+		return;
+</a><a href="#h4-9-75" id="h4-9-75" class="i">+	}
+</a><a href="#h4-9-76" id="h4-9-76" class="i">+	if (damage) {
+</a><a href="#h4-9-77" id="h4-9-77" class="i">+		pixman_region32_union(&amp;c-&gt;damage, &amp;c-&gt;damage, damage);
+</a><a href="#h4-9-78" id="h4-9-78" class="i">+	} else {
+</a><a href="#h4-9-79" id="h4-9-79" class="i">+		c-&gt;all = true;
+</a><a href="#h4-9-80" id="h4-9-80" class="i">+	}
+</a><a href="#h4-9-81" id="h4-9-81" class="i">+}
+</a><a href="#h4-9-82" id="h4-9-82" class="i">+
+</a><a href="#h4-9-83" id="h4-9-83" class="i">+void
+</a><a href="#h4-9-84" id="h4-9-84" class="i">+gpu_contents_use(struct gpu_contents **contents, struct wld_buffer *buffer,
+</a><a href="#h4-9-85" id="h4-9-85" class="i">+                 pixman_image_t *image)
+</a><a href="#h4-9-86" id="h4-9-86" class="i">+{
+</a><a href="#h4-9-87" id="h4-9-87" class="i">+	struct picture *picture = picture_of(image);
+</a><a href="#h4-9-88" id="h4-9-88" class="i">+
+</a><a href="#h4-9-89" id="h4-9-89" class="i">+	if (picture) {
+</a><a href="#h4-9-90" id="h4-9-90" class="i">+		picture-&gt;contents = contents;
+</a><a href="#h4-9-91" id="h4-9-91" class="i">+		picture-&gt;buffer = buffer;
+</a><a href="#h4-9-92" id="h4-9-92" class="i">+	}
+</a><a href="#h4-9-93" id="h4-9-93" class="i">+}
+</a><a href="#h4-9-94" id="h4-9-94" class="i">+
+</a><a href="#h4-9-95" id="h4-9-95" class="i">+void
+</a><a href="#h4-9-96" id="h4-9-96" class="i">+gpu_contents_free(struct gpu_contents **contents)
+</a><a href="#h4-9-97" id="h4-9-97" class="i">+{
+</a><a href="#h4-9-98" id="h4-9-98" class="i">+	if (*contents) {
+</a><a href="#h4-9-99" id="h4-9-99" class="i">+		texture_free(&amp;(*contents)-&gt;texture);
+</a><a href="#h4-9-100" id="h4-9-100" class="i">+		pixman_region32_fini(&amp;(*contents)-&gt;damage);
+</a><a href="#h4-9-101" id="h4-9-101" class="i">+		free(*contents);
+</a><a href="#h4-9-102" id="h4-9-102" class="i">+		*contents = NULL;
+</a><a href="#h4-9-103" id="h4-9-103" class="i">+	}
+</a><a href="#h4-9-104" id="h4-9-104" class="i">+}
+</a><a href="#h4-9-105" id="h4-9-105" class="i">+
+</a><a href="#h4-9-106" id="h4-9-106" class="i">+static const struct gpu_texture *
+</a><a href="#h4-9-107" id="h4-9-107" class="i">+contents_texture(struct gpu_contents **contents, struct wld_buffer *b)
+</a><a href="#h4-9-108" id="h4-9-108" class="i">+{
+</a><a href="#h4-9-109" id="h4-9-109" class="i">+	struct import *import = import_of(b);
+</a><a href="#h4-9-110" id="h4-9-110" class="i">+	struct gpu_contents *c = *contents;
+</a><a href="#h4-9-111" id="h4-9-111" class="i">+	bool opaque = b-&gt;format != WLD_FORMAT_ARGB8888;
+</a><a href="#h4-9-112" id="h4-9-112" class="i">+	const pixman_box32_t *box;
+</a><a href="#h4-9-113" id="h4-9-113" class="i">+	int n;
+</a><a href="#h4-9-114" id="h4-9-114" class="i">+
+</a><a href="#h4-9-115" id="h4-9-115" class="i">+	if (import) {
+</a><a href="#h4-9-116" id="h4-9-116" class="i">+		gpu_contents_free(contents);
+</a><a href="#h4-9-117" id="h4-9-117" class="i">+		return &amp;import-&gt;texture;
+</a><a href="#h4-9-118" id="h4-9-118" class="i">+	}
+</a><a href="#h4-9-119" id="h4-9-119" class="i">+	if (!c) {
+</a><a href="#h4-9-120" id="h4-9-120" class="i">+		if (!(c = *contents = calloc(1, sizeof(*c)))) {
+</a><a href="#h4-9-121" id="h4-9-121" class="i">+			return NULL;
+</a><a href="#h4-9-122" id="h4-9-122" class="i">+		}
+</a><a href="#h4-9-123" id="h4-9-123" class="i">+		pixman_region32_init(&amp;c-&gt;damage);
+</a><a href="#h4-9-124" id="h4-9-124" class="i">+	}
+</a><a href="#h4-9-125" id="h4-9-125" class="i">+	if (!c-&gt;texture.name || c-&gt;texture.width != b-&gt;width ||
+</a><a href="#h4-9-126" id="h4-9-126" class="i">+	    c-&gt;texture.height != b-&gt;height) {
+</a><a href="#h4-9-127" id="h4-9-127" class="i">+		texture_new(&amp;c-&gt;texture, b-&gt;width, b-&gt;height, opaque);
+</a><a href="#h4-9-128" id="h4-9-128" class="i">+		c-&gt;all = true;
+</a><a href="#h4-9-129" id="h4-9-129" class="i">+	}
+</a><a href="#h4-9-130" id="h4-9-130" class="i">+	c-&gt;texture.opaque = opaque;
+</a><a href="#h4-9-131" id="h4-9-131" class="i">+	if (c-&gt;all) {
+</a><a href="#h4-9-132" id="h4-9-132" class="i">+		pixman_region32_reset(&amp;c-&gt;damage, &amp;(pixman_box32_t){0, 0, b-&gt;width,
+</a><a href="#h4-9-133" id="h4-9-133" class="i">+		                                                    b-&gt;height});
+</a><a href="#h4-9-134" id="h4-9-134" class="i">+	}
+</a><a href="#h4-9-135" id="h4-9-135" class="i">+	pixman_region32_intersect_rect(&amp;c-&gt;damage, &amp;c-&gt;damage, 0, 0, b-&gt;width,
+</a><a href="#h4-9-136" id="h4-9-136" class="i">+	                               b-&gt;height);
+</a><a href="#h4-9-137" id="h4-9-137" class="i">+	box = pixman_region32_rectangles(&amp;c-&gt;damage, &amp;n);
+</a><a href="#h4-9-138" id="h4-9-138" class="i">+	if (n &gt; 16) {
+</a><a href="#h4-9-139" id="h4-9-139" class="i">+		box = pixman_region32_extents(&amp;c-&gt;damage);
+</a><a href="#h4-9-140" id="h4-9-140" class="i">+		n = 1;
+</a><a href="#h4-9-141" id="h4-9-141" class="i">+	}
+</a><a href="#h4-9-142" id="h4-9-142" class="i">+	for (; n--; ++box) {
+</a><a href="#h4-9-143" id="h4-9-143" class="i">+		texture_write(&amp;c-&gt;texture, b-&gt;map, b-&gt;pitch, box);
+</a><a href="#h4-9-144" id="h4-9-144" class="i">+	}
+</a><a href="#h4-9-145" id="h4-9-145" class="i">+	pixman_region32_clear(&amp;c-&gt;damage);
+</a><a href="#h4-9-146" id="h4-9-146" class="i">+	c-&gt;all = false;
+</a><a href="#h4-9-147" id="h4-9-147" class="i">+	return &amp;c-&gt;texture;
+</a><a href="#h4-9-148" id="h4-9-148" class="i">+}
+</a><a href="#h4-9-149" id="h4-9-149" class="i">+
+</a><a href="#h4-9-150" id="h4-9-150" class="i">+/* All of an image that does not change any more. Masks become white. */
+</a><a href="#h4-9-151" id="h4-9-151" class="i">+static bool
+</a><a href="#h4-9-152" id="h4-9-152" class="i">+picture_upload(struct picture *picture, pixman_image_t *image)
+</a><a href="#h4-9-153" id="h4-9-153" class="i">+{
+</a><a href="#h4-9-154" id="h4-9-154" class="i">+	pixman_format_code_t format = pixman_image_get_format(image);
+</a><a href="#h4-9-155" id="h4-9-155" class="i">+	int w = pixman_image_get_width(image), h = pixman_image_get_height(image);
+</a><a href="#h4-9-156" id="h4-9-156" class="i">+	pixman_image_t *white = NULL, *copy = NULL;
+</a><a href="#h4-9-157" id="h4-9-157" class="i">+
+</a><a href="#h4-9-158" id="h4-9-158" class="i">+	if (PIXMAN_FORMAT_BPP(format) != 32) {
+</a><a href="#h4-9-159" id="h4-9-159" class="i">+		white = pixman_image_create_solid_fill(
+</a><a href="#h4-9-160" id="h4-9-160" class="i">+		    &amp;(pixman_color_t){0xffff, 0xffff, 0xffff, 0xffff});
+</a><a href="#h4-9-161" id="h4-9-161" class="i">+		copy = pixman_image_create_bits(PIXMAN_a8r8g8b8, w, h, NULL, 0);
+</a><a href="#h4-9-162" id="h4-9-162" class="i">+		if (white &amp;&amp; copy) {
+</a><a href="#h4-9-163" id="h4-9-163" class="i">+			pixman_image_composite32(PIXMAN_OP_SRC, white, image, copy, 0, 0, 0,
+</a><a href="#h4-9-164" id="h4-9-164" class="i">+			                         0, 0, 0, w, h);
+</a><a href="#h4-9-165" id="h4-9-165" class="i">+			image = copy;
+</a><a href="#h4-9-166" id="h4-9-166" class="i">+		}
+</a><a href="#h4-9-167" id="h4-9-167" class="i">+	}
+</a><a href="#h4-9-168" id="h4-9-168" class="i">+	if (PIXMAN_FORMAT_BPP(pixman_image_get_format(image)) == 32) {
+</a><a href="#h4-9-169" id="h4-9-169" class="i">+		texture_new(&amp;picture-&gt;texture, w, h, format == PIXMAN_x8r8g8b8);
+</a><a href="#h4-9-170" id="h4-9-170" class="i">+		texture_write(&amp;picture-&gt;texture, pixman_image_get_data(image),
+</a><a href="#h4-9-171" id="h4-9-171" class="i">+		              pixman_image_get_stride(image),
+</a><a href="#h4-9-172" id="h4-9-172" class="i">+		              &amp;(pixman_box32_t){0, 0, w, h});
+</a><a href="#h4-9-173" id="h4-9-173" class="i">+	}
+</a><a href="#h4-9-174" id="h4-9-174" class="i">+	if (white) {
+</a><a href="#h4-9-175" id="h4-9-175" class="i">+		pixman_image_unref(white);
+</a><a href="#h4-9-176" id="h4-9-176" class="i">+	}
+</a><a href="#h4-9-177" id="h4-9-177" class="i">+	if (copy) {
+</a><a href="#h4-9-178" id="h4-9-178" class="i">+		pixman_image_unref(copy);
+</a><a href="#h4-9-179" id="h4-9-179" class="i">+	}
+</a><a href="#h4-9-180" id="h4-9-180" class="i">+	return picture-&gt;texture.name;
+</a><a href="#h4-9-181" id="h4-9-181" class="i">+}
+</a><a href="#h4-9-182" id="h4-9-182" class="i">+
+</a><a href="#h4-9-183" id="h4-9-183" class="i">+/* The texture that has the image at x, y. */
+</a><a href="#h4-9-184" id="h4-9-184" class="i">+static const struct gpu_texture *
+</a><a href="#h4-9-185" id="h4-9-185" class="i">+texture_of(pixman_image_t *image, double *x, double *y)
+</a><a href="#h4-9-186" id="h4-9-186" class="i">+{
+</a><a href="#h4-9-187" id="h4-9-187" class="i">+	struct picture *picture;
+</a><a href="#h4-9-188" id="h4-9-188" class="i">+	struct gpu_screen *screen;
+</a><a href="#h4-9-189" id="h4-9-189" class="i">+	ptrdiff_t at;
+</a><a href="#h4-9-190" id="h4-9-190" class="i">+
+</a><a href="#h4-9-191" id="h4-9-191" class="i">+	*x = *y = 0;
+</a><a href="#h4-9-192" id="h4-9-192" class="i">+	wl_list_for_each(screen, &amp;gpu.screens, link)
+</a><a href="#h4-9-193" id="h4-9-193" class="i">+	{
+</a><a href="#h4-9-194" id="h4-9-194" class="i">+		if (screen-&gt;image == image) {
+</a><a href="#h4-9-195" id="h4-9-195" class="i">+			return screen-&gt;drawn ? &amp;screen-&gt;drawn-&gt;texture : NULL;
+</a><a href="#h4-9-196" id="h4-9-196" class="i">+		}
+</a><a href="#h4-9-197" id="h4-9-197" class="i">+	}
+</a><a href="#h4-9-198" id="h4-9-198" class="i">+	if (!(picture = picture_of(image))) {
+</a><a href="#h4-9-199" id="h4-9-199" class="i">+		return NULL;
+</a><a href="#h4-9-200" id="h4-9-200" class="i">+	}
+</a><a href="#h4-9-201" id="h4-9-201" class="i">+	if (picture-&gt;contents) {
+</a><a href="#h4-9-202" id="h4-9-202" class="i">+		if (picture-&gt;buffer-&gt;width &gt; (uint32_t)gpu.most ||
+</a><a href="#h4-9-203" id="h4-9-203" class="i">+		    picture-&gt;buffer-&gt;height &gt; (uint32_t)gpu.most) {
+</a><a href="#h4-9-204" id="h4-9-204" class="i">+			return NULL;
+</a><a href="#h4-9-205" id="h4-9-205" class="i">+		}
+</a><a href="#h4-9-206" id="h4-9-206" class="i">+		at = (uint8_t *)pixman_image_get_data(image) -
+</a><a href="#h4-9-207" id="h4-9-207" class="i">+		     (uint8_t *)picture-&gt;buffer-&gt;map;
+</a><a href="#h4-9-208" id="h4-9-208" class="i">+		*x = at % picture-&gt;buffer-&gt;pitch / 4;
+</a><a href="#h4-9-209" id="h4-9-209" class="i">+		*y = at / picture-&gt;buffer-&gt;pitch;
+</a><a href="#h4-9-210" id="h4-9-210" class="i">+		return contents_texture(picture-&gt;contents, picture-&gt;buffer);
+</a><a href="#h4-9-211" id="h4-9-211" class="i">+	}
+</a><a href="#h4-9-212" id="h4-9-212" class="i">+	if (!picture-&gt;texture.name &amp;&amp;
+</a><a href="#h4-9-213" id="h4-9-213" class="i">+	    (pixman_image_get_width(image) &gt; gpu.most ||
+</a><a href="#h4-9-214" id="h4-9-214" class="i">+	     pixman_image_get_height(image) &gt; gpu.most ||
+</a><a href="#h4-9-215" id="h4-9-215" class="i">+	     !picture_upload(picture, image))) {
+</a><a href="#h4-9-216" id="h4-9-216" class="i">+		return NULL;
+</a><a href="#h4-9-217" id="h4-9-217" class="i">+	}
+</a><a href="#h4-9-218" id="h4-9-218" class="i">+	return &amp;picture-&gt;texture;
+</a><a href="#h4-9-219" id="h4-9-219" class="i">+}
+</a><a href="#h4-9-220" id="h4-9-220" class="i">+
+</a><a href="#h4-9-221" id="h4-9-221" class="i">+/* }}} */
+</a><a href="#h4-9-222" id="h4-9-222" class="i">+
+</a><a href="#h4-9-223" id="h4-9-223" class="i">+/* Pixman&#39;s calls {{{ */
+</a><a href="#h4-9-224" id="h4-9-224" class="i">+
+</a><a href="#h4-9-225" id="h4-9-225" class="i">+static bool
+</a><a href="#h4-9-226" id="h4-9-226" class="i">+painting(pixman_image_t *dst)
+</a><a href="#h4-9-227" id="h4-9-227" class="i">+{
+</a><a href="#h4-9-228" id="h4-9-228" class="i">+	return gpu.screen &amp;&amp; gpu.screen-&gt;image == dst;
+</a><a href="#h4-9-229" id="h4-9-229" class="i">+}
+</a><a href="#h4-9-230" id="h4-9-230" class="i">+
+</a><a href="#h4-9-231" id="h4-9-231" class="i">+/* the colour of an image that is nothing else */
+</a><a href="#h4-9-232" id="h4-9-232" class="i">+static uint32_t
+</a><a href="#h4-9-233" id="h4-9-233" class="i">+solid(pixman_image_t *image)
+</a><a href="#h4-9-234" id="h4-9-234" class="i">+{
+</a><a href="#h4-9-235" id="h4-9-235" class="i">+	uint32_t argb = 0;
+</a><a href="#h4-9-236" id="h4-9-236" class="i">+	pixman_image_t *one =
+</a><a href="#h4-9-237" id="h4-9-237" class="i">+	    pixman_image_create_bits_no_clear(PIXMAN_a8r8g8b8, 1, 1, &amp;argb, 4);
+</a><a href="#h4-9-238" id="h4-9-238" class="i">+
+</a><a href="#h4-9-239" id="h4-9-239" class="i">+	if (one) {
+</a><a href="#h4-9-240" id="h4-9-240" class="i">+		pixman_image_composite32(PIXMAN_OP_SRC, image, NULL, one, 0, 0, 0, 0, 0,
+</a><a href="#h4-9-241" id="h4-9-241" class="i">+		                         0, 1, 1);
+</a><a href="#h4-9-242" id="h4-9-242" class="i">+		pixman_image_unref(one);
+</a><a href="#h4-9-243" id="h4-9-243" class="i">+	}
+</a><a href="#h4-9-244" id="h4-9-244" class="i">+	return argb;
+</a><a href="#h4-9-245" id="h4-9-245" class="i">+}
+</a><a href="#h4-9-246" id="h4-9-246" class="i">+
+</a><a href="#h4-9-247" id="h4-9-247" class="i">+static void
+</a><a href="#h4-9-248" id="h4-9-248" class="i">+set_colour(struct pen *pen, uint32_t argb)
+</a><a href="#h4-9-249" id="h4-9-249" class="i">+{
+</a><a href="#h4-9-250" id="h4-9-250" class="i">+	pen-&gt;colour[0] = (argb &gt;&gt; 16 &amp; 0xff) / 255.f;
+</a><a href="#h4-9-251" id="h4-9-251" class="i">+	pen-&gt;colour[1] = (argb &gt;&gt; 8 &amp; 0xff) / 255.f;
+</a><a href="#h4-9-252" id="h4-9-252" class="i">+	pen-&gt;colour[2] = (argb &amp; 0xff) / 255.f;
+</a><a href="#h4-9-253" id="h4-9-253" class="i">+	pen-&gt;colour[3] = (argb &gt;&gt; 24) / 255.f;
+</a><a href="#h4-9-254" id="h4-9-254" class="i">+}
+</a><a href="#h4-9-255" id="h4-9-255" class="i">+
+</a><a href="#h4-9-256" id="h4-9-256" class="i">+static void
+</a><a href="#h4-9-257" id="h4-9-257" class="i">+fill(uint32_t argb, bool blend, int x, int y, int width, int height)
+</a><a href="#h4-9-258" id="h4-9-258" class="i">+{
+</a><a href="#h4-9-259" id="h4-9-259" class="i">+	struct pen pen = {
+</a><a href="#h4-9-260" id="h4-9-260" class="i">+	    .texture = &amp;gpu.white, .filter = GL_NEAREST, .blend = blend};
+</a><a href="#h4-9-261" id="h4-9-261" class="i">+
+</a><a href="#h4-9-262" id="h4-9-262" class="i">+	set_colour(&amp;pen, argb);
+</a><a href="#h4-9-263" id="h4-9-263" class="i">+	set_bounds(&amp;pen, 0, 0, 1, 1);
+</a><a href="#h4-9-264" id="h4-9-264" class="i">+	draw(&amp;pen, 0, 0, 0, 0, x, y, width, height);
+</a><a href="#h4-9-265" id="h4-9-265" class="i">+}
+</a><a href="#h4-9-266" id="h4-9-266" class="i">+
+</a><a href="#h4-9-267" id="h4-9-267" class="i">+/* What the GPU cannot hold comes from pixman, as big as it is on the screen. */
+</a><a href="#h4-9-268" id="h4-9-268" class="i">+static void
+</a><a href="#h4-9-269" id="h4-9-269" class="i">+composite_large(pixman_op_t op, pixman_image_t *src, pixman_image_t *mask,
+</a><a href="#h4-9-270" id="h4-9-270" class="i">+                int32_t src_x, int32_t src_y, int32_t mask_x, int32_t mask_y,
+</a><a href="#h4-9-271" id="h4-9-271" class="i">+                int32_t x, int32_t y, int32_t width, int32_t height)
+</a><a href="#h4-9-272" id="h4-9-272" class="i">+{
+</a><a href="#h4-9-273" id="h4-9-273" class="i">+	pixman_image_t *dst = gpu.screen-&gt;image, *part;
+</a><a href="#h4-9-274" id="h4-9-274" class="i">+	int x1 = MAX(x, 0), x2 = MIN(x + width, pixman_image_get_width(dst));
+</a><a href="#h4-9-275" id="h4-9-275" class="i">+	int y1 = MAX(y, 0), y2 = MIN(y + height, pixman_image_get_height(dst));
+</a><a href="#h4-9-276" id="h4-9-276" class="i">+
+</a><a href="#h4-9-277" id="h4-9-277" class="i">+	if (x1 &gt;= x2 || y1 &gt;= y2 ||
+</a><a href="#h4-9-278" id="h4-9-278" class="i">+	    !(part = pixman_image_create_bits(PIXMAN_a8r8g8b8, x2 - x1, y2 - y1,
+</a><a href="#h4-9-279" id="h4-9-279" class="i">+	                                      NULL, 0))) {
+</a><a href="#h4-9-280" id="h4-9-280" class="i">+		return;
+</a><a href="#h4-9-281" id="h4-9-281" class="i">+	}
+</a><a href="#h4-9-282" id="h4-9-282" class="i">+	x -= x1;
+</a><a href="#h4-9-283" id="h4-9-283" class="i">+	y -= y1;
+</a><a href="#h4-9-284" id="h4-9-284" class="i">+	pixman_image_composite32(PIXMAN_OP_SRC, src, mask, part, src_x - x,
+</a><a href="#h4-9-285" id="h4-9-285" class="i">+	                         src_y - y, mask_x - x, mask_y - y, 0, 0, x2 - x1,
+</a><a href="#h4-9-286" id="h4-9-286" class="i">+	                         y2 - y1);
+</a><a href="#h4-9-287" id="h4-9-287" class="i">+	paint_composite(op, part, NULL, dst, 0, 0, 0, 0, x1, y1, x2 - x1, y2 - y1);
+</a><a href="#h4-9-288" id="h4-9-288" class="i">+	pixman_image_unref(part);
+</a><a href="#h4-9-289" id="h4-9-289" class="i">+}
+</a><a href="#h4-9-290" id="h4-9-290" class="i">+
+</a><a href="#h4-9-291" id="h4-9-291" class="i">+void
+</a><a href="#h4-9-292" id="h4-9-292" class="i">+paint_composite(pixman_op_t op, pixman_image_t *src, pixman_image_t *mask,
+</a><a href="#h4-9-293" id="h4-9-293" class="i">+                pixman_image_t *dst, int32_t src_x, int32_t src_y,
+</a><a href="#h4-9-294" id="h4-9-294" class="i">+                int32_t mask_x, int32_t mask_y, int32_t x, int32_t y,
+</a><a href="#h4-9-295" id="h4-9-295" class="i">+                int32_t width, int32_t height)
+</a><a href="#h4-9-296" id="h4-9-296" class="i">+{
+</a><a href="#h4-9-297" id="h4-9-297" class="i">+	struct pen pen = {.colour = {1, 1, 1, 1},
+</a><a href="#h4-9-298" id="h4-9-298" class="i">+	                  .filter = GL_NEAREST,
+</a><a href="#h4-9-299" id="h4-9-299" class="i">+	                  .blend = op != PIXMAN_OP_SRC};
+</a><a href="#h4-9-300" id="h4-9-300" class="i">+	struct picture *picture = pixman_image_get_destroy_data(src);
+</a><a href="#h4-9-301" id="h4-9-301" class="i">+	pixman_image_t *image = src;
+</a><a href="#h4-9-302" id="h4-9-302" class="i">+	pixman_region32_t clip;
+</a><a href="#h4-9-303" id="h4-9-303" class="i">+	double u, v, dx = 1, dy = 1, at_x, at_y;
+</a><a href="#h4-9-304" id="h4-9-304" class="i">+	int w, h;
+</a><a href="#h4-9-305" id="h4-9-305" class="i">+
+</a><a href="#h4-9-306" id="h4-9-306" class="i">+	if (!painting(dst)) {
+</a><a href="#h4-9-307" id="h4-9-307" class="i">+		if (picture) {
+</a><a href="#h4-9-308" id="h4-9-308" class="i">+			gpu_sync(picture-&gt;buffer);
+</a><a href="#h4-9-309" id="h4-9-309" class="i">+		}
+</a><a href="#h4-9-310" id="h4-9-310" class="i">+		pixman_image_composite32(op, src, mask, dst, src_x, src_y, mask_x,
+</a><a href="#h4-9-311" id="h4-9-311" class="i">+		                         mask_y, x, y, width, height);
+</a><a href="#h4-9-312" id="h4-9-312" class="i">+		return;
+</a><a href="#h4-9-313" id="h4-9-313" class="i">+	}
+</a><a href="#h4-9-314" id="h4-9-314" class="i">+	if (!pixman_image_get_data(src)) { /* a colour through a mask */
+</a><a href="#h4-9-315" id="h4-9-315" class="i">+		set_colour(&amp;pen, solid(src));
+</a><a href="#h4-9-316" id="h4-9-316" class="i">+		if (!(image = mask)) {
+</a><a href="#h4-9-317" id="h4-9-317" class="i">+			fill(solid(src), pen.blend, x, y, width, height);
+</a><a href="#h4-9-318" id="h4-9-318" class="i">+			return;
+</a><a href="#h4-9-319" id="h4-9-319" class="i">+		}
+</a><a href="#h4-9-320" id="h4-9-320" class="i">+		picture = pixman_image_get_destroy_data(image);
+</a><a href="#h4-9-321" id="h4-9-321" class="i">+		src_x = mask_x;
+</a><a href="#h4-9-322" id="h4-9-322" class="i">+		src_y = mask_y;
+</a><a href="#h4-9-323" id="h4-9-323" class="i">+	} else if (mask) { /* it is an alpha for all */
+</a><a href="#h4-9-324" id="h4-9-324" class="i">+		set_colour(&amp;pen, (solid(mask) &gt;&gt; 24) * 0x01010101u);
+</a><a href="#h4-9-325" id="h4-9-325" class="i">+	}
+</a><a href="#h4-9-326" id="h4-9-326" class="i">+	if (!(pen.texture = texture_of(image, &amp;at_x, &amp;at_y))) {
+</a><a href="#h4-9-327" id="h4-9-327" class="i">+		composite_large(op, src, mask, src_x, src_y, mask_x, mask_y, x, y,
+</a><a href="#h4-9-328" id="h4-9-328" class="i">+		                width, height);
+</a><a href="#h4-9-329" id="h4-9-329" class="i">+		return;
+</a><a href="#h4-9-330" id="h4-9-330" class="i">+	}
+</a><a href="#h4-9-331" id="h4-9-331" class="i">+	w = pixman_image_get_width(image);
+</a><a href="#h4-9-332" id="h4-9-332" class="i">+	h = pixman_image_get_height(image);
+</a><a href="#h4-9-333" id="h4-9-333" class="i">+	set_bounds(&amp;pen, at_x, at_y, w, h);
+</a><a href="#h4-9-334" id="h4-9-334" class="i">+	u = src_x;
+</a><a href="#h4-9-335" id="h4-9-335" class="i">+	v = src_y;
+</a><a href="#h4-9-336" id="h4-9-336" class="i">+	if (picture &amp;&amp; picture-&gt;turned) {
+</a><a href="#h4-9-337" id="h4-9-337" class="i">+		dx = picture-&gt;dx;
+</a><a href="#h4-9-338" id="h4-9-338" class="i">+		dy = picture-&gt;dy;
+</a><a href="#h4-9-339" id="h4-9-339" class="i">+		u = u * dx + picture-&gt;x;
+</a><a href="#h4-9-340" id="h4-9-340" class="i">+		v = v * dy + picture-&gt;y;
+</a><a href="#h4-9-341" id="h4-9-341" class="i">+		pen.filter = GL_LINEAR;
+</a><a href="#h4-9-342" id="h4-9-342" class="i">+	} else if (!picture || !picture-&gt;repeats) {
+</a><a href="#h4-9-343" id="h4-9-343" class="i">+		if (op == PIXMAN_OP_SRC &amp;&amp; (width &gt; w - src_x || height &gt; h - src_y)) {
+</a><a href="#h4-9-344" id="h4-9-344" class="i">+			fill(0xff000000, false, x, y, width, height);
+</a><a href="#h4-9-345" id="h4-9-345" class="i">+		}
+</a><a href="#h4-9-346" id="h4-9-346" class="i">+		width = MIN(width, w - src_x);
+</a><a href="#h4-9-347" id="h4-9-347" class="i">+		height = MIN(height, h - src_y);
+</a><a href="#h4-9-348" id="h4-9-348" class="i">+	}
+</a><a href="#h4-9-349" id="h4-9-349" class="i">+	if (picture &amp;&amp; picture-&gt;clips) {
+</a><a href="#h4-9-350" id="h4-9-350" class="i">+		pixman_region32_init(&amp;clip);
+</a><a href="#h4-9-351" id="h4-9-351" class="i">+		pixman_region32_copy(&amp;clip, &amp;gpu.clip);
+</a><a href="#h4-9-352" id="h4-9-352" class="i">+		pixman_region32_translate(&amp;picture-&gt;clip, x - src_x, y - src_y);
+</a><a href="#h4-9-353" id="h4-9-353" class="i">+		pixman_region32_intersect(&amp;gpu.clip, &amp;gpu.clip, &amp;picture-&gt;clip);
+</a><a href="#h4-9-354" id="h4-9-354" class="i">+		pixman_region32_translate(&amp;picture-&gt;clip, src_x - x, src_y - y);
+</a><a href="#h4-9-355" id="h4-9-355" class="i">+	}
+</a><a href="#h4-9-356" id="h4-9-356" class="i">+	draw(&amp;pen, at_x + u, at_y + v, dx, dy, x, y, width, height);
+</a><a href="#h4-9-357" id="h4-9-357" class="i">+	if (picture &amp;&amp; picture-&gt;clips) {
+</a><a href="#h4-9-358" id="h4-9-358" class="i">+		pixman_region32_copy(&amp;gpu.clip, &amp;clip);
+</a><a href="#h4-9-359" id="h4-9-359" class="i">+		pixman_region32_fini(&amp;clip);
+</a><a href="#h4-9-360" id="h4-9-360" class="i">+	}
+</a><a href="#h4-9-361" id="h4-9-361" class="i">+}
+</a><a href="#h4-9-362" id="h4-9-362" class="i">+
+</a><a href="#h4-9-363" id="h4-9-363" class="i">+pixman_bool_t
+</a><a href="#h4-9-364" id="h4-9-364" class="i">+paint_boxes(pixman_op_t op, pixman_image_t *dst, const pixman_color_t *color,
+</a><a href="#h4-9-365" id="h4-9-365" class="i">+            int count, const pixman_box32_t *boxes)
+</a><a href="#h4-9-366" id="h4-9-366" class="i">+{
+</a><a href="#h4-9-367" id="h4-9-367" class="i">+	uint32_t argb = (uint32_t)(color-&gt;alpha &gt;&gt; 8) &lt;&lt; 24 |
+</a><a href="#h4-9-368" id="h4-9-368" class="i">+	                (color-&gt;red &gt;&gt; 8) &lt;&lt; 16 | (color-&gt;green &gt;&gt; 8) &lt;&lt; 8 |
+</a><a href="#h4-9-369" id="h4-9-369" class="i">+	                color-&gt;blue &gt;&gt; 8;
+</a><a href="#h4-9-370" id="h4-9-370" class="i">+
+</a><a href="#h4-9-371" id="h4-9-371" class="i">+	if (!painting(dst)) {
+</a><a href="#h4-9-372" id="h4-9-372" class="i">+		return pixman_image_fill_boxes(op, dst, color, count, boxes);
+</a><a href="#h4-9-373" id="h4-9-373" class="i">+	}
+</a><a href="#h4-9-374" id="h4-9-374" class="i">+	for (; count--; ++boxes) {
+</a><a href="#h4-9-375" id="h4-9-375" class="i">+		fill(argb, op != PIXMAN_OP_SRC, boxes-&gt;x1, boxes-&gt;y1,
+</a><a href="#h4-9-376" id="h4-9-376" class="i">+		     boxes-&gt;x2 - boxes-&gt;x1, boxes-&gt;y2 - boxes-&gt;y1);
+</a><a href="#h4-9-377" id="h4-9-377" class="i">+	}
+</a><a href="#h4-9-378" id="h4-9-378" class="i">+	return true;
+</a><a href="#h4-9-379" id="h4-9-379" class="i">+}
+</a><a href="#h4-9-380" id="h4-9-380" class="i">+
+</a><a href="#h4-9-381" id="h4-9-381" class="i">+pixman_bool_t
+</a><a href="#h4-9-382" id="h4-9-382" class="i">+paint_set_clip(pixman_image_t *image, const pixman_region32_t *clip)
+</a><a href="#h4-9-383" id="h4-9-383" class="i">+{
+</a><a href="#h4-9-384" id="h4-9-384" class="i">+	pixman_box32_t all = {0, 0, pixman_image_get_width(image),
+</a><a href="#h4-9-385" id="h4-9-385" class="i">+	                      pixman_image_get_height(image)};
+</a><a href="#h4-9-386" id="h4-9-386" class="i">+	struct picture *picture;
+</a><a href="#h4-9-387" id="h4-9-387" class="i">+
+</a><a href="#h4-9-388" id="h4-9-388" class="i">+	if (painting(image)) {
+</a><a href="#h4-9-389" id="h4-9-389" class="i">+		pixman_region32_reset(&amp;gpu.clip, &amp;all);
+</a><a href="#h4-9-390" id="h4-9-390" class="i">+		return !clip || pixman_region32_intersect(&amp;gpu.clip, &amp;gpu.clip, clip);
+</a><a href="#h4-9-391" id="h4-9-391" class="i">+	}
+</a><a href="#h4-9-392" id="h4-9-392" class="i">+	if (clip &amp;&amp; (picture = picture_of(image))) {
+</a><a href="#h4-9-393" id="h4-9-393" class="i">+		pixman_region32_copy(&amp;picture-&gt;clip, clip);
+</a><a href="#h4-9-394" id="h4-9-394" class="i">+	}
+</a><a href="#h4-9-395" id="h4-9-395" class="i">+	return pixman_image_set_clip_region32(image, clip);
+</a><a href="#h4-9-396" id="h4-9-396" class="i">+}
+</a><a href="#h4-9-397" id="h4-9-397" class="i">+
+</a><a href="#h4-9-398" id="h4-9-398" class="i">+void
+</a><a href="#h4-9-399" id="h4-9-399" class="i">+paint_set_source_clipping(pixman_image_t *image, pixman_bool_t on)
+</a><a href="#h4-9-400" id="h4-9-400" class="i">+{
+</a><a href="#h4-9-401" id="h4-9-401" class="i">+	struct picture *picture = picture_of(image);
+</a><a href="#h4-9-402" id="h4-9-402" class="i">+
+</a><a href="#h4-9-403" id="h4-9-403" class="i">+	if (picture) {
+</a><a href="#h4-9-404" id="h4-9-404" class="i">+		picture-&gt;clips = on;
+</a><a href="#h4-9-405" id="h4-9-405" class="i">+	}
+</a><a href="#h4-9-406" id="h4-9-406" class="i">+	pixman_image_set_source_clipping(image, on);
+</a><a href="#h4-9-407" id="h4-9-407" class="i">+}
+</a><a href="#h4-9-408" id="h4-9-408" class="i">+
+</a><a href="#h4-9-409" id="h4-9-409" class="i">+/* It may move and stretch, nothing else. */
+</a><a href="#h4-9-410" id="h4-9-410" class="i">+pixman_bool_t
+</a><a href="#h4-9-411" id="h4-9-411" class="i">+paint_set_transform(pixman_image_t *image, const pixman_transform_t *t)
+</a><a href="#h4-9-412" id="h4-9-412" class="i">+{
+</a><a href="#h4-9-413" id="h4-9-413" class="i">+	struct picture *picture = picture_of(image);
+</a><a href="#h4-9-414" id="h4-9-414" class="i">+
+</a><a href="#h4-9-415" id="h4-9-415" class="i">+	if (picture &amp;&amp; (picture-&gt;turned = t != NULL)) {
+</a><a href="#h4-9-416" id="h4-9-416" class="i">+		picture-&gt;dx = pixman_fixed_to_double(t-&gt;matrix[0][0]);
+</a><a href="#h4-9-417" id="h4-9-417" class="i">+		picture-&gt;dy = pixman_fixed_to_double(t-&gt;matrix[1][1]);
+</a><a href="#h4-9-418" id="h4-9-418" class="i">+		picture-&gt;x = pixman_fixed_to_double(t-&gt;matrix[0][2]);
+</a><a href="#h4-9-419" id="h4-9-419" class="i">+		picture-&gt;y = pixman_fixed_to_double(t-&gt;matrix[1][2]);
+</a><a href="#h4-9-420" id="h4-9-420" class="i">+	}
+</a><a href="#h4-9-421" id="h4-9-421" class="i">+	return pixman_image_set_transform(image, t);
+</a><a href="#h4-9-422" id="h4-9-422" class="i">+}
+</a><a href="#h4-9-423" id="h4-9-423" class="i">+
+</a><a href="#h4-9-424" id="h4-9-424" class="i">+void
+</a><a href="#h4-9-425" id="h4-9-425" class="i">+paint_set_repeat(pixman_image_t *image, pixman_repeat_t repeat)
+</a><a href="#h4-9-426" id="h4-9-426" class="i">+{
+</a><a href="#h4-9-427" id="h4-9-427" class="i">+	struct picture *picture = picture_of(image);
+</a><a href="#h4-9-428" id="h4-9-428" class="i">+
+</a><a href="#h4-9-429" id="h4-9-429" class="i">+	if (picture) {
+</a><a href="#h4-9-430" id="h4-9-430" class="i">+		picture-&gt;repeats = repeat != PIXMAN_REPEAT_NONE;
+</a><a href="#h4-9-431" id="h4-9-431" class="i">+	}
+</a><a href="#h4-9-432" id="h4-9-432" class="i">+	pixman_image_set_repeat(image, repeat);
+</a><a href="#h4-9-433" id="h4-9-433" class="i">+}
+</a><a href="#h4-9-434" id="h4-9-434" class="i">+
+</a><a href="#h4-9-435" id="h4-9-435" class="i">+/* }}} */
+</a><a href="#h4-9-436" id="h4-9-436" class="i">+
+</a><a href="#h4-9-437" id="h4-9-437" class="i">+/* Screens {{{ */
+</a><a href="#h4-9-438" id="h4-9-438" class="i">+
+</a><a href="#h4-9-439" id="h4-9-439" class="i">+static void
+</a><a href="#h4-9-440" id="h4-9-440" class="i">+frame_free(struct frame *frame)
+</a><a href="#h4-9-441" id="h4-9-441" class="i">+{
+</a><a href="#h4-9-442" id="h4-9-442" class="i">+	if (frame-&gt;id) {
+</a><a href="#h4-9-443" id="h4-9-443" class="i">+		drmModeRmFB(swc.drm-&gt;fd, frame-&gt;id);
+</a><a href="#h4-9-444" id="h4-9-444" class="i">+	}
+</a><a href="#h4-9-445" id="h4-9-445" class="i">+	if (frame-&gt;framebuffer &amp;&amp; gpu.context) {
+</a><a href="#h4-9-446" id="h4-9-446" class="i">+		glDeleteFramebuffers(1, &amp;frame-&gt;framebuffer);
+</a><a href="#h4-9-447" id="h4-9-447" class="i">+	}
+</a><a href="#h4-9-448" id="h4-9-448" class="i">+	texture_free(&amp;frame-&gt;texture);
+</a><a href="#h4-9-449" id="h4-9-449" class="i">+	if (frame-&gt;bo) {
+</a><a href="#h4-9-450" id="h4-9-450" class="i">+		gbm_bo_destroy(frame-&gt;bo);
+</a><a href="#h4-9-451" id="h4-9-451" class="i">+		pixman_region32_fini(&amp;frame-&gt;lacks);
+</a><a href="#h4-9-452" id="h4-9-452" class="i">+	}
+</a><a href="#h4-9-453" id="h4-9-453" class="i">+	memset(frame, 0, sizeof(*frame));
+</a><a href="#h4-9-454" id="h4-9-454" class="i">+}
+</a><a href="#h4-9-455" id="h4-9-455" class="i">+
+</a><a href="#h4-9-456" id="h4-9-456" class="i">+static bool
+</a><a href="#h4-9-457" id="h4-9-457" class="i">+frame_new(struct frame *frame, uint32_t width, uint32_t height)
+</a><a href="#h4-9-458" id="h4-9-458" class="i">+{
+</a><a href="#h4-9-459" id="h4-9-459" class="i">+	bool kms = gpu.fd &lt; 0;
+</a><a href="#h4-9-460" id="h4-9-460" class="i">+	struct gpu_plane planes[4];
+</a><a href="#h4-9-461" id="h4-9-461" class="i">+	uint32_t handles[4] = {0}, strides[4] = {0}, offsets[4] = {0};
+</a><a href="#h4-9-462" id="h4-9-462" class="i">+	uint64_t modifiers[4] = {0}, modifier, can = 0;
+</a><a href="#h4-9-463" id="h4-9-463" class="i">+	int count, i;
+</a><a href="#h4-9-464" id="h4-9-464" class="i">+
+</a><a href="#h4-9-465" id="h4-9-465" class="i">+	frame-&gt;bo = gbm_bo_create(gpu.gbm, width, height, GBM_FORMAT_XRGB8888,
+</a><a href="#h4-9-466" id="h4-9-466" class="i">+	                          GBM_BO_USE_RENDERING |
+</a><a href="#h4-9-467" id="h4-9-467" class="i">+	                              (kms ? GBM_BO_USE_SCANOUT : 0));
+</a><a href="#h4-9-468" id="h4-9-468" class="i">+	if (!frame-&gt;bo) {
+</a><a href="#h4-9-469" id="h4-9-469" class="i">+		return false;
+</a><a href="#h4-9-470" id="h4-9-470" class="i">+	}
+</a><a href="#h4-9-471" id="h4-9-471" class="i">+	pixman_region32_init(&amp;frame-&gt;lacks);
+</a><a href="#h4-9-472" id="h4-9-472" class="i">+	count = MIN(gbm_bo_get_plane_count(frame-&gt;bo), 4);
+</a><a href="#h4-9-473" id="h4-9-473" class="i">+	modifier = gbm_bo_get_modifier(frame-&gt;bo);
+</a><a href="#h4-9-474" id="h4-9-474" class="i">+	for (i = 0; i &lt; count; ++i) {
+</a><a href="#h4-9-475" id="h4-9-475" class="i">+		offsets[i] = gbm_bo_get_offset(frame-&gt;bo, i);
+</a><a href="#h4-9-476" id="h4-9-476" class="i">+		strides[i] = gbm_bo_get_stride_for_plane(frame-&gt;bo, i);
+</a><a href="#h4-9-477" id="h4-9-477" class="i">+		planes[i] = (struct gpu_plane){gbm_bo_get_fd_for_plane(frame-&gt;bo, i),
+</a><a href="#h4-9-478" id="h4-9-478" class="i">+		                               offsets[i], strides[i]};
+</a><a href="#h4-9-479" id="h4-9-479" class="i">+		handles[i] = gbm_bo_get_handle_for_plane(frame-&gt;bo, i).u32;
+</a><a href="#h4-9-480" id="h4-9-480" class="i">+		modifiers[i] = modifier;
+</a><a href="#h4-9-481" id="h4-9-481" class="i">+	}
+</a><a href="#h4-9-482" id="h4-9-482" class="i">+	frame-&gt;texture = (struct gpu_texture){
+</a><a href="#h4-9-483" id="h4-9-483" class="i">+	    import_texture(planes, count, width, height, DRM_FORMAT_XRGB8888,
+</a><a href="#h4-9-484" id="h4-9-484" class="i">+	                   gpu.modifiers ? modifier : DRM_FORMAT_MOD_INVALID),
+</a><a href="#h4-9-485" id="h4-9-485" class="i">+	    width, height, true};
+</a><a href="#h4-9-486" id="h4-9-486" class="i">+	for (i = 0; i &lt; count; ++i) {
+</a><a href="#h4-9-487" id="h4-9-487" class="i">+		if (planes[i].fd &gt;= 0) {
+</a><a href="#h4-9-488" id="h4-9-488" class="i">+			close(planes[i].fd);
+</a><a href="#h4-9-489" id="h4-9-489" class="i">+		}
+</a><a href="#h4-9-490" id="h4-9-490" class="i">+	}
+</a><a href="#h4-9-491" id="h4-9-491" class="i">+	if (!frame-&gt;texture.name) {
+</a><a href="#h4-9-492" id="h4-9-492" class="i">+		return false;
+</a><a href="#h4-9-493" id="h4-9-493" class="i">+	}
+</a><a href="#h4-9-494" id="h4-9-494" class="i">+	glGenFramebuffers(1, &amp;frame-&gt;framebuffer);
+</a><a href="#h4-9-495" id="h4-9-495" class="i">+	set_target(frame-&gt;framebuffer, width, height);
+</a><a href="#h4-9-496" id="h4-9-496" class="i">+	glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
+</a><a href="#h4-9-497" id="h4-9-497" class="i">+	                       frame-&gt;texture.name, 0);
+</a><a href="#h4-9-498" id="h4-9-498" class="i">+	if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+</a><a href="#h4-9-499" id="h4-9-499" class="i">+		return false;
+</a><a href="#h4-9-500" id="h4-9-500" class="i">+	}
+</a><a href="#h4-9-501" id="h4-9-501" class="i">+	if (!kms) {
+</a><a href="#h4-9-502" id="h4-9-502" class="i">+		return true;
+</a><a href="#h4-9-503" id="h4-9-503" class="i">+	}
+</a><a href="#h4-9-504" id="h4-9-504" class="i">+	drmGetCap(swc.drm-&gt;fd, DRM_CAP_ADDFB2_MODIFIERS, &amp;can);
+</a><a href="#h4-9-505" id="h4-9-505" class="i">+	if (can &amp;&amp; modifier != DRM_FORMAT_MOD_INVALID &amp;&amp;
+</a><a href="#h4-9-506" id="h4-9-506" class="i">+	    drmModeAddFB2WithModifiers(swc.drm-&gt;fd, width, height,
+</a><a href="#h4-9-507" id="h4-9-507" class="i">+	                               DRM_FORMAT_XRGB8888, handles, strides,
+</a><a href="#h4-9-508" id="h4-9-508" class="i">+	                               offsets, modifiers, &amp;frame-&gt;id,
+</a><a href="#h4-9-509" id="h4-9-509" class="i">+	                               DRM_MODE_FB_MODIFIERS) == 0) {
+</a><a href="#h4-9-510" id="h4-9-510" class="i">+		return true;
+</a><a href="#h4-9-511" id="h4-9-511" class="i">+	}
+</a><a href="#h4-9-512" id="h4-9-512" class="i">+	/* the kernel knows the tiling, or there is none */
+</a><a href="#h4-9-513" id="h4-9-513" class="i">+	return drmModeAddFB2(swc.drm-&gt;fd, width, height, DRM_FORMAT_XRGB8888,
+</a><a href="#h4-9-514" id="h4-9-514" class="i">+	                     handles, strides, offsets, &amp;frame-&gt;id, 0) == 0;
+</a><a href="#h4-9-515" id="h4-9-515" class="i">+}
+</a><a href="#h4-9-516" id="h4-9-516" class="i">+
+</a><a href="#h4-9-517" id="h4-9-517" class="i">+static void
+</a><a href="#h4-9-518" id="h4-9-518" class="i">+frames_free(struct gpu_screen *screen)
+</a><a href="#h4-9-519" id="h4-9-519" class="i">+{
+</a><a href="#h4-9-520" id="h4-9-520" class="i">+	size_t i;
+</a><a href="#h4-9-521" id="h4-9-521" class="i">+
+</a><a href="#h4-9-522" id="h4-9-522" class="i">+	for (i = 0; i &lt; ARRAY_LENGTH(screen-&gt;frames); ++i) {
+</a><a href="#h4-9-523" id="h4-9-523" class="i">+		frame_free(&amp;screen-&gt;frames[i]);
+</a><a href="#h4-9-524" id="h4-9-524" class="i">+	}
+</a><a href="#h4-9-525" id="h4-9-525" class="i">+	screen-&gt;drawn = screen-&gt;next = screen-&gt;shown = NULL;
+</a><a href="#h4-9-526" id="h4-9-526" class="i">+}
+</a><a href="#h4-9-527" id="h4-9-527" class="i">+
+</a><a href="#h4-9-528" id="h4-9-528" class="i">+static void
+</a><a href="#h4-9-529" id="h4-9-529" class="i">+stop_painting(const char *why)
+</a><a href="#h4-9-530" id="h4-9-530" class="i">+{
+</a><a href="#h4-9-531" id="h4-9-531" class="i">+	WARNING(&quot;The GPU does not paint any more: %s\n&quot;, why);
+</a><a href="#h4-9-532" id="h4-9-532" class="i">+	gpu.paints = false;
+</a><a href="#h4-9-533" id="h4-9-533" class="i">+	gpu.screen = NULL;
+</a><a href="#h4-9-534" id="h4-9-534" class="i">+	gpu.count = 0;
+</a><a href="#h4-9-535" id="h4-9-535" class="i">+}
+</a><a href="#h4-9-536" id="h4-9-536" class="i">+
+</a><a href="#h4-9-537" id="h4-9-537" class="i">+void
+</a><a href="#h4-9-538" id="h4-9-538" class="i">+gpu_begin(struct gpu_screen **where, pixman_image_t *image,
+</a><a href="#h4-9-539" id="h4-9-539" class="i">+          pixman_region32_t *damage, const struct swc_rectangle *whole)
+</a><a href="#h4-9-540" id="h4-9-540" class="i">+{
+</a><a href="#h4-9-541" id="h4-9-541" class="i">+	uint32_t width = pixman_image_get_width(image);
+</a><a href="#h4-9-542" id="h4-9-542" class="i">+	uint32_t height = pixman_image_get_height(image);
+</a><a href="#h4-9-543" id="h4-9-543" class="i">+	struct gpu_screen *screen = *where;
+</a><a href="#h4-9-544" id="h4-9-544" class="i">+	struct frame *frame;
+</a><a href="#h4-9-545" id="h4-9-545" class="i">+	size_t i;
+</a><a href="#h4-9-546" id="h4-9-546" class="i">+
+</a><a href="#h4-9-547" id="h4-9-547" class="i">+	if (screen &amp;&amp; (!gpu.paints || screen-&gt;image != image ||
+</a><a href="#h4-9-548" id="h4-9-548" class="i">+	               (screen-&gt;drawn &amp;&amp; (screen-&gt;drawn-&gt;texture.width != width ||
+</a><a href="#h4-9-549" id="h4-9-549" class="i">+	                                  screen-&gt;drawn-&gt;texture.height != height)))) {
+</a><a href="#h4-9-550" id="h4-9-550" class="i">+		gpu_screen_free(screen);
+</a><a href="#h4-9-551" id="h4-9-551" class="i">+		screen = *where = NULL;
+</a><a href="#h4-9-552" id="h4-9-552" class="i">+		pixman_region32_union_rect(damage, damage, whole-&gt;x, whole-&gt;y,
+</a><a href="#h4-9-553" id="h4-9-553" class="i">+		                           whole-&gt;width, whole-&gt;height);
+</a><a href="#h4-9-554" id="h4-9-554" class="i">+	}
+</a><a href="#h4-9-555" id="h4-9-555" class="i">+	if (!gpu.paints) {
+</a><a href="#h4-9-556" id="h4-9-556" class="i">+		return;
+</a><a href="#h4-9-557" id="h4-9-557" class="i">+	}
+</a><a href="#h4-9-558" id="h4-9-558" class="i">+	if (!screen) {
+</a><a href="#h4-9-559" id="h4-9-559" class="i">+		if (!(screen = *where = calloc(1, sizeof(*screen)))) {
+</a><a href="#h4-9-560" id="h4-9-560" class="i">+			return;
+</a><a href="#h4-9-561" id="h4-9-561" class="i">+		}
+</a><a href="#h4-9-562" id="h4-9-562" class="i">+		screen-&gt;image = image;
+</a><a href="#h4-9-563" id="h4-9-563" class="i">+		wl_list_insert(&amp;gpu.screens, &amp;screen-&gt;link);
+</a><a href="#h4-9-564" id="h4-9-564" class="i">+	}
+</a><a href="#h4-9-565" id="h4-9-565" class="i">+	for (frame = screen-&gt;frames;
+</a><a href="#h4-9-566" id="h4-9-566" class="i">+	     frame == screen-&gt;shown || frame == screen-&gt;next; ++frame) {
+</a><a href="#h4-9-567" id="h4-9-567" class="i">+	}
+</a><a href="#h4-9-568" id="h4-9-568" class="i">+	if (!frame-&gt;bo) {
+</a><a href="#h4-9-569" id="h4-9-569" class="i">+		if (width &gt; (uint32_t)gpu.most || height &gt; (uint32_t)gpu.most ||
+</a><a href="#h4-9-570" id="h4-9-570" class="i">+		    !frame_new(frame, width, height)) {
+</a><a href="#h4-9-571" id="h4-9-571" class="i">+			stop_painting(&quot;no buffers for the screen&quot;);
+</a><a href="#h4-9-572" id="h4-9-572" class="i">+			gpu_screen_free(screen);
+</a><a href="#h4-9-573" id="h4-9-573" class="i">+			*where = NULL;
+</a><a href="#h4-9-574" id="h4-9-574" class="i">+			pixman_region32_union_rect(damage, damage, whole-&gt;x, whole-&gt;y,
+</a><a href="#h4-9-575" id="h4-9-575" class="i">+			                           whole-&gt;width, whole-&gt;height);
+</a><a href="#h4-9-576" id="h4-9-576" class="i">+			return;
+</a><a href="#h4-9-577" id="h4-9-577" class="i">+		}
+</a><a href="#h4-9-578" id="h4-9-578" class="i">+		pixman_region32_union_rect(&amp;frame-&gt;lacks, &amp;frame-&gt;lacks, whole-&gt;x,
+</a><a href="#h4-9-579" id="h4-9-579" class="i">+		                           whole-&gt;y, whole-&gt;width, whole-&gt;height);
+</a><a href="#h4-9-580" id="h4-9-580" class="i">+	}
+</a><a href="#h4-9-581" id="h4-9-581" class="i">+	for (i = 0; i &lt; ARRAY_LENGTH(screen-&gt;frames); ++i) {
+</a><a href="#h4-9-582" id="h4-9-582" class="i">+		if (screen-&gt;frames[i].bo) {
+</a><a href="#h4-9-583" id="h4-9-583" class="i">+			pixman_region32_union(&amp;screen-&gt;frames[i].lacks,
+</a><a href="#h4-9-584" id="h4-9-584" class="i">+			                      &amp;screen-&gt;frames[i].lacks, damage);
+</a><a href="#h4-9-585" id="h4-9-585" class="i">+		}
+</a><a href="#h4-9-586" id="h4-9-586" class="i">+	}
+</a><a href="#h4-9-587" id="h4-9-587" class="i">+	pixman_region32_copy(damage, &amp;frame-&gt;lacks);
+</a><a href="#h4-9-588" id="h4-9-588" class="i">+	pixman_region32_clear(&amp;frame-&gt;lacks);
+</a><a href="#h4-9-589" id="h4-9-589" class="i">+	screen-&gt;drawn = frame;
+</a><a href="#h4-9-590" id="h4-9-590" class="i">+	gpu.screen = screen;
+</a><a href="#h4-9-591" id="h4-9-591" class="i">+	set_target(frame-&gt;framebuffer, width, height);
+</a><a href="#h4-9-592" id="h4-9-592" class="i">+}
+</a><a href="#h4-9-593" id="h4-9-593" class="i">+
+</a><a href="#h4-9-594" id="h4-9-594" class="i">+bool
+</a><a href="#h4-9-595" id="h4-9-595" class="i">+gpu_end(struct gpu_screen *screen, uint32_t *framebuffer)
+</a><a href="#h4-9-596" id="h4-9-596" class="i">+{
+</a><a href="#h4-9-597" id="h4-9-597" class="i">+	*framebuffer = 0;
+</a><a href="#h4-9-598" id="h4-9-598" class="i">+	if (!screen) {
+</a><a href="#h4-9-599" id="h4-9-599" class="i">+		return true;
+</a><a href="#h4-9-600" id="h4-9-600" class="i">+	}
+</a><a href="#h4-9-601" id="h4-9-601" class="i">+	flush();
+</a><a href="#h4-9-602" id="h4-9-602" class="i">+	glFlush();
+</a><a href="#h4-9-603" id="h4-9-603" class="i">+	gpu.screen = NULL;
+</a><a href="#h4-9-604" id="h4-9-604" class="i">+	if (glGetError() != GL_NO_ERROR) {
+</a><a href="#h4-9-605" id="h4-9-605" class="i">+		stop_painting(&quot;an error&quot;);
+</a><a href="#h4-9-606" id="h4-9-606" class="i">+		return false;
+</a><a href="#h4-9-607" id="h4-9-607" class="i">+	}
+</a><a href="#h4-9-608" id="h4-9-608" class="i">+	if (reset_status &amp;&amp; reset_status() != GL_NO_ERROR) {
+</a><a href="#h4-9-609" id="h4-9-609" class="i">+		/* shortcut: programs&#39; buffers stay as they are, until they are started
+</a><a href="#h4-9-610" id="h4-9-610" class="i">+		 * again; a new context and imports if this ever happens */
+</a><a href="#h4-9-611" id="h4-9-611" class="i">+		stop_painting(&quot;it was reset&quot;);
+</a><a href="#h4-9-612" id="h4-9-612" class="i">+		gpu.lost = true;
+</a><a href="#h4-9-613" id="h4-9-613" class="i">+		return false;
+</a><a href="#h4-9-614" id="h4-9-614" class="i">+	}
+</a><a href="#h4-9-615" id="h4-9-615" class="i">+	screen-&gt;next = screen-&gt;drawn;
+</a><a href="#h4-9-616" id="h4-9-616" class="i">+	*framebuffer = screen-&gt;next-&gt;id;
+</a><a href="#h4-9-617" id="h4-9-617" class="i">+	return true;
+</a><a href="#h4-9-618" id="h4-9-618" class="i">+}
+</a><a href="#h4-9-619" id="h4-9-619" class="i">+
+</a><a href="#h4-9-620" id="h4-9-620" class="i">+void
+</a><a href="#h4-9-621" id="h4-9-621" class="i">+gpu_shown(struct gpu_screen *screen)
+</a><a href="#h4-9-622" id="h4-9-622" class="i">+{
+</a><a href="#h4-9-623" id="h4-9-623" class="i">+	if (screen &amp;&amp; screen-&gt;next) {
+</a><a href="#h4-9-624" id="h4-9-624" class="i">+		screen-&gt;shown = screen-&gt;next;
+</a><a href="#h4-9-625" id="h4-9-625" class="i">+		screen-&gt;next = NULL;
+</a><a href="#h4-9-626" id="h4-9-626" class="i">+		screen-&gt;failures = 0;
+</a><a href="#h4-9-627" id="h4-9-627" class="i">+	}
+</a><a href="#h4-9-628" id="h4-9-628" class="i">+}
+</a><a href="#h4-9-629" id="h4-9-629" class="i">+
+</a><a href="#h4-9-630" id="h4-9-630" class="i">+void
+</a><a href="#h4-9-631" id="h4-9-631" class="i">+gpu_not_shown(struct gpu_screen *screen)
+</a><a href="#h4-9-632" id="h4-9-632" class="i">+{
+</a><a href="#h4-9-633" id="h4-9-633" class="i">+	if (screen) {
+</a><a href="#h4-9-634" id="h4-9-634" class="i">+		screen-&gt;next = NULL;
+</a><a href="#h4-9-635" id="h4-9-635" class="i">+		if (++screen-&gt;failures == 3) {
+</a><a href="#h4-9-636" id="h4-9-636" class="i">+			stop_painting(&quot;its frames cannot be shown&quot;);
+</a><a href="#h4-9-637" id="h4-9-637" class="i">+		}
+</a><a href="#h4-9-638" id="h4-9-638" class="i">+	}
+</a><a href="#h4-9-639" id="h4-9-639" class="i">+}
+</a><a href="#h4-9-640" id="h4-9-640" class="i">+
+</a><a href="#h4-9-641" id="h4-9-641" class="i">+bool
+</a><a href="#h4-9-642" id="h4-9-642" class="i">+gpu_read(struct gpu_screen *screen)
+</a><a href="#h4-9-643" id="h4-9-643" class="i">+{
+</a><a href="#h4-9-644" id="h4-9-644" class="i">+	const struct gpu_texture *t;
+</a><a href="#h4-9-645" id="h4-9-645" class="i">+
+</a><a href="#h4-9-646" id="h4-9-646" class="i">+	if (!screen || !screen-&gt;drawn) {
+</a><a href="#h4-9-647" id="h4-9-647" class="i">+		return false;
+</a><a href="#h4-9-648" id="h4-9-648" class="i">+	}
+</a><a href="#h4-9-649" id="h4-9-649" class="i">+	t = &amp;screen-&gt;drawn-&gt;texture;
+</a><a href="#h4-9-650" id="h4-9-650" class="i">+	set_target(screen-&gt;drawn-&gt;framebuffer, t-&gt;width, t-&gt;height);
+</a><a href="#h4-9-651" id="h4-9-651" class="i">+	glReadPixels(0, 0, t-&gt;width, t-&gt;height, GL_BGRA_EXT, GL_UNSIGNED_BYTE,
+</a><a href="#h4-9-652" id="h4-9-652" class="i">+	             pixman_image_get_data(screen-&gt;image));
+</a><a href="#h4-9-653" id="h4-9-653" class="i">+	return true;
+</a><a href="#h4-9-654" id="h4-9-654" class="i">+}
+</a><a href="#h4-9-655" id="h4-9-655" class="i">+
+</a><a href="#h4-9-656" id="h4-9-656" class="i">+void
+</a><a href="#h4-9-657" id="h4-9-657" class="i">+gpu_break(void)
+</a><a href="#h4-9-658" id="h4-9-658" class="i">+{
+</a><a href="#h4-9-659" id="h4-9-659" class="i">+	if (gpu.context) {
+</a><a href="#h4-9-660" id="h4-9-660" class="i">+		glEnable(GL_INVALID_ENUM);
+</a><a href="#h4-9-661" id="h4-9-661" class="i">+	}
+</a><a href="#h4-9-662" id="h4-9-662" class="i">+}
+</a><a href="#h4-9-663" id="h4-9-663" class="i">+
+</a><a href="#h4-9-664" id="h4-9-664" class="i">+void
+</a><a href="#h4-9-665" id="h4-9-665" class="i">+gpu_screen_free(struct gpu_screen *screen)
+</a><a href="#h4-9-666" id="h4-9-666" class="i">+{
+</a><a href="#h4-9-667" id="h4-9-667" class="i">+	if (screen) {
+</a><a href="#h4-9-668" id="h4-9-668" class="i">+		frames_free(screen);
+</a><a href="#h4-9-669" id="h4-9-669" class="i">+		wl_list_remove(&amp;screen-&gt;link);
+</a><a href="#h4-9-670" id="h4-9-670" class="i">+		free(screen);
+</a><a href="#h4-9-671" id="h4-9-671" class="i">+	}
+</a><a href="#h4-9-672" id="h4-9-672" class="i">+}
+</a><a href="#h4-9-673" id="h4-9-673" class="i">+
+</a><a href="#h4-9-674" id="h4-9-674" class="i">+/* }}} */
+</a><a href="#h4-9-675" id="h4-9-675" class="i">+
+</a> /* Start and end {{{ */
+ 
+ const struct gpu_format *
+<a href="#h4-10" id="h4-10" class="h">@@ -520,10 +1243,10 @@ render_node(int fd, char *path, size_t size)
+</a> }
+ 
+ static const char *
+<a href="#h4-10-3" id="h4-10-3" class="d">-start(int fd, bool any)
+</a><a href="#h4-10-4" id="h4-10-4" class="i">+start(int fd, bool any, bool programs)
+</a> {
+ 	const char *extensions, *renderer;
+<a href="#h4-10-7" id="h4-10-7" class="d">-	EGLint attributes[] = {EGL_CONTEXT_MAJOR_VERSION, 2, EGL_NONE};
+</a><a href="#h4-10-8" id="h4-10-8" class="i">+	EGLint attributes[] = {EGL_CONTEXT_MAJOR_VERSION, 2, EGL_NONE, 0, EGL_NONE};
+</a> 
+ 	if (!(gpu.gbm = gbm_create_device(fd))) {
+ 		return &quot;no GBM&quot;;
+<a href="#h4-11" id="h4-11" class="h">@@ -542,6 +1265,10 @@ start(int fd, bool any)
+</a> 		return &quot;EGL cannot share buffers&quot;;
+ 	}
+ 	gpu.modifiers = has(extensions, &quot;EGL_EXT_image_dma_buf_import_modifiers&quot;);
+<a href="#h4-11-3" id="h4-11-3" class="i">+	if (has(extensions, &quot;EGL_EXT_create_context_robustness&quot;)) {
+</a><a href="#h4-11-4" id="h4-11-4" class="i">+		attributes[2] = EGL_CONTEXT_OPENGL_RESET_NOTIFICATION_STRATEGY_EXT;
+</a><a href="#h4-11-5" id="h4-11-5" class="i">+		attributes[3] = EGL_LOSE_CONTEXT_ON_RESET_EXT;
+</a><a href="#h4-11-6" id="h4-11-6" class="i">+	}
+</a> 	eglBindAPI(EGL_OPENGL_ES_API);
+ 	gpu.context = eglCreateContext(gpu.display, EGL_NO_CONFIG_KHR,
+ 	                               EGL_NO_CONTEXT, attributes);
+<a href="#h4-12" id="h4-12" class="h">@@ -565,9 +1292,17 @@ start(int fd, bool any)
+</a> 	    !destroy_image || !image_texture || !start_drawing()) {
+ 		return &quot;GLES 2 lacks something&quot;;
+ 	}
+<a href="#h4-12-3" id="h4-12-3" class="i">+	if (has(extensions, &quot;GL_EXT_robustness&quot;)) {
+</a><a href="#h4-12-4" id="h4-12-4" class="i">+		reset_status = (void *)eglGetProcAddress(&quot;glGetGraphicsResetStatusEXT&quot;);
+</a><a href="#h4-12-5" id="h4-12-5" class="i">+	}
+</a> 	glGetIntegerv(GL_MAX_TEXTURE_SIZE, &amp;gpu.most);
+<a href="#h4-12-7" id="h4-12-7" class="i">+	texture_new(&amp;gpu.white, 1, 1, true);
+</a><a href="#h4-12-8" id="h4-12-8" class="i">+	glTexImage2D(GL_TEXTURE_2D, 0, GL_BGRA_EXT, 1, 1, 0, GL_BGRA_EXT,
+</a><a href="#h4-12-9" id="h4-12-9" class="i">+	             GL_UNSIGNED_BYTE, &quot;\xff\xff\xff\xff&quot;);
+</a><a href="#h4-12-10" id="h4-12-10" class="i">+	gpu.paints = !programs &amp;&amp; has(extensions, &quot;GL_EXT_unpack_subimage&quot;);
+</a> 	find_formats();
+<a href="#h4-12-12" id="h4-12-12" class="d">-	fprintf(stderr, &quot;GPU: %s\n&quot;, renderer);
+</a><a href="#h4-12-13" id="h4-12-13" class="i">+	fprintf(stderr, &quot;GPU: %s%s\n&quot;, renderer,
+</a><a href="#h4-12-14" id="h4-12-14" class="i">+	        gpu.paints ? &quot;&quot; : &quot;, for programs&quot;);
+</a> 	return NULL;
+ }
+ 
+<a href="#h4-13" id="h4-13" class="h">@@ -588,7 +1323,9 @@ gpu_initialize(void)
+</a> 	}
+ 	error = fd &lt; 0                                     ? &quot;no device&quot;
+ 	        : !render_node(fd, path, sizeof(path))     ? &quot;an odd device&quot;
+<a href="#h4-13-3" id="h4-13-3" class="d">-	                                                   : start(fd, forced);
+</a><a href="#h4-13-4" id="h4-13-4" class="i">+	                                                   : start(fd, forced,
+</a><a href="#h4-13-5" id="h4-13-5" class="i">+	                                                         strcmp(wish ? wish : &quot;&quot;,
+</a><a href="#h4-13-6" id="h4-13-6" class="i">+	                                                                &quot;programs&quot;) == 0);
+</a> 	if (error) {
+ 		WARNING(&quot;The GPU is not used: %s\n&quot;, error);
+ 		gpu_finalize();
+<b>diff --git a/<a id="h5" href="../file/swc/libswc/gpu.h.html">swc/libswc/gpu.h</a> b/<a href="../file/swc/libswc/gpu.h.html">swc/libswc/gpu.h</a></b>
+<a href="#h5-0" id="h5-0" class="h">@@ -7,7 +7,9 @@
+</a> #include &lt;stdint.h&gt;
+ #include &lt;sys/types.h&gt;
+ 
+<a href="#h5-0-3" id="h5-0-3" class="d">-struct wl_resource;
+</a><a href="#h5-0-4" id="h5-0-4" class="i">+struct gpu_contents;
+</a><a href="#h5-0-5" id="h5-0-5" class="i">+struct gpu_screen;
+</a><a href="#h5-0-6" id="h5-0-6" class="i">+struct swc_rectangle;
+</a> struct wld_buffer;
+ 
+ /* as linux-dmabuf&#39;s table has them */
+<a href="#h5-1" id="h5-1" class="h">@@ -47,4 +49,40 @@ gpu_changed(struct wld_buffer *buffer);
+</a> void
+ gpu_sync(struct wld_buffer *buffer);
+ 
+<a href="#h5-1-3" id="h5-1-3" class="i">+/* What a surface shows, kept as a texture. The damage is the buffer&#39;s, NULL is
+</a><a href="#h5-1-4" id="h5-1-4" class="i">+ * all of it. */
+</a><a href="#h5-1-5" id="h5-1-5" class="i">+void
+</a><a href="#h5-1-6" id="h5-1-6" class="i">+gpu_contents_damage(struct gpu_contents **contents,
+</a><a href="#h5-1-7" id="h5-1-7" class="i">+                    const pixman_region32_t *damage);
+</a><a href="#h5-1-8" id="h5-1-8" class="i">+/* the image is of the buffer&#39;s memory */
+</a><a href="#h5-1-9" id="h5-1-9" class="i">+void
+</a><a href="#h5-1-10" id="h5-1-10" class="i">+gpu_contents_use(struct gpu_contents **contents, struct wld_buffer *buffer,
+</a><a href="#h5-1-11" id="h5-1-11" class="i">+                 pixman_image_t *image);
+</a><a href="#h5-1-12" id="h5-1-12" class="i">+void
+</a><a href="#h5-1-13" id="h5-1-13" class="i">+gpu_contents_free(struct gpu_contents **contents);
+</a><a href="#h5-1-14" id="h5-1-14" class="i">+
+</a><a href="#h5-1-15" id="h5-1-15" class="i">+/* A frame for the screen that the image is of: until gpu_end() the calls in
+</a><a href="#h5-1-16" id="h5-1-16" class="i">+ * paint.h on the image go there. The damage grows by what else has to be
+</a><a href="#h5-1-17" id="h5-1-17" class="i">+ * painted, at most by whole. If the GPU is not used this does nothing. */
+</a><a href="#h5-1-18" id="h5-1-18" class="i">+void
+</a><a href="#h5-1-19" id="h5-1-19" class="i">+gpu_begin(struct gpu_screen **screen, pixman_image_t *image,
+</a><a href="#h5-1-20" id="h5-1-20" class="i">+          pixman_region32_t *damage, const struct swc_rectangle *whole);
+</a><a href="#h5-1-21" id="h5-1-21" class="i">+/* false: it went wrong, paint once more, from gpu_begin() on. The framebuffer
+</a><a href="#h5-1-22" id="h5-1-22" class="i">+ * is 0 if pixman has painted or there is no screen. */
+</a><a href="#h5-1-23" id="h5-1-23" class="i">+bool
+</a><a href="#h5-1-24" id="h5-1-24" class="i">+gpu_end(struct gpu_screen *screen, uint32_t *framebuffer);
+</a><a href="#h5-1-25" id="h5-1-25" class="i">+/* the last frame is on the screen, or will never be */
+</a><a href="#h5-1-26" id="h5-1-26" class="i">+void
+</a><a href="#h5-1-27" id="h5-1-27" class="i">+gpu_shown(struct gpu_screen *screen);
+</a><a href="#h5-1-28" id="h5-1-28" class="i">+void
+</a><a href="#h5-1-29" id="h5-1-29" class="i">+gpu_not_shown(struct gpu_screen *screen);
+</a><a href="#h5-1-30" id="h5-1-30" class="i">+/* Get the last frame into the image&#39;s memory. False if pixman has painted it. */
+</a><a href="#h5-1-31" id="h5-1-31" class="i">+bool
+</a><a href="#h5-1-32" id="h5-1-32" class="i">+gpu_read(struct gpu_screen *screen);
+</a><a href="#h5-1-33" id="h5-1-33" class="i">+/* for tests: the next frame goes wrong */
+</a><a href="#h5-1-34" id="h5-1-34" class="i">+void
+</a><a href="#h5-1-35" id="h5-1-35" class="i">+gpu_break(void);
+</a><a href="#h5-1-36" id="h5-1-36" class="i">+void
+</a><a href="#h5-1-37" id="h5-1-37" class="i">+gpu_screen_free(struct gpu_screen *screen);
+</a><a href="#h5-1-38" id="h5-1-38" class="i">+
+</a> #endif
+<b>diff --git a/<a id="h6" href="../file/swc/libswc/mem.c.html">swc/libswc/mem.c</a> b/<a href="../file/swc/libswc/mem.c.html">swc/libswc/mem.c</a></b>
+<a href="#h6-0" id="h6-0" class="h">@@ -2,6 +2,7 @@
+</a> #include &quot;backend.h&quot;
+ #include &quot;compositor.h&quot;
+ #include &quot;drm.h&quot;
+<a href="#h6-0-3" id="h6-0-3" class="i">+#include &quot;gpu.h&quot;
+</a> #include &quot;internal.h&quot;
+ #include &quot;keyboard.h&quot;
+ #include &quot;pointer.h&quot;
+<a href="#h6-1" id="h6-1" class="h">@@ -24,6 +25,7 @@ static struct {
+</a> 	int fd;
+ 	struct wl_event_source *source;
+ 	char path[104];
+<a href="#h6-1-3" id="h6-1-3" class="i">+	int refuse; /* so many frames */
+</a> } mem;
+ 
+ struct conversation {
+<a href="#h6-2" id="h6-2" class="h">@@ -68,6 +70,26 @@ shot(const char *file)
+</a> 	return status ? cairo_status_to_string(status) : NULL;
+ }
+ 
+<a href="#h6-2-3" id="h6-2-3" class="i">+static const char *
+</a><a href="#h6-2-4" id="h6-2-4" class="i">+compare(char *reply, size_t size)
+</a><a href="#h6-2-5" id="h6-2-5" class="i">+{
+</a><a href="#h6-2-6" id="h6-2-6" class="i">+	/* pixman stretches with weights of 7 bits, which is 2 across and 2 down */
+</a><a href="#h6-2-7" id="h6-2-7" class="i">+	enum { MOST = 5 };
+</a><a href="#h6-2-8" id="h6-2-8" class="i">+	pixman_region32_t where;
+</a><a href="#h6-2-9" id="h6-2-9" class="i">+	pixman_box32_t *box;
+</a><a href="#h6-2-10" id="h6-2-10" class="i">+	int worst;
+</a><a href="#h6-2-11" id="h6-2-11" class="i">+
+</a><a href="#h6-2-12" id="h6-2-12" class="i">+	pixman_region32_init(&amp;where);
+</a><a href="#h6-2-13" id="h6-2-13" class="i">+	worst = compositor_compare(
+</a><a href="#h6-2-14" id="h6-2-14" class="i">+	    wl_container_of(swc.screens.next, (struct screen *)NULL, link), &amp;where,
+</a><a href="#h6-2-15" id="h6-2-15" class="i">+	    MOST);
+</a><a href="#h6-2-16" id="h6-2-16" class="i">+	box = pixman_region32_extents(&amp;where);
+</a><a href="#h6-2-17" id="h6-2-17" class="i">+	snprintf(reply, size, worst &gt; MOST ? &quot;%d, from %d %d to %d %d&quot; : &quot;%d&quot;, worst,
+</a><a href="#h6-2-18" id="h6-2-18" class="i">+	         box-&gt;x1, box-&gt;y1, box-&gt;x2, box-&gt;y2);
+</a><a href="#h6-2-19" id="h6-2-19" class="i">+	pixman_region32_fini(&amp;where);
+</a><a href="#h6-2-20" id="h6-2-20" class="i">+	return worst &lt; 0 ? &quot;the GPU does not paint&quot; : NULL;
+</a><a href="#h6-2-21" id="h6-2-21" class="i">+}
+</a><a href="#h6-2-22" id="h6-2-22" class="i">+
+</a> /* An error message, or NULL. */
+ static const char *
+ command(char *line, char *reply, size_t size)
+<a href="#h6-3" id="h6-3" class="h">@@ -117,6 +139,14 @@ command(char *line, char *reply, size_t size)
+</a> 		return NULL;
+ 	} else if (strcmp(a, &quot;shot&quot;) == 0) {
+ 		return shot(b);
+<a href="#h6-3-3" id="h6-3-3" class="i">+	} else if (strcmp(a, &quot;compare&quot;) == 0) {
+</a><a href="#h6-3-4" id="h6-3-4" class="i">+		return compare(reply, size);
+</a><a href="#h6-3-5" id="h6-3-5" class="i">+	} else if (strcmp(a, &quot;break&quot;) == 0) {
+</a><a href="#h6-3-6" id="h6-3-6" class="i">+		gpu_break();
+</a><a href="#h6-3-7" id="h6-3-7" class="i">+		return NULL;
+</a><a href="#h6-3-8" id="h6-3-8" class="i">+	} else if (strcmp(a, &quot;refuse&quot;) == 0) {
+</a><a href="#h6-3-9" id="h6-3-9" class="i">+		mem.refuse = atoi(b);
+</a><a href="#h6-3-10" id="h6-3-10" class="i">+		return NULL;
+</a> 	} else if (strcmp(a, &quot;stats&quot;) == 0) {
+ 		swc_get_frame_stats(&amp;stats);
+ 		snprintf(reply, size, &quot;%u frames, %u us each, %u us at most&quot;,
+<a href="#h6-4" id="h6-4" class="h">@@ -193,6 +223,10 @@ static int
+</a> present(struct primary_plane *plane, struct wld_buffer *buffer,
+         pixman_region32_t *damage)
+ {
+<a href="#h6-4-3" id="h6-4-3" class="i">+	if (mem.refuse) {
+</a><a href="#h6-4-4" id="h6-4-4" class="i">+		--mem.refuse;
+</a><a href="#h6-4-5" id="h6-4-5" class="i">+		return -EINVAL;
+</a><a href="#h6-4-6" id="h6-4-6" class="i">+	}
+</a> 	backend_frame_later(plane);
+ 	return 0;
+ }
+<b>diff --git a/<a id="h7" href="../file/swc/libswc/paint.h.html">swc/libswc/paint.h</a> b/<a href="../file/swc/libswc/paint.h.html">swc/libswc/paint.h</a></b>
+<a href="#h7-0" id="h7-0" class="h">@@ -0,0 +1,32 @@
+</a><a href="#h7-0-0" id="h7-0-0" class="i">+#ifndef SWC_PAINT_H
+</a><a href="#h7-0-1" id="h7-0-1" class="i">+#define SWC_PAINT_H
+</a><a href="#h7-0-2" id="h7-0-2" class="i">+
+</a><a href="#h7-0-3" id="h7-0-3" class="i">+#include &lt;pixman.h&gt;
+</a><a href="#h7-0-4" id="h7-0-4" class="i">+
+</a><a href="#h7-0-5" id="h7-0-5" class="i">+/* Pixman&#39;s calls, with one difference: what is painted on the image of a frame
+</a><a href="#h7-0-6" id="h7-0-6" class="i">+ * that gpu_begin() has opened is painted by the GPU, on that frame. */
+</a><a href="#h7-0-7" id="h7-0-7" class="i">+#define pixman_image_composite32 paint_composite
+</a><a href="#h7-0-8" id="h7-0-8" class="i">+#define pixman_image_fill_boxes paint_boxes
+</a><a href="#h7-0-9" id="h7-0-9" class="i">+#define pixman_image_set_clip_region32 paint_set_clip
+</a><a href="#h7-0-10" id="h7-0-10" class="i">+#define pixman_image_set_source_clipping paint_set_source_clipping
+</a><a href="#h7-0-11" id="h7-0-11" class="i">+#define pixman_image_set_transform paint_set_transform
+</a><a href="#h7-0-12" id="h7-0-12" class="i">+#define pixman_image_set_repeat paint_set_repeat
+</a><a href="#h7-0-13" id="h7-0-13" class="i">+
+</a><a href="#h7-0-14" id="h7-0-14" class="i">+void
+</a><a href="#h7-0-15" id="h7-0-15" class="i">+paint_composite(pixman_op_t op, pixman_image_t *src, pixman_image_t *mask,
+</a><a href="#h7-0-16" id="h7-0-16" class="i">+                pixman_image_t *dst, int32_t src_x, int32_t src_y,
+</a><a href="#h7-0-17" id="h7-0-17" class="i">+                int32_t mask_x, int32_t mask_y, int32_t x, int32_t y,
+</a><a href="#h7-0-18" id="h7-0-18" class="i">+                int32_t width, int32_t height);
+</a><a href="#h7-0-19" id="h7-0-19" class="i">+pixman_bool_t
+</a><a href="#h7-0-20" id="h7-0-20" class="i">+paint_boxes(pixman_op_t op, pixman_image_t *dst, const pixman_color_t *color,
+</a><a href="#h7-0-21" id="h7-0-21" class="i">+            int count, const pixman_box32_t *boxes);
+</a><a href="#h7-0-22" id="h7-0-22" class="i">+pixman_bool_t
+</a><a href="#h7-0-23" id="h7-0-23" class="i">+paint_set_clip(pixman_image_t *image, const pixman_region32_t *clip);
+</a><a href="#h7-0-24" id="h7-0-24" class="i">+void
+</a><a href="#h7-0-25" id="h7-0-25" class="i">+paint_set_source_clipping(pixman_image_t *image, pixman_bool_t on);
+</a><a href="#h7-0-26" id="h7-0-26" class="i">+pixman_bool_t
+</a><a href="#h7-0-27" id="h7-0-27" class="i">+paint_set_transform(pixman_image_t *image, const pixman_transform_t *t);
+</a><a href="#h7-0-28" id="h7-0-28" class="i">+void
+</a><a href="#h7-0-29" id="h7-0-29" class="i">+paint_set_repeat(pixman_image_t *image, pixman_repeat_t repeat);
+</a><a href="#h7-0-30" id="h7-0-30" class="i">+
+</a><a href="#h7-0-31" id="h7-0-31" class="i">+#endif
+</a><b>diff --git a/<a id="h8" href="../file/swc/libswc/primary_plane.c.html">swc/libswc/primary_plane.c</a> b/<a href="../file/swc/libswc/primary_plane.c.html">swc/libswc/primary_plane.c</a></b>
+<a href="#h8-0" id="h8-0" class="h">@@ -79,17 +79,16 @@ handle_page_flip(struct drm_handler *handler, uint32_t time)
+</a> 	send_frame(plane);
+ }
+ 
+<a href="#h8-0-3" id="h8-0-3" class="d">-int
+</a><a href="#h8-0-4" id="h8-0-4" class="d">-primary_plane_flip(struct primary_plane *plane, struct wld_buffer *buffer,
+</a><a href="#h8-0-5" id="h8-0-5" class="d">-                   pixman_region32_t *damage)
+</a><a href="#h8-0-6" id="h8-0-6" class="i">+/* The buffer, copied to one that can be shown. */
+</a><a href="#h8-0-7" id="h8-0-7" class="i">+static bool
+</a><a href="#h8-0-8" id="h8-0-8" class="i">+copy(struct primary_plane *plane, struct wld_buffer *buffer,
+</a><a href="#h8-0-9" id="h8-0-9" class="i">+     pixman_region32_t *damage)
+</a> {
+ 	pixman_region32_t *total;
+<a href="#h8-0-12" id="h8-0-12" class="d">-	uint32_t fb;
+</a><a href="#h8-0-13" id="h8-0-13" class="d">-	int ret;
+</a> 
+ 	if (!(total = wld_surface_damage(plane-&gt;surface, damage)) ||
+ 	    !wld_set_target_surface(swc.shm-&gt;renderer, plane-&gt;surface)) {
+<a href="#h8-0-17" id="h8-0-17" class="d">-		return -ENOMEM;
+</a><a href="#h8-0-18" id="h8-0-18" class="i">+		return false;
+</a> 	}
+ 	if (wld_dumb_lost(swc.shm-&gt;renderer-&gt;target)) {
+ 		pixman_region32_union_rect(total, total, 0, 0, buffer-&gt;width,
+<a href="#h8-1" id="h8-1" class="h">@@ -98,8 +97,26 @@ primary_plane_flip(struct primary_plane *plane, struct wld_buffer *buffer,
+</a> 	wld_copy_region(swc.shm-&gt;renderer, buffer, 0, 0, total);
+ 	wld_flush(swc.shm-&gt;renderer);
+ 	plane-&gt;next = wld_surface_take(plane-&gt;surface);
+<a href="#h8-1-3" id="h8-1-3" class="d">-	fb = drm_get_framebuffer(plane-&gt;next);
+</a><a href="#h8-1-4" id="h8-1-4" class="i">+	return true;
+</a><a href="#h8-1-5" id="h8-1-5" class="i">+}
+</a> 
+<a href="#h8-1-7" id="h8-1-7" class="i">+int
+</a><a href="#h8-1-8" id="h8-1-8" class="i">+primary_plane_flip(struct primary_plane *plane, struct wld_buffer *buffer,
+</a><a href="#h8-1-9" id="h8-1-9" class="i">+                   pixman_region32_t *damage)
+</a><a href="#h8-1-10" id="h8-1-10" class="i">+{
+</a><a href="#h8-1-11" id="h8-1-11" class="i">+	uint32_t fb = plane-&gt;gpu_frame;
+</a><a href="#h8-1-12" id="h8-1-12" class="i">+	int ret;
+</a><a href="#h8-1-13" id="h8-1-13" class="i">+
+</a><a href="#h8-1-14" id="h8-1-14" class="i">+	if (plane-&gt;gpu != (fb != 0)) { /* not every buffer may follow any other */
+</a><a href="#h8-1-15" id="h8-1-15" class="i">+		plane-&gt;gpu = fb != 0;
+</a><a href="#h8-1-16" id="h8-1-16" class="i">+		plane-&gt;need_modeset = true;
+</a><a href="#h8-1-17" id="h8-1-17" class="i">+	}
+</a><a href="#h8-1-18" id="h8-1-18" class="i">+	if (!fb) {
+</a><a href="#h8-1-19" id="h8-1-19" class="i">+		if (!copy(plane, buffer, damage)) {
+</a><a href="#h8-1-20" id="h8-1-20" class="i">+			return -ENOMEM;
+</a><a href="#h8-1-21" id="h8-1-21" class="i">+		}
+</a><a href="#h8-1-22" id="h8-1-22" class="i">+		fb = drm_get_framebuffer(plane-&gt;next);
+</a><a href="#h8-1-23" id="h8-1-23" class="i">+	}
+</a> 	if (plane-&gt;need_modeset) {
+ 		ret = drmModeSetCrtc(swc.drm-&gt;fd, plane-&gt;crtc, fb, 0, 0,
+ 		                     plane-&gt;connectors.data, plane-&gt;connectors.size / 4,
+<a href="#h8-2" id="h8-2" class="h">@@ -115,8 +132,10 @@ primary_plane_flip(struct primary_plane *plane, struct wld_buffer *buffer,
+</a> 	if (ret != 0) {
+ 		ret = -errno;
+ 		ERROR(&quot;Could not show frame: %s\n&quot;, strerror(errno));
+<a href="#h8-2-3" id="h8-2-3" class="d">-		wld_surface_release(plane-&gt;surface, plane-&gt;next);
+</a><a href="#h8-2-4" id="h8-2-4" class="d">-		plane-&gt;next = NULL;
+</a><a href="#h8-2-5" id="h8-2-5" class="i">+		if (plane-&gt;next) {
+</a><a href="#h8-2-6" id="h8-2-6" class="i">+			wld_surface_release(plane-&gt;surface, plane-&gt;next);
+</a><a href="#h8-2-7" id="h8-2-7" class="i">+			plane-&gt;next = NULL;
+</a><a href="#h8-2-8" id="h8-2-8" class="i">+		}
+</a> 	}
+ 	return ret;
+ }
+<b>diff --git a/<a id="h9" href="../file/swc/libswc/primary_plane.h.html">swc/libswc/primary_plane.h</a> b/<a href="../file/swc/libswc/primary_plane.h.html">swc/libswc/primary_plane.h</a></b>
+<a href="#h9-0" id="h9-0" class="h">@@ -45,6 +45,8 @@ struct primary_plane {
+</a> 
+ 	struct wld_surface *surface;
+ 	struct wld_buffer *shown, *next;
+<a href="#h9-0-3" id="h9-0-3" class="i">+	uint32_t gpu_frame; /* what the GPU painted, instead of a buffer */
+</a><a href="#h9-0-4" id="h9-0-4" class="i">+	bool gpu;           /* was the last one */
+</a> 
+ 	struct wl_event_source *timer;
+ 	uint32_t last_frame;
+<b>diff --git a/<a id="h10" href="../file/swc/planetest.c.html">swc/planetest.c</a> b/<a href="../file/swc/planetest.c.html">swc/planetest.c</a></b>
+<a href="#h10-0" id="h10-0" class="h">@@ -16,7 +16,7 @@
+</a> 
+ enum { W = 64, H = 40, ROOM = 1 &lt;&lt; 16 };
+ 
+<a href="#h10-0-3" id="h10-0-3" class="d">-static uint32_t handles, shown;
+</a><a href="#h10-0-4" id="h10-0-4" class="i">+static uint32_t handles, shown, sets;
+</a> 
+ int
+ drmIoctl(int fd, unsigned long request, void *arg)
+<a href="#h10-1" id="h10-1" class="h">@@ -49,6 +49,7 @@ int
+</a> drmModeSetCrtc(int fd, uint32_t crtc, uint32_t fb, uint32_t x, uint32_t y,
+                uint32_t *connectors, int count, drmModeModeInfoPtr mode)
+ {
+<a href="#h10-1-3" id="h10-1-3" class="i">+	++sets;
+</a> 	shown = fb;
+ 	return 0;
+ }
+<a href="#h10-2" id="h10-2" class="h">@@ -110,5 +111,21 @@ main(void)
+</a> 		}
+ 	}
+ 	puts(&quot;ok	a screen buffer that the kernel has emptied is painted again&quot;);
+<a href="#h10-2-3" id="h10-2-3" class="i">+
+</a><a href="#h10-2-4" id="h10-2-4" class="i">+	/* two frames of the GPU, two copies */
+</a><a href="#h10-2-5" id="h10-2-5" class="i">+	assert(sets == 1);
+</a><a href="#h10-2-6" id="h10-2-6" class="i">+	for (frame = 0; frame &lt; 4; ++frame) {
+</a><a href="#h10-2-7" id="h10-2-7" class="i">+		plane.gpu_frame = frame &lt; 2 ? 77 : 0;
+</a><a href="#h10-2-8" id="h10-2-8" class="i">+		assert(primary_plane_flip(&amp;plane, picture, &amp;damage) == 0);
+</a><a href="#h10-2-9" id="h10-2-9" class="i">+		assert(sets == (frame &lt; 2 ? 2 : 3));
+</a><a href="#h10-2-10" id="h10-2-10" class="i">+		assert(frame &lt; 2 ? shown == 77 &amp;&amp; !plane.next
+</a><a href="#h10-2-11" id="h10-2-11" class="i">+		                 : shown != 77 &amp;&amp; plane.next);
+</a><a href="#h10-2-12" id="h10-2-12" class="i">+		if (frame % 2 == 0) {
+</a><a href="#h10-2-13" id="h10-2-13" class="i">+			wl_event_loop_dispatch_idle(swc.event_loop);
+</a><a href="#h10-2-14" id="h10-2-14" class="i">+		} else {
+</a><a href="#h10-2-15" id="h10-2-15" class="i">+			plane.drm_handler.page_flip(&amp;plane.drm_handler, 0);
+</a><a href="#h10-2-16" id="h10-2-16" class="i">+		}
+</a><a href="#h10-2-17" id="h10-2-17" class="i">+	}
+</a><a href="#h10-2-18" id="h10-2-18" class="i">+	puts(&quot;ok	the GPU&#39;s frames are shown, and copies after them&quot;);
+</a> 	return 0;
+ }
+<b>diff --git a/<a id="h11" href="../file/swc/test.html">swc/test</a> b/<a href="../file/swc/test.html">swc/test</a></b>
+<a href="#h11-0" id="h11-0" class="h">@@ -1,5 +1,5 @@
+</a> #!/bin/sh
+<a href="#h11-0-1" id="h11-0-1" class="d">-# test OUT : programs that draw with the GPU, in memory. Without a GPU there is nothing to test.
+</a><a href="#h11-0-2" id="h11-0-2" class="i">+# test OUT : programs that draw with the GPU, and screens that it paints, in memory. Without a GPU there is nothing to test.
+</a> out=$(cd &quot;$1&quot; &amp;&amp; pwd) || exit 1
+ [ -w /dev/dri/renderD128 ] || { echo &#39;--	no GPU here&#39;; exit 0; }
+ dir=$(mktemp -d /tmp/gputest.XXXXXX) || exit 1
+<a href="#h11-1" id="h11-1" class="h">@@ -14,11 +14,11 @@ say() {
+</a> ok() {
+ 	if eval &quot;$2&quot;; then echo &quot;ok	$1&quot;; else echo &quot;NOT	$1&quot;; bad=1; fi
+ }
+<a href="#h11-1-3" id="h11-1-3" class="d">-# start SWC_GPU
+</a><a href="#h11-1-4" id="h11-1-4" class="i">+# start SWC_GPU [PROGRAM]
+</a> start() {
+ 	[ $pid ] &amp;&amp; { kill $pid; wait $pid 2&gt;/dev/null; }
+ 	rm -f $dir/wayland-*
+<a href="#h11-1-8" id="h11-1-8" class="d">-	SWC_GPU=$1 &quot;$out/carbine&quot; &gt;$dir/log 2&gt;&amp;1 &amp;
+</a><a href="#h11-1-9" id="h11-1-9" class="i">+	SWC_GPU=$1 &quot;$out/carbine&quot; $2 &gt;$dir/log 2&gt;&amp;1 &amp;
+</a> 	pid=$!
+ 	i=0
+ 	until say windows &gt;/dev/null 2&gt;&amp;1; do
+<a href="#h11-2" id="h11-2" class="h">@@ -53,4 +53,58 @@ for m in any $(&quot;$out/gputest&quot;); do
+</a> 	    &quot;$out/gputest&quot; same $dir/shm.png $dir/$m.png 0 $x $y $w $h &gt;$dir/same&#39;
+ 	ok &#39;and buffers come back&#39; &#39;grep -q &quot;2 buffers, 39 released&quot; $dir/said&#39;
+ done
+<a href="#h11-2-3" id="h11-2-3" class="i">+
+</a><a href="#h11-2-4" id="h11-2-4" class="i">+# alike WHAT TIMES : the GPU painted, and what pixman makes of the same moment hardly differs
+</a><a href="#h11-2-5" id="h11-2-5" class="i">+alike() {
+</a><a href="#h11-2-6" id="h11-2-6" class="i">+	n=0 worst=0 wrong=
+</a><a href="#h11-2-7" id="h11-2-7" class="i">+	while [ $n -lt $2 ]; do
+</a><a href="#h11-2-8" id="h11-2-8" class="i">+		n=$((n + 1)) r=$(say compare)
+</a><a href="#h11-2-9" id="h11-2-9" class="i">+		case $r in &#39;ok &#39;[0-5]) ;; *) wrong=$r;; esac
+</a><a href="#h11-2-10" id="h11-2-10" class="i">+		sleep .04
+</a><a href="#h11-2-11" id="h11-2-11" class="i">+	done
+</a><a href="#h11-2-12" id="h11-2-12" class="i">+	ok &quot;$1${wrong:+: $wrong}&quot; &#39;[ -z &quot;$wrong&quot; ]&#39;
+</a><a href="#h11-2-13" id="h11-2-13" class="i">+}
+</a><a href="#h11-2-14" id="h11-2-14" class="i">+super() {
+</a><a href="#h11-2-15" id="h11-2-15" class="i">+	say &#39;key down Super_L&#39; &quot;key tap $1&quot; &#39;key up Super_L&#39; &gt;/dev/null
+</a><a href="#h11-2-16" id="h11-2-16" class="i">+}
+</a><a href="#h11-2-17" id="h11-2-17" class="i">+# show ARGUMENT ... : leave a window open
+</a><a href="#h11-2-18" id="h11-2-18" class="i">+show() {
+</a><a href="#h11-2-19" id="h11-2-19" class="i">+	rm -f $dir/said
+</a><a href="#h11-2-20" id="h11-2-20" class="i">+	&quot;$out/gputest&quot; show &quot;$@&quot; &gt;$dir/said 2&gt;&amp;1 &amp;
+</a><a href="#h11-2-21" id="h11-2-21" class="i">+	clients=&quot;$clients $!&quot;
+</a><a href="#h11-2-22" id="h11-2-22" class="i">+	i=0
+</a><a href="#h11-2-23" id="h11-2-23" class="i">+	until [ -s $dir/said ]; do i=$((i + 1)); [ $i -gt 50 ] &amp;&amp; break; sleep .1; done
+</a><a href="#h11-2-24" id="h11-2-24" class="i">+}
+</a><a href="#h11-2-25" id="h11-2-25" class="i">+start 1 &quot;$out/kit/demo&quot;
+</a><a href="#h11-2-26" id="h11-2-26" class="i">+clients=
+</a><a href="#h11-2-27" id="h11-2-27" class="i">+alike &#39;the GPU paints a window as pixman does&#39; 1
+</a><a href="#h11-2-28" id="h11-2-28" class="i">+show any 5
+</a><a href="#h11-2-29" id="h11-2-29" class="i">+alike &#39;a buffer of the GPU&#39; 2
+</a><a href="#h11-2-30" id="h11-2-30" class="i">+show any 5 crop
+</a><a href="#h11-2-31" id="h11-2-31" class="i">+alike &#39;a part of it, stretched&#39; 2
+</a><a href="#h11-2-32" id="h11-2-32" class="i">+show shm 5 crop
+</a><a href="#h11-2-33" id="h11-2-33" class="i">+alike &#39;a part of one in memory&#39; 2
+</a><a href="#h11-2-34" id="h11-2-34" class="i">+show shm 5 wide
+</a><a href="#h11-2-35" id="h11-2-35" class="i">+alike &#39;a window that is wider than a texture can be&#39; 2
+</a><a href="#h11-2-36" id="h11-2-36" class="i">+kill $clients; alike &#39;windows fade&#39; 4; wait $clients 2&gt;/dev/null
+</a><a href="#h11-2-37" id="h11-2-37" class="i">+say &#39;key tap F3&#39; &gt;/dev/null; alike &#39;all windows side by side, and the dimmed rest&#39; 6
+</a><a href="#h11-2-38" id="h11-2-38" class="i">+say &#39;key tap F3&#39; &gt;/dev/null; alike &#39;and back&#39; 5; sleep .3
+</a><a href="#h11-2-39" id="h11-2-39" class="i">+say &#39;key down Super_L&#39; &#39;key tap Tab&#39; &gt;/dev/null; alike &#39;the switcher&#39; 1; say &#39;key up Super_L&#39; &gt;/dev/null
+</a><a href="#h11-2-40" id="h11-2-40" class="i">+super m; alike &#39;a window runs into the dock&#39; 10; sleep .3
+</a><a href="#h11-2-41" id="h11-2-41" class="i">+super Tab; alike &#39;and out of it&#39; 10; sleep .3
+</a><a href="#h11-2-42" id="h11-2-42" class="i">+say &quot;shot $dir/gpu.png&quot; break &quot;shot $dir/broken.png&quot; &gt;/dev/null
+</a><a href="#h11-2-43" id="h11-2-43" class="i">+ok &#39;after an error pixman goes on&#39; &#39;grep -q &quot;does not paint any more&quot; $dir/log &amp;&amp; say compare | grep -q &quot;does not paint$&quot; &amp;&amp;
+</a><a href="#h11-2-44" id="h11-2-44" class="i">+    &quot;$out/gputest&quot; same $dir/gpu.png $dir/broken.png 3 0 0 800 600 &gt;/dev/null&#39;
+</a><a href="#h11-2-45" id="h11-2-45" class="i">+start 1
+</a><a href="#h11-2-46" id="h11-2-46" class="i">+say &#39;refuse 2&#39; &#39;move 300 300&#39; &gt;/dev/null; sleep .3
+</a><a href="#h11-2-47" id="h11-2-47" class="i">+alike &#39;a frame that is not shown is painted again&#39; 1
+</a><a href="#h11-2-48" id="h11-2-48" class="i">+say &#39;refuse 3&#39; &#39;move 310 300&#39; &gt;/dev/null; sleep .3
+</a><a href="#h11-2-49" id="h11-2-49" class="i">+ok &#39;after three pixman goes on&#39; &#39;grep -q &quot;cannot be shown&quot; $dir/log &amp;&amp; say &quot;shot $dir/none.png&quot; | grep -q ^ok&#39;
+</a><a href="#h11-2-50" id="h11-2-50" class="i">+export __EGL_VENDOR_LIBRARY_DIRS=/nonexistent
+</a><a href="#h11-2-51" id="h11-2-51" class="i">+start 1
+</a><a href="#h11-2-52" id="h11-2-52" class="i">+unset __EGL_VENDOR_LIBRARY_DIRS
+</a><a href="#h11-2-53" id="h11-2-53" class="i">+ok &#39;and if the GPU does not start&#39; &#39;grep -q &quot;The GPU is not used&quot; $dir/log &amp;&amp; say &quot;shot $dir/none.png&quot; | grep -q ^ok&#39;
+</a><a href="#h11-2-54" id="h11-2-54" class="i">+kill $pid; wait $pid 2&gt;/dev/null; pid=
+</a><a href="#h11-2-55" id="h11-2-55" class="i">+echo &#39;	with the GPU:&#39;
+</a><a href="#h11-2-56" id="h11-2-56" class="i">+SWC_GPU=1 sh &quot;$(dirname &quot;$0&quot;)/../wm/test&quot; &quot;$out&quot; || bad=1
+</a> exit $bad
+<b>diff --git a/<a id="h12" href="../file/wm/README.html">wm/README</a> b/<a href="../file/wm/README.html">wm/README</a></b>
+<a href="#h12-0" id="h12-0" class="h">@@ -6,6 +6,13 @@ starts it on a console. Where the picture goes is chosen when it starts: a DRM
+</a> device if one opens, else the console&#39;s own framebuffer, vt(4). SWC_VT=1 skips
+ DRM.
+ 
+<a href="#h12-0-3" id="h12-0-3" class="i">+With DRM the graphics card composes the screen, through Mesa. Where it cannot,
+</a><a href="#h12-0-4" id="h12-0-4" class="i">+or stops being able to, the processor does. &quot;GPU:&quot; in the log names the card.
+</a><a href="#h12-0-5" id="h12-0-5" class="i">+
+</a><a href="#h12-0-6" id="h12-0-6" class="i">+	SWC_GPU=0		leave the card alone: programs do without as well
+</a><a href="#h12-0-7" id="h12-0-7" class="i">+	SWC_GPU=programs	only programs use it
+</a><a href="#h12-0-8" id="h12-0-8" class="i">+	SWC_GPU=1		use it in memory too, and if Mesa has but software
+</a><a href="#h12-0-9" id="h12-0-9" class="i">+
+</a> It starts carbine-bar and carbine-dock, which it looks for in ../libexec, next
+ to itself and in the build tree, and starts them again if they end. TERM ends it
+ and gives the console back.
+<a href="#h12-1" id="h12-1" class="h">@@ -65,6 +72,10 @@ each is answered by a line, &quot;ok&quot; or &quot;error&quot; and why, once it is done:
+</a> 	windows			&quot;ok&quot; and for each window that is shown, topmost
+ 				first, &quot;title&quot; x y width height; (contents,
+ 				without the title bar)
+<a href="#h12-1-3" id="h12-1-3" class="i">+	compare			paint what the GPU has painted once more without it:
+</a><a href="#h12-1-4" id="h12-1-4" class="i">+				&quot;ok&quot; and by how much a colour differs, 0 to 255
+</a><a href="#h12-1-5" id="h12-1-5" class="i">+	break, refuse N		the GPU&#39;s next frame fails, the next N frames are
+</a><a href="#h12-1-6" id="h12-1-6" class="i">+				not shown
+</a> 	stats			&quot;ok N frames, M us each, K us at most&quot;, since the
+ 				last time it was asked
+ 	quit
+</pre>
+</div>
+</body>
+</html>

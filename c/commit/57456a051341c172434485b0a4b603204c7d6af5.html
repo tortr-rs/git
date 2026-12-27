@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>C11 threads: all of them, with FreeBSD&#39;s result values - c - the libc of Chamesle in one header, x86_64 and i386
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="c.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="c.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>c</h1><span class="desc">the libc of Chamesle in one header, x86_64 and i386
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/c">https://github.com/tortr-rs/c</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<pre><b>commit</b> <a href="../commit/57456a051341c172434485b0a4b603204c7d6af5.html">57456a051341c172434485b0a4b603204c7d6af5</a>
+<b>parent</b> <a href="../commit/077bc1ae995cec788b791f6c85199ec2bfb9d2d1.html">077bc1ae995cec788b791f6c85199ec2bfb9d2d1</a>
+<b>Author:</b> torter &lt;<a href="mailto:koubbamohamedrayan@gmail.com">koubbamohamedrayan@gmail.com</a>&gt;
+<b>Date:</b>   Sat, 26 Dec 2026 15:54:59 +0000
+
+C11 threads: all of them, with FreeBSD&#39;s result values
+
+<b>Diffstat:</b>
+<table><tr><td class="M">M</td><td><a href="#h0">threads.h</a></td><td> | </td><td class="num">43</td><td><span class="i">+++++++++++++++++++++++++++++++</span><span class="d">------------</span></td></tr>
+</table></pre><pre>1 file changed, 31 insertions(+), 12 deletions(-)
+<hr/><b>diff --git a/<a id="h0" href="../file/threads.h.html">threads.h</a> b/<a href="../file/threads.h.html">threads.h</a></b>
+<a href="#h0-0" id="h0-0" class="h">@@ -342,7 +342,7 @@ int pthread_once(volatile int *o, void (*f)(void))
+</a>     while (__atomic_load_n(o, __ATOMIC_ACQUIRE) == 1) futex(o, FUTEX_WAIT_PRIV, 1, 0, 0);
+     return 0;
+ }
+<a href="#h0-0-3" id="h0-0-3" class="d">-int call_once(volatile int *o, void (*f)(void)) { return pthread_once(o, f); }
+</a><a href="#h0-0-4" id="h0-0-4" class="i">+void call_once(volatile int *o, void (*f)(void)) { pthread_once(o, f); }
+</a> 
+ /* ---- mutexes: the lock word first, the kind where glibc&#39;s static initializers put it (16) ---- */
+ 
+<a href="#h0-1" id="h0-1" class="h">@@ -525,17 +525,36 @@ int pthread_barrier_wait(void *p)
+</a>     return 0;
+ }
+ 
+<a href="#h0-1-3" id="h0-1-3" class="d">-/* C11 threads on top */
+</a><a href="#h0-1-4" id="h0-1-4" class="d">-int thrd_create(unsigned long *t, int (*f)(void *), void *a) { return pthread_create(t, 0, (void *(*)(void *))f, a) ? 2 : 0; }
+</a><a href="#h0-1-5" id="h0-1-5" class="d">-int thrd_join(unsigned long t, int *r) { void *v; if (pthread_join(t, &amp;v)) return 2; if (r) *r = (int)(long)v; return 0; }
+</a><a href="#h0-1-6" id="h0-1-6" class="i">+/* C11 threads on top. the results are numbered as in the system&#39;s own threads.h */
+</a> #ifdef __FreeBSD__
+<a href="#h0-1-8" id="h0-1-8" class="d">-int mtx_init(void *m, int type) { int a = type &amp; 2 ? 1 : 0; return pthread_mutex_init(m, &amp;a); }   /* mtx_recursive */
+</a><a href="#h0-1-9" id="h0-1-9" class="i">+enum { T_BUSY = 1, T_ERR, T_NOMEM, T_OK, T_TIMEOUT };
+</a><a href="#h0-1-10" id="h0-1-10" class="i">+#define MTX_REC 2
+</a> #else
+<a href="#h0-1-12" id="h0-1-12" class="d">-int mtx_init(void *m, int type) { int a = type &amp; 1 ? 1 : 0; return pthread_mutex_init(m, &amp;a); }
+</a><a href="#h0-1-13" id="h0-1-13" class="i">+enum { T_OK, T_BUSY, T_ERR, T_NOMEM, T_TIMEOUT };
+</a><a href="#h0-1-14" id="h0-1-14" class="i">+#define MTX_REC 1
+</a> #endif
+<a href="#h0-1-16" id="h0-1-16" class="d">-int mtx_lock(void *m) { return pthread_mutex_lock(m); }
+</a><a href="#h0-1-17" id="h0-1-17" class="d">-int mtx_unlock(void *m) { return pthread_mutex_unlock(m); }
+</a><a href="#h0-1-18" id="h0-1-18" class="d">-int cnd_init(void *c) { return pthread_cond_init(c, 0); }
+</a><a href="#h0-1-19" id="h0-1-19" class="d">-int cnd_signal(void *c) { return pthread_cond_signal(c); }
+</a><a href="#h0-1-20" id="h0-1-20" class="d">-int cnd_broadcast(void *c) { return pthread_cond_broadcast(c); }
+</a><a href="#h0-1-21" id="h0-1-21" class="d">-int cnd_wait(void *c, void *m) { return pthread_cond_wait(c, m); }
+</a><a href="#h0-1-22" id="h0-1-22" class="i">+static int c11_(int e) { return !e ? T_OK : e == EBUSY ? T_BUSY : e == ETIMEDOUT ? T_TIMEOUT : e == ENOMEM ? T_NOMEM : T_ERR; }
+</a><a href="#h0-1-23" id="h0-1-23" class="i">+int thrd_create(unsigned long *t, int (*f)(void *), void *a) { int e = pthread_create(t, 0, (void *(*)(void *))f, a); return c11_(e == EAGAIN ? ENOMEM : e); }
+</a><a href="#h0-1-24" id="h0-1-24" class="i">+int thrd_join(unsigned long t, int *r) { void *v; int e = pthread_join(t, &amp;v); if (!e &amp;&amp; r) *r = (int)(long)v; return c11_(e); }
+</a><a href="#h0-1-25" id="h0-1-25" class="i">+int thrd_detach(unsigned long t) { return c11_(pthread_detach(t)); }
+</a><a href="#h0-1-26" id="h0-1-26" class="i">+unsigned long thrd_current(void) { return pthread_self(); }
+</a><a href="#h0-1-27" id="h0-1-27" class="i">+int thrd_equal(unsigned long a, unsigned long b) { return a == b; }
+</a><a href="#h0-1-28" id="h0-1-28" class="i">+__attribute__((noreturn)) void thrd_exit(int r) { pthread_exit((void *)(long)r); }
+</a><a href="#h0-1-29" id="h0-1-29" class="i">+int thrd_sleep(const struct timespec *t, struct timespec *left) { return !nanosleep(t, left) ? 0 : errno == EINTR ? -1 : -2; }
+</a><a href="#h0-1-30" id="h0-1-30" class="i">+void thrd_yield(void) { sched_yield(); }
+</a><a href="#h0-1-31" id="h0-1-31" class="i">+int mtx_init(void *m, int type) { int a = type &amp; MTX_REC ? 1 : 0; return c11_(pthread_mutex_init(m, &amp;a)); }
+</a><a href="#h0-1-32" id="h0-1-32" class="i">+void mtx_destroy(void *m) { pthread_mutex_destroy(m); }
+</a><a href="#h0-1-33" id="h0-1-33" class="i">+int mtx_lock(void *m) { return c11_(pthread_mutex_lock(m)); }
+</a><a href="#h0-1-34" id="h0-1-34" class="i">+int mtx_trylock(void *m) { return c11_(pthread_mutex_trylock(m)); }
+</a><a href="#h0-1-35" id="h0-1-35" class="i">+int mtx_timedlock(void *m, const struct timespec *t) { return c11_(pthread_mutex_timedlock(m, t)); }
+</a><a href="#h0-1-36" id="h0-1-36" class="i">+int mtx_unlock(void *m) { return c11_(pthread_mutex_unlock(m)); }
+</a><a href="#h0-1-37" id="h0-1-37" class="i">+int cnd_init(void *c) { return c11_(pthread_cond_init(c, 0)); }
+</a><a href="#h0-1-38" id="h0-1-38" class="i">+void cnd_destroy(void *c) { pthread_cond_destroy(c); }
+</a><a href="#h0-1-39" id="h0-1-39" class="i">+int cnd_signal(void *c) { return c11_(pthread_cond_signal(c)); }
+</a><a href="#h0-1-40" id="h0-1-40" class="i">+int cnd_broadcast(void *c) { return c11_(pthread_cond_broadcast(c)); }
+</a><a href="#h0-1-41" id="h0-1-41" class="i">+int cnd_wait(void *c, void *m) { return c11_(pthread_cond_wait(c, m)); }
+</a><a href="#h0-1-42" id="h0-1-42" class="i">+int cnd_timedwait(void *c, void *m, const struct timespec *t) { return c11_(pthread_cond_timedwait(c, m, t)); }
+</a><a href="#h0-1-43" id="h0-1-43" class="i">+int tss_create(unsigned *k, void (*d)(void *)) { return c11_(pthread_key_create(k, d)); }
+</a><a href="#h0-1-44" id="h0-1-44" class="i">+void tss_delete(unsigned k) { pthread_key_delete(k); }
+</a><a href="#h0-1-45" id="h0-1-45" class="i">+void *tss_get(unsigned k) { return pthread_getspecific(k); }
+</a><a href="#h0-1-46" id="h0-1-46" class="i">+int tss_set(unsigned k, void *v) { return c11_(pthread_setspecific(k, v)); }
+</a></pre>
+</div>
+</body>
+</html>

@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>FreeBSD packages: the packagesite as a repo of its own on Noel, checked by its blake2b-512 sums; .deb files whose members are zstd now read - mag - Chamesle&#39;s system management in one C file: packages, services, the init and the boot loader
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="mag.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="mag.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>mag</h1><span class="desc">Chamesle&#39;s system management in one C file: packages, services, the init and the boot loader
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/mag">https://github.com/tortr-rs/mag</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<pre><b>commit</b> <a href="../commit/de2c6c9c920a54ba19a34fe0bdd103c62ebcba42.html">de2c6c9c920a54ba19a34fe0bdd103c62ebcba42</a>
+<b>parent</b> <a href="../commit/e910454e2f4b9c87b0855be1a21f3a94a2611aee.html">e910454e2f4b9c87b0855be1a21f3a94a2611aee</a>
+<b>Author:</b> torter &lt;<a href="mailto:koubbamohamedrayan@gmail.com">koubbamohamedrayan@gmail.com</a>&gt;
+<b>Date:</b>   Wed, 23 Dec 2026 14:09:24 +0000
+
+FreeBSD packages: the packagesite as a repo of its own on Noel, checked by its blake2b-512 sums; .deb files whose members are zstd now read
+
+<b>Diffstat:</b>
+<table><tr><td class="M">M</td><td><a href="#h0">mag.c</a></td><td> | </td><td class="num">167</td><td><span class="i">+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++</span><span class="d">------</span></td></tr>
+</table></pre><pre>1 file changed, 155 insertions(+), 12 deletions(-)
+<hr/><b>diff --git a/<a id="h0" href="../file/mag.c.html">mag.c</a> b/<a href="../file/mag.c.html">mag.c</a></b>
+<a href="#h0-0" id="h0-0" class="h">@@ -360,9 +360,10 @@ static size_t unbase64(const char *s, unsigned char *out)
+</a> 
+ /* ---- gzip ---- */
+ 
+<a href="#h0-0-3" id="h0-0-3" class="d">-struct in { int fd; unsigned char buf[65536]; size_t pos, len; off_t off; };
+</a><a href="#h0-0-4" id="h0-0-4" class="i">+struct in { int fd; unsigned char buf[65536]; size_t pos, len; off_t off, end; };
+</a> 
+<a href="#h0-0-6" id="h0-0-6" class="d">-static void in_open(struct in *r, int fd, off_t at) { r-&gt;fd = fd; r-&gt;pos = r-&gt;len = 0; r-&gt;off = at; lseek(fd, at, SEEK_SET); }
+</a><a href="#h0-0-7" id="h0-0-7" class="i">+/* end: ar members stop short of eof */
+</a><a href="#h0-0-8" id="h0-0-8" class="i">+static void in_open(struct in *r, int fd, off_t at) { r-&gt;fd = fd; r-&gt;pos = r-&gt;len = 0; r-&gt;off = at; r-&gt;end = 0; lseek(fd, at, SEEK_SET); }
+</a> static off_t in_tell(const struct in *r) { return r-&gt;off + r-&gt;pos; }
+ static int in_byte(struct in *r)
+ {
+<a href="#h0-1" id="h0-1" class="h">@@ -370,7 +371,9 @@ static int in_byte(struct in *r)
+</a>         ssize_t n;
+         r-&gt;off += r-&gt;len;
+         r-&gt;pos = 0;
+<a href="#h0-1-3" id="h0-1-3" class="d">-        n = read(r-&gt;fd, r-&gt;buf, sizeof r-&gt;buf);
+</a><a href="#h0-1-4" id="h0-1-4" class="i">+        n = sizeof r-&gt;buf;
+</a><a href="#h0-1-5" id="h0-1-5" class="i">+        if (r-&gt;end &amp;&amp; r-&gt;end - r-&gt;off &lt; n) n = r-&gt;end - r-&gt;off &gt; 0 ? r-&gt;end - r-&gt;off : 0;
+</a><a href="#h0-1-6" id="h0-1-6" class="i">+        n = n ? read(r-&gt;fd, r-&gt;buf, n) : 0;
+</a>         r-&gt;len = n &gt; 0 ? n : 0;
+         if (!r-&gt;len) return -1;
+     }
+<a href="#h0-2" id="h0-2" class="h">@@ -1943,9 +1946,9 @@ static int *kinds;
+</a> enum { APK, CRUX, VOID, EXHERBO, PACMAN, AUR, DEB, RPM, GENTOO, PKGSRC, FREEBSD, DFLY, OPENBSD, NKINDS };
+ static const char *const kind_name[] = { &quot;&quot;, &quot;crux&quot;, &quot;void&quot;, &quot;exherbo&quot;, &quot;pacman&quot;, &quot;aur&quot;, &quot;deb&quot;, &quot;rpm&quot;, &quot;gentoo&quot;, &quot;pkgsrc&quot;, &quot;freebsd&quot;, &quot;dragonfly&quot;, &quot;openbsd&quot; };
+ #define BUILT(k) ((k) == CRUX || (k) == VOID || (k) == EXHERBO || (k) == AUR)
+<a href="#h0-2-3" id="h0-2-3" class="d">-/* other systems&#39; packages: deb and rpm install alone when asked for by name, the rest is only listed */
+</a><a href="#h0-2-4" id="h0-2-4" class="d">-#define OTHER(k) ((k) &gt;= DEB)
+</a><a href="#h0-2-5" id="h0-2-5" class="d">-#define LISTED(k) ((k) &gt;= GENTOO)
+</a><a href="#h0-2-6" id="h0-2-6" class="i">+/* deb, rpm: alone, by name only. freebsd is a real repo */
+</a><a href="#h0-2-7" id="h0-2-7" class="i">+#define OTHER(k) ((k) &gt;= DEB &amp;&amp; (k) != FREEBSD)
+</a><a href="#h0-2-8" id="h0-2-8" class="i">+#define LISTED(k) ((k) &gt;= GENTOO &amp;&amp; (k) != FREEBSD)
+</a> /* pacman&#39;s version order once a repo is a pacman one: a machine is one or the other */
+ static int alpm_order;
+ 
+<a href="#h0-3" id="h0-3" class="h">@@ -4366,6 +4369,142 @@ out:
+</a>     return ok;
+ }
+ 
+<a href="#h0-3-3" id="h0-3-3" class="i">+/* blake2b-512, rfc 7693 */
+</a><a href="#h0-3-4" id="h0-3-4" class="i">+struct b2b { uint64_t h[8], t; unsigned char b[128]; size_t n; };
+</a><a href="#h0-3-5" id="h0-3-5" class="i">+
+</a><a href="#h0-3-6" id="h0-3-6" class="i">+static const uint64_t b2b_iv[8] = {
+</a><a href="#h0-3-7" id="h0-3-7" class="i">+    0x6a09e667f3bcc908ULL, 0xbb67ae8584caa73bULL, 0x3c6ef372fe94f82bULL, 0xa54ff53a5f1d36f1ULL,
+</a><a href="#h0-3-8" id="h0-3-8" class="i">+    0x510e527fade682d1ULL, 0x9b05688c2b3e6c1fULL, 0x1f83d9abfb41bd6bULL, 0x5be0cd19137e2179ULL,
+</a><a href="#h0-3-9" id="h0-3-9" class="i">+};
+</a><a href="#h0-3-10" id="h0-3-10" class="i">+
+</a><a href="#h0-3-11" id="h0-3-11" class="i">+static uint64_t b2b_ror(uint64_t x, int s) { return x &gt;&gt; s | x &lt;&lt; (64 - s); }
+</a><a href="#h0-3-12" id="h0-3-12" class="i">+
+</a><a href="#h0-3-13" id="h0-3-13" class="i">+static void b2b_blk(struct b2b *c, int last)
+</a><a href="#h0-3-14" id="h0-3-14" class="i">+{
+</a><a href="#h0-3-15" id="h0-3-15" class="i">+    static const unsigned char sg[12][16] = {
+</a><a href="#h0-3-16" id="h0-3-16" class="i">+        { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 }, { 14, 10, 4, 8, 9, 15, 13, 6, 1, 12, 0, 2, 11, 7, 5, 3 },
+</a><a href="#h0-3-17" id="h0-3-17" class="i">+        { 11, 8, 12, 0, 5, 2, 15, 13, 10, 14, 3, 6, 7, 1, 9, 4 }, { 7, 9, 3, 1, 13, 12, 11, 14, 2, 6, 5, 10, 4, 0, 15, 8 },
+</a><a href="#h0-3-18" id="h0-3-18" class="i">+        { 9, 0, 5, 7, 2, 4, 10, 15, 14, 1, 11, 12, 6, 8, 3, 13 }, { 2, 12, 6, 10, 0, 11, 8, 3, 4, 13, 7, 5, 15, 14, 1, 9 },
+</a><a href="#h0-3-19" id="h0-3-19" class="i">+        { 12, 5, 1, 15, 14, 13, 4, 10, 0, 7, 6, 3, 9, 2, 8, 11 }, { 13, 11, 7, 14, 12, 1, 3, 9, 5, 0, 15, 4, 8, 6, 2, 10 },
+</a><a href="#h0-3-20" id="h0-3-20" class="i">+        { 6, 15, 14, 9, 11, 3, 0, 8, 12, 2, 13, 7, 1, 4, 10, 5 }, { 10, 2, 8, 4, 7, 6, 1, 5, 15, 11, 9, 14, 3, 12, 13, 0 },
+</a><a href="#h0-3-21" id="h0-3-21" class="i">+        { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 }, { 14, 10, 4, 8, 9, 15, 13, 6, 1, 12, 0, 2, 11, 7, 5, 3 },
+</a><a href="#h0-3-22" id="h0-3-22" class="i">+    };
+</a><a href="#h0-3-23" id="h0-3-23" class="i">+    uint64_t v[16], m[16];
+</a><a href="#h0-3-24" id="h0-3-24" class="i">+    int i, j, r;
+</a><a href="#h0-3-25" id="h0-3-25" class="i">+    for (i = 0; i &lt; 16; i++) for (m[i] = 0, j = 7; j &gt;= 0; j--) m[i] = m[i] &lt;&lt; 8 | c-&gt;b[8 * i + j];
+</a><a href="#h0-3-26" id="h0-3-26" class="i">+    for (i = 0; i &lt; 8; i++) { v[i] = c-&gt;h[i]; v[i + 8] = b2b_iv[i]; }
+</a><a href="#h0-3-27" id="h0-3-27" class="i">+    v[12] ^= c-&gt;t;
+</a><a href="#h0-3-28" id="h0-3-28" class="i">+    if (last) v[14] = ~v[14];
+</a><a href="#h0-3-29" id="h0-3-29" class="i">+    for (r = 0; r &lt; 12; r++) {
+</a><a href="#h0-3-30" id="h0-3-30" class="i">+        static const unsigned char g[8][4] = { { 0, 4, 8, 12 }, { 1, 5, 9, 13 }, { 2, 6, 10, 14 }, { 3, 7, 11, 15 },
+</a><a href="#h0-3-31" id="h0-3-31" class="i">+            { 0, 5, 10, 15 }, { 1, 6, 11, 12 }, { 2, 7, 8, 13 }, { 3, 4, 9, 14 } };
+</a><a href="#h0-3-32" id="h0-3-32" class="i">+        for (i = 0; i &lt; 8; i++) {
+</a><a href="#h0-3-33" id="h0-3-33" class="i">+            int a = g[i][0], b = g[i][1], cc = g[i][2], d = g[i][3];
+</a><a href="#h0-3-34" id="h0-3-34" class="i">+            v[a] += v[b] + m[sg[r][2 * i]]; v[d] = b2b_ror(v[d] ^ v[a], 32);
+</a><a href="#h0-3-35" id="h0-3-35" class="i">+            v[cc] += v[d]; v[b] = b2b_ror(v[b] ^ v[cc], 24);
+</a><a href="#h0-3-36" id="h0-3-36" class="i">+            v[a] += v[b] + m[sg[r][2 * i + 1]]; v[d] = b2b_ror(v[d] ^ v[a], 16);
+</a><a href="#h0-3-37" id="h0-3-37" class="i">+            v[cc] += v[d]; v[b] = b2b_ror(v[b] ^ v[cc], 63);
+</a><a href="#h0-3-38" id="h0-3-38" class="i">+        }
+</a><a href="#h0-3-39" id="h0-3-39" class="i">+    }
+</a><a href="#h0-3-40" id="h0-3-40" class="i">+    for (i = 0; i &lt; 8; i++) c-&gt;h[i] ^= v[i] ^ v[i + 8];
+</a><a href="#h0-3-41" id="h0-3-41" class="i">+}
+</a><a href="#h0-3-42" id="h0-3-42" class="i">+
+</a><a href="#h0-3-43" id="h0-3-43" class="i">+static void b2b_init(struct b2b *c)
+</a><a href="#h0-3-44" id="h0-3-44" class="i">+{
+</a><a href="#h0-3-45" id="h0-3-45" class="i">+    memcpy(c-&gt;h, b2b_iv, sizeof b2b_iv);
+</a><a href="#h0-3-46" id="h0-3-46" class="i">+    c-&gt;h[0] ^= 0x01010000 ^ 64;
+</a><a href="#h0-3-47" id="h0-3-47" class="i">+    c-&gt;t = 0; c-&gt;n = 0;
+</a><a href="#h0-3-48" id="h0-3-48" class="i">+}
+</a><a href="#h0-3-49" id="h0-3-49" class="i">+
+</a><a href="#h0-3-50" id="h0-3-50" class="i">+static void b2b_add(struct b2b *c, const unsigned char *p, size_t n)
+</a><a href="#h0-3-51" id="h0-3-51" class="i">+{
+</a><a href="#h0-3-52" id="h0-3-52" class="i">+    while (n--) {
+</a><a href="#h0-3-53" id="h0-3-53" class="i">+        if (c-&gt;n == 128) { c-&gt;t += 128; b2b_blk(c, 0); c-&gt;n = 0; }
+</a><a href="#h0-3-54" id="h0-3-54" class="i">+        c-&gt;b[c-&gt;n++] = *p++;
+</a><a href="#h0-3-55" id="h0-3-55" class="i">+    }
+</a><a href="#h0-3-56" id="h0-3-56" class="i">+}
+</a><a href="#h0-3-57" id="h0-3-57" class="i">+
+</a><a href="#h0-3-58" id="h0-3-58" class="i">+static void b2b_end(struct b2b *c, unsigned char out[64])
+</a><a href="#h0-3-59" id="h0-3-59" class="i">+{
+</a><a href="#h0-3-60" id="h0-3-60" class="i">+    int i;
+</a><a href="#h0-3-61" id="h0-3-61" class="i">+    c-&gt;t += c-&gt;n;
+</a><a href="#h0-3-62" id="h0-3-62" class="i">+    memset(c-&gt;b + c-&gt;n, 0, 128 - c-&gt;n);
+</a><a href="#h0-3-63" id="h0-3-63" class="i">+    b2b_blk(c, 1);
+</a><a href="#h0-3-64" id="h0-3-64" class="i">+    for (i = 0; i &lt; 64; i++) out[i] = c-&gt;h[i / 8] &gt;&gt; (8 * (i % 8));
+</a><a href="#h0-3-65" id="h0-3-65" class="i">+}
+</a><a href="#h0-3-66" id="h0-3-66" class="i">+
+</a><a href="#h0-3-67" id="h0-3-67" class="i">+/* pkg&#39;s base32, low bits first */
+</a><a href="#h0-3-68" id="h0-3-68" class="i">+static char *pkg_b32(const unsigned char *in, int n)
+</a><a href="#h0-3-69" id="h0-3-69" class="i">+{
+</a><a href="#h0-3-70" id="h0-3-70" class="i">+    static const char b32[] = &quot;ybndrfg8ejkmcpqxot1uwisza345h769&quot;;
+</a><a href="#h0-3-71" id="h0-3-71" class="i">+    char *o = xmalloc(n * 8 / 5 + 2), *s = o;
+</a><a href="#h0-3-72" id="h0-3-72" class="i">+    int i, rem = -1, x;
+</a><a href="#h0-3-73" id="h0-3-73" class="i">+    for (i = 0; i &lt; n; i++)
+</a><a href="#h0-3-74" id="h0-3-74" class="i">+        switch (i % 5) {
+</a><a href="#h0-3-75" id="h0-3-75" class="i">+        case 0: x = in[i]; rem = in[i] &gt;&gt; 5; *s++ = b32[x &amp; 31]; break;
+</a><a href="#h0-3-76" id="h0-3-76" class="i">+        case 1: x = rem | in[i] &lt;&lt; 3; *s++ = b32[x &amp; 31]; *s++ = b32[x &gt;&gt; 5 &amp; 31]; rem = x &gt;&gt; 10; break;
+</a><a href="#h0-3-77" id="h0-3-77" class="i">+        case 2: x = rem | in[i] &lt;&lt; 1; *s++ = b32[x &amp; 31]; rem = x &gt;&gt; 5; break;
+</a><a href="#h0-3-78" id="h0-3-78" class="i">+        case 3: x = rem | in[i] &lt;&lt; 4; *s++ = b32[x &amp; 31]; *s++ = b32[x &gt;&gt; 5 &amp; 31]; rem = x &gt;&gt; 10 &amp; 3; break;
+</a><a href="#h0-3-79" id="h0-3-79" class="i">+        case 4: x = rem | in[i] &lt;&lt; 2; *s++ = b32[x &amp; 31]; *s++ = b32[x &gt;&gt; 5 &amp; 31]; rem = -1; break;
+</a><a href="#h0-3-80" id="h0-3-80" class="i">+        }
+</a><a href="#h0-3-81" id="h0-3-81" class="i">+    if (rem &gt;= 0) *s++ = b32[rem];
+</a><a href="#h0-3-82" id="h0-3-82" class="i">+    *s = 0;
+</a><a href="#h0-3-83" id="h0-3-83" class="i">+    return o;
+</a><a href="#h0-3-84" id="h0-3-84" class="i">+}
+</a><a href="#h0-3-85" id="h0-3-85" class="i">+
+</a><a href="#h0-3-86" id="h0-3-86" class="i">+/* &quot;2$&quot; b32 blake2b, &quot;1$&quot; or bare hex sha256 */
+</a><a href="#h0-3-87" id="h0-3-87" class="i">+static int bsd_sum_ok(const char *file, const char *want)
+</a><a href="#h0-3-88" id="h0-3-88" class="i">+{
+</a><a href="#h0-3-89" id="h0-3-89" class="i">+    unsigned char buf[65536], d[64];
+</a><a href="#h0-3-90" id="h0-3-90" class="i">+    struct b2b c;
+</a><a href="#h0-3-91" id="h0-3-91" class="i">+    char *got;
+</a><a href="#h0-3-92" id="h0-3-92" class="i">+    ssize_t n;
+</a><a href="#h0-3-93" id="h0-3-93" class="i">+    int fd, ok;
+</a><a href="#h0-3-94" id="h0-3-94" class="i">+    if (!want) return 0;
+</a><a href="#h0-3-95" id="h0-3-95" class="i">+    if (strncmp(want, &quot;2$&quot;, 2)) {
+</a><a href="#h0-3-96" id="h0-3-96" class="i">+        char *sum = sha256_file(file);
+</a><a href="#h0-3-97" id="h0-3-97" class="i">+        ok = sum &amp;&amp; !strcmp(sum, want + (strncmp(want, &quot;1$&quot;, 2) ? 0 : 2));
+</a><a href="#h0-3-98" id="h0-3-98" class="i">+        free(sum);
+</a><a href="#h0-3-99" id="h0-3-99" class="i">+        return ok;
+</a><a href="#h0-3-100" id="h0-3-100" class="i">+    }
+</a><a href="#h0-3-101" id="h0-3-101" class="i">+    if ((fd = open(file, O_RDONLY)) &lt; 0) return 0;
+</a><a href="#h0-3-102" id="h0-3-102" class="i">+    b2b_init(&amp;c);
+</a><a href="#h0-3-103" id="h0-3-103" class="i">+    while ((n = read(fd, buf, sizeof buf)) &gt; 0) b2b_add(&amp;c, buf, n);
+</a><a href="#h0-3-104" id="h0-3-104" class="i">+    close(fd);
+</a><a href="#h0-3-105" id="h0-3-105" class="i">+    if (n &lt; 0) return 0;
+</a><a href="#h0-3-106" id="h0-3-106" class="i">+    b2b_end(&amp;c, d);
+</a><a href="#h0-3-107" id="h0-3-107" class="i">+    got = pkg_b32(d, 64);
+</a><a href="#h0-3-108" id="h0-3-108" class="i">+    ok = !strcmp(got, want + 2);
+</a><a href="#h0-3-109" id="h0-3-109" class="i">+    free(got);
+</a><a href="#h0-3-110" id="h0-3-110" class="i">+    return ok;
+</a><a href="#h0-3-111" id="h0-3-111" class="i">+}
+</a><a href="#h0-3-112" id="h0-3-112" class="i">+
+</a><a href="#h0-3-113" id="h0-3-113" class="i">+static int bsd_unpack(const struct pkg *p, const char *file, const char *stage, struct tar *ctl)
+</a><a href="#h0-3-114" id="h0-3-114" class="i">+{
+</a><a href="#h0-3-115" id="h0-3-115" class="i">+    static const char *const meta[] = { &quot;+COMPACT_MANIFEST&quot;, &quot;+MANIFEST&quot;, &quot;+MTREE_DIRS&quot;, &quot;+DISPLAY&quot; };
+</a><a href="#h0-3-116" id="h0-3-116" class="i">+    char *f;
+</a><a href="#h0-3-117" id="h0-3-117" class="i">+    struct in *r;
+</a><a href="#h0-3-118" id="h0-3-118" class="i">+    struct tar t;
+</a><a href="#h0-3-119" id="h0-3-119" class="i">+    int fd, ok = -1, i;
+</a><a href="#h0-3-120" id="h0-3-120" class="i">+    if (!bsd_sum_ok(file, p-&gt;csum)) { say(&quot;%s: the package does not match the index&quot;, p-&gt;name); return -1; }
+</a><a href="#h0-3-121" id="h0-3-121" class="i">+    memset(ctl, 0, sizeof *ctl);
+</a><a href="#h0-3-122" id="h0-3-122" class="i">+    if ((fd = open(file, O_RDONLY)) &lt; 0) return -1;
+</a><a href="#h0-3-123" id="h0-3-123" class="i">+    r = xmalloc(sizeof *r);
+</a><a href="#h0-3-124" id="h0-3-124" class="i">+    memset(&amp;t, 0, sizeof t);
+</a><a href="#h0-3-125" id="h0-3-125" class="i">+    rmtree(stage);
+</a><a href="#h0-3-126" id="h0-3-126" class="i">+    mkpath(stage, 0755);
+</a><a href="#h0-3-127" id="h0-3-127" class="i">+    t.dir = stage;
+</a><a href="#h0-3-128" id="h0-3-128" class="i">+    in_open(r, fd, 0);
+</a><a href="#h0-3-129" id="h0-3-129" class="i">+    do if (unpack_any(r, tar_out, &amp;t) || t.bad) { say(&quot;%s: cannot unpack it&quot;, p-&gt;name); goto out; } while (!in_eof(r));
+</a><a href="#h0-3-130" id="h0-3-130" class="i">+    for (i = 0; i &lt; 4; i++) { f = fmt(&quot;%s/%s&quot;, stage, meta[i]); unlink(f); free(f); }
+</a><a href="#h0-3-131" id="h0-3-131" class="i">+    ok = 0;
+</a><a href="#h0-3-132" id="h0-3-132" class="i">+out:
+</a><a href="#h0-3-133" id="h0-3-133" class="i">+    tar_free(&amp;t);
+</a><a href="#h0-3-134" id="h0-3-134" class="i">+    free(r);
+</a><a href="#h0-3-135" id="h0-3-135" class="i">+    close(fd);
+</a><a href="#h0-3-136" id="h0-3-136" class="i">+    return ok;
+</a><a href="#h0-3-137" id="h0-3-137" class="i">+}
+</a><a href="#h0-3-138" id="h0-3-138" class="i">+
+</a> static long id_of(const char *file, const char *name);
+ 
+ /* ---- the AUR: its metadata dump is the index, a PKGBUILD is built with makepkg as nobody ---- */
+<a href="#h0-4" id="h0-4" class="h">@@ -4526,7 +4665,7 @@ static void build_aur(const struct pkg *p, const char *stage, struct tar *ctl)
+</a>     free(built); free(outd); free(top); free(dir); free(tgz); free(url); free(in);
+ }
+ 
+<a href="#h0-4-3" id="h0-4-3" class="d">-/* ---- other systems&#39; repos: Debian and Fedora packages installed whole and alone, Gentoo and the BSDs listed ---- */
+</a><a href="#h0-4-4" id="h0-4-4" class="i">+/* ---- foreign repos ---- */
+</a> 
+ /* signatures in a file one after another, like Debian&#39;s Release.gpg: good if any is, armored or not */
+ static int pgp_verify_any(const char *file, unsigned char *sig, size_t n)
+<a href="#h0-5" id="h0-5" class="h">@@ -4727,6 +4866,7 @@ static int ar_tar(int fd, off_t at, off_t size, outfn *out, void *ctx)
+</a>     if (b[0] == 0x1f || b[0] == 0x28 || b[0] == 0xfd) {
+         struct in *r = xmalloc(sizeof *r);
+         in_open(r, fd, at);
+<a href="#h0-5-3" id="h0-5-3" class="i">+        r-&gt;end = at + size;
+</a>         bad = unpack_any(r, out, ctx);
+         free(r);
+         return bad;
+<a href="#h0-6" id="h0-6" class="h">@@ -5572,6 +5712,7 @@ static char *pkg_file(const struct pkg *p)
+</a>     const char *b;
+     if (OTHER(kinds[p-&gt;repo]) &amp;&amp; is_local(p)) return xstrdup(p-&gt;file);
+     if (kinds[p-&gt;repo] == PACMAN) return fmt(&quot;%s/var/cache/mag/pkg/%s&quot;, root, p-&gt;file);
+<a href="#h0-6-3" id="h0-6-3" class="i">+    if (kinds[p-&gt;repo] == FREEBSD) { b = strrchr(p-&gt;file, &#39;/&#39;); return fmt(&quot;%s/var/cache/mag/pkg/%s&quot;, root, b ? b + 1 : p-&gt;file); }
+</a>     if (OTHER(kinds[p-&gt;repo]) &amp;&amp; p-&gt;file) { b = strrchr(p-&gt;file, &#39;/&#39;); return fmt(&quot;%s/var/cache/mag/pkg/%s&quot;, root, b ? b + 1 : p-&gt;file); }
+     return fmt(&quot;%s/var/cache/mag/pkg/%s-%s.apk&quot;, root, p-&gt;name, p-&gt;ver);
+ }
+<a href="#h0-7" id="h0-7" class="h">@@ -5581,7 +5722,7 @@ static char *pkg_url(const struct pkg *p)
+</a>     int k = kinds[p-&gt;repo];
+     char *b, *u;
+     if (k == DEB) { struct list w = words(repo_urls.v[p-&gt;repo]); u = fmt(&quot;%s/%s&quot;, w.v[0], p-&gt;file); list_free(&amp;w); return u; }
+<a href="#h0-7-3" id="h0-7-3" class="d">-    if (OTHER(k)) return fmt(&quot;%s/%s&quot;, repo_urls.v[p-&gt;repo], p-&gt;file);
+</a><a href="#h0-7-4" id="h0-7-4" class="i">+    if (OTHER(k) || k == FREEBSD) return fmt(&quot;%s/%s&quot;, repo_urls.v[p-&gt;repo], p-&gt;file);
+</a>     b = pac_base(p-&gt;repo);
+     u = k == PACMAN ? fmt(&quot;%s/%s&quot;, b, p-&gt;file) : fmt(&quot;%s/%s-%s.apk&quot;, b, p-&gt;name, p-&gt;ver);
+     free(b);
+<a href="#h0-8" id="h0-8" class="h">@@ -5732,7 +5873,7 @@ static void install_one(struct pkg *p, int explicit, const struct list *planned)
+</a>     struct tar ctl;
+     int i, bad = 0, port = BUILT(kinds[p-&gt;repo]);
+     int (*un)(const struct pkg *, const char *, const char *, struct tar *) = kinds[p-&gt;repo] == PACMAN ? pac_unpack : kinds[p-&gt;repo] == DEB ? deb_unpack
+<a href="#h0-8-3" id="h0-8-3" class="d">-        : kinds[p-&gt;repo] == RPM ? rpm_unpack : unpack;
+</a><a href="#h0-8-4" id="h0-8-4" class="i">+        : kinds[p-&gt;repo] == RPM ? rpm_unpack : kinds[p-&gt;repo] == FREEBSD ? bsd_unpack : unpack;
+</a>     list_free(&amp;named);
+     if (port) {
+         memset(&amp;ctl, 0, sizeof ctl);
+<a href="#h0-9" id="h0-9" class="h">@@ -6555,11 +6696,13 @@ static void usage(void)
+</a>          &quot;  rpm URL                     a repomd repo: Fedora, RHEL, openSUSE (.../releases/43/Everything/x86_64/os)\n&quot;
+          &quot;  gentoo URL                  Gentoo&#39;s snapshot, gentoo https://distfiles.gentoo.org/snapshots/gentoo-latest.tar.xz\n&quot;
+          &quot;  pkgsrc URL                  NetBSD&#39;s packages, pkgsrc https://cdn.netbsd.org/pub/pkgsrc/packages/NetBSD/x86_64/10.0/All\n&quot;
+<a href="#h0-9-3" id="h0-9-3" class="d">-         &quot;  freebsd URL, dragonfly URL  pkg.freebsd.org/FreeBSD:14:amd64/latest, DragonFly&#39;s dports\n&quot;
+</a><a href="#h0-9-4" id="h0-9-4" class="i">+         &quot;  freebsd URL                 FreeBSD&#39;s packages, freebsd https://pkg.freebsd.org/FreeBSD:15:amd64/latest\n&quot;
+</a><a href="#h0-9-5" id="h0-9-5" class="i">+         &quot;  dragonfly URL               DragonFly&#39;s dports\n&quot;
+</a>          &quot;  openbsd URL                 cdn.openbsd.org/pub/OpenBSD/7.6/packages/amd64\n&quot;
+          &quot;A deb or rpm installs when it is asked for by name (deb:NAME picks the repo) or as a file (mag install ./x.deb),\n&quot;
+<a href="#h0-9-8" id="h0-9-8" class="d">-         &quot;alone: its dependencies are that system&#39;s names and its scripts are not run. The rest is listed for search and\n&quot;
+</a><a href="#h0-9-9" id="h0-9-9" class="d">-         &quot;info; mag fetch gets the ebuild or the port&#39;s Makefile with its distfiles, checked against their sums.\n&quot;
+</a><a href="#h0-9-10" id="h0-9-10" class="i">+         &quot;alone: its dependencies are that system&#39;s names and its scripts are not run. FreeBSD&#39;s packages install like\n&quot;
+</a><a href="#h0-9-11" id="h0-9-11" class="i">+         &quot;any repo&#39;s, with their dependencies, checked against the packagesite&#39;s sums (their scripts are not run yet).\n&quot;
+</a><a href="#h0-9-12" id="h0-9-12" class="i">+         &quot;The rest is listed for search and info; mag fetch gets the ebuild or the port&#39;s Makefile with its distfiles, checked against their sums.\n&quot;
+</a>          &quot;MAG_ROOT installs somewhere else than /, MAG_ARCH overrides the arch, MAG_FETCH is the download command, which gets a file and an url (curl, else wget, else ftp; plain http:// mag fetches itself)&quot;);
+ }
+ 
+</pre>
+</div>
+</body>
+</html>

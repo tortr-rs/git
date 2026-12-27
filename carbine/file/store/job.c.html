@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>job.c - carbine - The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</title>
+<link rel="icon" type="image/png" href="../../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed" href="../../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed (tags)" href="../../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../../"><img src="../../logo.png" alt="" width="32" height="32" /></a></td><td><h1>carbine</h1><span class="desc">The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/carbine">https://github.com/tortr-rs/carbine</a></td></tr><tr><td></td><td>
+<a href="../../log.html">Log</a> | <a href="../../files.html">Files</a> | <a href="../../refs.html">Refs</a> | <a href="../../file/README.md.html">README</a> | <a href="../../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> job.c (2751B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> /*-
+<a href="#l2" class="line" id="l2">      2</a>  * SPDX-License-Identifier: BSD-2-Clause
+<a href="#l3" class="line" id="l3">      3</a>  *
+<a href="#l4" class="line" id="l4">      4</a>  * Copyright (c) 2026 The Chamesle Project
+<a href="#l5" class="line" id="l5">      5</a>  *
+<a href="#l6" class="line" id="l6">      6</a>  * Programs run beside the window.  They write into a file without a name,
+<a href="#l7" class="line" id="l7">      7</a>  * not a pipe: mag goes on if we are gone.
+<a href="#l8" class="line" id="l8">      8</a>  */
+<a href="#l9" class="line" id="l9">      9</a> 
+<a href="#l10" class="line" id="l10">     10</a> #include &lt;sys/wait.h&gt;
+<a href="#l11" class="line" id="l11">     11</a> #include &lt;err.h&gt;
+<a href="#l12" class="line" id="l12">     12</a> #include &lt;fcntl.h&gt;
+<a href="#l13" class="line" id="l13">     13</a> #include &lt;signal.h&gt;
+<a href="#l14" class="line" id="l14">     14</a> #include &lt;spawn.h&gt;
+<a href="#l15" class="line" id="l15">     15</a> #include &lt;stdio.h&gt;
+<a href="#l16" class="line" id="l16">     16</a> #include &lt;stdlib.h&gt;
+<a href="#l17" class="line" id="l17">     17</a> #include &lt;string.h&gt;
+<a href="#l18" class="line" id="l18">     18</a> #include &lt;unistd.h&gt;
+<a href="#l19" class="line" id="l19">     19</a> 
+<a href="#l20" class="line" id="l20">     20</a> #include &quot;store.h&quot;
+<a href="#l21" class="line" id="l21">     21</a> 
+<a href="#l22" class="line" id="l22">     22</a> static struct job *jobs;
+<a href="#l23" class="line" id="l23">     23</a> static struct ktimer *timer;
+<a href="#l24" class="line" id="l24">     24</a> 
+<a href="#l25" class="line" id="l25">     25</a> static void
+<a href="#l26" class="line" id="l26">     26</a> drain(struct job *j)
+<a href="#l27" class="line" id="l27">     27</a> {
+<a href="#l28" class="line" id="l28">     28</a> 	ssize_t r;
+<a href="#l29" class="line" id="l29">     29</a> 
+<a href="#l30" class="line" id="l30">     30</a> 	for (;;) {
+<a href="#l31" class="line" id="l31">     31</a> 		if (j-&gt;cap - j-&gt;len &lt; 65536) {
+<a href="#l32" class="line" id="l32">     32</a> 			j-&gt;cap = j-&gt;cap * 2 + 131072;
+<a href="#l33" class="line" id="l33">     33</a> 			if ((j-&gt;out = realloc(j-&gt;out, j-&gt;cap)) == NULL)
+<a href="#l34" class="line" id="l34">     34</a> 				err(1, NULL);
+<a href="#l35" class="line" id="l35">     35</a> 		}
+<a href="#l36" class="line" id="l36">     36</a> 		r = pread(j-&gt;fd, j-&gt;out + j-&gt;len, j-&gt;cap - j-&gt;len - 1, j-&gt;len);
+<a href="#l37" class="line" id="l37">     37</a> 		if (r &lt;= 0)
+<a href="#l38" class="line" id="l38">     38</a> 			break;
+<a href="#l39" class="line" id="l39">     39</a> 		j-&gt;len += r;
+<a href="#l40" class="line" id="l40">     40</a> 	}
+<a href="#l41" class="line" id="l41">     41</a> 	j-&gt;out[j-&gt;len] = 0;
+<a href="#l42" class="line" id="l42">     42</a> }
+<a href="#l43" class="line" id="l43">     43</a> 
+<a href="#l44" class="line" id="l44">     44</a> static int
+<a href="#l45" class="line" id="l45">     45</a> poll_jobs(void *u)
+<a href="#l46" class="line" id="l46">     46</a> {
+<a href="#l47" class="line" id="l47">     47</a> 	struct job **p = &amp;jobs, *j;
+<a href="#l48" class="line" id="l48">     48</a> 	int st;
+<a href="#l49" class="line" id="l49">     49</a> 
+<a href="#l50" class="line" id="l50">     50</a> 	while ((j = *p)) {
+<a href="#l51" class="line" id="l51">     51</a> 		pid_t got = waitpid(j-&gt;pid, &amp;st, WNOHANG);
+<a href="#l52" class="line" id="l52">     52</a> 
+<a href="#l53" class="line" id="l53">     53</a> 		drain(j);
+<a href="#l54" class="line" id="l54">     54</a> 		if (j-&gt;watch)
+<a href="#l55" class="line" id="l55">     55</a> 			j-&gt;watch(j);
+<a href="#l56" class="line" id="l56">     56</a> 		if (got == 0) {
+<a href="#l57" class="line" id="l57">     57</a> 			p = &amp;j-&gt;next;
+<a href="#l58" class="line" id="l58">     58</a> 			continue;
+<a href="#l59" class="line" id="l59">     59</a> 		}
+<a href="#l60" class="line" id="l60">     60</a> 		*p = j-&gt;next;
+<a href="#l61" class="line" id="l61">     61</a> 		close(j-&gt;fd);
+<a href="#l62" class="line" id="l62">     62</a> 		/* done may start the next one, at the head */
+<a href="#l63" class="line" id="l63">     63</a> 		j-&gt;done(j, got == j-&gt;pid &amp;&amp; WIFEXITED(st) &amp;&amp; WEXITSTATUS(st) == 0);
+<a href="#l64" class="line" id="l64">     64</a> 		free(j-&gt;out);
+<a href="#l65" class="line" id="l65">     65</a> 		free(j);
+<a href="#l66" class="line" id="l66">     66</a> 		p = &amp;jobs;
+<a href="#l67" class="line" id="l67">     67</a> 	}
+<a href="#l68" class="line" id="l68">     68</a> 	if (jobs == NULL) {
+<a href="#l69" class="line" id="l69">     69</a> 		while (waitpid(-1, &amp;st, WNOHANG) &gt; 0)	/* what was opened and has ended */
+<a href="#l70" class="line" id="l70">     70</a> 			;
+<a href="#l71" class="line" id="l71">     71</a> 		timer = NULL;
+<a href="#l72" class="line" id="l72">     72</a> 		return 0;
+<a href="#l73" class="line" id="l73">     73</a> 	}
+<a href="#l74" class="line" id="l74">     74</a> 	return 1;
+<a href="#l75" class="line" id="l75">     75</a> }
+<a href="#l76" class="line" id="l76">     76</a> 
+<a href="#l77" class="line" id="l77">     77</a> struct job *
+<a href="#l78" class="line" id="l78">     78</a> job_run(char *const argv[], void (*done)(struct job *, int), void *u)
+<a href="#l79" class="line" id="l79">     79</a> {
+<a href="#l80" class="line" id="l80">     80</a> 	extern char **environ;
+<a href="#l81" class="line" id="l81">     81</a> 	struct sigaction dfl = { .sa_handler = SIG_DFL };
+<a href="#l82" class="line" id="l82">     82</a> 	posix_spawn_file_actions_t a;
+<a href="#l83" class="line" id="l83">     83</a> 	posix_spawnattr_t at;
+<a href="#l84" class="line" id="l84">     84</a> 	const char *tmp = getenv(&quot;TMPDIR&quot;);
+<a href="#l85" class="line" id="l85">     85</a> 	char path[1024];
+<a href="#l86" class="line" id="l86">     86</a> 	sigset_t def;
+<a href="#l87" class="line" id="l87">     87</a> 	struct job *j = k_new(sizeof *j);
+<a href="#l88" class="line" id="l88">     88</a> 	int e;
+<a href="#l89" class="line" id="l89">     89</a> 
+<a href="#l90" class="line" id="l90">     90</a> 	sigaction(SIGCHLD, &amp;dfl, NULL);		/* kit does not wait; we do */
+<a href="#l91" class="line" id="l91">     91</a> 	snprintf(path, sizeof path, &quot;%s/magazine.XXXXXX&quot;, tmp &amp;&amp; *tmp ? tmp : &quot;/tmp&quot;);
+<a href="#l92" class="line" id="l92">     92</a> 	if ((j-&gt;fd = mkostemp(path, O_CLOEXEC)) &lt; 0) {
+<a href="#l93" class="line" id="l93">     93</a> 		warn(&quot;%s&quot;, path);
+<a href="#l94" class="line" id="l94">     94</a> 		free(j);
+<a href="#l95" class="line" id="l95">     95</a> 		return NULL;
+<a href="#l96" class="line" id="l96">     96</a> 	}
+<a href="#l97" class="line" id="l97">     97</a> 	unlink(path);
+<a href="#l98" class="line" id="l98">     98</a> 	sigemptyset(&amp;def);
+<a href="#l99" class="line" id="l99">     99</a> 	sigaddset(&amp;def, SIGPIPE);
+<a href="#l100" class="line" id="l100">    100</a> 	posix_spawn_file_actions_init(&amp;a);
+<a href="#l101" class="line" id="l101">    101</a> 	posix_spawn_file_actions_addopen(&amp;a, 0, &quot;/dev/null&quot;, O_RDONLY, 0);
+<a href="#l102" class="line" id="l102">    102</a> 	posix_spawn_file_actions_adddup2(&amp;a, j-&gt;fd, 1);
+<a href="#l103" class="line" id="l103">    103</a> 	posix_spawn_file_actions_adddup2(&amp;a, j-&gt;fd, 2);
+<a href="#l104" class="line" id="l104">    104</a> 	posix_spawnattr_init(&amp;at);
+<a href="#l105" class="line" id="l105">    105</a> 	posix_spawnattr_setsigdefault(&amp;at, &amp;def);
+<a href="#l106" class="line" id="l106">    106</a> 	posix_spawnattr_setpgroup(&amp;at, 0);
+<a href="#l107" class="line" id="l107">    107</a> 	posix_spawnattr_setflags(&amp;at, POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_SETSIGDEF);
+<a href="#l108" class="line" id="l108">    108</a> 	e = posix_spawnp(&amp;j-&gt;pid, argv[0], &amp;a, &amp;at, argv, environ);
+<a href="#l109" class="line" id="l109">    109</a> 	posix_spawn_file_actions_destroy(&amp;a);
+<a href="#l110" class="line" id="l110">    110</a> 	posix_spawnattr_destroy(&amp;at);
+<a href="#l111" class="line" id="l111">    111</a> 	if (e) {
+<a href="#l112" class="line" id="l112">    112</a> 		warnx(&quot;%s: %s&quot;, argv[0], strerror(e));
+<a href="#l113" class="line" id="l113">    113</a> 		close(j-&gt;fd);
+<a href="#l114" class="line" id="l114">    114</a> 		free(j);
+<a href="#l115" class="line" id="l115">    115</a> 		return NULL;
+<a href="#l116" class="line" id="l116">    116</a> 	}
+<a href="#l117" class="line" id="l117">    117</a> 	j-&gt;done = done;
+<a href="#l118" class="line" id="l118">    118</a> 	j-&gt;u = u;
+<a href="#l119" class="line" id="l119">    119</a> 	j-&gt;next = jobs;
+<a href="#l120" class="line" id="l120">    120</a> 	jobs = j;
+<a href="#l121" class="line" id="l121">    121</a> 	if (timer == NULL)
+<a href="#l122" class="line" id="l122">    122</a> 		timer = k_timer(100, poll_jobs, NULL);
+<a href="#l123" class="line" id="l123">    123</a> 	return j;
+<a href="#l124" class="line" id="l124">    124</a> }
+</pre>
+</div>
+</body>
+</html>

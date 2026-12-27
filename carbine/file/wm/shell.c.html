@@ -1,0 +1,605 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>shell.c - carbine - The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</title>
+<link rel="icon" type="image/png" href="../../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed" href="../../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed (tags)" href="../../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../../"><img src="../../logo.png" alt="" width="32" height="32" /></a></td><td><h1>carbine</h1><span class="desc">The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/carbine">https://github.com/tortr-rs/carbine</a></td></tr><tr><td></td><td>
+<a href="../../log.html">Log</a> | <a href="../../files.html">Files</a> | <a href="../../refs.html">Refs</a> | <a href="../../file/README.md.html">README</a> | <a href="../../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> shell.c (12639B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> /*-
+<a href="#l2" class="line" id="l2">      2</a>  * SPDX-License-Identifier: BSD-2-Clause
+<a href="#l3" class="line" id="l3">      3</a>  *
+<a href="#l4" class="line" id="l4">      4</a>  * Copyright (c) 2026 The Chamesle Project
+<a href="#l5" class="line" id="l5">      5</a>  */
+<a href="#l6" class="line" id="l6">      6</a> 
+<a href="#l7" class="line" id="l7">      7</a> /* desk_app_v1 and desk_shell_v1, see proto/desk.xml */
+<a href="#l8" class="line" id="l8">      8</a> #include &lt;stdio.h&gt;
+<a href="#l9" class="line" id="l9">      9</a> #include &lt;stdlib.h&gt;
+<a href="#l10" class="line" id="l10">     10</a> #include &lt;string.h&gt;
+<a href="#l11" class="line" id="l11">     11</a> 
+<a href="#l12" class="line" id="l12">     12</a> #include &quot;carbine.h&quot;
+<a href="#l13" class="line" id="l13">     13</a> #include &quot;desk-server-protocol.h&quot;
+<a href="#l14" class="line" id="l14">     14</a> 
+<a href="#l15" class="line" id="l15">     15</a> static struct wl_list shells;
+<a href="#l16" class="line" id="l16">     16</a> static struct wl_event_source *idle;
+<a href="#l17" class="line" id="l17">     17</a> 
+<a href="#l18" class="line" id="l18">     18</a> #define I(x)	DESK_APP_V1_ITEM_##x
+<a href="#l19" class="line" id="l19">     19</a> #define OFF	DESK_APP_V1_FLAG_DISABLED
+<a href="#l20" class="line" id="l20">     20</a> #define LINE	DESK_APP_V1_FLAG_SEPARATOR
+<a href="#l21" class="line" id="l21">     21</a> #define TICK	DESK_APP_V1_FLAG_CHECKED
+<a href="#l22" class="line" id="l22">     22</a> 
+<a href="#l23" class="line" id="l23">     23</a> /* Menus. */
+<a href="#l24" class="line" id="l24">     24</a> 
+<a href="#l25" class="line" id="l25">     25</a> static void
+<a href="#l26" class="line" id="l26">     26</a> add(struct menu *m, uint32_t id, uint32_t parent, const char *title,
+<a href="#l27" class="line" id="l27">     27</a>     const char *key, uint32_t flags)
+<a href="#l28" class="line" id="l28">     28</a> {
+<a href="#l29" class="line" id="l29">     29</a> 	struct item *v = realloc(m-&gt;v, (m-&gt;n + 1) * sizeof(*v));
+<a href="#l30" class="line" id="l30">     30</a> 
+<a href="#l31" class="line" id="l31">     31</a> 	if (!v)
+<a href="#l32" class="line" id="l32">     32</a> 		abort();
+<a href="#l33" class="line" id="l33">     33</a> 	m-&gt;v = v;
+<a href="#l34" class="line" id="l34">     34</a> 	v[m-&gt;n++] = (struct item){ id, parent, flags, strdup(title), strdup(key) };
+<a href="#l35" class="line" id="l35">     35</a> }
+<a href="#l36" class="line" id="l36">     36</a> 
+<a href="#l37" class="line" id="l37">     37</a> void
+<a href="#l38" class="line" id="l38">     38</a> menu_free(struct menu *m)
+<a href="#l39" class="line" id="l39">     39</a> {
+<a href="#l40" class="line" id="l40">     40</a> 	int i;
+<a href="#l41" class="line" id="l41">     41</a> 
+<a href="#l42" class="line" id="l42">     42</a> 	for (i = 0; i &lt; m-&gt;n; i++) {
+<a href="#l43" class="line" id="l43">     43</a> 		free(m-&gt;v[i].title);
+<a href="#l44" class="line" id="l44">     44</a> 		free(m-&gt;v[i].key);
+<a href="#l45" class="line" id="l45">     45</a> 	}
+<a href="#l46" class="line" id="l46">     46</a> 	free(m-&gt;v);
+<a href="#l47" class="line" id="l47">     47</a> 	memset(m, 0, sizeof(*m));
+<a href="#l48" class="line" id="l48">     48</a> }
+<a href="#l49" class="line" id="l49">     49</a> 
+<a href="#l50" class="line" id="l50">     50</a> static struct item *
+<a href="#l51" class="line" id="l51">     51</a> find(struct menu *m, uint32_t id)
+<a href="#l52" class="line" id="l52">     52</a> {
+<a href="#l53" class="line" id="l53">     53</a> 	int i;
+<a href="#l54" class="line" id="l54">     54</a> 
+<a href="#l55" class="line" id="l55">     55</a> 	for (i = 0; i &lt; m-&gt;n; i++)
+<a href="#l56" class="line" id="l56">     56</a> 		if (m-&gt;v[i].id == id)
+<a href="#l57" class="line" id="l57">     57</a> 			return &amp;m-&gt;v[i];
+<a href="#l58" class="line" id="l58">     58</a> 	return NULL;
+<a href="#l59" class="line" id="l59">     59</a> }
+<a href="#l60" class="line" id="l60">     60</a> 
+<a href="#l61" class="line" id="l61">     61</a> /* Programs in which Cmd+W is for a tab. */
+<a href="#l62" class="line" id="l62">     62</a> static int
+<a href="#l63" class="line" id="l63">     63</a> has_tabs(struct app *a)
+<a href="#l64" class="line" id="l64">     64</a> {
+<a href="#l65" class="line" id="l65">     65</a> 	static const char *const ids[] = { &quot;firefox&quot;, &quot;librewolf&quot;, &quot;chrom&quot;,
+<a href="#l66" class="line" id="l66">     66</a> 	    &quot;google-chrome&quot;, &quot;brave&quot;, &quot;thunar&quot;, &quot;nautilus&quot; };
+<a href="#l67" class="line" id="l67">     67</a> 	size_t i;
+<a href="#l68" class="line" id="l68">     68</a> 
+<a href="#l69" class="line" id="l69">     69</a> 	for (i = 0; i &lt; nitems(ids); i++)
+<a href="#l70" class="line" id="l70">     70</a> 		if (strcasestr(a-&gt;app_id, ids[i]))
+<a href="#l71" class="line" id="l71">     71</a> 			return 1;
+<a href="#l72" class="line" id="l72">     72</a> 	return 0;
+<a href="#l73" class="line" id="l73">     73</a> }
+<a href="#l74" class="line" id="l74">     74</a> 
+<a href="#l75" class="line" id="l75">     75</a> /* The whole bar for an app: its own menus between ours. Valid until the next
+<a href="#l76" class="line" id="l76">     76</a>  * call. */
+<a href="#l77" class="line" id="l77">     77</a> struct menu *
+<a href="#l78" class="line" id="l78">     78</a> menu_of(struct app *a)
+<a href="#l79" class="line" id="l79">     79</a> {
+<a href="#l80" class="line" id="l80">     80</a> 	static struct menu m;
+<a href="#l81" class="line" id="l81">     81</a> 	struct app *b;
+<a href="#l82" class="line" id="l82">     82</a> 	struct win *w;
+<a href="#l83" class="line" id="l83">     83</a> 	uint32_t none = focused &amp;&amp; focused-&gt;app == a ? 0 : OFF, others = OFF, hid = OFF;
+<a href="#l84" class="line" id="l84">     84</a> 	char s[256];
+<a href="#l85" class="line" id="l85">     85</a> 	int i, own = 0;
+<a href="#l86" class="line" id="l86">     86</a> 
+<a href="#l87" class="line" id="l87">     87</a> 	menu_free(&amp;m);
+<a href="#l88" class="line" id="l88">     88</a> 	if (!a)
+<a href="#l89" class="line" id="l89">     89</a> 		return &amp;m;
+<a href="#l90" class="line" id="l90">     90</a> 	wl_list_for_each(b, &amp;apps, link) {
+<a href="#l91" class="line" id="l91">     91</a> 		if (b-&gt;hidden)
+<a href="#l92" class="line" id="l92">     92</a> 			hid = 0;
+<a href="#l93" class="line" id="l93">     93</a> 		else if (b != a &amp;&amp; !wl_list_empty(&amp;b-&gt;wins))
+<a href="#l94" class="line" id="l94">     94</a> 			others = 0;
+<a href="#l95" class="line" id="l95">     95</a> 	}
+<a href="#l96" class="line" id="l96">     96</a> 	add(&amp;m, I(APP_MENU), 0, a-&gt;name, &quot;&quot;, 0);
+<a href="#l97" class="line" id="l97">     97</a> 	snprintf(s, sizeof(s), &quot;About %s&quot;, a-&gt;name);
+<a href="#l98" class="line" id="l98">     98</a> 	add(&amp;m, I(ABOUT), I(APP_MENU), s, &quot;&quot;, 0);
+<a href="#l99" class="line" id="l99">     99</a> 	add(&amp;m, 0, I(APP_MENU), &quot;&quot;, &quot;&quot;, LINE);
+<a href="#l100" class="line" id="l100">    100</a> 	for (i = 0; i &lt; a-&gt;menu.n; i++)
+<a href="#l101" class="line" id="l101">    101</a> 		if (a-&gt;menu.v[i].parent == I(APP_MENU)) {
+<a href="#l102" class="line" id="l102">    102</a> 			struct item *t = &amp;a-&gt;menu.v[i];
+<a href="#l103" class="line" id="l103">    103</a> 
+<a href="#l104" class="line" id="l104">    104</a> 			add(&amp;m, t-&gt;id, t-&gt;parent, t-&gt;title, t-&gt;key, t-&gt;flags);
+<a href="#l105" class="line" id="l105">    105</a> 			own = 1;
+<a href="#l106" class="line" id="l106">    106</a> 		}
+<a href="#l107" class="line" id="l107">    107</a> 	if (own)
+<a href="#l108" class="line" id="l108">    108</a> 		add(&amp;m, 0, I(APP_MENU), &quot;&quot;, &quot;&quot;, LINE);
+<a href="#l109" class="line" id="l109">    109</a> 	snprintf(s, sizeof(s), &quot;Hide %s&quot;, a-&gt;name);
+<a href="#l110" class="line" id="l110">    110</a> 	add(&amp;m, I(HIDE), I(APP_MENU), s, &quot;h&quot;, 0);
+<a href="#l111" class="line" id="l111">    111</a> 	add(&amp;m, I(HIDE_OTHERS), I(APP_MENU), &quot;Hide Others&quot;, &quot;Alt+h&quot;, others);
+<a href="#l112" class="line" id="l112">    112</a> 	add(&amp;m, I(SHOW_ALL), I(APP_MENU), &quot;Show All&quot;, &quot;&quot;, hid);
+<a href="#l113" class="line" id="l113">    113</a> 	add(&amp;m, 0, I(APP_MENU), &quot;&quot;, &quot;&quot;, LINE);
+<a href="#l114" class="line" id="l114">    114</a> 	snprintf(s, sizeof(s), &quot;Quit %s&quot;, a-&gt;name);
+<a href="#l115" class="line" id="l115">    115</a> 	add(&amp;m, I(QUIT), I(APP_MENU), s, &quot;q&quot;, 0);
+<a href="#l116" class="line" id="l116">    116</a> 
+<a href="#l117" class="line" id="l117">    117</a> 	for (i = 0; i &lt; a-&gt;menu.n; i++)
+<a href="#l118" class="line" id="l118">    118</a> 		if (a-&gt;menu.v[i].parent != I(APP_MENU)) {
+<a href="#l119" class="line" id="l119">    119</a> 			struct item *t = &amp;a-&gt;menu.v[i];
+<a href="#l120" class="line" id="l120">    120</a> 
+<a href="#l121" class="line" id="l121">    121</a> 			add(&amp;m, t-&gt;id, t-&gt;parent, t-&gt;title, t-&gt;key, t-&gt;flags);
+<a href="#l122" class="line" id="l122">    122</a> 		}
+<a href="#l123" class="line" id="l123">    123</a> 
+<a href="#l124" class="line" id="l124">    124</a> 	add(&amp;m, I(WINDOW_MENU), 0, &quot;Window&quot;, &quot;&quot;, 0);
+<a href="#l125" class="line" id="l125">    125</a> 	if (!find(&amp;a-&gt;menu, I(CLOSE)))
+<a href="#l126" class="line" id="l126">    126</a> 		add(&amp;m, I(CLOSE), I(WINDOW_MENU), &quot;Close&quot;, has_tabs(a) ? &quot;&quot; : &quot;w&quot;, none);
+<a href="#l127" class="line" id="l127">    127</a> 	add(&amp;m, I(MINIMISE), I(WINDOW_MENU), &quot;Minimise&quot;, &quot;m&quot;, none);
+<a href="#l128" class="line" id="l128">    128</a> 	add(&amp;m, I(ZOOM), I(WINDOW_MENU), &quot;Zoom&quot;, &quot;&quot;, none);
+<a href="#l129" class="line" id="l129">    129</a> 	if (!wl_list_empty(&amp;a-&gt;wins))
+<a href="#l130" class="line" id="l130">    130</a> 		add(&amp;m, 0, I(WINDOW_MENU), &quot;&quot;, &quot;&quot;, LINE);
+<a href="#l131" class="line" id="l131">    131</a> 	wl_list_for_each(w, &amp;a-&gt;wins, alink)
+<a href="#l132" class="line" id="l132">    132</a> 		add(&amp;m, I(FIRST_WINDOW) + w-&gt;id, I(WINDOW_MENU),
+<a href="#l133" class="line" id="l133">    133</a> 		    win_title(w), &quot;&quot;,
+<a href="#l134" class="line" id="l134">    134</a> 		    w == focused ? TICK : 0);
+<a href="#l135" class="line" id="l135">    135</a> 	return &amp;m;
+<a href="#l136" class="line" id="l136">    136</a> }
+<a href="#l137" class="line" id="l137">    137</a> 
+<a href="#l138" class="line" id="l138">    138</a> void
+<a href="#l139" class="line" id="l139">    139</a> choose(struct app *a, uint32_t id)
+<a href="#l140" class="line" id="l140">    140</a> {
+<a href="#l141" class="line" id="l141">    141</a> 	struct win *w = focused &amp;&amp; focused-&gt;app == a ? focused : NULL, *v;
+<a href="#l142" class="line" id="l142">    142</a> 
+<a href="#l143" class="line" id="l143">    143</a> 	switch (id) {
+<a href="#l144" class="line" id="l144">    144</a> 	case I(HIDE):
+<a href="#l145" class="line" id="l145">    145</a> 		app_hide(a, 1);
+<a href="#l146" class="line" id="l146">    146</a> 		return;
+<a href="#l147" class="line" id="l147">    147</a> 	case I(HIDE_OTHERS):
+<a href="#l148" class="line" id="l148">    148</a> 		app_hide_others(a);
+<a href="#l149" class="line" id="l149">    149</a> 		return;
+<a href="#l150" class="line" id="l150">    150</a> 	case I(SHOW_ALL):
+<a href="#l151" class="line" id="l151">    151</a> 		app_show_all();
+<a href="#l152" class="line" id="l152">    152</a> 		return;
+<a href="#l153" class="line" id="l153">    153</a> 	case I(QUIT):
+<a href="#l154" class="line" id="l154">    154</a> 		app_quit(a);
+<a href="#l155" class="line" id="l155">    155</a> 		return;
+<a href="#l156" class="line" id="l156">    156</a> 	case I(CLOSE):
+<a href="#l157" class="line" id="l157">    157</a> 		if (w)
+<a href="#l158" class="line" id="l158">    158</a> 			swc_window_close(w-&gt;swc);
+<a href="#l159" class="line" id="l159">    159</a> 		return;
+<a href="#l160" class="line" id="l160">    160</a> 	case I(MINIMISE):
+<a href="#l161" class="line" id="l161">    161</a> 		if (w)
+<a href="#l162" class="line" id="l162">    162</a> 			win_minimise(w);
+<a href="#l163" class="line" id="l163">    163</a> 		return;
+<a href="#l164" class="line" id="l164">    164</a> 	case I(ZOOM):
+<a href="#l165" class="line" id="l165">    165</a> 		if (w)
+<a href="#l166" class="line" id="l166">    166</a> 			win_zoom(w);
+<a href="#l167" class="line" id="l167">    167</a> 		return;
+<a href="#l168" class="line" id="l168">    168</a> 	}
+<a href="#l169" class="line" id="l169">    169</a> 	if (id &gt; I(FIRST_WINDOW)) {
+<a href="#l170" class="line" id="l170">    170</a> 		wl_list_for_each(v, &amp;a-&gt;wins, alink)
+<a href="#l171" class="line" id="l171">    171</a> 			if (id == I(FIRST_WINDOW) + v-&gt;id) {
+<a href="#l172" class="line" id="l172">    172</a> 				win_restore(v);
+<a href="#l173" class="line" id="l173">    173</a> 				return;
+<a href="#l174" class="line" id="l174">    174</a> 			}
+<a href="#l175" class="line" id="l175">    175</a> 	} else if (a-&gt;res)
+<a href="#l176" class="line" id="l176">    176</a> 		desk_app_v1_send_chosen(a-&gt;res, id);
+<a href="#l177" class="line" id="l177">    177</a> }
+<a href="#l178" class="line" id="l178">    178</a> 
+<a href="#l179" class="line" id="l179">    179</a> /* To the bar and the dock. */
+<a href="#l180" class="line" id="l180">    180</a> 
+<a href="#l181" class="line" id="l181">    181</a> static uint32_t
+<a href="#l182" class="line" id="l182">    182</a> state(struct app *a)
+<a href="#l183" class="line" id="l183">    183</a> {
+<a href="#l184" class="line" id="l184">    184</a> 	return (a == front ? DESK_SHELL_V1_STATE_FRONT : 0) |
+<a href="#l185" class="line" id="l185">    185</a> 	    (a-&gt;hidden ? DESK_SHELL_V1_STATE_HIDDEN : 0) |
+<a href="#l186" class="line" id="l186">    186</a> 	    (a-&gt;res ? DESK_SHELL_V1_STATE_SPEAKS : 0);
+<a href="#l187" class="line" id="l187">    187</a> }
+<a href="#l188" class="line" id="l188">    188</a> 
+<a href="#l189" class="line" id="l189">    189</a> static void
+<a href="#l190" class="line" id="l190">    190</a> send_menu(struct wl_resource *r)
+<a href="#l191" class="line" id="l191">    191</a> {
+<a href="#l192" class="line" id="l192">    192</a> 	struct menu *m = menu_of(front);
+<a href="#l193" class="line" id="l193">    193</a> 	int i;
+<a href="#l194" class="line" id="l194">    194</a> 
+<a href="#l195" class="line" id="l195">    195</a> 	desk_shell_v1_send_menu_begin(r, front ? front-&gt;id : 0);
+<a href="#l196" class="line" id="l196">    196</a> 	for (i = 0; i &lt; m-&gt;n; i++)
+<a href="#l197" class="line" id="l197">    197</a> 		desk_shell_v1_send_menu_item(r, m-&gt;v[i].id, m-&gt;v[i].parent,
+<a href="#l198" class="line" id="l198">    198</a> 		    m-&gt;v[i].title, m-&gt;v[i].key, m-&gt;v[i].flags);
+<a href="#l199" class="line" id="l199">    199</a> }
+<a href="#l200" class="line" id="l200">    200</a> 
+<a href="#l201" class="line" id="l201">    201</a> static void
+<a href="#l202" class="line" id="l202">    202</a> flush(void *data)
+<a href="#l203" class="line" id="l203">    203</a> {
+<a href="#l204" class="line" id="l204">    204</a> 	struct wl_resource *r;
+<a href="#l205" class="line" id="l205">    205</a> 	struct app *a;
+<a href="#l206" class="line" id="l206">    206</a> 	uint32_t n, s;
+<a href="#l207" class="line" id="l207">    207</a> 
+<a href="#l208" class="line" id="l208">    208</a> 	idle = NULL;
+<a href="#l209" class="line" id="l209">    209</a> 	wl_list_for_each(a, &amp;apps, link) {
+<a href="#l210" class="line" id="l210">    210</a> 		n = wl_list_length(&amp;a-&gt;wins);
+<a href="#l211" class="line" id="l211">    211</a> 		s = state(a);
+<a href="#l212" class="line" id="l212">    212</a> 		if (n == a-&gt;sent_wins &amp;&amp; s == a-&gt;sent_state)
+<a href="#l213" class="line" id="l213">    213</a> 			continue;
+<a href="#l214" class="line" id="l214">    214</a> 		a-&gt;sent_wins = n;
+<a href="#l215" class="line" id="l215">    215</a> 		a-&gt;sent_state = s;
+<a href="#l216" class="line" id="l216">    216</a> 		wl_resource_for_each(r, &amp;shells)
+<a href="#l217" class="line" id="l217">    217</a> 			desk_shell_v1_send_app_state(r, a-&gt;id, n, s);
+<a href="#l218" class="line" id="l218">    218</a> 	}
+<a href="#l219" class="line" id="l219">    219</a> 	wl_resource_for_each(r, &amp;shells) {
+<a href="#l220" class="line" id="l220">    220</a> 		send_menu(r);
+<a href="#l221" class="line" id="l221">    221</a> 		desk_shell_v1_send_done(r);
+<a href="#l222" class="line" id="l222">    222</a> 	}
+<a href="#l223" class="line" id="l223">    223</a> }
+<a href="#l224" class="line" id="l224">    224</a> 
+<a href="#l225" class="line" id="l225">    225</a> /* Something the shell shows is different; it is told once all is settled. */
+<a href="#l226" class="line" id="l226">    226</a> void
+<a href="#l227" class="line" id="l227">    227</a> shell_changed(void)
+<a href="#l228" class="line" id="l228">    228</a> {
+<a href="#l229" class="line" id="l229">    229</a> 	if (!idle)
+<a href="#l230" class="line" id="l230">    230</a> 		idle = wl_event_loop_add_idle(wl_display_get_event_loop(server), flush, NULL);
+<a href="#l231" class="line" id="l231">    231</a> }
+<a href="#l232" class="line" id="l232">    232</a> 
+<a href="#l233" class="line" id="l233">    233</a> static void
+<a href="#l234" class="line" id="l234">    234</a> send_app(struct wl_resource *r, struct app *a)
+<a href="#l235" class="line" id="l235">    235</a> {
+<a href="#l236" class="line" id="l236">    236</a> 	desk_shell_v1_send_app(r, a-&gt;id, a-&gt;app_id, a-&gt;name, a-&gt;icon, a-&gt;pid);
+<a href="#l237" class="line" id="l237">    237</a> }
+<a href="#l238" class="line" id="l238">    238</a> 
+<a href="#l239" class="line" id="l239">    239</a> void
+<a href="#l240" class="line" id="l240">    240</a> shell_app(struct app *a)
+<a href="#l241" class="line" id="l241">    241</a> {
+<a href="#l242" class="line" id="l242">    242</a> 	struct wl_resource *r;
+<a href="#l243" class="line" id="l243">    243</a> 
+<a href="#l244" class="line" id="l244">    244</a> 	wl_resource_for_each(r, &amp;shells)
+<a href="#l245" class="line" id="l245">    245</a> 		send_app(r, a);
+<a href="#l246" class="line" id="l246">    246</a> }
+<a href="#l247" class="line" id="l247">    247</a> 
+<a href="#l248" class="line" id="l248">    248</a> void
+<a href="#l249" class="line" id="l249">    249</a> shell_app_gone(struct app *a)
+<a href="#l250" class="line" id="l250">    250</a> {
+<a href="#l251" class="line" id="l251">    251</a> 	struct wl_resource *r;
+<a href="#l252" class="line" id="l252">    252</a> 
+<a href="#l253" class="line" id="l253">    253</a> 	wl_resource_for_each(r, &amp;shells)
+<a href="#l254" class="line" id="l254">    254</a> 		desk_shell_v1_send_app_gone(r, a-&gt;id);
+<a href="#l255" class="line" id="l255">    255</a> }
+<a href="#l256" class="line" id="l256">    256</a> 
+<a href="#l257" class="line" id="l257">    257</a> void
+<a href="#l258" class="line" id="l258">    258</a> shell_minimised(struct win *w)
+<a href="#l259" class="line" id="l259">    259</a> {
+<a href="#l260" class="line" id="l260">    260</a> 	struct wl_resource *r;
+<a href="#l261" class="line" id="l261">    261</a> 
+<a href="#l262" class="line" id="l262">    262</a> 	wl_resource_for_each(r, &amp;shells)
+<a href="#l263" class="line" id="l263">    263</a> 		desk_shell_v1_send_minimised(r, w-&gt;id, w-&gt;app-&gt;id,
+<a href="#l264" class="line" id="l264">    264</a> 		    win_title(w));
+<a href="#l265" class="line" id="l265">    265</a> 	shell_changed();
+<a href="#l266" class="line" id="l266">    266</a> }
+<a href="#l267" class="line" id="l267">    267</a> 
+<a href="#l268" class="line" id="l268">    268</a> void
+<a href="#l269" class="line" id="l269">    269</a> shell_restored(struct win *w)
+<a href="#l270" class="line" id="l270">    270</a> {
+<a href="#l271" class="line" id="l271">    271</a> 	struct wl_resource *r;
+<a href="#l272" class="line" id="l272">    272</a> 
+<a href="#l273" class="line" id="l273">    273</a> 	wl_resource_for_each(r, &amp;shells)
+<a href="#l274" class="line" id="l274">    274</a> 		desk_shell_v1_send_restored(r, w-&gt;id);
+<a href="#l275" class="line" id="l275">    275</a> 	shell_changed();
+<a href="#l276" class="line" id="l276">    276</a> }
+<a href="#l277" class="line" id="l277">    277</a> 
+<a href="#l278" class="line" id="l278">    278</a> /* Requests of the shell. */
+<a href="#l279" class="line" id="l279">    279</a> 
+<a href="#l280" class="line" id="l280">    280</a> static struct app *
+<a href="#l281" class="line" id="l281">    281</a> app_by_id(uint32_t id)
+<a href="#l282" class="line" id="l282">    282</a> {
+<a href="#l283" class="line" id="l283">    283</a> 	struct app *a;
+<a href="#l284" class="line" id="l284">    284</a> 
+<a href="#l285" class="line" id="l285">    285</a> 	wl_list_for_each(a, &amp;apps, link)
+<a href="#l286" class="line" id="l286">    286</a> 		if (a-&gt;id == id)
+<a href="#l287" class="line" id="l287">    287</a> 			return a;
+<a href="#l288" class="line" id="l288">    288</a> 	return NULL;
+<a href="#l289" class="line" id="l289">    289</a> }
+<a href="#l290" class="line" id="l290">    290</a> 
+<a href="#l291" class="line" id="l291">    291</a> static void
+<a href="#l292" class="line" id="l292">    292</a> destroy(struct wl_client *c, struct wl_resource *r)
+<a href="#l293" class="line" id="l293">    293</a> {
+<a href="#l294" class="line" id="l294">    294</a> 	wl_resource_destroy(r);
+<a href="#l295" class="line" id="l295">    295</a> }
+<a href="#l296" class="line" id="l296">    296</a> 
+<a href="#l297" class="line" id="l297">    297</a> static void
+<a href="#l298" class="line" id="l298">    298</a> s_activate(struct wl_client *c, struct wl_resource *r, uint32_t id)
+<a href="#l299" class="line" id="l299">    299</a> {
+<a href="#l300" class="line" id="l300">    300</a> 	struct app *a = app_by_id(id);
+<a href="#l301" class="line" id="l301">    301</a> 
+<a href="#l302" class="line" id="l302">    302</a> 	spread(0);
+<a href="#l303" class="line" id="l303">    303</a> 	if (a)
+<a href="#l304" class="line" id="l304">    304</a> 		app_activate(a);
+<a href="#l305" class="line" id="l305">    305</a> }
+<a href="#l306" class="line" id="l306">    306</a> 
+<a href="#l307" class="line" id="l307">    307</a> static void
+<a href="#l308" class="line" id="l308">    308</a> s_hide(struct wl_client *c, struct wl_resource *r, uint32_t id)
+<a href="#l309" class="line" id="l309">    309</a> {
+<a href="#l310" class="line" id="l310">    310</a> 	struct app *a = app_by_id(id);
+<a href="#l311" class="line" id="l311">    311</a> 
+<a href="#l312" class="line" id="l312">    312</a> 	if (a)
+<a href="#l313" class="line" id="l313">    313</a> 		app_hide(a, 1);
+<a href="#l314" class="line" id="l314">    314</a> }
+<a href="#l315" class="line" id="l315">    315</a> 
+<a href="#l316" class="line" id="l316">    316</a> static void
+<a href="#l317" class="line" id="l317">    317</a> s_quit(struct wl_client *c, struct wl_resource *r, uint32_t id)
+<a href="#l318" class="line" id="l318">    318</a> {
+<a href="#l319" class="line" id="l319">    319</a> 	struct app *a = app_by_id(id);
+<a href="#l320" class="line" id="l320">    320</a> 
+<a href="#l321" class="line" id="l321">    321</a> 	if (a)
+<a href="#l322" class="line" id="l322">    322</a> 		app_quit(a);
+<a href="#l323" class="line" id="l323">    323</a> }
+<a href="#l324" class="line" id="l324">    324</a> 
+<a href="#l325" class="line" id="l325">    325</a> static void
+<a href="#l326" class="line" id="l326">    326</a> s_choose(struct wl_client *c, struct wl_resource *r, uint32_t id, uint32_t item)
+<a href="#l327" class="line" id="l327">    327</a> {
+<a href="#l328" class="line" id="l328">    328</a> 	struct app *a = app_by_id(id);
+<a href="#l329" class="line" id="l329">    329</a> 
+<a href="#l330" class="line" id="l330">    330</a> 	if (a)
+<a href="#l331" class="line" id="l331">    331</a> 		choose(a, item);
+<a href="#l332" class="line" id="l332">    332</a> }
+<a href="#l333" class="line" id="l333">    333</a> 
+<a href="#l334" class="line" id="l334">    334</a> static void
+<a href="#l335" class="line" id="l335">    335</a> s_restore(struct wl_client *c, struct wl_resource *r, uint32_t id)
+<a href="#l336" class="line" id="l336">    336</a> {
+<a href="#l337" class="line" id="l337">    337</a> 	struct win *w;
+<a href="#l338" class="line" id="l338">    338</a> 
+<a href="#l339" class="line" id="l339">    339</a> 	spread(0);
+<a href="#l340" class="line" id="l340">    340</a> 	wl_list_for_each(w, &amp;wins, link)
+<a href="#l341" class="line" id="l341">    341</a> 		if (w-&gt;id == id) {
+<a href="#l342" class="line" id="l342">    342</a> 			win_restore(w);
+<a href="#l343" class="line" id="l343">    343</a> 			return;
+<a href="#l344" class="line" id="l344">    344</a> 		}
+<a href="#l345" class="line" id="l345">    345</a> }
+<a href="#l346" class="line" id="l346">    346</a> 
+<a href="#l347" class="line" id="l347">    347</a> static void
+<a href="#l348" class="line" id="l348">    348</a> s_spread(struct wl_client *c, struct wl_resource *r)
+<a href="#l349" class="line" id="l349">    349</a> {
+<a href="#l350" class="line" id="l350">    350</a> 	spread(-1);
+<a href="#l351" class="line" id="l351">    351</a> }
+<a href="#l352" class="line" id="l352">    352</a> 
+<a href="#l353" class="line" id="l353">    353</a> static void
+<a href="#l354" class="line" id="l354">    354</a> s_place(struct wl_client *c, struct wl_resource *r, uint32_t id, int32_t x, int32_t up, int32_t size)
+<a href="#l355" class="line" id="l355">    355</a> {
+<a href="#l356" class="line" id="l356">    356</a> 	struct swc_rectangle *g = &amp;screen-&gt;geometry;
+<a href="#l357" class="line" id="l357">    357</a> 	struct win *w;
+<a href="#l358" class="line" id="l358">    358</a> 
+<a href="#l359" class="line" id="l359">    359</a> 	if (size &lt; 1 || size &gt; 512)
+<a href="#l360" class="line" id="l360">    360</a> 		return;
+<a href="#l361" class="line" id="l361">    361</a> 	x += g-&gt;x - size / 2;
+<a href="#l362" class="line" id="l362">    362</a> 	up = g-&gt;y + (int)g-&gt;height - up - size / 2;
+<a href="#l363" class="line" id="l363">    363</a> 	if (id == 0)
+<a href="#l364" class="line" id="l364">    364</a> 		dockplace = (struct swc_rectangle){ x, up, size, size };
+<a href="#l365" class="line" id="l365">    365</a> 	wl_list_for_each(w, &amp;wins, link)
+<a href="#l366" class="line" id="l366">    366</a> 		if (w-&gt;id == id)
+<a href="#l367" class="line" id="l367">    367</a> 			w-&gt;docked = (struct swc_rectangle){ x, up, size, size };
+<a href="#l368" class="line" id="l368">    368</a> }
+<a href="#l369" class="line" id="l369">    369</a> 
+<a href="#l370" class="line" id="l370">    370</a> static void
+<a href="#l371" class="line" id="l371">    371</a> s_lock(struct wl_client *c, struct wl_resource *r)
+<a href="#l372" class="line" id="l372">    372</a> {
+<a href="#l373" class="line" id="l373">    373</a> 	lock();
+<a href="#l374" class="line" id="l374">    374</a> }
+<a href="#l375" class="line" id="l375">    375</a> 
+<a href="#l376" class="line" id="l376">    376</a> static void
+<a href="#l377" class="line" id="l377">    377</a> s_unlock(struct wl_client *c, struct wl_resource *r)
+<a href="#l378" class="line" id="l378">    378</a> {
+<a href="#l379" class="line" id="l379">    379</a> 	unlock(c);
+<a href="#l380" class="line" id="l380">    380</a> }
+<a href="#l381" class="line" id="l381">    381</a> 
+<a href="#l382" class="line" id="l382">    382</a> static void
+<a href="#l383" class="line" id="l383">    383</a> s_reload(struct wl_client *c, struct wl_resource *r)
+<a href="#l384" class="line" id="l384">    384</a> {
+<a href="#l385" class="line" id="l385">    385</a> 	settings_reload();
+<a href="#l386" class="line" id="l386">    386</a> }
+<a href="#l387" class="line" id="l387">    387</a> 
+<a href="#l388" class="line" id="l388">    388</a> static const struct desk_shell_v1_interface shell_impl = {
+<a href="#l389" class="line" id="l389">    389</a> 	.destroy = destroy,
+<a href="#l390" class="line" id="l390">    390</a> 	.activate = s_activate,
+<a href="#l391" class="line" id="l391">    391</a> 	.hide = s_hide,
+<a href="#l392" class="line" id="l392">    392</a> 	.quit = s_quit,
+<a href="#l393" class="line" id="l393">    393</a> 	.choose = s_choose,
+<a href="#l394" class="line" id="l394">    394</a> 	.restore = s_restore,
+<a href="#l395" class="line" id="l395">    395</a> 	.spread = s_spread,
+<a href="#l396" class="line" id="l396">    396</a> 	.place = s_place,
+<a href="#l397" class="line" id="l397">    397</a> 	.lock = s_lock,
+<a href="#l398" class="line" id="l398">    398</a> 	.unlock = s_unlock,
+<a href="#l399" class="line" id="l399">    399</a> 	.reload = s_reload,
+<a href="#l400" class="line" id="l400">    400</a> };
+<a href="#l401" class="line" id="l401">    401</a> 
+<a href="#l402" class="line" id="l402">    402</a> /* what any other program gets: it may tell us of new settings, no more */
+<a href="#l403" class="line" id="l403">    403</a> static void no_app(struct wl_client *c, struct wl_resource *r, uint32_t id) {}
+<a href="#l404" class="line" id="l404">    404</a> static void no_item(struct wl_client *c, struct wl_resource *r, uint32_t id, uint32_t item) {}
+<a href="#l405" class="line" id="l405">    405</a> static void no_arg(struct wl_client *c, struct wl_resource *r) {}
+<a href="#l406" class="line" id="l406">    406</a> static void no_place(struct wl_client *c, struct wl_resource *r, uint32_t id, int32_t x, int32_t up, int32_t size) {}
+<a href="#l407" class="line" id="l407">    407</a> 
+<a href="#l408" class="line" id="l408">    408</a> static const struct desk_shell_v1_interface other_impl = {
+<a href="#l409" class="line" id="l409">    409</a> 	.destroy = destroy,
+<a href="#l410" class="line" id="l410">    410</a> 	.activate = no_app,
+<a href="#l411" class="line" id="l411">    411</a> 	.hide = no_app,
+<a href="#l412" class="line" id="l412">    412</a> 	.quit = no_app,
+<a href="#l413" class="line" id="l413">    413</a> 	.choose = no_item,
+<a href="#l414" class="line" id="l414">    414</a> 	.restore = no_app,
+<a href="#l415" class="line" id="l415">    415</a> 	.spread = no_arg,
+<a href="#l416" class="line" id="l416">    416</a> 	.place = no_place,
+<a href="#l417" class="line" id="l417">    417</a> 	.lock = no_arg,
+<a href="#l418" class="line" id="l418">    418</a> 	.unlock = no_arg,
+<a href="#l419" class="line" id="l419">    419</a> 	.reload = s_reload,
+<a href="#l420" class="line" id="l420">    420</a> };
+<a href="#l421" class="line" id="l421">    421</a> 
+<a href="#l422" class="line" id="l422">    422</a> void
+<a href="#l423" class="line" id="l423">    423</a> shell_reload(void)
+<a href="#l424" class="line" id="l424">    424</a> {
+<a href="#l425" class="line" id="l425">    425</a> 	struct wl_resource *r;
+<a href="#l426" class="line" id="l426">    426</a> 
+<a href="#l427" class="line" id="l427">    427</a> 	wl_resource_for_each(r, &amp;shells)
+<a href="#l428" class="line" id="l428">    428</a> 		if (wl_resource_get_version(r) &gt;= DESK_SHELL_V1_RELOAD_SINCE_VERSION)
+<a href="#l429" class="line" id="l429">    429</a> 			desk_shell_v1_send_reload(r);
+<a href="#l430" class="line" id="l430">    430</a> }
+<a href="#l431" class="line" id="l431">    431</a> 
+<a href="#l432" class="line" id="l432">    432</a> static void
+<a href="#l433" class="line" id="l433">    433</a> unlink_shell(struct wl_resource *r)
+<a href="#l434" class="line" id="l434">    434</a> {
+<a href="#l435" class="line" id="l435">    435</a> 	wl_list_remove(wl_resource_get_link(r));
+<a href="#l436" class="line" id="l436">    436</a> }
+<a href="#l437" class="line" id="l437">    437</a> 
+<a href="#l438" class="line" id="l438">    438</a> static void
+<a href="#l439" class="line" id="l439">    439</a> bind_shell(struct wl_client *c, void *data, uint32_t version, uint32_t id)
+<a href="#l440" class="line" id="l440">    440</a> {
+<a href="#l441" class="line" id="l441">    441</a> 	struct wl_resource *r;
+<a href="#l442" class="line" id="l442">    442</a> 	struct app *a;
+<a href="#l443" class="line" id="l443">    443</a> 	struct win *w;
+<a href="#l444" class="line" id="l444">    444</a> 
+<a href="#l445" class="line" id="l445">    445</a> 	if (!(r = wl_resource_create(c, &amp;desk_shell_v1_interface, version, id))) {
+<a href="#l446" class="line" id="l446">    446</a> 		wl_client_post_no_memory(c);
+<a href="#l447" class="line" id="l447">    447</a> 		return;
+<a href="#l448" class="line" id="l448">    448</a> 	}
+<a href="#l449" class="line" id="l449">    449</a> 	if (!is_shell(c)) {
+<a href="#l450" class="line" id="l450">    450</a> 		wl_resource_set_implementation(r, &amp;other_impl, NULL, NULL);
+<a href="#l451" class="line" id="l451">    451</a> 		return;
+<a href="#l452" class="line" id="l452">    452</a> 	}
+<a href="#l453" class="line" id="l453">    453</a> 	wl_resource_set_implementation(r, &amp;shell_impl, NULL, unlink_shell);
+<a href="#l454" class="line" id="l454">    454</a> 	wl_list_insert(&amp;shells, wl_resource_get_link(r));
+<a href="#l455" class="line" id="l455">    455</a> 	wl_list_for_each(a, &amp;apps, link) {
+<a href="#l456" class="line" id="l456">    456</a> 		send_app(r, a);
+<a href="#l457" class="line" id="l457">    457</a> 		desk_shell_v1_send_app_state(r, a-&gt;id, wl_list_length(&amp;a-&gt;wins), state(a));
+<a href="#l458" class="line" id="l458">    458</a> 	}
+<a href="#l459" class="line" id="l459">    459</a> 	wl_list_for_each(w, &amp;wins, link)
+<a href="#l460" class="line" id="l460">    460</a> 		if (w-&gt;minimised)
+<a href="#l461" class="line" id="l461">    461</a> 			desk_shell_v1_send_minimised(r, w-&gt;id, w-&gt;app-&gt;id,
+<a href="#l462" class="line" id="l462">    462</a> 			    win_title(w));
+<a href="#l463" class="line" id="l463">    463</a> 	send_menu(r);
+<a href="#l464" class="line" id="l464">    464</a> 	if (version &gt;= 3 &amp;&amp; can_lock())
+<a href="#l465" class="line" id="l465">    465</a> 		desk_shell_v1_send_lockable(r);
+<a href="#l466" class="line" id="l466">    466</a> 	desk_shell_v1_send_done(r);
+<a href="#l467" class="line" id="l467">    467</a> }
+<a href="#l468" class="line" id="l468">    468</a> 
+<a href="#l469" class="line" id="l469">    469</a> /* Requests of apps. */
+<a href="#l470" class="line" id="l470">    470</a> 
+<a href="#l471" class="line" id="l471">    471</a> static void
+<a href="#l472" class="line" id="l472">    472</a> a_describe(struct wl_client *c, struct wl_resource *r, const char *app_id,
+<a href="#l473" class="line" id="l473">    473</a>     const char *name, const char *icon)
+<a href="#l474" class="line" id="l474">    474</a> {
+<a href="#l475" class="line" id="l475">    475</a> 	app_describe(wl_resource_get_user_data(r), app_id, name, icon);
+<a href="#l476" class="line" id="l476">    476</a> }
+<a href="#l477" class="line" id="l477">    477</a> 
+<a href="#l478" class="line" id="l478">    478</a> static void
+<a href="#l479" class="line" id="l479">    479</a> a_menu_begin(struct wl_client *c, struct wl_resource *r)
+<a href="#l480" class="line" id="l480">    480</a> {
+<a href="#l481" class="line" id="l481">    481</a> 	struct app *a = wl_resource_get_user_data(r);
+<a href="#l482" class="line" id="l482">    482</a> 
+<a href="#l483" class="line" id="l483">    483</a> 	menu_free(&amp;a-&gt;next);
+<a href="#l484" class="line" id="l484">    484</a> 	a-&gt;building = 1;
+<a href="#l485" class="line" id="l485">    485</a> }
+<a href="#l486" class="line" id="l486">    486</a> 
+<a href="#l487" class="line" id="l487">    487</a> static void
+<a href="#l488" class="line" id="l488">    488</a> a_menu_item(struct wl_client *c, struct wl_resource *r, uint32_t id,
+<a href="#l489" class="line" id="l489">    489</a>     uint32_t parent, const char *title, const char *key, uint32_t flags)
+<a href="#l490" class="line" id="l490">    490</a> {
+<a href="#l491" class="line" id="l491">    491</a> 	struct app *a = wl_resource_get_user_data(r);
+<a href="#l492" class="line" id="l492">    492</a> 
+<a href="#l493" class="line" id="l493">    493</a> 	if (!a-&gt;building || (parent &amp;&amp; parent != I(APP_MENU) &amp;&amp; !find(&amp;a-&gt;next, parent)) ||
+<a href="#l494" class="line" id="l494">    494</a> 	    (id &gt;= I(APP_MENU) &amp;&amp; (id &lt; I(HIDE) || id &gt; I(ZOOM) || id == I(WINDOW_MENU)))) {
+<a href="#l495" class="line" id="l495">    495</a> 		wl_resource_post_error(r, DESK_APP_V1_ERROR_MENU,
+<a href="#l496" class="line" id="l496">    496</a> 		    &quot;bad menu item %u in %u: %s&quot;, id, parent, title);
+<a href="#l497" class="line" id="l497">    497</a> 		return;
+<a href="#l498" class="line" id="l498">    498</a> 	}
+<a href="#l499" class="line" id="l499">    499</a> 	add(&amp;a-&gt;next, id, parent, title, key, flags);
+<a href="#l500" class="line" id="l500">    500</a> }
+<a href="#l501" class="line" id="l501">    501</a> 
+<a href="#l502" class="line" id="l502">    502</a> static void
+<a href="#l503" class="line" id="l503">    503</a> a_menu_end(struct wl_client *c, struct wl_resource *r)
+<a href="#l504" class="line" id="l504">    504</a> {
+<a href="#l505" class="line" id="l505">    505</a> 	struct app *a = wl_resource_get_user_data(r);
+<a href="#l506" class="line" id="l506">    506</a> 
+<a href="#l507" class="line" id="l507">    507</a> 	if (!a-&gt;building)
+<a href="#l508" class="line" id="l508">    508</a> 		return;
+<a href="#l509" class="line" id="l509">    509</a> 	a-&gt;building = 0;
+<a href="#l510" class="line" id="l510">    510</a> 	menu_free(&amp;a-&gt;menu);
+<a href="#l511" class="line" id="l511">    511</a> 	a-&gt;menu = a-&gt;next;
+<a href="#l512" class="line" id="l512">    512</a> 	memset(&amp;a-&gt;next, 0, sizeof(a-&gt;next));
+<a href="#l513" class="line" id="l513">    513</a> 	if (a == front)
+<a href="#l514" class="line" id="l514">    514</a> 		shell_changed();
+<a href="#l515" class="line" id="l515">    515</a> }
+<a href="#l516" class="line" id="l516">    516</a> 
+<a href="#l517" class="line" id="l517">    517</a> static void
+<a href="#l518" class="line" id="l518">    518</a> a_toolbar(struct wl_client *c, struct wl_resource *r, struct wl_resource *surface,
+<a href="#l519" class="line" id="l519">    519</a>     uint32_t height)
+<a href="#l520" class="line" id="l520">    520</a> {
+<a href="#l521" class="line" id="l521">    521</a> 	struct swc_window *s = swc_window_of(surface);
+<a href="#l522" class="line" id="l522">    522</a> 	struct win *w;
+<a href="#l523" class="line" id="l523">    523</a> 
+<a href="#l524" class="line" id="l524">    524</a> 	wl_list_for_each(w, &amp;wins, link)
+<a href="#l525" class="line" id="l525">    525</a> 		if (w-&gt;swc == s) {
+<a href="#l526" class="line" id="l526">    526</a> 			w-&gt;toolbar = MIN(height, 200);
+<a href="#l527" class="line" id="l527">    527</a> 			frame_draw(w);
+<a href="#l528" class="line" id="l528">    528</a> 		}
+<a href="#l529" class="line" id="l529">    529</a> }
+<a href="#l530" class="line" id="l530">    530</a> 
+<a href="#l531" class="line" id="l531">    531</a> static const struct desk_app_v1_interface app_impl = {
+<a href="#l532" class="line" id="l532">    532</a> 	.destroy = destroy,
+<a href="#l533" class="line" id="l533">    533</a> 	.describe = a_describe,
+<a href="#l534" class="line" id="l534">    534</a> 	.menu_begin = a_menu_begin,
+<a href="#l535" class="line" id="l535">    535</a> 	.menu_item = a_menu_item,
+<a href="#l536" class="line" id="l536">    536</a> 	.menu_end = a_menu_end,
+<a href="#l537" class="line" id="l537">    537</a> 	.toolbar = a_toolbar,
+<a href="#l538" class="line" id="l538">    538</a> };
+<a href="#l539" class="line" id="l539">    539</a> 
+<a href="#l540" class="line" id="l540">    540</a> static void
+<a href="#l541" class="line" id="l541">    541</a> app_gone(struct wl_resource *r)
+<a href="#l542" class="line" id="l542">    542</a> {
+<a href="#l543" class="line" id="l543">    543</a> 	struct app *a = wl_resource_get_user_data(r);
+<a href="#l544" class="line" id="l544">    544</a> 
+<a href="#l545" class="line" id="l545">    545</a> 	a-&gt;client = NULL;
+<a href="#l546" class="line" id="l546">    546</a> 	a-&gt;res = NULL;
+<a href="#l547" class="line" id="l547">    547</a> 	if (wl_list_empty(&amp;a-&gt;wins))
+<a href="#l548" class="line" id="l548">    548</a> 		app_free(a);
+<a href="#l549" class="line" id="l549">    549</a> 	else
+<a href="#l550" class="line" id="l550">    550</a> 		win_adopt(a);
+<a href="#l551" class="line" id="l551">    551</a> }
+<a href="#l552" class="line" id="l552">    552</a> 
+<a href="#l553" class="line" id="l553">    553</a> static void
+<a href="#l554" class="line" id="l554">    554</a> bind_app(struct wl_client *c, void *data, uint32_t version, uint32_t id)
+<a href="#l555" class="line" id="l555">    555</a> {
+<a href="#l556" class="line" id="l556">    556</a> 	struct wl_resource *r;
+<a href="#l557" class="line" id="l557">    557</a> 	struct app *a;
+<a href="#l558" class="line" id="l558">    558</a> 	pid_t pid;
+<a href="#l559" class="line" id="l559">    559</a> 
+<a href="#l560" class="line" id="l560">    560</a> 	wl_list_for_each(a, &amp;apps, link)
+<a href="#l561" class="line" id="l561">    561</a> 		if (a-&gt;client == c) {
+<a href="#l562" class="line" id="l562">    562</a> 			wl_client_post_implementation_error(c, &quot;desk_app_v1 bound twice&quot;);
+<a href="#l563" class="line" id="l563">    563</a> 			return;
+<a href="#l564" class="line" id="l564">    564</a> 		}
+<a href="#l565" class="line" id="l565">    565</a> 	if (!(r = wl_resource_create(c, &amp;desk_app_v1_interface, version, id))) {
+<a href="#l566" class="line" id="l566">    566</a> 		wl_client_post_no_memory(c);
+<a href="#l567" class="line" id="l567">    567</a> 		return;
+<a href="#l568" class="line" id="l568">    568</a> 	}
+<a href="#l569" class="line" id="l569">    569</a> 	wl_client_get_credentials(c, &amp;pid, NULL, NULL);
+<a href="#l570" class="line" id="l570">    570</a> 	a = app_new(&quot;program&quot;, c, pid);
+<a href="#l571" class="line" id="l571">    571</a> 	a-&gt;res = r;
+<a href="#l572" class="line" id="l572">    572</a> 	wl_resource_set_implementation(r, &amp;app_impl, a, app_gone);
+<a href="#l573" class="line" id="l573">    573</a> 	win_adopt(a);
+<a href="#l574" class="line" id="l574">    574</a> }
+<a href="#l575" class="line" id="l575">    575</a> 
+<a href="#l576" class="line" id="l576">    576</a> void
+<a href="#l577" class="line" id="l577">    577</a> shell_init(void)
+<a href="#l578" class="line" id="l578">    578</a> {
+<a href="#l579" class="line" id="l579">    579</a> 	wl_list_init(&amp;shells);
+<a href="#l580" class="line" id="l580">    580</a> 	wl_global_create(server, &amp;desk_app_v1_interface, 2, NULL, bind_app);
+<a href="#l581" class="line" id="l581">    581</a> 	wl_global_create(server, &amp;desk_shell_v1_interface, 4, NULL, bind_shell);
+<a href="#l582" class="line" id="l582">    582</a> }
+</pre>
+</div>
+</body>
+</html>

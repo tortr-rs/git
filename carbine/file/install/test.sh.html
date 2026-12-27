@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>test.sh - carbine - The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</title>
+<link rel="icon" type="image/png" href="../../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed" href="../../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed (tags)" href="../../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../../"><img src="../../logo.png" alt="" width="32" height="32" /></a></td><td><h1>carbine</h1><span class="desc">The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/carbine">https://github.com/tortr-rs/carbine</a></td></tr><tr><td></td><td>
+<a href="../../log.html">Log</a> | <a href="../../files.html">Files</a> | <a href="../../refs.html">Refs</a> | <a href="../../file/README.md.html">README</a> | <a href="../../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> test.sh (7332B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> #!/bin/sh
+<a href="#l2" class="line" id="l2">      2</a> # test.sh : the installer&#39;s window with stand-ins for the engine and for wifictl, in the compositor&#39;s memory
+<a href="#l3" class="line" id="l3">      3</a> here=$(cd &quot;$(dirname &quot;$0&quot;)&quot; &amp;&amp; pwd) out=$(cd &quot;$(dirname &quot;$0&quot;)/../out&quot; &amp;&amp; pwd)
+<a href="#l4" class="line" id="l4">      4</a> d=$(mktemp -d /tmp/install.XXXXXX) || exit 1
+<a href="#l5" class="line" id="l5">      5</a> unset DISPLAY WAYLAND_DISPLAY SWC_SOCKET
+<a href="#l6" class="line" id="l6">      6</a> export HOME=$d XDG_RUNTIME_DIR=$d SWC_HEADLESS=1024x768 CARBINE_DATA=$here/../kit/share STAND=$d CARBINE_INSTALLER=$here/stand-in
+<a href="#l7" class="line" id="l7">      7</a> export CARBINE_INSTALL_LOG=$d/log CARBINE_NETSTATUS=$d/status CARBINE_WIFICTL=$d/wifictl LANG=C.UTF-8
+<a href="#l8" class="line" id="l8">      8</a> bad=0 pid=
+<a href="#l9" class="line" id="l9">      9</a> trap &#39;kill $pid 2&gt;/dev/null; wait $pid 2&gt;/dev/null; pkill -g $$ -f &quot;$d&quot; 2&gt;/dev/null; rm -rf $d&#39; EXIT
+<a href="#l10" class="line" id="l10">     10</a> cat &gt;$d/wifictl &lt;&lt;&#39;FAKE&#39;
+<a href="#l11" class="line" id="l11">     11</a> #!/bin/sh
+<a href="#l12" class="line" id="l12">     12</a> if [ &quot;$1&quot; = scan ]; then cat &quot;$STAND/scan&quot;; exit; fi
+<a href="#l13" class="line" id="l13">     13</a> printf &#39;%s\n&#39; &quot;$#&quot; &quot;$1&quot; &quot;$2&quot; &gt;&quot;$STAND/asked&quot;; cat &gt;&quot;$STAND/secret&quot;
+<a href="#l14" class="line" id="l14">     14</a> if [ &quot;$(cat &quot;$STAND/secret&quot;)&quot; = &#39;right one&#39; ]; then
+<a href="#l15" class="line" id="l15">     15</a> 	printf &#39;wlan0 wifi joined %s\n&#39; &quot;$2&quot; &gt;&quot;$STAND/status&quot;; printf &#39;online\twlan0\tx\n&#39; &gt;&quot;$STAND/network&quot;
+<a href="#l16" class="line" id="l16">     16</a> else printf &#39;wlan0 wifi refused %s\n&#39; &quot;$2&quot; &gt;&quot;$STAND/status&quot;; fi
+<a href="#l17" class="line" id="l17">     17</a> FAKE
+<a href="#l18" class="line" id="l18">     18</a> chmod +x $d/wifictl
+<a href="#l19" class="line" id="l19">     19</a> 
+<a href="#l20" class="line" id="l20">     20</a> say() { for l; do echo &quot;$l&quot; | nc -NU $d/swc-test &gt;/dev/null; sleep .03; done; }
+<a href="#l21" class="line" id="l21">     21</a> tap() { for k; do say &quot;key tap $k&quot;; done; }
+<a href="#l22" class="line" id="l22">     22</a> ok() { if eval &quot;$2&quot;; then echo &quot;ok	$1&quot;; else echo &quot;NOT	$1&quot;; grep &#39;^install:&#39; $d/err | tail -5; bad=1; fi; }
+<a href="#l23" class="line" id="l23">     23</a> # until the window has said this, since the last time; 15 s at most
+<a href="#l24" class="line" id="l24">     24</a> saw() {
+<a href="#l25" class="line" id="l25">     25</a> 	i=0
+<a href="#l26" class="line" id="l26">     26</a> 	until tail -n +$((seen + 1)) $d/err | grep -q &quot;^install: $1&quot;; do
+<a href="#l27" class="line" id="l27">     27</a> 		i=$((i + 1)); [ $i -gt 150 ] &amp;&amp; return 1; sleep .1
+<a href="#l28" class="line" id="l28">     28</a> 	done
+<a href="#l29" class="line" id="l29">     29</a> 	seen=$(grep -n &quot;^install: $1&quot; $d/err | awk -F: -v s=$seen &#39;$1 &gt; s { print $1; exit }&#39;)
+<a href="#l30" class="line" id="l30">     30</a> 	sleep .65
+<a href="#l31" class="line" id="l31">     31</a> }
+<a href="#l32" class="line" id="l32">     32</a> page() { saw &quot;page $1&quot;; }
+<a href="#l33" class="line" id="l33">     33</a> begin() {	# HOW DISKS NETWORK
+<a href="#l34" class="line" id="l34">     34</a> 	[ &quot;$pid&quot; ] &amp;&amp; { kill $pid 2&gt;/dev/null; wait $pid 2&gt;/dev/null; }
+<a href="#l35" class="line" id="l35">     35</a> 	rm -f $d/answers $d/ran $d/restarted $d/stopped $d/log $d/asked $d/carbine-install.run $d/swc-test $d/status
+<a href="#l36" class="line" id="l36">     36</a> 	echo $1 &gt;$d/how; printf &quot;$2&quot; &gt;$d/disks; printf &quot;$3&quot; &gt;$d/network; seen=0
+<a href="#l37" class="line" id="l37">     37</a> 	&quot;$out/carbine&quot; -i 2&gt;$d/err &amp; pid=$!
+<a href="#l38" class="line" id="l38">     38</a> 	saw disks; sleep .7
+<a href="#l39" class="line" id="l39">     39</a> }
+<a href="#l40" class="line" id="l40">     40</a> you() { tap a d a Return s e s Return s e s Return; sleep .2; tap space; sleep .5; tap p a r i s; sleep .2; tap Return; saw &#39;zone Europe/Paris&#39;; sleep .4; }
+<a href="#l41" class="line" id="l41">     41</a> hello() { begin &quot;$@&quot;; tap Return; page 2; }
+<a href="#l42" class="line" id="l42">     42</a> erase() { tap Tab space; }
+<a href="#l43" class="line" id="l43">     43</a> upto_ready() { tap Return; page 3; you; tap Return; page 4; tap Return; page 5; }
+<a href="#l44" class="line" id="l44">     44</a> installer() { ps -ax -o pid= -o ppid= -o comm= | awk -v p=$pid &#39;$2 == p &amp;&amp; $3 == &quot;carbine-install&quot; { print $1 }&#39;; }
+<a href="#l45" class="line" id="l45">     45</a> 
+<a href="#l46" class="line" id="l46">     46</a> one=&#39;ada0\t500107862016\tSamsung SSD 860\tWindows\n&#39; on=&#39;online\tem0\t\n&#39;
+<a href="#l47" class="line" id="l47">     47</a> 
+<a href="#l48" class="line" id="l48">     48</a> hello fine &quot;$one&quot; &quot;$on&quot;
+<a href="#l49" class="line" id="l49">     49</a> ok &#39;online, the internet is skipped&#39; &#39;! grep -q &quot;page 1&quot; $d/err&#39;
+<a href="#l50" class="line" id="l50">     50</a> ok &#39;Windows is called by its name&#39; &#39;grep -q &quot;disk Windows is on&quot; $d/err&#39;
+<a href="#l51" class="line" id="l51">     51</a> tap Return Return Return Return; page 3
+<a href="#l52" class="line" id="l52">     52</a> ok &#39;Return pressed over and over goes one page on&#39; &#39;! grep -q &quot;page [4-9]&quot; $d/err&#39;
+<a href="#l53" class="line" id="l53">     53</a> you; tap Return; page 4; tap Return; page 5
+<a href="#l54" class="line" id="l54">     54</a> ok &#39;the button names the disk&#39; &#39;grep -q &quot;button Erase Samsung SSD 860 and Install&quot; $d/err&#39;
+<a href="#l55" class="line" id="l55">     55</a> tap Return Return; sleep .8
+<a href="#l56" class="line" id="l56">     56</a> ok &#39;Return does not erase&#39; &#39;! grep -q &quot;page 6&quot; $d/err &amp;&amp; [ ! -e $d/answers ]&#39;
+<a href="#l57" class="line" id="l57">     57</a> erase; page 6
+<a href="#l58" class="line" id="l58">     58</a> ok &#39;the password is in no argument&#39; &#39;! ps -ax -o args= | grep -q &quot;[p]assword=ses\|[ ]ses$&quot;&#39;
+<a href="#l59" class="line" id="l59">     59</a> ok &#39;it is installed&#39; &#39;page 7&#39;
+<a href="#l60" class="line" id="l60">     60</a> printf &#39;%s\n&#39; keyboard=us disk=ada0 fs=ufs zone=Europe/Paris name=ada user=ada password=ses host=chamesle desktop=full . &gt;$d/want
+<a href="#l61" class="line" id="l61">     61</a> ok &#39;the answers&#39; &#39;cmp $d/want $d/answers&#39;
+<a href="#l62" class="line" id="l62">     62</a> ok &#39;and nowhere else&#39; &#39;! grep -q ses $d/err $d/log $d/carbine-install.run &amp;&amp; [ -z &quot;$(grep -rl password=ses $d | grep -v &quot;answers$\|want$&quot;)&quot; ]&#39;
+<a href="#l63" class="line" id="l63">     63</a> tap Return; sleep 1
+<a href="#l64" class="line" id="l64">     64</a> ok &#39;Restart&#39; &#39;[ &quot;$(cat $d/restarted)&quot; = yes ]&#39;
+<a href="#l65" class="line" id="l65">     65</a> 
+<a href="#l66" class="line" id="l66">     66</a> evil=&#39;$(touch &#39;$d&#39;/pwned)&quot;;&#39;&quot;&#39;&quot;&#39;`id`\\n\377\376&#39;
+<a href="#l67" class="line" id="l67">     67</a> hello fine &quot;ada0\t500107862016\t$evil$(printf &#39;%0300d&#39; 7)\tempty\nnda0\t256060514304\tB\t\n&quot; &quot;$on&quot;
+<a href="#l68" class="line" id="l68">     68</a> tap Return; sleep .8
+<a href="#l69" class="line" id="l69">     69</a> ok &#39;of two disks none is chosen&#39; &#39;! grep -q &quot;install: disk [EW]\|page 3&quot; $d/err&#39;
+<a href="#l70" class="line" id="l70">     70</a> tap Down; upto_ready
+<a href="#l71" class="line" id="l71">     71</a> ok &#39;a hostile name of a disk is only a name&#39; &#39;grep -q &quot;button Erase \$(touch&quot; $d/err &amp;&amp; [ ! -e $d/pwned ]&#39;
+<a href="#l72" class="line" id="l72">     72</a> ok &#39;and is cut&#39; &#39;[ $(grep &quot;button Erase&quot; $d/err | wc -c) -lt 100 ]&#39;
+<a href="#l73" class="line" id="l73">     73</a> 
+<a href="#l74" class="line" id="l74">     74</a> begin fine &quot;$one&quot; &#39;offline\n&#39;; tap Return; page 1; tap Return; sleep .8
+<a href="#l75" class="line" id="l75">     75</a> ok &#39;offline it does not go on by itself&#39; &#39;! grep -q &quot;page 2&quot; $d/err&#39;
+<a href="#l76" class="line" id="l76">     76</a> tap Tab space; page 2; upto_ready; erase
+<a href="#l77" class="line" id="l77">     77</a> ok &#39;without internet, no desktop&#39; &#39;page 7 &amp;&amp; grep -q &quot;^desktop=none$&quot; $d/answers&#39;
+<a href="#l78" class="line" id="l78">     78</a> 
+<a href="#l79" class="line" id="l79">     79</a> ssid=&quot;-x\$(id)\&quot;&#39; &quot;; hex=$(printf &#39;%s\377&#39; &quot;$ssid&quot; | od -An -v -tx1 | tr -d &#39; \n&#39;)
+<a href="#l80" class="line" id="l80">     80</a> printf -- &quot;-40 wpa2 - $hex\n-50 open - 410a42\n&quot; &gt;$d/scan
+<a href="#l81" class="line" id="l81">     81</a> begin fine &quot;$one&quot; &#39;offline\n&#39;; echo &#39;wlan0 wifi looking&#39; &gt;$d/status
+<a href="#l82" class="line" id="l82">     82</a> tap Return; page 1; sleep .7; tap Down Return w r o n g space o n e Return
+<a href="#l83" class="line" id="l83">     83</a> ok &#39;a wrong Wi-Fi password is told&#39; &#39;saw &quot;net .*did not take&quot;&#39;
+<a href="#l84" class="line" id="l84">     84</a> tap r i g h t space o n e Return
+<a href="#l85" class="line" id="l85">     85</a> ok &#39;the right one joins&#39; &#39;saw &quot;net This computer is online&quot;&#39;
+<a href="#l86" class="line" id="l86">     86</a> printf &#39;2\njoin\n%s\377\n&#39; &quot;$ssid&quot; &gt;$d/want
+<a href="#l87" class="line" id="l87">     87</a> ok &#39;the name of the network arrives byte for byte&#39; &#39;cmp $d/want $d/asked &amp;&amp; [ &quot;$(cat $d/secret)&quot; = &quot;right one&quot; ]&#39;
+<a href="#l88" class="line" id="l88">     88</a> 
+<a href="#l89" class="line" id="l89">     89</a> hello fine &#39;&#39; &quot;$on&quot;; tap Return; sleep .8
+<a href="#l90" class="line" id="l90">     90</a> ok &#39;no disk: it stays there&#39; &#39;! grep -q &quot;page 3&quot; $d/err&#39;
+<a href="#l91" class="line" id="l91">     91</a> printf &quot;$one&quot; &gt;$d/disks; tap Tab Tab space; tap space
+<a href="#l92" class="line" id="l92">     92</a> ok &#39;and finds one that is put in&#39; &#39;saw &quot;disks 1&quot;&#39;
+<a href="#l93" class="line" id="l93">     93</a> 
+<a href="#l94" class="line" id="l94">     94</a> hello fine &quot;$one&quot; &quot;$on&quot;; tap Return; page 3
+<a href="#l95" class="line" id="l95">     95</a> tap r o o t; ok &#39;a user name of the system&#39; &#39;saw &quot;wrong 1 The system uses&quot;&#39;
+<a href="#l96" class="line" id="l96">     96</a> tap Return Return a Return b; ok &#39;two passwords&#39; &#39;saw &quot;wrong 3 The two&quot;&#39;
+<a href="#l97" class="line" id="l97">     97</a> 
+<a href="#l98" class="line" id="l98">     98</a> hello early &quot;$one&quot; &quot;$on&quot;; upto_ready; erase
+<a href="#l99" class="line" id="l99">     99</a> ok &#39;an error before anything is erased&#39; &#39;page 8 &amp;&amp; ! grep -q &quot;event erasing&quot; $d/err&#39;
+<a href="#l100" class="line" id="l100">    100</a> echo fine &gt;$d/how; tap Return; page 2; tap Return; page 3; tap s e s; tap Return s e s Return; page 4; tap Return; page 5; erase
+<a href="#l101" class="line" id="l101">    101</a> ok &#39;trying again asks for the password again, and works&#39; &#39;page 7 &amp;&amp; grep -q &quot;^password=ses$&quot; $d/answers&#39;
+<a href="#l102" class="line" id="l102">    102</a> 
+<a href="#l103" class="line" id="l103">    103</a> for how in late dies; do
+<a href="#l104" class="line" id="l104">    104</a> 	hello $how &quot;$one&quot; &quot;$on&quot;; upto_ready; erase
+<a href="#l105" class="line" id="l105">    105</a> 	ok &quot;an error after erasing: $how&quot; &#39;page 8 &amp;&amp; grep -q &quot;event erasing&quot; $d/err&#39;
+<a href="#l106" class="line" id="l106">    106</a> done
+<a href="#l107" class="line" id="l107">    107</a> hello mute &quot;$one&quot; &quot;$on&quot;; upto_ready; erase
+<a href="#l108" class="line" id="l108">    108</a> ok &#39;the engine dies without a word&#39; page\ 8
+<a href="#l109" class="line" id="l109">    109</a> hello warn &quot;$one&quot; &quot;$on&quot;; upto_ready; erase
+<a href="#l110" class="line" id="l110">    110</a> ok &#39;done, with something left to do&#39; &#39;saw &quot;event warn The desktop&quot; &amp;&amp; page 7&#39;
+<a href="#l111" class="line" id="l111">    111</a> 
+<a href="#l112" class="line" id="l112">    112</a> hello wait &quot;$one&quot; &quot;$on&quot;; upto_ready; erase; page 6; sleep .5
+<a href="#l113" class="line" id="l113">    113</a> say &#39;move 137 129&#39; &#39;button click&#39;; saw &#39;asks to leave&#39;
+<a href="#l114" class="line" id="l114">    114</a> tap Escape; sleep .5; ok &#39;Escape stays&#39; &#39;[ ! -e $d/stopped ]&#39;
+<a href="#l115" class="line" id="l115">    115</a> say &#39;move 137 129&#39; &#39;button click&#39;; saw &#39;asks to leave&#39;
+<a href="#l116" class="line" id="l116">    116</a> tap Tab Tab Tab space			# Restart, Text Installer, Console
+<a href="#l117" class="line" id="l117">    117</a> wait $pid; r=$?; pid=
+<a href="#l118" class="line" id="l118">    118</a> ok &#39;Cancel ends the engine, then us, with the way to go on&#39; &#39;[ $r = 11 ] &amp;&amp; [ -e $d/stopped ]&#39;
+<a href="#l119" class="line" id="l119">    119</a> 
+<a href="#l120" class="line" id="l120">    120</a> STAND_SLOW=10; export STAND_SLOW
+<a href="#l121" class="line" id="l121">    121</a> hello fine &quot;$one&quot; &quot;$on&quot;; upto_ready; erase; saw &#39;event erasing&#39;
+<a href="#l122" class="line" id="l122">    122</a> say &#39;move 137 129&#39; &#39;button click&#39;
+<a href="#l123" class="line" id="l123">    123</a> ok &#39;after erasing there is no leaving&#39; &#39;saw &quot;says Chamesle is being installed&quot; &amp;&amp; kill -0 $(cat $d/ran)&#39;
+<a href="#l124" class="line" id="l124">    124</a> old=$(installer); kill -9 $old; seen=$(wc -l &lt;$d/err)
+<a href="#l125" class="line" id="l125">    125</a> ok &#39;a window that dies comes back to the same run&#39; &#39;page 6 &amp;&amp; [ &quot;$(installer)&quot; != $old ] &amp;&amp; kill -0 $(cat $d/ran)&#39;
+<a href="#l126" class="line" id="l126">    126</a> ok &#39;and sees it end&#39; &#39;page 7&#39;
+<a href="#l127" class="line" id="l127">    127</a> 
+<a href="#l128" class="line" id="l128">    128</a> # the stick has no drivers of Mesa&#39;s
+<a href="#l129" class="line" id="l129">    129</a> for gpu in 0 1; do
+<a href="#l130" class="line" id="l130">    130</a> 	kill $pid; wait $pid 2&gt;/dev/null; rm -f $d/carbine-install.run $d/swc-test; seen=0
+<a href="#l131" class="line" id="l131">    131</a> 	SWC_GPU=$gpu __EGL_VENDOR_LIBRARY_DIRS=/nonexistent LIBGL_DRIVERS_PATH=/nonexistent GBM_BACKENDS_PATH=/nonexistent \
+<a href="#l132" class="line" id="l132">    132</a> 	    &quot;$out/carbine&quot; -i 2&gt;$d/err &amp; pid=$!
+<a href="#l133" class="line" id="l133">    133</a> 	ok &quot;without a driver for the card, SWC_GPU=$gpu&quot; &#39;saw disks &amp;&amp; tap Return &amp;&amp; page 2&#39;
+<a href="#l134" class="line" id="l134">    134</a> done
+<a href="#l135" class="line" id="l135">    135</a> 
+<a href="#l136" class="line" id="l136">    136</a> CARBINE_INSTALLER=/nonexistent; seen=0
+<a href="#l137" class="line" id="l137">    137</a> kill $pid; wait $pid 2&gt;/dev/null; rm -f $d/carbine-install.run
+<a href="#l138" class="line" id="l138">    138</a> &quot;$out/carbine&quot; -i 2&gt;$d/err &amp; pid=$!
+<a href="#l139" class="line" id="l139">    139</a> ok &#39;no engine is told&#39; &#39;saw broken&#39;
+<a href="#l140" class="line" id="l140">    140</a> exit $bad
+</pre>
+</div>
+</body>
+</html>

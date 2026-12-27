@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>joey.py - rifle - Chamesle&#39;s system utils in one C file: the shell, the everyday commands, make, doas and net
+</title>
+<link rel="icon" type="image/png" href="../../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="rifle.git Atom Feed" href="../../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="rifle.git Atom Feed (tags)" href="../../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../../"><img src="../../logo.png" alt="" width="32" height="32" /></a></td><td><h1>rifle</h1><span class="desc">Chamesle&#39;s system utils in one C file: the shell, the everyday commands, make, doas and net
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/rifle">https://github.com/tortr-rs/rifle</a></td></tr><tr><td></td><td>
+<a href="../../log.html">Log</a> | <a href="../../files.html">Files</a> | <a href="../../refs.html">Refs</a> | <a href="../../file/README.md.html">README</a> | <a href="../../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> joey.py (7795B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> &quot;&quot;&quot;joey in a terminal of its own: editing, screens, refusals, and kills while it saves. tests/joey.py [JOEY]&quot;&quot;&quot;
+<a href="#l2" class="line" id="l2">      2</a> import os,pty,shutil,tempfile,time,select,struct,fcntl,termios,signal,random,re,sys,stat,unicodedata
+<a href="#l3" class="line" id="l3">      3</a> J=os.path.abspath(sys.argv[1]) if len(sys.argv)&gt;1 else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))+&#39;/bin/joey&#39;
+<a href="#l4" class="line" id="l4">      4</a> D=tempfile.mkdtemp(prefix=&#39;joey-test.&#39;,dir=&#39;/var/tmp&#39;); ok=bad=0
+<a href="#l5" class="line" id="l5">      5</a> def ck(n,c,x=&#39;&#39;):
+<a href="#l6" class="line" id="l6">      6</a>     global ok,bad
+<a href="#l7" class="line" id="l7">      7</a>     if c: ok+=1
+<a href="#l8" class="line" id="l8">      8</a>     else: bad+=1; print(&#39;FAIL&#39;,n,x)
+<a href="#l9" class="line" id="l9">      9</a> class E:
+<a href="#l10" class="line" id="l10">     10</a>     def __init__(s,*a,rows=24,cols=80,env=None):
+<a href="#l11" class="line" id="l11">     11</a>         s.pid,s.fd=pty.fork()
+<a href="#l12" class="line" id="l12">     12</a>         if not s.pid:
+<a href="#l13" class="line" id="l13">     13</a>             time.sleep(.05); os.chdir(D); os.execve(J,[&#39;joey&#39;,*a],env or dict(os.environ,TERM=&#39;xterm&#39;))
+<a href="#l14" class="line" id="l14">     14</a>         fcntl.ioctl(s.fd,termios.TIOCSWINSZ,struct.pack(&#39;4H&#39;,rows,cols,0,0)); s.o=b&#39;&#39;; s.rows,s.cols=rows,cols; s.wait(.2)
+<a href="#l15" class="line" id="l15">     15</a>     def wait(s,t=.05):
+<a href="#l16" class="line" id="l16">     16</a>         while select.select([s.fd],[],[],t)[0]:
+<a href="#l17" class="line" id="l17">     17</a>             try: d=os.read(s.fd,65536)
+<a href="#l18" class="line" id="l18">     18</a>             except OSError: return
+<a href="#l19" class="line" id="l19">     19</a>             if not d: return
+<a href="#l20" class="line" id="l20">     20</a>             s.o+=d
+<a href="#l21" class="line" id="l21">     21</a>     def k(s,b,t=.05): b=b if isinstance(b,bytes) else b.encode(); os.write(s.fd,b); s.wait(.4 if b&#39;\x13&#39; in b else t); return s
+<a href="#l22" class="line" id="l22">     22</a>     def screen(s):
+<a href="#l23" class="line" id="l23">     23</a>         g=[[&#39; &#39;]*s.cols for _ in range(s.rows)]; y=x=0; t=s.o.decode(&#39;utf8&#39;,&#39;replace&#39;)
+<a href="#l24" class="line" id="l24">     24</a>         for m in re.finditer(r&#39;\x1b\[([?0-9;]*)([A-Za-z])|([^\x1b])&#39;,t,re.S):
+<a href="#l25" class="line" id="l25">     25</a>             a,c,ch=m.groups()
+<a href="#l26" class="line" id="l26">     26</a>             if ch:
+<a href="#l27" class="line" id="l27">     27</a>                 if ch==&#39;\n&#39;: y=min(y+1,s.rows-1); continue
+<a href="#l28" class="line" id="l28">     28</a>                 if ch==&#39;\r&#39;: x=0; continue
+<a href="#l29" class="line" id="l29">     29</a>                 w=0 if unicodedata.combining(ch) else 2 if unicodedata.east_asian_width(ch) in &#39;WF&#39; else 1
+<a href="#l30" class="line" id="l30">     30</a>                 if x&lt;s.cols and w: g[y][x]=ch
+<a href="#l31" class="line" id="l31">     31</a>                 if w==2 and x+1&lt;s.cols: g[y][x+1]=&#39;&#39;
+<a href="#l32" class="line" id="l32">     32</a>                 x+=w; continue
+<a href="#l33" class="line" id="l33">     33</a>             if c==&#39;H&#39;: p=[int(v or 1) for v in (a or &#39;1;1&#39;).split(&#39;;&#39;)]; y,x=min(p[0],s.rows)-1,p[1]-1
+<a href="#l34" class="line" id="l34">     34</a>             elif c==&#39;K&#39;: g[y][x:]=[&#39; &#39;]*(s.cols-x)
+<a href="#l35" class="line" id="l35">     35</a>             elif c==&#39;J&#39;:
+<a href="#l36" class="line" id="l36">     36</a>                 if a==&#39;2&#39;: g=[[&#39; &#39;]*s.cols for _ in range(s.rows)]
+<a href="#l37" class="line" id="l37">     37</a>                 else:
+<a href="#l38" class="line" id="l38">     38</a>                     g[y][x:]=[&#39; &#39;]*(s.cols-x)
+<a href="#l39" class="line" id="l39">     39</a>                     for q in range(y+1,s.rows): g[q]=[&#39; &#39;]*s.cols
+<a href="#l40" class="line" id="l40">     40</a>         s.cur=(y,x); return [&#39;&#39;.join(l).rstrip() for l in g]
+<a href="#l41" class="line" id="l41">     41</a>     def end(s):
+<a href="#l42" class="line" id="l42">     42</a>         s.wait(.1)
+<a href="#l43" class="line" id="l43">     43</a>         for _ in range(100):
+<a href="#l44" class="line" id="l44">     44</a>             p,st=os.waitpid(s.pid,os.WNOHANG)
+<a href="#l45" class="line" id="l45">     45</a>             if p: os.close(s.fd); return st
+<a href="#l46" class="line" id="l46">     46</a>             time.sleep(.02)
+<a href="#l47" class="line" id="l47">     47</a>         os.kill(s.pid,9); os.waitpid(s.pid,0); os.close(s.fd); return &#39;hung&#39;
+<a href="#l48" class="line" id="l48">     48</a> def w(n,b,m=0o644): open(D+&#39;/&#39;+n,&#39;wb&#39;).write(b); os.chmod(D+&#39;/&#39;+n,m)
+<a href="#l49" class="line" id="l49">     49</a> def r(n): return open(D+&#39;/&#39;+n,&#39;rb&#39;).read()
+<a href="#l50" class="line" id="l50">     50</a> def left(): return [f for f in os.listdir(D) if &#39;.joey-&#39; in f]
+<a href="#l51" class="line" id="l51">     51</a> os.chdir(D)
+<a href="#l52" class="line" id="l52">     52</a> e=E(&#39;new.txt&#39;); ck(&#39;new says so&#39;,&#39;new file&#39; in e.screen()[0]); e.k(&#39;hello\rworld\x13&#39;); e.k(&#39;\x18&#39;); ck(&#39;new&#39;,e.end()==0 and r(&#39;new.txt&#39;)==b&#39;hello\nworld&#39;); ck(&#39;new mode&#39;,stat.S_IMODE(os.stat(&#39;new.txt&#39;).st_mode)==0o644)
+<a href="#l53" class="line" id="l53">     53</a> e=E(&#39;never.txt&#39;); e.k(&#39;\x18&#39;); e.end(); ck(&#39;untouched new is not made&#39;,not os.path.exists(&#39;never.txt&#39;))
+<a href="#l54" class="line" id="l54">     54</a> w(&#39;a.txt&#39;,b&#39;one\ntwo\nthree\n&#39;,0o640); e=E(&#39;a.txt&#39;); e.k(&#39;\x1b[B&#39;).k(&#39;X&#39;).k(&#39;\x1b[F&#39;).k(&#39;Y&#39;).k(&#39;\x13&#39;).k(&#39;\x18&#39;); e.end(); ck(&#39;edit&#39;,r(&#39;a.txt&#39;)==b&#39;one\nXtwoY\nthree\n&#39;,r(&#39;a.txt&#39;)); ck(&#39;mode kept&#39;,stat.S_IMODE(os.stat(&#39;a.txt&#39;).st_mode)==0o640)
+<a href="#l55" class="line" id="l55">     55</a> L=b&#39;&#39;.join(b&#39;line %d\n&#39;%i for i in range(1,501)); w(&#39;long.txt&#39;,L); e=E(&#39;long.txt&#39;); e.k(&#39;\x1b[6~&#39;*5); sc=e.screen(); ck(&#39;page down&#39;,sc[e.cur[0]]==&#39;line 111&#39;,(sc[e.cur[0]],e.cur)); e.k(&#39;\x1b[B&#39;*200); sc=e.screen(); ck(&#39;down&#39;,sc[e.cur[0]]==&#39;line 311&#39;,sc[e.cur[0]]); ck(&#39;title stays&#39;,&#39;joey: long.txt&#39; in sc[0]); e.k(&#39;Z\x13&#39;).k(&#39;\x18&#39;); e.end(); ck(&#39;long&#39;,r(&#39;long.txt&#39;)==L.replace(b&#39;line 311\n&#39;,b&#39;Zline 311\n&#39;))
+<a href="#l56" class="line" id="l56">     56</a> e=E(&#39;+250&#39;,&#39;long.txt&#39;); sc=e.screen(); ck(&#39;+N&#39;,sc[e.cur[0]]==&#39;line 250&#39;,sc[e.cur[0]]); e.k(&#39;\x1b[A&#39;*249); sc=e.screen(); ck(&#39;to top&#39;,sc[1]==&#39;line 1&#39; and e.cur==(1,0),(sc[1],e.cur)); e.k(&#39;\x18&#39;); e.end()
+<a href="#l57" class="line" id="l57">     57</a> w(&#39;wide.txt&#39;,b&#39;a&#39;*300+b&#39;END\nshort\n&#39;); e=E(&#39;wide.txt&#39;); e.k(&#39;\x1b[F&#39;); sc=e.screen(); ck(&#39;long line end seen&#39;,&#39;END&#39; in sc[1] and e.cur[1]&lt;80,sc[1][-20:]); e.k(&#39;\x1b[H&#39;); sc=e.screen(); ck(&#39;long line home&#39;,sc[1].startswith(&#39;aaa&#39;) and e.cur==(1,0)); e.k(&#39;\x1b[B&#39;); ck(&#39;down from it&#39;,e.screen()[2]==&#39;short&#39;); e.k(&#39;\x18&#39;); e.end(); ck(&#39;wide same&#39;,r(&#39;wide.txt&#39;)==b&#39;a&#39;*300+b&#39;END\nshort\n&#39;)
+<a href="#l58" class="line" id="l58">     58</a> U=&#39;é ا 漢字 e\u0301 😀\n&#39;.encode(); w(&#39;u.txt&#39;,U); e=E(&#39;u.txt&#39;); e.k(&#39;\x1b[C&#39;); ck(&#39;one key one letter&#39;,(e.screen(),e.cur)[1]==(1,1),e.cur); e.k(&#39;\x7f&#39;); e.k(&#39;ñ漢&#39;).k(&#39;\x13&#39;); ck(&#39;utf8&#39;,r(&#39;u.txt&#39;)==&#39;ñ漢 ا 漢字 e\u0301 😀\n&#39;.encode(),r(&#39;u.txt&#39;)); e.k(&#39;\x1b[F\x7f\x7f\x7f&#39;).k(&#39;\x13&#39;).k(&#39;\x18&#39;); e.end(); ck(&#39;utf8 erase&#39;,r(&#39;u.txt&#39;)==&#39;ñ漢 ا 漢字 \n&#39;.encode(),r(&#39;u.txt&#39;).decode())
+<a href="#l59" class="line" id="l59">     59</a> B=bytes(range(256))*3; w(&#39;bin&#39;,B); e=E(&#39;bin&#39;); e.k(&#39;x\x13&#39;).k(&#39;\x18&#39;); e.end(); ck(&#39;bytes kept&#39;,r(&#39;bin&#39;)==b&#39;x&#39;+B)
+<a href="#l60" class="line" id="l60">     60</a> w(&#39;t.txt&#39;,b&#39;x&#39;); e=E(&#39;t.txt&#39;); e.k(&#39;\ta&#39;).k(&#39;\x13&#39;).k(&#39;\x18&#39;); e.end(); ck(&#39;tab, no newline added&#39;,r(&#39;t.txt&#39;)==b&#39;\tax&#39;)
+<a href="#l61" class="line" id="l61">     61</a> w(&#39;c.txt&#39;,b&#39;keep\n&#39;); e=E(&#39;c.txt&#39;); e.k(&#39;zz&#39;).k(&#39;\x18&#39;); ck(&#39;asks&#39;,&#39;save it?&#39; in e.screen()[0]); e.k(&#39;q&#39;); ck(&#39;stays&#39;,&#39;zzkeep&#39;==e.screen()[1]); e.k(&#39;\x18&#39;).k(&#39;n&#39;); ck(&#39;n&#39;,e.end()==0 and r(&#39;c.txt&#39;)==b&#39;keep\n&#39;)
+<a href="#l62" class="line" id="l62">     62</a> e=E(&#39;c.txt&#39;); e.k(&#39;zz&#39;).k(&#39;\x18&#39;).k(&#39;y&#39;); ck(&#39;y&#39;,e.end()==0 and r(&#39;c.txt&#39;)==b&#39;zzkeep\n&#39;)
+<a href="#l63" class="line" id="l63">     63</a> w(&#39;ro.txt&#39;,b&#39;mine\n&#39;,0o444); e=E(&#39;ro.txt&#39;); ck(&#39;ro says&#39;,&#39;may not&#39; in e.screen()[0]); e.k(&#39;zz\x13&#39;); ck(&#39;ro refused&#39;,&#39;NOT saved&#39; in e.screen()[0],e.screen()[0]); e.k(&#39;\x18&#39;).k(&#39;y&#39;); ck(&#39;ro stays&#39;,e.screen()[1]==&#39;zzmine&#39;); e.k(&#39;\x18&#39;).k(&#39;n&#39;); e.end(); ck(&#39;ro same&#39;,r(&#39;ro.txt&#39;)==b&#39;mine\n&#39;)
+<a href="#l64" class="line" id="l64">     64</a> w(&#39;sec&#39;,b&#39;s\n&#39;,0); e=E(&#39;sec&#39;); st=e.end(); ck(&#39;unreadable refused&#39;,st not in(0,&#39;hung&#39;)); os.chmod(&#39;sec&#39;,0o644); ck(&#39;sec same&#39;,r(&#39;sec&#39;)==b&#39;s\n&#39;)
+<a href="#l65" class="line" id="l65">     65</a> os.mkdir(&#39;dir&#39;); e=E(&#39;dir&#39;); ck(&#39;dir refused&#39;,e.end() not in(0,&#39;hung&#39;)); os.mkfifo(&#39;ff&#39;); e=E(&#39;ff&#39;); ck(&#39;fifo refused&#39;,e.end() not in(0,&#39;hung&#39;))
+<a href="#l66" class="line" id="l66">     66</a> w(&#39;real&#39;,b&#39;r\n&#39;); os.symlink(&#39;real&#39;,&#39;ln&#39;); e=E(&#39;ln&#39;); e.k(&#39;q\x13&#39;).k(&#39;\x18&#39;); e.end(); ck(&#39;symlink&#39;,os.path.islink(&#39;ln&#39;) and r(&#39;real&#39;)==b&#39;qr\n&#39;,(e.screen()[0],r(&#39;real&#39;)))
+<a href="#l67" class="line" id="l67">     67</a> w(&#39;h1&#39;,b&#39;h\n&#39;); os.link(&#39;h1&#39;,&#39;h2&#39;); e=E(&#39;h1&#39;); e.k(&#39;q\x13&#39;).k(&#39;\x18&#39;); e.end(); ck(&#39;hard link&#39;,r(&#39;h2&#39;)==b&#39;qh\n&#39; and os.stat(&#39;h1&#39;).st_nlink==2)
+<a href="#l68" class="line" id="l68">     68</a> os.mkdir(&#39;nd&#39;); w(&#39;nd/f&#39;,b&#39;n\n&#39;); os.chmod(&#39;nd&#39;,0o555); e=E(&#39;nd/f&#39;); e.k(&#39;q\x13&#39;).k(&#39;\x18&#39;); e.end(); ck(&#39;file writable, directory not&#39;,r(&#39;nd/f&#39;)==b&#39;qn\n&#39;); os.chmod(&#39;nd&#39;,0o755)
+<a href="#l69" class="line" id="l69">     69</a> w(&#39;o.txt&#39;,b&#39;old\n&#39;); e=E(&#39;o.txt&#39;); time.sleep(.1); w(&#39;o.txt&#39;,b&#39;by somebody else\n&#39;); e.k(&#39;q\x13&#39;); ck(&#39;changed under us&#39;,&#39;somebody else&#39; in e.screen()[0]); ck(&#39;not over it&#39;,r(&#39;o.txt&#39;)==b&#39;by somebody else\n&#39;); e.k(&#39;\x13&#39;).k(&#39;\x18&#39;); e.end(); ck(&#39;second ^S&#39;,r(&#39;o.txt&#39;)==b&#39;qold\n&#39;)
+<a href="#l70" class="line" id="l70">     70</a> w(&#39;hup.txt&#39;,b&#39;h\n&#39;); e=E(&#39;hup.txt&#39;); e.k(&#39;text&#39;); os.kill(e.pid,15); e.end(); g=left(); ck(&#39;TERM keeps the text&#39;,len(g)==1 and r(g[0])==b&#39;texth\n&#39; and r(&#39;hup.txt&#39;)==b&#39;h\n&#39;,g); [os.unlink(x) for x in g]
+<a href="#l71" class="line" id="l71">     71</a> w(&#39;hang.txt&#39;,b&#39;h\n&#39;); e=E(&#39;hang.txt&#39;); e.k(&#39;text&#39;); os.close(e.fd); time.sleep(.4); os.waitpid(e.pid,os.WNOHANG); g=left(); ck(&#39;closed terminal keeps the text&#39;,len(g)==1 and r(g[0])==b&#39;texth\n&#39;,g); [os.unlink(x) for x in g]
+<a href="#l72" class="line" id="l72">     72</a> big=os.urandom(1&lt;&lt;20).hex().encode()*8+b&#39;\n&#39;; big=b&#39;\n&#39;.join(big[i:i+70] for i in range(0,len(big),70))
+<a href="#l73" class="line" id="l73">     73</a> n=0
+<a href="#l74" class="line" id="l74">     74</a> for i in range(40):
+<a href="#l75" class="line" id="l75">     75</a>     w(&#39;big&#39;,big); e=E(&#39;big&#39;); e.wait(.3); os.write(e.fd,b&#39;K&#39;); e.wait(.1); os.write(e.fd,b&#39;\x13&#39;); time.sleep(random.random()*.2); os.kill(e.pid,9); os.waitpid(e.pid,0); os.close(e.fd); b=r(&#39;big&#39;); ck(&#39;kill -9 while saving&#39;,b in(big,b&#39;K&#39;+big),len(b)); n+=b!=big; [os.unlink(x) for x in left()]
+<a href="#l76" class="line" id="l76">     76</a> print(&#39;killed 40 times, new text&#39;,n,&#39;old&#39;,40-n)
+<a href="#l77" class="line" id="l77">     77</a> e=E(&#39;small.txt&#39;,rows=5,cols=20); e.k(&#39;abc\r&#39;*10); sc=e.screen(); ck(&#39;tiny screen&#39;,1&lt;=e.cur[0]&lt;=4,e.cur); fcntl.ioctl(e.fd,termios.TIOCSWINSZ,struct.pack(&#39;4H&#39;,30,100,0,0)); e.wait(.1); e.rows,e.cols=30,100; e.o=b&#39;&#39;; e.k(&#39;x&#39;); ck(&#39;resize&#39;,&#39;x&#39; in e.screen(),e.screen()[:13]); e.k(&#39;\x18&#39;).k(&#39;n&#39;); e.end()
+<a href="#l78" class="line" id="l78">     78</a> e=E(&#39;--help&#39;); ck(&#39;help&#39;,e.end()==0)
+<a href="#l79" class="line" id="l79">     79</a> ck(&#39;no leftovers&#39;,not left(),left()); print(ok,&#39;ok&#39;,bad,&#39;bad&#39;); os.chdir(&#39;/&#39;); shutil.rmtree(D); sys.exit(bad&gt;0)
+</pre>
+</div>
+</body>
+</html>

@@ -1,0 +1,532 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>bar.c - carbine - The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</title>
+<link rel="icon" type="image/png" href="../../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed" href="../../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed (tags)" href="../../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../../"><img src="../../logo.png" alt="" width="32" height="32" /></a></td><td><h1>carbine</h1><span class="desc">The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/carbine">https://github.com/tortr-rs/carbine</a></td></tr><tr><td></td><td>
+<a href="../../log.html">Log</a> | <a href="../../files.html">Files</a> | <a href="../../refs.html">Refs</a> | <a href="../../file/README.md.html">README</a> | <a href="../../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> bar.c (13291B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> /*-
+<a href="#l2" class="line" id="l2">      2</a>  * SPDX-License-Identifier: BSD-2-Clause
+<a href="#l3" class="line" id="l3">      3</a>  */
+<a href="#l4" class="line" id="l4">      4</a> 
+<a href="#l5" class="line" id="l5">      5</a> #include &lt;err.h&gt;
+<a href="#l6" class="line" id="l6">      6</a> #include &lt;locale.h&gt;
+<a href="#l7" class="line" id="l7">      7</a> #include &lt;signal.h&gt;
+<a href="#l8" class="line" id="l8">      8</a> #include &lt;stdio.h&gt;
+<a href="#l9" class="line" id="l9">      9</a> #include &lt;stdlib.h&gt;
+<a href="#l10" class="line" id="l10">     10</a> #include &lt;string.h&gt;
+<a href="#l11" class="line" id="l11">     11</a> #include &lt;time.h&gt;
+<a href="#l12" class="line" id="l12">     12</a> #include &lt;unistd.h&gt;
+<a href="#l13" class="line" id="l13">     13</a> #include &lt;xkbcommon/xkbcommon-keysyms.h&gt;
+<a href="#l14" class="line" id="l14">     14</a> 
+<a href="#l15" class="line" id="l15">     15</a> #include &quot;bar.h&quot;
+<a href="#l16" class="line" id="l16">     16</a> #include &quot;look.h&quot;
+<a href="#l17" class="line" id="l17">     17</a> #include &quot;media.h&quot;
+<a href="#l18" class="line" id="l18">     18</a> 
+<a href="#l19" class="line" id="l19">     19</a> enum { LOGOUT, RESTART, SHUTDOWN };
+<a href="#l20" class="line" id="l20">     20</a> 
+<a href="#l21" class="line" id="l21">     21</a> /* what can be clicked: 0 the logo, then the app&#39;s menus, then what is on the right */
+<a href="#l22" class="line" id="l22">     22</a> struct spot { int x, w, style; const char *text, *symbol; struct kitem *menu; };
+<a href="#l23" class="line" id="l23">     23</a> 
+<a href="#l24" class="line" id="l24">     24</a> static struct kwin *win, *askwin;
+<a href="#l25" class="line" id="l25">     25</a> static struct kw *bar;
+<a href="#l26" class="line" id="l26">     26</a> static struct spot spots[48];
+<a href="#l27" class="line" id="l27">     27</a> static int nspots, open = -1, slider, sun, watching;
+<a href="#l28" class="line" id="l28">     28</a> static char trackname[100], tracktitle[128], trackby[200], clocktext[64], datetext[64], battext[16], batline[64];
+<a href="#l29" class="line" id="l29">     29</a> static int ending, tries, talks;
+<a href="#l30" class="line" id="l30">     30</a> static struct ktimer *telling;
+<a href="#l31" class="line" id="l31">     31</a> 
+<a href="#l32" class="line" id="l32">     32</a> static void about(struct kitem *i) { about_computer(); }
+<a href="#l33" class="line" id="l33">     33</a> 
+<a href="#l34" class="line" id="l34">     34</a> static void
+<a href="#l35" class="line" id="l35">     35</a> settings(struct kitem *i)
+<a href="#l36" class="line" id="l36">     36</a> {
+<a href="#l37" class="line" id="l37">     37</a> 	char *prog = (char *)k_program(&quot;settings&quot;, &quot;carbine-settings&quot;);
+<a href="#l38" class="line" id="l38">     38</a> 
+<a href="#l39" class="line" id="l39">     39</a> 	if (k_spawn((char *[]){ prog, i-&gt;u, NULL }) &lt; 0)
+<a href="#l40" class="line" id="l40">     40</a> 		warn(&quot;%s&quot;, prog);
+<a href="#l41" class="line" id="l41">     41</a> }
+<a href="#l42" class="line" id="l42">     42</a> static void leave(struct kitem *);
+<a href="#l43" class="line" id="l43">     43</a> static void lock(struct kitem *);
+<a href="#l44" class="line" id="l44">     44</a> static void changed(void);
+<a href="#l45" class="line" id="l45">     45</a> static void
+<a href="#l46" class="line" id="l46">     46</a> volume_to(int v, int mute)
+<a href="#l47" class="line" id="l47">     47</a> {
+<a href="#l48" class="line" id="l48">     48</a> 	k_volume_set(v &lt; 0 ? 0 : v &gt; 100 ? 100 : v, mute);
+<a href="#l49" class="line" id="l49">     49</a> 	if (status_levels())
+<a href="#l50" class="line" id="l50">     50</a> 		changed();
+<a href="#l51" class="line" id="l51">     51</a> }
+<a href="#l52" class="line" id="l52">     52</a> static void volume(struct kitem *i) { volume_to(slider, 0); }
+<a href="#l53" class="line" id="l53">     53</a> static void mute(struct kitem *i) { volume_to(st.volume, !st.mute); }
+<a href="#l54" class="line" id="l54">     54</a> static void light(struct kitem *i) { k_brightness_set(sun); status_levels(); }
+<a href="#l55" class="line" id="l55">     55</a> static void media(struct kitem *i) { media_do(i-&gt;u); }
+<a href="#l56" class="line" id="l56">     56</a> 
+<a href="#l57" class="line" id="l57">     57</a> static struct kitem logomenu[] = {
+<a href="#l58" class="line" id="l58">     58</a> 	{ &quot;About This Computer&quot;, NULL, about },
+<a href="#l59" class="line" id="l59">     59</a> 	{ &quot;-&quot; },
+<a href="#l60" class="line" id="l60">     60</a> 	{ &quot;Settings…&quot;, NULL, settings },
+<a href="#l61" class="line" id="l61">     61</a> 	{ &quot;-&quot; },
+<a href="#l62" class="line" id="l62">     62</a> 	{ &quot;Lock&quot;, NULL, lock },
+<a href="#l63" class="line" id="l63">     63</a> 	{ &quot;Log Out…&quot;, NULL, leave, (void *)LOGOUT },
+<a href="#l64" class="line" id="l64">     64</a> 	{ &quot;-&quot; },
+<a href="#l65" class="line" id="l65">     65</a> 	{ &quot;Restart…&quot;, NULL, leave, (void *)RESTART },
+<a href="#l66" class="line" id="l66">     66</a> 	{ &quot;Shut Down…&quot;, NULL, leave, (void *)SHUTDOWN },
+<a href="#l67" class="line" id="l67">     67</a> 	{0}
+<a href="#l68" class="line" id="l68">     68</a> };
+<a href="#l69" class="line" id="l69">     69</a> static struct kitem soundmenu[] = { { &quot;sound&quot;, NULL, volume, &amp;slider, .flags = KSLIDER }, { &quot;-&quot; }, { &quot;Mute&quot;, NULL, mute },
+<a href="#l70" class="line" id="l70">     70</a> 	{ &quot;Sound Settings…&quot;, NULL, settings, &quot;Sound&quot; }, {0} };
+<a href="#l71" class="line" id="l71">     71</a> static struct kitem lightmenu[] = { { &quot;brightness&quot;, NULL, light, &amp;sun, .flags = KSLIDER }, { &quot;-&quot; },
+<a href="#l72" class="line" id="l72">     72</a> 	{ &quot;Display Settings…&quot;, NULL, settings, &quot;Displays&quot; }, {0} };
+<a href="#l73" class="line" id="l73">     73</a> static struct kitem mediamenu[] = {
+<a href="#l74" class="line" id="l74">     74</a> 	{ tracktitle, .flags = KOFF },
+<a href="#l75" class="line" id="l75">     75</a> 	{ trackby, .flags = KOFF },
+<a href="#l76" class="line" id="l76">     76</a> 	{ &quot;-&quot; },
+<a href="#l77" class="line" id="l77">     77</a> 	{ &quot;Pause&quot;, NULL, media, &quot;PlayPause&quot; },
+<a href="#l78" class="line" id="l78">     78</a> 	{ &quot;Next&quot;, NULL, media, &quot;Next&quot; },
+<a href="#l79" class="line" id="l79">     79</a> 	{ &quot;Previous&quot;, NULL, media, &quot;Previous&quot; },
+<a href="#l80" class="line" id="l80">     80</a> 	{0}
+<a href="#l81" class="line" id="l81">     81</a> };
+<a href="#l82" class="line" id="l82">     82</a> static struct kitem clockmenu[] = { { datetext, .flags = KOFF }, {0} };
+<a href="#l83" class="line" id="l83">     83</a> static struct kitem batmenu[] = { { batline, .flags = KOFF }, {0} };
+<a href="#l84" class="line" id="l84">     84</a> static struct kitem netmenu[36];
+<a href="#l85" class="line" id="l85">     85</a> 
+<a href="#l86" class="line" id="l86">     86</a> static struct { const char *title, *text, *verb; } ends[] = {
+<a href="#l87" class="line" id="l87">     87</a> 	{ &quot;Log out of Carbine?&quot;, &quot;Programs are asked to quit first, and can still save.&quot;, &quot;Log Out&quot; },
+<a href="#l88" class="line" id="l88">     88</a> 	{ &quot;Restart the computer?&quot;, &quot;Programs are asked to quit first, and can still save.&quot;, &quot;Restart&quot; },
+<a href="#l89" class="line" id="l89">     89</a> 	{ &quot;Shut down the computer?&quot;, &quot;Programs are asked to quit first, and can still save.&quot;, &quot;Shut Down&quot; }
+<a href="#l90" class="line" id="l90">     90</a> };
+<a href="#l91" class="line" id="l91">     91</a> 
+<a href="#l92" class="line" id="l92">     92</a> static void
+<a href="#l93" class="line" id="l93">     93</a> end(void)
+<a href="#l94" class="line" id="l94">     94</a> {
+<a href="#l95" class="line" id="l95">     95</a> 	const char *cmd = getenv(&quot;CARBINE_SHUTDOWN&quot;);
+<a href="#l96" class="line" id="l96">     96</a> 
+<a href="#l97" class="line" id="l97">     97</a> 	if (ending == LOGOUT) {
+<a href="#l98" class="line" id="l98">     98</a> 		if (talks)	/* then the compositor started us */
+<a href="#l99" class="line" id="l99">     99</a> 			kill(getppid(), SIGTERM);
+<a href="#l100" class="line" id="l100">    100</a> 		return;
+<a href="#l101" class="line" id="l101">    101</a> 	}
+<a href="#l102" class="line" id="l102">    102</a> 	if (getenv(&quot;SWC_HEADLESS&quot;)) {	/* a test on somebody&#39;s running computer */
+<a href="#l103" class="line" id="l103">    103</a> 		warnx(&quot;would %s&quot;, ending == RESTART ? &quot;restart&quot; : &quot;shut down&quot;);
+<a href="#l104" class="line" id="l104">    104</a> 		return;
+<a href="#l105" class="line" id="l105">    105</a> 	}
+<a href="#l106" class="line" id="l106">    106</a> 	if (k_spawn((char *[]){ (char *)(cmd ? cmd : &quot;/sbin/shutdown&quot;),
+<a href="#l107" class="line" id="l107">    107</a> 	    ending == RESTART ? &quot;-r&quot; : &quot;-p&quot;, &quot;now&quot;, NULL }) &lt; 0)
+<a href="#l108" class="line" id="l108">    108</a> 		warn(&quot;shutdown&quot;);
+<a href="#l109" class="line" id="l109">    109</a> }
+<a href="#l110" class="line" id="l110">    110</a> 
+<a href="#l111" class="line" id="l111">    111</a> static void
+<a href="#l112" class="line" id="l112">    112</a> ask_close(int n, void *u)
+<a href="#l113" class="line" id="l113">    113</a> {
+<a href="#l114" class="line" id="l114">    114</a> 	void (*f)(void) = u;
+<a href="#l115" class="line" id="l115">    115</a> 
+<a href="#l116" class="line" id="l116">    116</a> 	k_close(askwin);
+<a href="#l117" class="line" id="l117">    117</a> 	askwin = NULL;
+<a href="#l118" class="line" id="l118">    118</a> 	if (n == 0 &amp;&amp; f)
+<a href="#l119" class="line" id="l119">    119</a> 		f();
+<a href="#l120" class="line" id="l120">    120</a> }
+<a href="#l121" class="line" id="l121">    121</a> 
+<a href="#l122" class="line" id="l122">    122</a> static void
+<a href="#l123" class="line" id="l123">    123</a> ask(const char *title, const char *text, const char *verb, void (*yes)(void))
+<a href="#l124" class="line" id="l124">    124</a> {
+<a href="#l125" class="line" id="l125">    125</a> 	const char *b[] = { verb, yes ? &quot;Cancel&quot; : NULL, NULL };
+<a href="#l126" class="line" id="l126">    126</a> 
+<a href="#l127" class="line" id="l127">    127</a> 	if (askwin)
+<a href="#l128" class="line" id="l128">    128</a> 		return;
+<a href="#l129" class="line" id="l129">    129</a> 	askwin = k_layer(&quot;ask&quot;, 3, 1 | 2 | 4 | 8, 0, 0, -1, 1);
+<a href="#l130" class="line" id="l130">    130</a> 	k_alert(askwin, title, text, b, ask_close, yes);
+<a href="#l131" class="line" id="l131">    131</a> }
+<a href="#l132" class="line" id="l132">    132</a> 
+<a href="#l133" class="line" id="l133">    133</a> /* the ones that talk to us get 20 seconds; the rest go down with the compositor */
+<a href="#l134" class="line" id="l134">    134</a> static int
+<a href="#l135" class="line" id="l135">    135</a> wait_apps(void *u)
+<a href="#l136" class="line" id="l136">    136</a> {
+<a href="#l137" class="line" id="l137">    137</a> 	static char msg[192];
+<a href="#l138" class="line" id="l138">    138</a> 	struct sapp *a;
+<a href="#l139" class="line" id="l139">    139</a> 
+<a href="#l140" class="line" id="l140">    140</a> 	for (a = sh_apps; a &amp;&amp; !(a-&gt;state &amp; SSPEAKS); a = a-&gt;next)
+<a href="#l141" class="line" id="l141">    141</a> 		;
+<a href="#l142" class="line" id="l142">    142</a> 	if (a == NULL) {
+<a href="#l143" class="line" id="l143">    143</a> 		end();
+<a href="#l144" class="line" id="l144">    144</a> 		return 0;
+<a href="#l145" class="line" id="l145">    145</a> 	}
+<a href="#l146" class="line" id="l146">    146</a> 	if (++tries &lt; 80)
+<a href="#l147" class="line" id="l147">    147</a> 		return 1;
+<a href="#l148" class="line" id="l148">    148</a> 	snprintf(msg, sizeof msg, &quot;“%s” is still open&quot;, a-&gt;name);
+<a href="#l149" class="line" id="l149">    149</a> 	ask(msg, &quot;It did not quit, so nothing was done.&quot;, &quot;OK&quot;, NULL);
+<a href="#l150" class="line" id="l150">    150</a> 	return 0;
+<a href="#l151" class="line" id="l151">    151</a> }
+<a href="#l152" class="line" id="l152">    152</a> 
+<a href="#l153" class="line" id="l153">    153</a> static void
+<a href="#l154" class="line" id="l154">    154</a> begin(void)
+<a href="#l155" class="line" id="l155">    155</a> {
+<a href="#l156" class="line" id="l156">    156</a> 	struct sapp *a;
+<a href="#l157" class="line" id="l157">    157</a> 
+<a href="#l158" class="line" id="l158">    158</a> 	tries = 0;
+<a href="#l159" class="line" id="l159">    159</a> 	for (a = sh_apps; a; a = a-&gt;next)
+<a href="#l160" class="line" id="l160">    160</a> 		sh_quit(a-&gt;id);
+<a href="#l161" class="line" id="l161">    161</a> 	k_timer(250, wait_apps, NULL);
+<a href="#l162" class="line" id="l162">    162</a> }
+<a href="#l163" class="line" id="l163">    163</a> 
+<a href="#l164" class="line" id="l164">    164</a> static void
+<a href="#l165" class="line" id="l165">    165</a> leave(struct kitem *i)
+<a href="#l166" class="line" id="l166">    166</a> {
+<a href="#l167" class="line" id="l167">    167</a> 	ending = (intptr_t)i-&gt;u;
+<a href="#l168" class="line" id="l168">    168</a> 	ask(ends[ending].title, ends[ending].text, ends[ending].verb, begin);
+<a href="#l169" class="line" id="l169">    169</a> }
+<a href="#l170" class="line" id="l170">    170</a> 
+<a href="#l171" class="line" id="l171">    171</a> static void
+<a href="#l172" class="line" id="l172">    172</a> lock(struct kitem *i)
+<a href="#l173" class="line" id="l173">    173</a> {
+<a href="#l174" class="line" id="l174">    174</a> 	sh_lock();
+<a href="#l175" class="line" id="l175">    175</a> }
+<a href="#l176" class="line" id="l176">    176</a> 
+<a href="#l177" class="line" id="l177">    177</a> /* drawing */
+<a href="#l178" class="line" id="l178">    178</a> 
+<a href="#l179" class="line" id="l179">    179</a> static void
+<a href="#l180" class="line" id="l180">    180</a> add(int *x, int right, const char *text, const char *symbol, struct kitem *menu, int style)
+<a href="#l181" class="line" id="l181">    181</a> {
+<a href="#l182" class="line" id="l182">    182</a> 	struct spot *s = &amp;spots[nspots];
+<a href="#l183" class="line" id="l183">    183</a> 	int w = 0;
+<a href="#l184" class="line" id="l184">    184</a> 
+<a href="#l185" class="line" id="l185">    185</a> 	if (nspots == (int)(sizeof spots / sizeof spots[0]))
+<a href="#l186" class="line" id="l186">    186</a> 		return;
+<a href="#l187" class="line" id="l187">    187</a> 	style |= look.menubarstyle;
+<a href="#l188" class="line" id="l188">    188</a> 	if (text)
+<a href="#l189" class="line" id="l189">    189</a> 		k_textsize(text, style, 0, &amp;w, NULL);
+<a href="#l190" class="line" id="l190">    190</a> 	s-&gt;text = text;
+<a href="#l191" class="line" id="l191">    191</a> 	s-&gt;symbol = symbol;
+<a href="#l192" class="line" id="l192">    192</a> 	s-&gt;menu = menu;
+<a href="#l193" class="line" id="l193">    193</a> 	s-&gt;style = style;
+<a href="#l194" class="line" id="l194">    194</a> 	s-&gt;w = w + (symbol ? text ? 27 : 16 : 0) + (right &amp;&amp; !text ? 14 : 20);
+<a href="#l195" class="line" id="l195">    195</a> 	if (right)
+<a href="#l196" class="line" id="l196">    196</a> 		*x -= s-&gt;w;
+<a href="#l197" class="line" id="l197">    197</a> 	s-&gt;x = *x;
+<a href="#l198" class="line" id="l198">    198</a> 	if (!right)
+<a href="#l199" class="line" id="l199">    199</a> 		*x += s-&gt;w;
+<a href="#l200" class="line" id="l200">    200</a> 	nspots++;
+<a href="#l201" class="line" id="l201">    201</a> }
+<a href="#l202" class="line" id="l202">    202</a> 
+<a href="#l203" class="line" id="l203">    203</a> static void
+<a href="#l204" class="line" id="l204">    204</a> layout(struct kw *w)
+<a href="#l205" class="line" id="l205">    205</a> {
+<a href="#l206" class="line" id="l206">    206</a> 	struct kitem *m;
+<a href="#l207" class="line" id="l207">    207</a> 	int x = 9;
+<a href="#l208" class="line" id="l208">    208</a> 
+<a href="#l209" class="line" id="l209">    209</a> 	nspots = 0;
+<a href="#l210" class="line" id="l210">    210</a> 	add(&amp;x, 0, NULL, &quot;chamesle&quot;, logomenu, 0);
+<a href="#l211" class="line" id="l211">    211</a> 	for (m = sh_menus; m &amp;&amp; m-&gt;title &amp;&amp; nspots &lt; 30; m++)
+<a href="#l212" class="line" id="l212">    212</a> 		add(&amp;x, 0, m-&gt;title, NULL, m-&gt;sub, m == sh_menus ? KBOLD : 0);
+<a href="#l213" class="line" id="l213">    213</a> 	x = w-&gt;w - 4;
+<a href="#l214" class="line" id="l214">    214</a> 	add(&amp;x, 1, clocktext, NULL, clockmenu, 0);
+<a href="#l215" class="line" id="l215">    215</a> 	if (st.battery &gt;= 0)
+<a href="#l216" class="line" id="l216">    216</a> 		add(&amp;x, 1, battext, &quot;battery&quot;, batmenu, 0);
+<a href="#l217" class="line" id="l217">    217</a> 	add(&amp;x, 1, NULL, st.net == 2 ? &quot;wifi&quot; : st.net == 1 ? &quot;wired&quot; : &quot;offline&quot;, netmenu, 0);
+<a href="#l218" class="line" id="l218">    218</a> 	if (st.volume &gt;= 0)
+<a href="#l219" class="line" id="l219">    219</a> 		add(&amp;x, 1, NULL, st.mute || st.volume == 0 ? &quot;sound-off&quot; : st.volume &lt; 50 ? &quot;sound-low&quot; :
+<a href="#l220" class="line" id="l220">    220</a> 		    &quot;sound&quot;, soundmenu, 0);
+<a href="#l221" class="line" id="l221">    221</a> 	if (st.light &gt;= 0)
+<a href="#l222" class="line" id="l222">    222</a> 		add(&amp;x, 1, NULL, &quot;brightness&quot;, lightmenu, 0);
+<a href="#l223" class="line" id="l223">    223</a> 	if (trackname[0])	/* the last: it comes and goes, and an open menu is known by its number */
+<a href="#l224" class="line" id="l224">    224</a> 		add(&amp;x, 1, trackname, &quot;music&quot;, mediamenu, 0);
+<a href="#l225" class="line" id="l225">    225</a> 	if (open &gt;= nspots)
+<a href="#l226" class="line" id="l226">    226</a> 		open = -1;
+<a href="#l227" class="line" id="l227">    227</a> }
+<a href="#l228" class="line" id="l228">    228</a> 
+<a href="#l229" class="line" id="l229">    229</a> 
+<a href="#l230" class="line" id="l230">    230</a> static void
+<a href="#l231" class="line" id="l231">    231</a> draw(struct kw *w, cairo_t *cr)
+<a href="#l232" class="line" id="l232">    232</a> {
+<a href="#l233" class="line" id="l233">    233</a> 	struct spot *s;
+<a href="#l234" class="line" id="l234">    234</a> 	int i, x, h;
+<a href="#l235" class="line" id="l235">    235</a> 
+<a href="#l236" class="line" id="l236">    236</a> 	look_menubar(cr, w-&gt;w);
+<a href="#l237" class="line" id="l237">    237</a> 	for (i = 0; i &lt; nspots; i++) {
+<a href="#l238" class="line" id="l238">    238</a> 		s = &amp;spots[i];
+<a href="#l239" class="line" id="l239">    239</a> 		if (i == open)
+<a href="#l240" class="line" id="l240">    240</a> 			look_menubaropen(cr, s-&gt;x, s-&gt;w);
+<a href="#l241" class="line" id="l241">    241</a> 		x = s-&gt;x + 10;
+<a href="#l242" class="line" id="l242">    242</a> 		if (s-&gt;symbol &amp;&amp; strcmp(s-&gt;symbol, &quot;chamesle&quot;) == 0)
+<a href="#l243" class="line" id="l243">    243</a> 			look_logo(cr, x, 3, i == open);
+<a href="#l244" class="line" id="l244">    244</a> 		else if (s-&gt;symbol &amp;&amp; strcmp(s-&gt;symbol, &quot;battery&quot;) == 0)
+<a href="#l245" class="line" id="l245">    245</a> 			look_battery(cr, x, 3, st.battery, st.plugged, i == open);
+<a href="#l246" class="line" id="l246">    246</a> 		else if (s-&gt;symbol) {
+<a href="#l247" class="line" id="l247">    247</a> 			look_menubarink(cr, i == open);
+<a href="#l248" class="line" id="l248">    248</a> 			k_symbol(cr, s-&gt;symbol, x, 3, 16);
+<a href="#l249" class="line" id="l249">    249</a> 		}
+<a href="#l250" class="line" id="l250">    250</a> 		if (s-&gt;text) {
+<a href="#l251" class="line" id="l251">    251</a> 			look_menubarink(cr, i == open);
+<a href="#l252" class="line" id="l252">    252</a> 			k_textsize(s-&gt;text, s-&gt;style, 0, NULL, &amp;h);
+<a href="#l253" class="line" id="l253">    253</a> 			k_text(cr, s-&gt;text, x + (s-&gt;symbol ? 27 : 0), (look.menubar - h) / 2, 0, s-&gt;style);
+<a href="#l254" class="line" id="l254">    254</a> 		}
+<a href="#l255" class="line" id="l255">    255</a> 	}
+<a href="#l256" class="line" id="l256">    256</a> }
+<a href="#l257" class="line" id="l257">    257</a> 
+<a href="#l258" class="line" id="l258">    258</a> /* menus */
+<a href="#l259" class="line" id="l259">    259</a> 
+<a href="#l260" class="line" id="l260">    260</a> static void
+<a href="#l261" class="line" id="l261">    261</a> closed(void *u)
+<a href="#l262" class="line" id="l262">    262</a> {
+<a href="#l263" class="line" id="l263">    263</a> 	open = -1;
+<a href="#l264" class="line" id="l264">    264</a> 	k_dirty(bar);
+<a href="#l265" class="line" id="l265">    265</a> }
+<a href="#l266" class="line" id="l266">    266</a> 
+<a href="#l267" class="line" id="l267">    267</a> /* while one with a slider is open, the keys move it */
+<a href="#l268" class="line" id="l268">    268</a> static int
+<a href="#l269" class="line" id="l269">    269</a> watch(void *u)
+<a href="#l270" class="line" id="l270">    270</a> {
+<a href="#l271" class="line" id="l271">    271</a> 	int was = st.volume, wasmute = st.mute;
+<a href="#l272" class="line" id="l272">    272</a> 
+<a href="#l273" class="line" id="l273">    273</a> 	if (open &lt; 0 || open &gt;= nspots || (spots[open].menu != soundmenu &amp;&amp; spots[open].menu != lightmenu))
+<a href="#l274" class="line" id="l274">    274</a> 		return watching = 0;
+<a href="#l275" class="line" id="l275">    275</a> 	if (status_levels() &amp;&amp; !k_popup_sliding()) {
+<a href="#l276" class="line" id="l276">    276</a> 		slider = st.volume;
+<a href="#l277" class="line" id="l277">    277</a> 		sun = st.light;
+<a href="#l278" class="line" id="l278">    278</a> 		soundmenu[2].flags = st.mute ? KTICK : 0;
+<a href="#l279" class="line" id="l279">    279</a> 		k_popup_dirty();
+<a href="#l280" class="line" id="l280">    280</a> 		if (st.volume != was || st.mute != wasmute)
+<a href="#l281" class="line" id="l281">    281</a> 			changed();
+<a href="#l282" class="line" id="l282">    282</a> 	}
+<a href="#l283" class="line" id="l283">    283</a> 	return 1;
+<a href="#l284" class="line" id="l284">    284</a> }
+<a href="#l285" class="line" id="l285">    285</a> 
+<a href="#l286" class="line" id="l286">    286</a> static void
+<a href="#l287" class="line" id="l287">    287</a> pull(int i)
+<a href="#l288" class="line" id="l288">    288</a> {
+<a href="#l289" class="line" id="l289">    289</a> 	int n;
+<a href="#l290" class="line" id="l290">    290</a> 
+<a href="#l291" class="line" id="l291">    291</a> 	if (i == open || spots[i].menu == NULL)
+<a href="#l292" class="line" id="l292">    292</a> 		return;
+<a href="#l293" class="line" id="l293">    293</a> 	if (spots[i].menu == soundmenu || spots[i].menu == lightmenu) {
+<a href="#l294" class="line" id="l294">    294</a> 		status_levels();
+<a href="#l295" class="line" id="l295">    295</a> 		slider = st.volume;
+<a href="#l296" class="line" id="l296">    296</a> 		sun = st.light;
+<a href="#l297" class="line" id="l297">    297</a> 		soundmenu[2].flags = st.mute ? KTICK : 0;
+<a href="#l298" class="line" id="l298">    298</a> 	} else if (spots[i].menu == netmenu) {
+<a href="#l299" class="line" id="l299">    299</a> 		memset(netmenu, 0, sizeof netmenu);
+<a href="#l300" class="line" id="l300">    300</a> 		for (n = 0; n &lt; st.nnets; n++)
+<a href="#l301" class="line" id="l301">    301</a> 			netmenu[n] = (struct kitem){ st.nets[n], .flags = KOFF };
+<a href="#l302" class="line" id="l302">    302</a> 		if (n == 0)
+<a href="#l303" class="line" id="l303">    303</a> 			netmenu[0] = (struct kitem){ &quot;Not connected&quot;, .flags = KOFF };
+<a href="#l304" class="line" id="l304">    304</a> 		wifi_menu(netmenu, 34);
+<a href="#l305" class="line" id="l305">    305</a> 	} else if (spots[i].menu == logomenu)
+<a href="#l306" class="line" id="l306">    306</a> 		logomenu[4].flags = sh_lockable ? 0 : KOFF;
+<a href="#l307" class="line" id="l307">    307</a> 	k_popup(bar, spots[i].x, look.menubar, spots[i].menu, closed, NULL);
+<a href="#l308" class="line" id="l308">    308</a> 	open = i;
+<a href="#l309" class="line" id="l309">    309</a> 	if (!watching &amp;&amp; (spots[i].menu == soundmenu || spots[i].menu == lightmenu)) {
+<a href="#l310" class="line" id="l310">    310</a> 		watching = 1;
+<a href="#l311" class="line" id="l311">    311</a> 		k_timer(50, watch, NULL);
+<a href="#l312" class="line" id="l312">    312</a> 	}
+<a href="#l313" class="line" id="l313">    313</a> 	k_dirty(bar);
+<a href="#l314" class="line" id="l314">    314</a> }
+<a href="#l315" class="line" id="l315">    315</a> 
+<a href="#l316" class="line" id="l316">    316</a> static int
+<a href="#l317" class="line" id="l317">    317</a> event(struct kw *w, struct kev *e)
+<a href="#l318" class="line" id="l318">    318</a> {
+<a href="#l319" class="line" id="l319">    319</a> 	int i;
+<a href="#l320" class="line" id="l320">    320</a> 
+<a href="#l321" class="line" id="l321">    321</a> 	if (e-&gt;type != KDOWN &amp;&amp; e-&gt;type != KMOVE &amp;&amp; e-&gt;type != KSCROLL)
+<a href="#l322" class="line" id="l322">    322</a> 		return 0;
+<a href="#l323" class="line" id="l323">    323</a> 	for (i = 0; i &lt; nspots &amp;&amp; (e-&gt;x &lt; spots[i].x || e-&gt;x &gt;= spots[i].x + spots[i].w); i++)
+<a href="#l324" class="line" id="l324">    324</a> 		;
+<a href="#l325" class="line" id="l325">    325</a> 	if (e-&gt;y &lt; 0 || e-&gt;y &gt;= look.menubar || i == nspots)
+<a href="#l326" class="line" id="l326">    326</a> 		return e-&gt;type == KDOWN;
+<a href="#l327" class="line" id="l327">    327</a> 	if (e-&gt;type == KSCROLL) {
+<a href="#l328" class="line" id="l328">    328</a> 		static double left;
+<a href="#l329" class="line" id="l329">    329</a> 
+<a href="#l330" class="line" id="l330">    330</a> 		if (spots[i].menu != soundmenu &amp;&amp; spots[i].menu != lightmenu)
+<a href="#l331" class="line" id="l331">    331</a> 			return 0;
+<a href="#l332" class="line" id="l332">    332</a> 		left -= e-&gt;dy;
+<a href="#l333" class="line" id="l333">    333</a> 		if (left &gt; 10 || left &lt; -10) {
+<a href="#l334" class="line" id="l334">    334</a> 			if (spots[i].menu == soundmenu)
+<a href="#l335" class="line" id="l335">    335</a> 				volume_to(st.volume + (int)(left / 10), 0);
+<a href="#l336" class="line" id="l336">    336</a> 			else
+<a href="#l337" class="line" id="l337">    337</a> 				k_brightness_set(st.light + (int)(left / 10));
+<a href="#l338" class="line" id="l338">    338</a> 			status_levels();
+<a href="#l339" class="line" id="l339">    339</a> 			left = 0;
+<a href="#l340" class="line" id="l340">    340</a> 			k_dirty(w);
+<a href="#l341" class="line" id="l341">    341</a> 		}
+<a href="#l342" class="line" id="l342">    342</a> 		return 1;
+<a href="#l343" class="line" id="l343">    343</a> 	}
+<a href="#l344" class="line" id="l344">    344</a> 	if (e-&gt;type == KDOWN || open &gt;= 0)
+<a href="#l345" class="line" id="l345">    345</a> 		pull(i);
+<a href="#l346" class="line" id="l346">    346</a> 	return 1;
+<a href="#l347" class="line" id="l347">    347</a> }
+<a href="#l348" class="line" id="l348">    348</a> 
+<a href="#l349" class="line" id="l349">    349</a> static int
+<a href="#l350" class="line" id="l350">    350</a> key(struct kwin *w, struct kev *e)
+<a href="#l351" class="line" id="l351">    351</a> {
+<a href="#l352" class="line" id="l352">    352</a> 	int i, d = e-&gt;sym == XKB_KEY_Right ? 1 : e-&gt;sym == XKB_KEY_Left ? -1 : 0;
+<a href="#l353" class="line" id="l353">    353</a> 
+<a href="#l354" class="line" id="l354">    354</a> 	if (d == 0 || open &lt; 0)
+<a href="#l355" class="line" id="l355">    355</a> 		return 0;
+<a href="#l356" class="line" id="l356">    356</a> 	for (i = (open + d + nspots) % nspots; spots[i].menu == NULL; i = (i + d + nspots) % nspots)
+<a href="#l357" class="line" id="l357">    357</a> 		;
+<a href="#l358" class="line" id="l358">    358</a> 	pull(i);
+<a href="#l359" class="line" id="l359">    359</a> 	return 1;
+<a href="#l360" class="line" id="l360">    360</a> }
+<a href="#l361" class="line" id="l361">    361</a> 
+<a href="#l362" class="line" id="l362">    362</a> /* changes */
+<a href="#l363" class="line" id="l363">    363</a> 
+<a href="#l364" class="line" id="l364">    364</a> static void
+<a href="#l365" class="line" id="l365">    365</a> changed(void)
+<a href="#l366" class="line" id="l366">    366</a> {
+<a href="#l367" class="line" id="l367">    367</a> 	layout(bar);
+<a href="#l368" class="line" id="l368">    368</a> 	k_dirty(bar);
+<a href="#l369" class="line" id="l369">    369</a> }
+<a href="#l370" class="line" id="l370">    370</a> 
+<a href="#l371" class="line" id="l371">    371</a> /* title and artist may come one after the other */
+<a href="#l372" class="line" id="l372">    372</a> static int
+<a href="#l373" class="line" id="l373">    373</a> tell_track(void *u)
+<a href="#l374" class="line" id="l374">    374</a> {
+<a href="#l375" class="line" id="l375">    375</a> 	const struct track *t = media_now();
+<a href="#l376" class="line" id="l376">    376</a> 
+<a href="#l377" class="line" id="l377">    377</a> 	telling = NULL;
+<a href="#l378" class="line" id="l378">    378</a> 	if (t &amp;&amp; t-&gt;playing &amp;&amp; t-&gt;title[0])
+<a href="#l379" class="line" id="l379">    379</a> 		notice(N_TRACK, &quot;audacious&quot;, t-&gt;title, t-&gt;artist[0] ? t-&gt;artist : t-&gt;player, 0);
+<a href="#l380" class="line" id="l380">    380</a> 	return 0;
+<a href="#l381" class="line" id="l381">    381</a> }
+<a href="#l382" class="line" id="l382">    382</a> 
+<a href="#l383" class="line" id="l383">    383</a> static void
+<a href="#l384" class="line" id="l384">    384</a> news(void)
+<a href="#l385" class="line" id="l385">    385</a> {
+<a href="#l386" class="line" id="l386">    386</a> 	static char was[96];
+<a href="#l387" class="line" id="l387">    387</a> 	char now[96] = &quot;&quot;, text[160];
+<a href="#l388" class="line" id="l388">    388</a> 	const char *end;
+<a href="#l389" class="line" id="l389">    389</a> 	int n;
+<a href="#l390" class="line" id="l390">    390</a> 
+<a href="#l391" class="line" id="l391">    391</a> 	if (st.nnets &amp;&amp; (end = strstr(st.nets[0], &quot;   &quot;)))
+<a href="#l392" class="line" id="l392">    392</a> 		snprintf(now, sizeof now, &quot;%.*s&quot;, (int)(end - st.nets[0]), st.nets[0]);
+<a href="#l393" class="line" id="l393">    393</a> 	if ((n = net_news(now, was, sizeof was, 3))) {
+<a href="#l394" class="line" id="l394">    394</a> 		snprintf(text, sizeof text, n &gt; 0 ? &quot;Connected to %s&quot; : &quot;%s is gone&quot;, was);
+<a href="#l395" class="line" id="l395">    395</a> 		notice(N_NET, &quot;network-wireless&quot;, n &gt; 0 ? &quot;Network&quot; : &quot;No network&quot;, text, 0);
+<a href="#l396" class="line" id="l396">    396</a> 		if (n &lt; 0)
+<a href="#l397" class="line" id="l397">    397</a> 			was[0] = 0;
+<a href="#l398" class="line" id="l398">    398</a> 	}
+<a href="#l399" class="line" id="l399">    399</a> 	if ((n = battery_warn(st.battery, st.plugged))) {
+<a href="#l400" class="line" id="l400">    400</a> 		const char *when = n == 5 ? &quot;now, or save your work&quot; : &quot;soon&quot;;
+<a href="#l401" class="line" id="l401">    401</a> 
+<a href="#l402" class="line" id="l402">    402</a> 		if (st.minutes &gt; 0)
+<a href="#l403" class="line" id="l403">    403</a> 			snprintf(text, sizeof text, &quot;About %d minutes left. Plug the computer in %s.&quot;, st.minutes, when);
+<a href="#l404" class="line" id="l404">    404</a> 		else
+<a href="#l405" class="line" id="l405">    405</a> 			snprintf(text, sizeof text, &quot;Plug the computer in %s.&quot;, when);
+<a href="#l406" class="line" id="l406">    406</a> 		notice(N_BATTERY, n == 5 ? &quot;battery-low&quot; : &quot;battery-caution&quot;, n == 5 ? &quot;The battery is almost empty&quot; :
+<a href="#l407" class="line" id="l407">    407</a> 		    &quot;The battery is low&quot;, text, n == 5);
+<a href="#l408" class="line" id="l408">    408</a> 	}
+<a href="#l409" class="line" id="l409">    409</a> }
+<a href="#l410" class="line" id="l410">    410</a> 
+<a href="#l411" class="line" id="l411">    411</a> static void
+<a href="#l412" class="line" id="l412">    412</a> played(void)
+<a href="#l413" class="line" id="l413">    413</a> {
+<a href="#l414" class="line" id="l414">    414</a> 	const struct track *t = media_now();
+<a href="#l415" class="line" id="l415">    415</a> 	char title[128], by[200];
+<a href="#l416" class="line" id="l416">    416</a> 	int n = open &gt;= 0 &amp;&amp; open &lt; nspots &amp;&amp; spots[open].menu == mediamenu ? open : -1;
+<a href="#l417" class="line" id="l417">    417</a> 
+<a href="#l418" class="line" id="l418">    418</a> 	snprintf(title, sizeof title, &quot;%s&quot;, !t ? &quot;&quot; : t-&gt;title[0] ? t-&gt;title : t-&gt;player);
+<a href="#l419" class="line" id="l419">    419</a> 	snprintf(by, sizeof by, &quot;%s&quot;, !t ? &quot;&quot; : t-&gt;artist[0] ? t-&gt;artist : t-&gt;player);
+<a href="#l420" class="line" id="l420">    420</a> 	mediamenu[3].title = t &amp;&amp; t-&gt;playing ? &quot;Pause&quot; : &quot;Play&quot;;
+<a href="#l421" class="line" id="l421">    421</a> 	if (strcmp(title, tracktitle) || strcmp(by, trackby)) {
+<a href="#l422" class="line" id="l422">    422</a> 		if (n &gt;= 0)	/* another size */
+<a href="#l423" class="line" id="l423">    423</a> 			k_unpopup();
+<a href="#l424" class="line" id="l424">    424</a> 		strcpy(tracktitle, title);
+<a href="#l425" class="line" id="l425">    425</a> 		strcpy(trackby, by);
+<a href="#l426" class="line" id="l426">    426</a> 		if (t &amp;&amp; t-&gt;playing &amp;&amp; !telling)
+<a href="#l427" class="line" id="l427">    427</a> 			telling = k_timer(500, tell_track, NULL);
+<a href="#l428" class="line" id="l428">    428</a> 		media_text(trackname, 40, title);
+<a href="#l429" class="line" id="l429">    429</a> 		if (strlen(title) &gt; strlen(trackname))
+<a href="#l430" class="line" id="l430">    430</a> 			strlcat(trackname, &quot;…&quot;, sizeof trackname);
+<a href="#l431" class="line" id="l431">    431</a> 		changed();
+<a href="#l432" class="line" id="l432">    432</a> 		if (n &gt;= 0 &amp;&amp; t)
+<a href="#l433" class="line" id="l433">    433</a> 			pull(n);
+<a href="#l434" class="line" id="l434">    434</a> 	} else if (n &gt;= 0)
+<a href="#l435" class="line" id="l435">    435</a> 		k_popup_dirty();
+<a href="#l436" class="line" id="l436">    436</a> }
+<a href="#l437" class="line" id="l437">    437</a> 
+<a href="#l438" class="line" id="l438">    438</a> static void
+<a href="#l439" class="line" id="l439">    439</a> chosen(struct kitem *i)
+<a href="#l440" class="line" id="l440">    440</a> {
+<a href="#l441" class="line" id="l441">    441</a> 	uint32_t id = (uintptr_t)i-&gt;u;
+<a href="#l442" class="line" id="l442">    442</a> 	struct sapp *a = sh_app(sh_menuapp);
+<a href="#l443" class="line" id="l443">    443</a> 
+<a href="#l444" class="line" id="l444">    444</a> 	if (id == KI_ABOUT &amp;&amp; a &amp;&amp; !(a-&gt;state &amp; SSPEAKS))
+<a href="#l445" class="line" id="l445">    445</a> 		about_app(a-&gt;name, a-&gt;icon);
+<a href="#l446" class="line" id="l446">    446</a> 	else
+<a href="#l447" class="line" id="l447">    447</a> 		sh_choose(sh_menuapp, id);
+<a href="#l448" class="line" id="l448">    448</a> }
+<a href="#l449" class="line" id="l449">    449</a> 
+<a href="#l450" class="line" id="l450">    450</a> static int
+<a href="#l451" class="line" id="l451">    451</a> tick(void *u)
+<a href="#l452" class="line" id="l452">    452</a> {
+<a href="#l453" class="line" id="l453">    453</a> 	static int n;
+<a href="#l454" class="line" id="l454">    454</a> 	char s[64];
+<a href="#l455" class="line" id="l455">    455</a> 	time_t t = time(NULL);
+<a href="#l456" class="line" id="l456">    456</a> 	struct tm *tm = localtime(&amp;t);
+<a href="#l457" class="line" id="l457">    457</a> 	int new = 0, unread;
+<a href="#l458" class="line" id="l458">    458</a> 
+<a href="#l459" class="line" id="l459">    459</a> 	strftime(s, sizeof s, k_confnum(&quot;clock.24h&quot;, 1, 0, 1) ?
+<a href="#l460" class="line" id="l460">    460</a> 	    (k_confnum(&quot;clock.seconds&quot;, 0, 0, 1) ? &quot;%a %e %b  %H:%M:%S&quot; : &quot;%a %e %b  %H:%M&quot;) :
+<a href="#l461" class="line" id="l461">    461</a> 	    (k_confnum(&quot;clock.seconds&quot;, 0, 0, 1) ? &quot;%a %e %b  %l:%M:%S %p&quot; : &quot;%a %e %b  %l:%M %p&quot;), tm);
+<a href="#l462" class="line" id="l462">    462</a> 	if (strcmp(s, clocktext)) {
+<a href="#l463" class="line" id="l463">    463</a> 		strcpy(clocktext, s);
+<a href="#l464" class="line" id="l464">    464</a> 		strftime(datetext, sizeof datetext, &quot;%A, %e %B %Y&quot;, tm);
+<a href="#l465" class="line" id="l465">    465</a> 		new = 1;
+<a href="#l466" class="line" id="l466">    466</a> 	}
+<a href="#l467" class="line" id="l467">    467</a> 	media_poll();
+<a href="#l468" class="line" id="l468">    468</a> 	new |= status_levels();
+<a href="#l469" class="line" id="l469">    469</a> 	if (n % 4 == 0 &amp;&amp; (unread = status_read(), news(), unread)) {
+<a href="#l470" class="line" id="l470">    470</a> 		snprintf(battext, sizeof battext, &quot;%d%%&quot;, st.battery);
+<a href="#l471" class="line" id="l471">    471</a> 		if (st.plugged)
+<a href="#l472" class="line" id="l472">    472</a> 			snprintf(batline, sizeof batline, st.battery &gt; 98 ? &quot;Charged&quot; : &quot;%d%%, plugged in&quot;, st.battery);
+<a href="#l473" class="line" id="l473">    473</a> 		else if (st.minutes &gt; 0)
+<a href="#l474" class="line" id="l474">    474</a> 			snprintf(batline, sizeof batline, &quot;%d:%02d left&quot;, st.minutes / 60, st.minutes % 60);
+<a href="#l475" class="line" id="l475">    475</a> 		else
+<a href="#l476" class="line" id="l476">    476</a> 			snprintf(batline, sizeof batline, &quot;%d%%, on battery&quot;, st.battery);
+<a href="#l477" class="line" id="l477">    477</a> 		new = 1;
+<a href="#l478" class="line" id="l478">    478</a> 	}
+<a href="#l479" class="line" id="l479">    479</a> 	n++;
+<a href="#l480" class="line" id="l480">    480</a> 	if (new)
+<a href="#l481" class="line" id="l481">    481</a> 		changed();
+<a href="#l482" class="line" id="l482">    482</a> 	return 1;
+<a href="#l483" class="line" id="l483">    483</a> }
+<a href="#l484" class="line" id="l484">    484</a> 
+<a href="#l485" class="line" id="l485">    485</a> static void reloaded(void) { tick(NULL); }
+<a href="#l486" class="line" id="l486">    486</a> 
+<a href="#l487" class="line" id="l487">    487</a> int
+<a href="#l488" class="line" id="l488">    488</a> main(int argc, char **argv)
+<a href="#l489" class="line" id="l489">    489</a> {
+<a href="#l490" class="line" id="l490">    490</a> 	if (argc == 3 &amp;&amp; strcmp(argv[1], &quot;-m&quot;) == 0)
+<a href="#l491" class="line" id="l491">    491</a> 		return media_key(argv[2]);
+<a href="#l492" class="line" id="l492">    492</a> 	setlocale(LC_ALL, &quot;&quot;);
+<a href="#l493" class="line" id="l493">    493</a> 	k_init(&quot;carbine-bar&quot;);
+<a href="#l494" class="line" id="l494">    494</a> 	win = k_layer(&quot;bar&quot;, 2, 1 | 4 | 8, 0, look.menubar + look.menubarshade, look.menubar, 0);
+<a href="#l495" class="line" id="l495">    495</a> 	k_input(win, 0, 0, 1 &lt;&lt; 16, look.menubar);
+<a href="#l496" class="line" id="l496">    496</a> 	win-&gt;key = key;
+<a href="#l497" class="line" id="l497">    497</a> 	bar = k_new(sizeof *bar);
+<a href="#l498" class="line" id="l498">    498</a> 	bar-&gt;draw = draw;
+<a href="#l499" class="line" id="l499">    499</a> 	bar-&gt;event = event;
+<a href="#l500" class="line" id="l500">    500</a> 	bar-&gt;layout = layout;
+<a href="#l501" class="line" id="l501">    501</a> 	tick(NULL);
+<a href="#l502" class="line" id="l502">    502</a> 	k_content(win, bar);
+<a href="#l503" class="line" id="l503">    503</a> 	sh_reloaded = reloaded;
+<a href="#l504" class="line" id="l504">    504</a> 	if (!(talks = sh_init(changed, chosen)))
+<a href="#l505" class="line" id="l505">    505</a> 		warnx(&quot;no desk_shell_v1: no menus&quot;);
+<a href="#l506" class="line" id="l506">    506</a> 	media_init(played);
+<a href="#l507" class="line" id="l507">    507</a> 	k_timer(500, tick, NULL);	/* seconds, when shown, must not be skipped */
+<a href="#l508" class="line" id="l508">    508</a> 	return k_loop();
+<a href="#l509" class="line" id="l509">    509</a> }
+</pre>
+</div>
+</body>
+</html>

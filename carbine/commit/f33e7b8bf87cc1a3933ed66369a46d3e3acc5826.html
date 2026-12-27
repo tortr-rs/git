@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>swc: a frame that could not be shown is tried again - carbine - The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>carbine</h1><span class="desc">The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/carbine">https://github.com/tortr-rs/carbine</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<pre><b>commit</b> <a href="../commit/f33e7b8bf87cc1a3933ed66369a46d3e3acc5826.html">f33e7b8bf87cc1a3933ed66369a46d3e3acc5826</a>
+<b>parent</b> <a href="../commit/04493c9e0b6d18e924313621107004f2ed1e32a0.html">04493c9e0b6d18e924313621107004f2ed1e32a0</a>
+<b>Author:</b> torter &lt;<a href="mailto:koubbamohamedrayan@gmail.com">koubbamohamedrayan@gmail.com</a>&gt;
+<b>Date:</b>   Sat, 26 Dec 2026 16:09:49 +0000
+
+swc: a frame that could not be shown is tried again
+
+<b>Diffstat:</b>
+<table><tr><td class="M">M</td><td><a href="#h0">swc/libswc/compositor.c</a></td><td> | </td><td class="num">16</td><td><span class="i">++++++++++++</span><span class="d">----</span></td></tr>
+<tr><td class="M">M</td><td><a href="#h1">swc/libswc/primary_plane.c</a></td><td> | </td><td class="num">5</td><td><span class="i">+++++</span><span class="d"></span></td></tr>
+</table></pre><pre>2 files changed, 17 insertions(+), 4 deletions(-)
+<hr/><b>diff --git a/<a id="h0" href="../file/swc/libswc/compositor.c.html">swc/libswc/compositor.c</a> b/<a href="../file/swc/libswc/compositor.c.html">swc/libswc/compositor.c</a></b>
+<a href="#h0-0" id="h0-0" class="h">@@ -589,13 +589,21 @@ update_screen(struct target *target)
+</a> 	pixman_image_set_clip_region32(target-&gt;image, &amp;damage);
+ 	paint_top(target);
+ 
+<a href="#h0-0-3" id="h0-0-3" class="d">-	if (swc.backend-&gt;present(&amp;target-&gt;screen-&gt;planes.primary, target-&gt;buffer,
+</a><a href="#h0-0-4" id="h0-0-4" class="d">-	                         &amp;damage) == -EACCES) {
+</a><a href="#h0-0-5" id="h0-0-5" class="i">+	target-&gt;pending = true;
+</a><a href="#h0-0-6" id="h0-0-6" class="i">+	switch (swc.backend-&gt;present(&amp;target-&gt;screen-&gt;planes.primary,
+</a><a href="#h0-0-7" id="h0-0-7" class="i">+	                             target-&gt;buffer, &amp;damage)) {
+</a><a href="#h0-0-8" id="h0-0-8" class="i">+	case 0:
+</a><a href="#h0-0-9" id="h0-0-9" class="i">+		break;
+</a><a href="#h0-0-10" id="h0-0-10" class="i">+	case -EACCES:
+</a> 		/* The session is being deactivated, but the signal from swc-launch
+ 		 * has not come yet. */
+ 		swc_deactivate();
+<a href="#h0-0-14" id="h0-0-14" class="d">-	} else {
+</a><a href="#h0-0-15" id="h0-0-15" class="d">-		target-&gt;pending = true;
+</a><a href="#h0-0-16" id="h0-0-16" class="i">+		break;
+</a><a href="#h0-0-17" id="h0-0-17" class="i">+	default: /* once more, a frame later */
+</a><a href="#h0-0-18" id="h0-0-18" class="i">+		pixman_region32_union_rect(&amp;target-&gt;damage, &amp;target-&gt;damage, g-&gt;x, g-&gt;y,
+</a><a href="#h0-0-19" id="h0-0-19" class="i">+		                           g-&gt;width, g-&gt;height);
+</a><a href="#h0-0-20" id="h0-0-20" class="i">+		target-&gt;due = true;
+</a><a href="#h0-0-21" id="h0-0-21" class="i">+		backend_frame_later(&amp;target-&gt;screen-&gt;planes.primary);
+</a> 	}
+ 	pixman_region32_fini(&amp;damage);
+ 
+<b>diff --git a/<a id="h1" href="../file/swc/libswc/primary_plane.c.html">swc/libswc/primary_plane.c</a> b/<a href="../file/swc/libswc/primary_plane.c.html">swc/libswc/primary_plane.c</a></b>
+<a href="#h1-0" id="h1-0" class="h">@@ -126,6 +126,11 @@ handle_swc_event(struct wl_listener *listener, void *data)
+</a> 
+ 	if (event-&gt;type == SWC_EVENT_ACTIVATED) {
+ 		plane-&gt;need_modeset = true;
+<a href="#h1-0-3" id="h1-0-3" class="i">+		/* its flip was lost with the console */
+</a><a href="#h1-0-4" id="h1-0-4" class="i">+		if (plane-&gt;next) {
+</a><a href="#h1-0-5" id="h1-0-5" class="i">+			wld_surface_release(plane-&gt;surface, plane-&gt;next);
+</a><a href="#h1-0-6" id="h1-0-6" class="i">+			plane-&gt;next = NULL;
+</a><a href="#h1-0-7" id="h1-0-7" class="i">+		}
+</a> 	}
+ }
+ 
+</pre>
+</div>
+</body>
+</html>

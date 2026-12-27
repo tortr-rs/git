@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>con: a DRM dumb buffer on /dev/dri/card0 when drm-kmod is loaded (i915kms, nvidia-drm), /dev/fb0 otherwise - con - A console for Noel: a terminal straight on the screen, in one C file
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="con.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="con.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>con</h1><span class="desc">A console for Noel: a terminal straight on the screen, in one C file
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/con">https://github.com/tortr-rs/con</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<pre><b>commit</b> <a href="../commit/b5811891c029e7136e3bddcf282df2371be80e53.html">b5811891c029e7136e3bddcf282df2371be80e53</a>
+<b>parent</b> <a href="../commit/9be58a00d59d2ec6a15efa9826fd0752f3e74a32.html">9be58a00d59d2ec6a15efa9826fd0752f3e74a32</a>
+<b>Author:</b> torter &lt;<a href="mailto:koubbamohamedrayan@gmail.com">koubbamohamedrayan@gmail.com</a>&gt;
+<b>Date:</b>   Sun, 20 Dec 2026 20:43:51 +0000
+
+con: a DRM dumb buffer on /dev/dri/card0 when drm-kmod is loaded (i915kms, nvidia-drm), /dev/fb0 otherwise
+
+Linux&#39;s uapi structs, as drm-kmod keeps them, with FreeBSD&#39;s ioctl
+numbers. DRM master is dropped and taken back across VT switches.
+
+<b>Diffstat:</b>
+<table><tr><td class="M">M</td><td><a href="#h0">con.c</a></td><td> | </td><td class="num">157</td><td><span class="i">+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++</span><span class="d">--</span></td></tr>
+</table></pre><pre>1 file changed, 154 insertions(+), 3 deletions(-)
+<hr/><b>diff --git a/<a id="h0" href="../file/con.c.html">con.c</a> b/<a href="../file/con.c.html">con.c</a></b>
+<a href="#h0-0" id="h0-0" class="h">@@ -2,7 +2,8 @@
+</a>  *
+  *   con [-t SECS] [-f FONT.ttf] [-s PX] [-v VT] [-m MOUSE] [command [arg]...]
+  *
+<a href="#h0-0-3" id="h0-0-3" class="d">- * the screen is /dev/fb0, the EFI framebuffer. text is drawn with a TrueType font through stb_truetype (a
+</a><a href="#h0-0-4" id="h0-0-4" class="i">+ * the screen is a DRM dumb buffer when drm-kmod is loaded (i915kms, nvidia-drm), else /dev/fb0. text is
+</a><a href="#h0-0-5" id="h0-0-5" class="i">+ * drawn with a TrueType font through stb_truetype (a
+</a>  * monospace .ttf found under /usr/share/fonts, or -f). on a pty it runs /bin/login as root, the shell
+  * otherwise, or the command given, with TERM=linux. the keyboard is read raw from the VT (AT scan codes,
+  * the US layout). the mouse is /dev/psm0 or /dev/ums0, or -m DEV, and works as in Acme:
+<a href="#h0-1" id="h0-1" class="h">@@ -97,6 +98,150 @@ static int fb_open(const char *path)
+</a>     return 0;
+ }
+ 
+<a href="#h0-1-3" id="h0-1-3" class="i">+/* ---- DRM: a dumb buffer on /dev/dri/card0, when drm-kmod is loaded ----
+</a><a href="#h0-1-4" id="h0-1-4" class="i">+ * the structs are Linux&#39;s uapi, as drm-kmod keeps them; the ioctl numbers are FreeBSD&#39;s */
+</a><a href="#h0-1-5" id="h0-1-5" class="i">+
+</a><a href="#h0-1-6" id="h0-1-6" class="i">+struct drm_mode_modeinfo {
+</a><a href="#h0-1-7" id="h0-1-7" class="i">+    uint32_t clock;
+</a><a href="#h0-1-8" id="h0-1-8" class="i">+    uint16_t hdisplay, hsync_start, hsync_end, htotal, hskew;
+</a><a href="#h0-1-9" id="h0-1-9" class="i">+    uint16_t vdisplay, vsync_start, vsync_end, vtotal, vscan;
+</a><a href="#h0-1-10" id="h0-1-10" class="i">+    uint32_t vrefresh, flags, type;
+</a><a href="#h0-1-11" id="h0-1-11" class="i">+    char name[32];
+</a><a href="#h0-1-12" id="h0-1-12" class="i">+};
+</a><a href="#h0-1-13" id="h0-1-13" class="i">+struct drm_mode_card_res {
+</a><a href="#h0-1-14" id="h0-1-14" class="i">+    uint64_t fb_id_ptr, crtc_id_ptr, connector_id_ptr, encoder_id_ptr;
+</a><a href="#h0-1-15" id="h0-1-15" class="i">+    uint32_t count_fbs, count_crtcs, count_connectors, count_encoders;
+</a><a href="#h0-1-16" id="h0-1-16" class="i">+    uint32_t min_width, max_width, min_height, max_height;
+</a><a href="#h0-1-17" id="h0-1-17" class="i">+};
+</a><a href="#h0-1-18" id="h0-1-18" class="i">+struct drm_mode_crtc {
+</a><a href="#h0-1-19" id="h0-1-19" class="i">+    uint64_t set_connectors_ptr;
+</a><a href="#h0-1-20" id="h0-1-20" class="i">+    uint32_t count_connectors, crtc_id, fb_id, x, y, gamma_size, mode_valid;
+</a><a href="#h0-1-21" id="h0-1-21" class="i">+    struct drm_mode_modeinfo mode;
+</a><a href="#h0-1-22" id="h0-1-22" class="i">+};
+</a><a href="#h0-1-23" id="h0-1-23" class="i">+struct drm_mode_get_encoder { uint32_t encoder_id, encoder_type, crtc_id, possible_crtcs, possible_clones; };
+</a><a href="#h0-1-24" id="h0-1-24" class="i">+struct drm_mode_get_connector {
+</a><a href="#h0-1-25" id="h0-1-25" class="i">+    uint64_t encoders_ptr, modes_ptr, props_ptr, prop_values_ptr;
+</a><a href="#h0-1-26" id="h0-1-26" class="i">+    uint32_t count_modes, count_props, count_encoders;
+</a><a href="#h0-1-27" id="h0-1-27" class="i">+    uint32_t encoder_id, connector_id, connector_type, connector_type_id;
+</a><a href="#h0-1-28" id="h0-1-28" class="i">+    uint32_t connection, mm_width, mm_height, subpixel, pad;
+</a><a href="#h0-1-29" id="h0-1-29" class="i">+};
+</a><a href="#h0-1-30" id="h0-1-30" class="i">+struct drm_mode_fb_cmd { uint32_t fb_id, width, height, pitch, bpp, depth, handle; };
+</a><a href="#h0-1-31" id="h0-1-31" class="i">+struct drm_mode_create_dumb { uint32_t height, width, bpp, flags, handle, pitch; uint64_t size; };
+</a><a href="#h0-1-32" id="h0-1-32" class="i">+struct drm_mode_map_dumb { uint32_t handle, pad; uint64_t offset; };
+</a><a href="#h0-1-33" id="h0-1-33" class="i">+struct drm_mode_destroy_dumb { uint32_t handle; };
+</a><a href="#h0-1-34" id="h0-1-34" class="i">+
+</a><a href="#h0-1-35" id="h0-1-35" class="i">+#define DRM_IO(n) (0x20000000UL | &#39;d&#39; &lt;&lt; 8 | (n))
+</a><a href="#h0-1-36" id="h0-1-36" class="i">+#define DRM_IOWR(n, t) (0xc0000000UL | (sizeof(t) &amp; 0x1fff) &lt;&lt; 16 | &#39;d&#39; &lt;&lt; 8 | (n))
+</a><a href="#h0-1-37" id="h0-1-37" class="i">+#define DRM_IOCTL_SET_MASTER DRM_IO(0x1e)
+</a><a href="#h0-1-38" id="h0-1-38" class="i">+#define DRM_IOCTL_DROP_MASTER DRM_IO(0x1f)
+</a><a href="#h0-1-39" id="h0-1-39" class="i">+#define DRM_IOCTL_MODE_GETRESOURCES DRM_IOWR(0xa0, struct drm_mode_card_res)
+</a><a href="#h0-1-40" id="h0-1-40" class="i">+#define DRM_IOCTL_MODE_GETCRTC DRM_IOWR(0xa1, struct drm_mode_crtc)
+</a><a href="#h0-1-41" id="h0-1-41" class="i">+#define DRM_IOCTL_MODE_SETCRTC DRM_IOWR(0xa2, struct drm_mode_crtc)
+</a><a href="#h0-1-42" id="h0-1-42" class="i">+#define DRM_IOCTL_MODE_GETENCODER DRM_IOWR(0xa6, struct drm_mode_get_encoder)
+</a><a href="#h0-1-43" id="h0-1-43" class="i">+#define DRM_IOCTL_MODE_GETCONNECTOR DRM_IOWR(0xa7, struct drm_mode_get_connector)
+</a><a href="#h0-1-44" id="h0-1-44" class="i">+#define DRM_IOCTL_MODE_ADDFB DRM_IOWR(0xae, struct drm_mode_fb_cmd)
+</a><a href="#h0-1-45" id="h0-1-45" class="i">+#define DRM_IOCTL_MODE_RMFB DRM_IOWR(0xaf, unsigned int)
+</a><a href="#h0-1-46" id="h0-1-46" class="i">+#define DRM_IOCTL_MODE_CREATE_DUMB DRM_IOWR(0xb2, struct drm_mode_create_dumb)
+</a><a href="#h0-1-47" id="h0-1-47" class="i">+#define DRM_IOCTL_MODE_MAP_DUMB DRM_IOWR(0xb3, struct drm_mode_map_dumb)
+</a><a href="#h0-1-48" id="h0-1-48" class="i">+#define DRM_IOCTL_MODE_DESTROY_DUMB DRM_IOWR(0xb4, struct drm_mode_destroy_dumb)
+</a><a href="#h0-1-49" id="h0-1-49" class="i">+#define DRM_MODE_TYPE_PREFERRED (1 &lt;&lt; 3)
+</a><a href="#h0-1-50" id="h0-1-50" class="i">+
+</a><a href="#h0-1-51" id="h0-1-51" class="i">+static int drmfd = -1;
+</a><a href="#h0-1-52" id="h0-1-52" class="i">+static uint32_t drm_crtc, drm_conn, drm_fbid, drm_handle;
+</a><a href="#h0-1-53" id="h0-1-53" class="i">+static struct drm_mode_modeinfo drm_mode;
+</a><a href="#h0-1-54" id="h0-1-54" class="i">+static struct drm_mode_crtc drm_saved;
+</a><a href="#h0-1-55" id="h0-1-55" class="i">+
+</a><a href="#h0-1-56" id="h0-1-56" class="i">+static int drm_setcrtc(void)
+</a><a href="#h0-1-57" id="h0-1-57" class="i">+{
+</a><a href="#h0-1-58" id="h0-1-58" class="i">+    struct drm_mode_crtc c = { 0 };
+</a><a href="#h0-1-59" id="h0-1-59" class="i">+
+</a><a href="#h0-1-60" id="h0-1-60" class="i">+    c.set_connectors_ptr = (uintptr_t)&amp;drm_conn; c.count_connectors = 1;
+</a><a href="#h0-1-61" id="h0-1-61" class="i">+    c.crtc_id = drm_crtc; c.fb_id = drm_fbid; c.mode_valid = 1; c.mode = drm_mode;
+</a><a href="#h0-1-62" id="h0-1-62" class="i">+    return ioctl(drmfd, DRM_IOCTL_MODE_SETCRTC, &amp;c);
+</a><a href="#h0-1-63" id="h0-1-63" class="i">+}
+</a><a href="#h0-1-64" id="h0-1-64" class="i">+
+</a><a href="#h0-1-65" id="h0-1-65" class="i">+/* the first connected screen, its preferred mode, a crtc for it */
+</a><a href="#h0-1-66" id="h0-1-66" class="i">+static int drm_pick(int fd, struct drm_mode_card_res *res, uint32_t *conns, uint32_t *crtcs)
+</a><a href="#h0-1-67" id="h0-1-67" class="i">+{
+</a><a href="#h0-1-68" id="h0-1-68" class="i">+    uint32_t i, j, n;
+</a><a href="#h0-1-69" id="h0-1-69" class="i">+
+</a><a href="#h0-1-70" id="h0-1-70" class="i">+    for (i = 0; i &lt; res-&gt;count_connectors &amp;&amp; !drm_crtc; i++) {
+</a><a href="#h0-1-71" id="h0-1-71" class="i">+        struct drm_mode_get_connector c = { .connector_id = conns[i] };
+</a><a href="#h0-1-72" id="h0-1-72" class="i">+        struct drm_mode_modeinfo *modes;
+</a><a href="#h0-1-73" id="h0-1-73" class="i">+        uint32_t *cenc;
+</a><a href="#h0-1-74" id="h0-1-74" class="i">+
+</a><a href="#h0-1-75" id="h0-1-75" class="i">+        if (ioctl(fd, DRM_IOCTL_MODE_GETCONNECTOR, &amp;c) || c.connection != 1 || !c.count_modes) continue;
+</a><a href="#h0-1-76" id="h0-1-76" class="i">+        modes = calloc(c.count_modes, sizeof *modes); cenc = calloc(c.count_encoders + 1, 4);
+</a><a href="#h0-1-77" id="h0-1-77" class="i">+        c.modes_ptr = (uintptr_t)modes; c.encoders_ptr = (uintptr_t)cenc; c.count_props = 0;
+</a><a href="#h0-1-78" id="h0-1-78" class="i">+        if (ioctl(fd, DRM_IOCTL_MODE_GETCONNECTOR, &amp;c) || !c.count_modes) { free(modes); free(cenc); continue; }
+</a><a href="#h0-1-79" id="h0-1-79" class="i">+        drm_mode = modes[0];
+</a><a href="#h0-1-80" id="h0-1-80" class="i">+        for (n = 0; n &lt; c.count_modes; n++) if (modes[n].type &amp; DRM_MODE_TYPE_PREFERRED) { drm_mode = modes[n]; break; }
+</a><a href="#h0-1-81" id="h0-1-81" class="i">+        for (n = 0; n &lt; c.count_encoders &amp;&amp; !drm_crtc; n++) {
+</a><a href="#h0-1-82" id="h0-1-82" class="i">+            struct drm_mode_get_encoder e = { .encoder_id = cenc[n] };
+</a><a href="#h0-1-83" id="h0-1-83" class="i">+            if (ioctl(fd, DRM_IOCTL_MODE_GETENCODER, &amp;e)) continue;
+</a><a href="#h0-1-84" id="h0-1-84" class="i">+            if (e.encoder_id == c.encoder_id &amp;&amp; e.crtc_id) { drm_crtc = e.crtc_id; break; }
+</a><a href="#h0-1-85" id="h0-1-85" class="i">+            for (j = 0; j &lt; res-&gt;count_crtcs; j++) if (e.possible_crtcs &amp; (1u &lt;&lt; j)) { drm_crtc = crtcs[j]; break; }
+</a><a href="#h0-1-86" id="h0-1-86" class="i">+        }
+</a><a href="#h0-1-87" id="h0-1-87" class="i">+        if (drm_crtc) drm_conn = conns[i];
+</a><a href="#h0-1-88" id="h0-1-88" class="i">+        free(modes); free(cenc);
+</a><a href="#h0-1-89" id="h0-1-89" class="i">+    }
+</a><a href="#h0-1-90" id="h0-1-90" class="i">+    return drm_crtc ? 0 : -1;
+</a><a href="#h0-1-91" id="h0-1-91" class="i">+}
+</a><a href="#h0-1-92" id="h0-1-92" class="i">+
+</a><a href="#h0-1-93" id="h0-1-93" class="i">+static int drm_open(const char *path)
+</a><a href="#h0-1-94" id="h0-1-94" class="i">+{
+</a><a href="#h0-1-95" id="h0-1-95" class="i">+    struct drm_mode_card_res res = { 0 };
+</a><a href="#h0-1-96" id="h0-1-96" class="i">+    struct drm_mode_create_dumb cd = { 0 };
+</a><a href="#h0-1-97" id="h0-1-97" class="i">+    struct drm_mode_fb_cmd fc = { 0 };
+</a><a href="#h0-1-98" id="h0-1-98" class="i">+    struct drm_mode_map_dumb md = { 0 };
+</a><a href="#h0-1-99" id="h0-1-99" class="i">+    uint32_t *conns = NULL, *crtcs = NULL, *encs = NULL, *fbs = NULL;
+</a><a href="#h0-1-100" id="h0-1-100" class="i">+    int fd = open(path, O_RDWR | O_CLOEXEC);
+</a><a href="#h0-1-101" id="h0-1-101" class="i">+
+</a><a href="#h0-1-102" id="h0-1-102" class="i">+    if (fd &lt; 0) return -1;
+</a><a href="#h0-1-103" id="h0-1-103" class="i">+    ioctl(fd, DRM_IOCTL_SET_MASTER, 0);
+</a><a href="#h0-1-104" id="h0-1-104" class="i">+    if (ioctl(fd, DRM_IOCTL_MODE_GETRESOURCES, &amp;res)) goto fail;
+</a><a href="#h0-1-105" id="h0-1-105" class="i">+    conns = calloc(res.count_connectors + 1, 4); crtcs = calloc(res.count_crtcs + 1, 4);
+</a><a href="#h0-1-106" id="h0-1-106" class="i">+    encs = calloc(res.count_encoders + 1, 4); fbs = calloc(res.count_fbs + 1, 4);
+</a><a href="#h0-1-107" id="h0-1-107" class="i">+    res.connector_id_ptr = (uintptr_t)conns; res.crtc_id_ptr = (uintptr_t)crtcs;
+</a><a href="#h0-1-108" id="h0-1-108" class="i">+    res.encoder_id_ptr = (uintptr_t)encs; res.fb_id_ptr = (uintptr_t)fbs;
+</a><a href="#h0-1-109" id="h0-1-109" class="i">+    if (ioctl(fd, DRM_IOCTL_MODE_GETRESOURCES, &amp;res) || drm_pick(fd, &amp;res, conns, crtcs)) goto fail;
+</a><a href="#h0-1-110" id="h0-1-110" class="i">+    drm_saved.crtc_id = drm_crtc;
+</a><a href="#h0-1-111" id="h0-1-111" class="i">+    ioctl(fd, DRM_IOCTL_MODE_GETCRTC, &amp;drm_saved);
+</a><a href="#h0-1-112" id="h0-1-112" class="i">+    cd.width = drm_mode.hdisplay; cd.height = drm_mode.vdisplay; cd.bpp = 32;
+</a><a href="#h0-1-113" id="h0-1-113" class="i">+    if (ioctl(fd, DRM_IOCTL_MODE_CREATE_DUMB, &amp;cd)) goto fail;
+</a><a href="#h0-1-114" id="h0-1-114" class="i">+    drm_handle = cd.handle;
+</a><a href="#h0-1-115" id="h0-1-115" class="i">+    fc.width = cd.width; fc.height = cd.height; fc.pitch = cd.pitch; fc.bpp = 32; fc.depth = 24; fc.handle = cd.handle;
+</a><a href="#h0-1-116" id="h0-1-116" class="i">+    if (ioctl(fd, DRM_IOCTL_MODE_ADDFB, &amp;fc)) goto fail;
+</a><a href="#h0-1-117" id="h0-1-117" class="i">+    drm_fbid = fc.fb_id;
+</a><a href="#h0-1-118" id="h0-1-118" class="i">+    md.handle = cd.handle;
+</a><a href="#h0-1-119" id="h0-1-119" class="i">+    if (ioctl(fd, DRM_IOCTL_MODE_MAP_DUMB, &amp;md)) goto fail;
+</a><a href="#h0-1-120" id="h0-1-120" class="i">+    fbmem = mmap(NULL, cd.size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, md.offset);
+</a><a href="#h0-1-121" id="h0-1-121" class="i">+    if (fbmem == MAP_FAILED) { fbmem = NULL; goto fail; }
+</a><a href="#h0-1-122" id="h0-1-122" class="i">+    fbw = cd.width; fbh = cd.height; stride = cd.pitch; ro = 16; go = 8; bo = 0;
+</a><a href="#h0-1-123" id="h0-1-123" class="i">+    drmfd = fd;
+</a><a href="#h0-1-124" id="h0-1-124" class="i">+    if (drm_setcrtc()) { fprintf(stderr, &quot;con: %s: can&#39;t set the mode (is something else the DRM master?)\n&quot;, path); drmfd = -1; goto fail; }
+</a><a href="#h0-1-125" id="h0-1-125" class="i">+    free(conns); free(crtcs); free(encs); free(fbs);
+</a><a href="#h0-1-126" id="h0-1-126" class="i">+    return 0;
+</a><a href="#h0-1-127" id="h0-1-127" class="i">+fail:
+</a><a href="#h0-1-128" id="h0-1-128" class="i">+    free(conns); free(crtcs); free(encs); free(fbs);
+</a><a href="#h0-1-129" id="h0-1-129" class="i">+    close(fd); drm_crtc = 0;
+</a><a href="#h0-1-130" id="h0-1-130" class="i">+    return -1;
+</a><a href="#h0-1-131" id="h0-1-131" class="i">+}
+</a><a href="#h0-1-132" id="h0-1-132" class="i">+
+</a><a href="#h0-1-133" id="h0-1-133" class="i">+static void drm_restore(void)
+</a><a href="#h0-1-134" id="h0-1-134" class="i">+{
+</a><a href="#h0-1-135" id="h0-1-135" class="i">+    struct drm_mode_destroy_dumb d = { .handle = drm_handle };
+</a><a href="#h0-1-136" id="h0-1-136" class="i">+
+</a><a href="#h0-1-137" id="h0-1-137" class="i">+    if (drmfd &lt; 0) return;
+</a><a href="#h0-1-138" id="h0-1-138" class="i">+    if (drm_saved.mode_valid &amp;&amp; drm_saved.fb_id) {
+</a><a href="#h0-1-139" id="h0-1-139" class="i">+        struct drm_mode_crtc c = drm_saved;
+</a><a href="#h0-1-140" id="h0-1-140" class="i">+        c.set_connectors_ptr = (uintptr_t)&amp;drm_conn; c.count_connectors = 1;
+</a><a href="#h0-1-141" id="h0-1-141" class="i">+        ioctl(drmfd, DRM_IOCTL_MODE_SETCRTC, &amp;c);
+</a><a href="#h0-1-142" id="h0-1-142" class="i">+    }
+</a><a href="#h0-1-143" id="h0-1-143" class="i">+    ioctl(drmfd, DRM_IOCTL_MODE_RMFB, &amp;drm_fbid);
+</a><a href="#h0-1-144" id="h0-1-144" class="i">+    ioctl(drmfd, DRM_IOCTL_MODE_DESTROY_DUMB, &amp;d);
+</a><a href="#h0-1-145" id="h0-1-145" class="i">+}
+</a><a href="#h0-1-146" id="h0-1-146" class="i">+
+</a> /* ---- the VT, and putting it back ---- */
+ 
+ /* Noel&#39;s vt(4): sys/consio.h and sys/kbio.h */
+<a href="#h0-2" id="h0-2" class="h">@@ -134,6 +279,7 @@ static void restore_all(void)
+</a>         ioctl(vtfd, KDSETMODE, KD_TEXT);
+         if (have_tio) tcsetattr(vtfd, TCSANOW, &amp;saved_tio);
+     }
+<a href="#h0-2-3" id="h0-2-3" class="i">+    drm_restore();
+</a> }
+ 
+ static void say(const char *s) { ssize_t r = write(2, s, strlen(s)); (void)r; }
+<a href="#h0-3" id="h0-3" class="h">@@ -1133,7 +1279,10 @@ int main(int argc, char **argv)
+</a>         snprintf(path, sizeof path, &quot;/dev/ttyv%d&quot;, vtno - 1);
+         if ((vtfd = open(path, O_RDWR | O_NOCTTY | O_CLOEXEC)) &lt; 0) { perror(path); return 1; }
+         if (!ioctl(vtfd, VT_GETACTIVE, &amp;act) &amp;&amp; act != vtno) { ioctl(vtfd, VT_ACTIVATE, vtno); ioctl(vtfd, VT_WAITACTIVE, vtno); }
+<a href="#h0-3-3" id="h0-3-3" class="d">-        if (fb_open(&quot;/dev/fb0&quot;)) { fprintf(stderr, &quot;con: no screen: /dev/fb0 cannot be used\n&quot;); return 1; }
+</a><a href="#h0-3-4" id="h0-3-4" class="i">+        if (drm_open(&quot;/dev/dri/card0&quot;) &amp;&amp; fb_open(&quot;/dev/fb0&quot;)) {
+</a><a href="#h0-3-5" id="h0-3-5" class="i">+            fprintf(stderr, &quot;con: no screen: neither /dev/dri/card0 nor /dev/fb0 can be used\n&quot;);
+</a><a href="#h0-3-6" id="h0-3-6" class="i">+            return 1;
+</a><a href="#h0-3-7" id="h0-3-7" class="i">+        }
+</a>         mouse_open(mousedev);
+     }
+     pal_reset();
+<a href="#h0-4" id="h0-4" class="h">@@ -1150,7 +1299,7 @@ int main(int argc, char **argv)
+</a>     scr = scr_main;
+     reset();
+     fprintf(stderr, &quot;con: %dx%d, %d columns and %d rows on %s\n&quot;, fbw, fbh, cols, rows,
+<a href="#h0-4-3" id="h0-4-3" class="d">-            testing ? &quot;memory&quot; : &quot;/dev/fb0&quot;);
+</a><a href="#h0-4-4" id="h0-4-4" class="i">+            testing ? &quot;memory&quot; : drmfd &gt;= 0 ? &quot;a DRM dumb buffer&quot; : &quot;/dev/fb0&quot;);
+</a> 
+     /* the pty and what runs on it */
+     if ((ptm = posix_openpt(O_RDWR | O_NOCTTY | O_CLOEXEC)) &lt; 0 || grantpt(ptm) || unlockpt(ptm)) { perror(&quot;pty&quot;); return 1; }
+<a href="#h0-5" id="h0-5" class="h">@@ -1211,9 +1360,11 @@ int main(int argc, char **argv)
+</a>             for (i = 0; i &lt; m; i++) {
+                 if (c[i] == &#39;R&#39;) {                /* someone wants another VT: let go */
+                     active = 0;
+<a href="#h0-5-3" id="h0-5-3" class="i">+                    if (drmfd &gt;= 0) ioctl(drmfd, DRM_IOCTL_DROP_MASTER, 0);
+</a>                     ioctl(vtfd, VT_RELDISP, 1);
+                 } else if (c[i] == &#39;A&#39;) {         /* back on ours */
+                     ioctl(vtfd, VT_RELDISP, VT_ACKACQ);
+<a href="#h0-5-7" id="h0-5-7" class="i">+                    if (drmfd &gt;= 0) { ioctl(drmfd, DRM_IOCTL_SET_MASTER, 0); drm_setcrtc(); }
+</a>                     k_shift = k_ctrl = k_alt = k_altgr = 0;
+                     active = 1; full = 1; dirty = 1;
+                 } else if (c[i] == &#39;C&#39;) {
+</pre>
+</div>
+</body>
+</html>

@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>printers.c - carbine - The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</title>
+<link rel="icon" type="image/png" href="../../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed" href="../../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed (tags)" href="../../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../../"><img src="../../logo.png" alt="" width="32" height="32" /></a></td><td><h1>carbine</h1><span class="desc">The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/carbine">https://github.com/tortr-rs/carbine</a></td></tr><tr><td></td><td>
+<a href="../../log.html">Log</a> | <a href="../../files.html">Files</a> | <a href="../../refs.html">Refs</a> | <a href="../../file/README.md.html">README</a> | <a href="../../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> printers.c (10484B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> /*-
+<a href="#l2" class="line" id="l2">      2</a>  * SPDX-License-Identifier: BSD-2-Clause
+<a href="#l3" class="line" id="l3">      3</a>  *
+<a href="#l4" class="line" id="l4">      4</a>  * Printers, through the programs of CUPS.  CARBINE_CUPS names a directory with
+<a href="#l5" class="line" id="l5">      5</a>  * stand-ins for them.
+<a href="#l6" class="line" id="l6">      6</a>  */
+<a href="#l7" class="line" id="l7">      7</a> 
+<a href="#l8" class="line" id="l8">      8</a> #include &lt;sys/wait.h&gt;
+<a href="#l9" class="line" id="l9">      9</a> #include &lt;cairo-pdf.h&gt;
+<a href="#l10" class="line" id="l10">     10</a> #include &lt;stdio.h&gt;
+<a href="#l11" class="line" id="l11">     11</a> #include &lt;stdlib.h&gt;
+<a href="#l12" class="line" id="l12">     12</a> #include &lt;string.h&gt;
+<a href="#l13" class="line" id="l13">     13</a> #include &lt;unistd.h&gt;
+<a href="#l14" class="line" id="l14">     14</a> 
+<a href="#l15" class="line" id="l15">     15</a> #include &quot;bt.h&quot;
+<a href="#l16" class="line" id="l16">     16</a> #include &quot;cups.h&quot;
+<a href="#l17" class="line" id="l17">     17</a> #include &quot;settings.h&quot;
+<a href="#l18" class="line" id="l18">     18</a> 
+<a href="#l19" class="line" id="l19">     19</a> #define nitems(a)	(int)(sizeof(a) / sizeof((a)[0]))
+<a href="#l20" class="line" id="l20">     20</a> 
+<a href="#l21" class="line" id="l21">     21</a> static struct printer printers[32];
+<a href="#l22" class="line" id="l22">     22</a> static struct job jobs[64];
+<a href="#l23" class="line" id="l23">     23</a> static struct device devices[32];
+<a href="#l24" class="line" id="l24">     24</a> static int nprinters, njobs, ndevices, adding, running, installed;
+<a href="#l25" class="line" id="l25">     25</a> static struct kw *plist, *jlist, *dlist, *status;
+<a href="#l26" class="line" id="l26">     26</a> 
+<a href="#l27" class="line" id="l27">     27</a> static char *
+<a href="#l28" class="line" id="l28">     28</a> cmd(const char *name)
+<a href="#l29" class="line" id="l29">     29</a> {
+<a href="#l30" class="line" id="l30">     30</a> 	static char path[4][1024];
+<a href="#l31" class="line" id="l31">     31</a> 	static int n;
+<a href="#l32" class="line" id="l32">     32</a> 	const char *dir = getenv(&quot;CARBINE_CUPS&quot;);
+<a href="#l33" class="line" id="l33">     33</a> 
+<a href="#l34" class="line" id="l34">     34</a> 	if (!dir)
+<a href="#l35" class="line" id="l35">     35</a> 		return (char *)name;
+<a href="#l36" class="line" id="l36">     36</a> 	n = (n + 1) % 4;
+<a href="#l37" class="line" id="l37">     37</a> 	snprintf(path[n], sizeof *path, &quot;%s/%s&quot;, dir, name);
+<a href="#l38" class="line" id="l38">     38</a> 	return path[n];
+<a href="#l39" class="line" id="l39">     39</a> }
+<a href="#l40" class="line" id="l40">     40</a> 
+<a href="#l41" class="line" id="l41">     41</a> /* as we are; if CUPS will not have it, as root in a window that can ask */
+<a href="#l42" class="line" id="l42">     42</a> static void
+<a href="#l43" class="line" id="l43">     43</a> admin(char *const argv[])
+<a href="#l44" class="line" id="l44">     44</a> {
+<a href="#l45" class="line" id="l45">     45</a> 	char *v[16] = { &quot;doas&quot; };
+<a href="#l46" class="line" id="l46">     46</a> 	int i;
+<a href="#l47" class="line" id="l47">     47</a> 
+<a href="#l48" class="line" id="l48">     48</a> 	if (capture(argv, NULL, 0))
+<a href="#l49" class="line" id="l49">     49</a> 		return;
+<a href="#l50" class="line" id="l50">     50</a> 	for (i = 0; argv[i] &amp;&amp; i + 2 &lt; nitems(v); i++)
+<a href="#l51" class="line" id="l51">     51</a> 		v[i + 1] = argv[i];
+<a href="#l52" class="line" id="l52">     52</a> 	v[i + 1] = NULL;
+<a href="#l53" class="line" id="l53">     53</a> 	terminal(v);
+<a href="#l54" class="line" id="l54">     54</a> }
+<a href="#l55" class="line" id="l55">     55</a> 
+<a href="#l56" class="line" id="l56">     56</a> /* the list and the jobs */
+<a href="#l57" class="line" id="l57">     57</a> 
+<a href="#l58" class="line" id="l58">     58</a> static void
+<a href="#l59" class="line" id="l59">     59</a> printer_cell(struct kw *w, int row, int col, struct kcell *c)
+<a href="#l60" class="line" id="l60">     60</a> {
+<a href="#l61" class="line" id="l61">     61</a> 	struct printer *p = &amp;printers[row];
+<a href="#l62" class="line" id="l62">     62</a> 
+<a href="#l63" class="line" id="l63">     63</a> 	if (col == 0)
+<a href="#l64" class="line" id="l64">     64</a> 		snprintf(c-&gt;text, sizeof c-&gt;text, &quot;%s%s&quot;, p-&gt;name, p-&gt;def ? &quot;  (default)&quot; : &quot;&quot;);
+<a href="#l65" class="line" id="l65">     65</a> 	else
+<a href="#l66" class="line" id="l66">     66</a> 		snprintf(c-&gt;text, sizeof c-&gt;text, &quot;%s&quot;, col == 1 ? p-&gt;state : p-&gt;uri);
+<a href="#l67" class="line" id="l67">     67</a> }
+<a href="#l68" class="line" id="l68">     68</a> 
+<a href="#l69" class="line" id="l69">     69</a> static void
+<a href="#l70" class="line" id="l70">     70</a> job_cell(struct kw *w, int row, int col, struct kcell *c)
+<a href="#l71" class="line" id="l71">     71</a> {
+<a href="#l72" class="line" id="l72">     72</a> 	snprintf(c-&gt;text, sizeof c-&gt;text, &quot;%s&quot;,
+<a href="#l73" class="line" id="l73">     73</a> 	    col == 0 ? jobs[row].id : col == 1 ? jobs[row].owner : jobs[row].size);
+<a href="#l74" class="line" id="l74">     74</a> }
+<a href="#l75" class="line" id="l75">     75</a> 
+<a href="#l76" class="line" id="l76">     76</a> static const struct kcol printer_cols[] = { { &quot;Printer&quot;, 220 }, { &quot;State&quot;, 80 }, { &quot;Address&quot; }, {0} };
+<a href="#l77" class="line" id="l77">     77</a> static const struct kcol job_cols[] = { { &quot;Job&quot;, 260 }, { &quot;Owner&quot;, 140 }, { &quot;Size&quot; }, {0} };
+<a href="#l78" class="line" id="l78">     78</a> static const struct klist printer_ops = { .cols = printer_cols, .cell = printer_cell };
+<a href="#l79" class="line" id="l79">     79</a> static const struct klist job_ops = { .cols = job_cols, .cell = job_cell };
+<a href="#l80" class="line" id="l80">     80</a> 
+<a href="#l81" class="line" id="l81">     81</a> /* new rows, the same ones still chosen */
+<a href="#l82" class="line" id="l82">     82</a> static void
+<a href="#l83" class="line" id="l83">     83</a> read_cups(void)
+<a href="#l84" class="line" id="l84">     84</a> {
+<a href="#l85" class="line" id="l85">     85</a> 	static char a[8192], b[1024], c[8192];
+<a href="#l86" class="line" id="l86">     86</a> 	struct printer was[32];
+<a href="#l87" class="line" id="l87">     87</a> 	struct job wasjobs[64];
+<a href="#l88" class="line" id="l88">     88</a> 	char name[128] = &quot;&quot;, id[144] = &quot;&quot;;
+<a href="#l89" class="line" id="l89">     89</a> 	int n = nprinters, nj = njobs, i;
+<a href="#l90" class="line" id="l90">     90</a> 
+<a href="#l91" class="line" id="l91">     91</a> 	if ((i = k_list_next(plist, -1)) &gt;= 0 &amp;&amp; i &lt; nprinters)
+<a href="#l92" class="line" id="l92">     92</a> 		strcpy(name, printers[i].name);
+<a href="#l93" class="line" id="l93">     93</a> 	if ((i = k_list_next(jlist, -1)) &gt;= 0 &amp;&amp; i &lt; njobs)
+<a href="#l94" class="line" id="l94">     94</a> 		strcpy(id, jobs[i].id);
+<a href="#l95" class="line" id="l95">     95</a> 	memcpy(was, printers, sizeof was);
+<a href="#l96" class="line" id="l96">     96</a> 	memcpy(wasjobs, jobs, sizeof wasjobs);
+<a href="#l97" class="line" id="l97">     97</a> 	memset(printers, 0, sizeof printers);
+<a href="#l98" class="line" id="l98">     98</a> 	memset(jobs, 0, sizeof jobs);
+<a href="#l99" class="line" id="l99">     99</a> 	capture((char *[]){ cmd(&quot;lpstat&quot;), &quot;-p&quot;, NULL }, a, sizeof a);
+<a href="#l100" class="line" id="l100">    100</a> 	capture((char *[]){ cmd(&quot;lpstat&quot;), &quot;-d&quot;, NULL }, b, sizeof b);
+<a href="#l101" class="line" id="l101">    101</a> 	capture((char *[]){ cmd(&quot;lpstat&quot;), &quot;-v&quot;, NULL }, c, sizeof c);
+<a href="#l102" class="line" id="l102">    102</a> 	nprinters = cups_printers(a, b, c, printers, nitems(printers));
+<a href="#l103" class="line" id="l103">    103</a> 	capture((char *[]){ cmd(&quot;lpstat&quot;), &quot;-o&quot;, NULL }, a, sizeof a);
+<a href="#l104" class="line" id="l104">    104</a> 	njobs = cups_jobs(a, jobs, nitems(jobs));
+<a href="#l105" class="line" id="l105">    105</a> 	if (n != nprinters || memcmp(was, printers, sizeof was)) {
+<a href="#l106" class="line" id="l106">    106</a> 		k_list_rows(plist, nprinters);
+<a href="#l107" class="line" id="l107">    107</a> 		for (i = 0; i &lt; nprinters; i++)
+<a href="#l108" class="line" id="l108">    108</a> 			if (strcmp(printers[i].name, name) == 0)
+<a href="#l109" class="line" id="l109">    109</a> 				k_list_go(plist, i);
+<a href="#l110" class="line" id="l110">    110</a> 		k_label_set(status, nprinters ? &quot;&quot; : &quot;No printers yet.&quot;);
+<a href="#l111" class="line" id="l111">    111</a> 	}
+<a href="#l112" class="line" id="l112">    112</a> 	if (nj != njobs || memcmp(wasjobs, jobs, sizeof wasjobs)) {
+<a href="#l113" class="line" id="l113">    113</a> 		k_list_rows(jlist, njobs);
+<a href="#l114" class="line" id="l114">    114</a> 		for (i = 0; i &lt; njobs; i++)
+<a href="#l115" class="line" id="l115">    115</a> 			if (strcmp(jobs[i].id, id) == 0)
+<a href="#l116" class="line" id="l116">    116</a> 				k_list_go(jlist, i);
+<a href="#l117" class="line" id="l117">    117</a> 	}
+<a href="#l118" class="line" id="l118">    118</a> }
+<a href="#l119" class="line" id="l119">    119</a> 
+<a href="#l120" class="line" id="l120">    120</a> static struct printer *
+<a href="#l121" class="line" id="l121">    121</a> chosen(void)
+<a href="#l122" class="line" id="l122">    122</a> {
+<a href="#l123" class="line" id="l123">    123</a> 	int i = k_list_next(plist, -1);
+<a href="#l124" class="line" id="l124">    124</a> 
+<a href="#l125" class="line" id="l125">    125</a> 	return i &gt;= 0 &amp;&amp; i &lt; nprinters ? &amp;printers[i] : NULL;
+<a href="#l126" class="line" id="l126">    126</a> }
+<a href="#l127" class="line" id="l127">    127</a> 
+<a href="#l128" class="line" id="l128">    128</a> static void
+<a href="#l129" class="line" id="l129">    129</a> make_default(struct kw *w)
+<a href="#l130" class="line" id="l130">    130</a> {
+<a href="#l131" class="line" id="l131">    131</a> 	struct printer *p = chosen();
+<a href="#l132" class="line" id="l132">    132</a> 
+<a href="#l133" class="line" id="l133">    133</a> 	/* one&#39;s own default: nothing to ask root */
+<a href="#l134" class="line" id="l134">    134</a> 	if (p &amp;&amp; !capture((char *[]){ cmd(&quot;lpoptions&quot;), &quot;-d&quot;, p-&gt;name, NULL }, NULL, 0))
+<a href="#l135" class="line" id="l135">    135</a> 		tell(&quot;It did not become the default&quot;, p-&gt;name);
+<a href="#l136" class="line" id="l136">    136</a> 	if (p)
+<a href="#l137" class="line" id="l137">    137</a> 		read_cups();
+<a href="#l138" class="line" id="l138">    138</a> }
+<a href="#l139" class="line" id="l139">    139</a> 
+<a href="#l140" class="line" id="l140">    140</a> static void
+<a href="#l141" class="line" id="l141">    141</a> remove_printer(struct kw *w)
+<a href="#l142" class="line" id="l142">    142</a> {
+<a href="#l143" class="line" id="l143">    143</a> 	struct printer *p = chosen();
+<a href="#l144" class="line" id="l144">    144</a> 
+<a href="#l145" class="line" id="l145">    145</a> 	if (!p)
+<a href="#l146" class="line" id="l146">    146</a> 		return;
+<a href="#l147" class="line" id="l147">    147</a> 	admin((char *[]){ cmd(&quot;lpadmin&quot;), &quot;-x&quot;, p-&gt;name, NULL });
+<a href="#l148" class="line" id="l148">    148</a> 	read_cups();
+<a href="#l149" class="line" id="l149">    149</a> }
+<a href="#l150" class="line" id="l150">    150</a> 
+<a href="#l151" class="line" id="l151">    151</a> static void
+<a href="#l152" class="line" id="l152">    152</a> cancel_job(struct kw *w)
+<a href="#l153" class="line" id="l153">    153</a> {
+<a href="#l154" class="line" id="l154">    154</a> 	int i = k_list_next(jlist, -1);
+<a href="#l155" class="line" id="l155">    155</a> 
+<a href="#l156" class="line" id="l156">    156</a> 	if (i &lt; 0 || i &gt;= njobs)
+<a href="#l157" class="line" id="l157">    157</a> 		return;
+<a href="#l158" class="line" id="l158">    158</a> 	admin((char *[]){ cmd(&quot;cancel&quot;), jobs[i].id, NULL });
+<a href="#l159" class="line" id="l159">    159</a> 	read_cups();
+<a href="#l160" class="line" id="l160">    160</a> }
+<a href="#l161" class="line" id="l161">    161</a> 
+<a href="#l162" class="line" id="l162">    162</a> /* CUPS brings no test page of its own any more */
+<a href="#l163" class="line" id="l163">    163</a> static void
+<a href="#l164" class="line" id="l164">    164</a> test_page(struct kw *w)
+<a href="#l165" class="line" id="l165">    165</a> {
+<a href="#l166" class="line" id="l166">    166</a> 	static const double colour[][3] = { { 0, 0, 0 }, { 1, 0, 0 }, { 0, .7, 0 }, { 0, 0, 1 },
+<a href="#l167" class="line" id="l167">    167</a> 	    { 0, .8, .8 }, { .8, 0, .8 }, { 1, .9, 0 } };
+<a href="#l168" class="line" id="l168">    168</a> 	struct printer *p = chosen();
+<a href="#l169" class="line" id="l169">    169</a> 	const char *run = getenv(&quot;XDG_RUNTIME_DIR&quot;);
+<a href="#l170" class="line" id="l170">    170</a> 	char file[1024];
+<a href="#l171" class="line" id="l171">    171</a> 	cairo_surface_t *s;
+<a href="#l172" class="line" id="l172">    172</a> 	cairo_t *cr;
+<a href="#l173" class="line" id="l173">    173</a> 	int i;
+<a href="#l174" class="line" id="l174">    174</a> 
+<a href="#l175" class="line" id="l175">    175</a> 	if (!p)
+<a href="#l176" class="line" id="l176">    176</a> 		return;
+<a href="#l177" class="line" id="l177">    177</a> 	snprintf(file, sizeof file, &quot;%s/carbine-test-page.pdf&quot;, run ? run : &quot;/tmp&quot;);
+<a href="#l178" class="line" id="l178">    178</a> 	s = cairo_pdf_surface_create(file, 595, 842);		/* A4 */
+<a href="#l179" class="line" id="l179">    179</a> 	cr = cairo_create(s);
+<a href="#l180" class="line" id="l180">    180</a> 	cairo_set_font_size(cr, 24);
+<a href="#l181" class="line" id="l181">    181</a> 	cairo_move_to(cr, 72, 100);
+<a href="#l182" class="line" id="l182">    182</a> 	cairo_show_text(cr, &quot;Chamesle test page&quot;);
+<a href="#l183" class="line" id="l183">    183</a> 	cairo_set_font_size(cr, 12);
+<a href="#l184" class="line" id="l184">    184</a> 	cairo_move_to(cr, 72, 130);
+<a href="#l185" class="line" id="l185">    185</a> 	cairo_show_text(cr, p-&gt;name);
+<a href="#l186" class="line" id="l186">    186</a> 	for (i = 0; i &lt; nitems(colour); i++) {
+<a href="#l187" class="line" id="l187">    187</a> 		cairo_set_source_rgb(cr, colour[i][0], colour[i][1], colour[i][2]);
+<a href="#l188" class="line" id="l188">    188</a> 		cairo_rectangle(cr, 72 + i * 64, 170, 64, 64);
+<a href="#l189" class="line" id="l189">    189</a> 		cairo_fill(cr);
+<a href="#l190" class="line" id="l190">    190</a> 	}
+<a href="#l191" class="line" id="l191">    191</a> 	for (i = 0; i &lt; 64; i++) {
+<a href="#l192" class="line" id="l192">    192</a> 		cairo_set_source_rgb(cr, i / 63., i / 63., i / 63.);
+<a href="#l193" class="line" id="l193">    193</a> 		cairo_rectangle(cr, 72 + i * 7, 250, 7, 32);
+<a href="#l194" class="line" id="l194">    194</a> 		cairo_fill(cr);
+<a href="#l195" class="line" id="l195">    195</a> 	}
+<a href="#l196" class="line" id="l196">    196</a> 	cairo_destroy(cr);
+<a href="#l197" class="line" id="l197">    197</a> 	cairo_surface_destroy(s);
+<a href="#l198" class="line" id="l198">    198</a> 	if (!capture((char *[]){ cmd(&quot;lp&quot;), &quot;-d&quot;, p-&gt;name, file, NULL }, NULL, 0))
+<a href="#l199" class="line" id="l199">    199</a> 		tell(&quot;The test page was not sent&quot;, p-&gt;name);
+<a href="#l200" class="line" id="l200">    200</a> 	unlink(file);		/* lp has its copy */
+<a href="#l201" class="line" id="l201">    201</a> 	read_cups();
+<a href="#l202" class="line" id="l202">    202</a> }
+<a href="#l203" class="line" id="l203">    203</a> 
+<a href="#l204" class="line" id="l204">    204</a> /* finding one: lpinfo takes seconds, so it is not waited for */
+<a href="#l205" class="line" id="l205">    205</a> 
+<a href="#l206" class="line" id="l206">    206</a> static char found[32768];
+<a href="#l207" class="line" id="l207">    207</a> static size_t nfound;
+<a href="#l208" class="line" id="l208">    208</a> static int looking = -1;
+<a href="#l209" class="line" id="l209">    209</a> 
+<a href="#l210" class="line" id="l210">    210</a> static void
+<a href="#l211" class="line" id="l211">    211</a> device_cell(struct kw *w, int row, int col, struct kcell *c)
+<a href="#l212" class="line" id="l212">    212</a> {
+<a href="#l213" class="line" id="l213">    213</a> 	struct device *d = &amp;devices[row];
+<a href="#l214" class="line" id="l214">    214</a> 
+<a href="#l215" class="line" id="l215">    215</a> 	snprintf(c-&gt;text, sizeof c-&gt;text, &quot;%s&quot;, col ? d-&gt;uri : d-&gt;info[0] ? d-&gt;info : d-&gt;make);
+<a href="#l216" class="line" id="l216">    216</a> }
+<a href="#l217" class="line" id="l217">    217</a> 
+<a href="#l218" class="line" id="l218">    218</a> static const struct kcol device_cols[] = { { &quot;Printer&quot;, 260 }, { &quot;Address&quot; }, {0} };
+<a href="#l219" class="line" id="l219">    219</a> static const struct klist device_ops = { .cols = device_cols, .cell = device_cell };
+<a href="#l220" class="line" id="l220">    220</a> 
+<a href="#l221" class="line" id="l221">    221</a> static void
+<a href="#l222" class="line" id="l222">    222</a> looked(int fd, void *u)
+<a href="#l223" class="line" id="l223">    223</a> {
+<a href="#l224" class="line" id="l224">    224</a> 	ssize_t r = read(fd, found + nfound, sizeof found - 1 - nfound);
+<a href="#l225" class="line" id="l225">    225</a> 
+<a href="#l226" class="line" id="l226">    226</a> 	if (r &gt; 0 &amp;&amp; (nfound += r) &lt; sizeof found - 1)
+<a href="#l227" class="line" id="l227">    227</a> 		return;
+<a href="#l228" class="line" id="l228">    228</a> 	k_unwatch(fd);
+<a href="#l229" class="line" id="l229">    229</a> 	close(fd);
+<a href="#l230" class="line" id="l230">    230</a> 	looking = -1;
+<a href="#l231" class="line" id="l231">    231</a> 	found[nfound] = 0;
+<a href="#l232" class="line" id="l232">    232</a> 	ndevices = cups_devices(found, devices, nitems(devices));
+<a href="#l233" class="line" id="l233">    233</a> 	if (adding &amp;&amp; dlist) {
+<a href="#l234" class="line" id="l234">    234</a> 		k_list_rows(dlist, ndevices);
+<a href="#l235" class="line" id="l235">    235</a> 		k_label_set(status, ndevices ? &quot;Choose a printer.&quot; :
+<a href="#l236" class="line" id="l236">    236</a> 		    &quot;None was found.  Is it switched on and plugged in, or on this network?&quot;);
+<a href="#l237" class="line" id="l237">    237</a> 	}
+<a href="#l238" class="line" id="l238">    238</a> }
+<a href="#l239" class="line" id="l239">    239</a> 
+<a href="#l240" class="line" id="l240">    240</a> static void
+<a href="#l241" class="line" id="l241">    241</a> look(void)
+<a href="#l242" class="line" id="l242">    242</a> {
+<a href="#l243" class="line" id="l243">    243</a> 	char *v[] = { cmd(&quot;lpinfo&quot;), &quot;--timeout&quot;, &quot;8&quot;, &quot;-l&quot;, &quot;-v&quot;, NULL };
+<a href="#l244" class="line" id="l244">    244</a> 
+<a href="#l245" class="line" id="l245">    245</a> 	if (looking &gt;= 0)
+<a href="#l246" class="line" id="l246">    246</a> 		return;
+<a href="#l247" class="line" id="l247">    247</a> 	nfound = 0;
+<a href="#l248" class="line" id="l248">    248</a> 	if ((looking = spawn_reading(v)) &gt;= 0)
+<a href="#l249" class="line" id="l249">    249</a> 		k_watch(looking, looked, NULL);
+<a href="#l250" class="line" id="l250">    250</a> }
+<a href="#l251" class="line" id="l251">    251</a> 
+<a href="#l252" class="line" id="l252">    252</a> /* the first model that lpinfo offers for these words */
+<a href="#l253" class="line" id="l253">    253</a> static int
+<a href="#l254" class="line" id="l254">    254</a> model(const char *how, const char *what, char *out, size_t n)
+<a href="#l255" class="line" id="l255">    255</a> {
+<a href="#l256" class="line" id="l256">    256</a> 	char s[4096];
+<a href="#l257" class="line" id="l257">    257</a> 
+<a href="#l258" class="line" id="l258">    258</a> 	if (!*what || strcmp(what, &quot;Unknown&quot;) == 0 ||
+<a href="#l259" class="line" id="l259">    259</a> 	    !capture((char *[]){ cmd(&quot;lpinfo&quot;), (char *)how, (char *)what, &quot;-m&quot;, NULL }, s, sizeof s))
+<a href="#l260" class="line" id="l260">    260</a> 		return 0;
+<a href="#l261" class="line" id="l261">    261</a> 	s[strcspn(s, &quot; \n&quot;)] = 0;
+<a href="#l262" class="line" id="l262">    262</a> 	snprintf(out, n, &quot;%s&quot;, s);
+<a href="#l263" class="line" id="l263">    263</a> 	return *out != 0;
+<a href="#l264" class="line" id="l264">    264</a> }
+<a href="#l265" class="line" id="l265">    265</a> 
+<a href="#l266" class="line" id="l266">    266</a> static void
+<a href="#l267" class="line" id="l267">    267</a> add_printer(struct kw *w)
+<a href="#l268" class="line" id="l268">    268</a> {
+<a href="#l269" class="line" id="l269">    269</a> 	int i = k_list_next(dlist, -1);
+<a href="#l270" class="line" id="l270">    270</a> 	struct device *d;
+<a href="#l271" class="line" id="l271">    271</a> 	char name[128], m[512];
+<a href="#l272" class="line" id="l272">    272</a> 
+<a href="#l273" class="line" id="l273">    273</a> 	if (i &lt; 0 || i &gt;= ndevices)
+<a href="#l274" class="line" id="l274">    274</a> 		return;
+<a href="#l275" class="line" id="l275">    275</a> 	d = &amp;devices[i];
+<a href="#l276" class="line" id="l276">    276</a> 	if (cups_driverless(d-&gt;uri))
+<a href="#l277" class="line" id="l277">    277</a> 		strcpy(m, &quot;everywhere&quot;);
+<a href="#l278" class="line" id="l278">    278</a> 	else if (!model(&quot;--device-id&quot;, d-&gt;id, m, sizeof m) &amp;&amp;
+<a href="#l279" class="line" id="l279">    279</a> 	    !model(&quot;--make-and-model&quot;, d-&gt;make, m, sizeof m)) {
+<a href="#l280" class="line" id="l280">    280</a> 		tell(&quot;There is no driver for this printer&quot;, &quot;mag may have one: look for its maker.&quot;);
+<a href="#l281" class="line" id="l281">    281</a> 		return;
+<a href="#l282" class="line" id="l282">    282</a> 	}
+<a href="#l283" class="line" id="l283">    283</a> 	cups_name(d-&gt;info[0] ? d-&gt;info : d-&gt;make, printers, nprinters, name);
+<a href="#l284" class="line" id="l284">    284</a> 	admin((char *[]){ cmd(&quot;lpadmin&quot;), &quot;-p&quot;, name, &quot;-E&quot;, &quot;-v&quot;, d-&gt;uri, &quot;-m&quot;, m, NULL });
+<a href="#l285" class="line" id="l285">    285</a> 	adding = 0;
+<a href="#l286" class="line" id="l286">    286</a> 	reshow();
+<a href="#l287" class="line" id="l287">    287</a> }
+<a href="#l288" class="line" id="l288">    288</a> 
+<a href="#l289" class="line" id="l289">    289</a> /* the list is gone, while lpinfo may still be at it */
+<a href="#l290" class="line" id="l290">    290</a> static void left(struct kw *w) { dlist = NULL; }
+<a href="#l291" class="line" id="l291">    291</a> 
+<a href="#l292" class="line" id="l292">    292</a> static void go_add(struct kw *w) { adding = 1; reshow(); }
+<a href="#l293" class="line" id="l293">    293</a> static void go_back(struct kw *w) { adding = 0; reshow(); }
+<a href="#l294" class="line" id="l294">    294</a> 
+<a href="#l295" class="line" id="l295">    295</a> static int
+<a href="#l296" class="line" id="l296">    296</a> have_cups(void)
+<a href="#l297" class="line" id="l297">    297</a> {
+<a href="#l298" class="line" id="l298">    298</a> 	/* cupsd is root&#39;s to run, so only that it is there */
+<a href="#l299" class="line" id="l299">    299</a> 	return access(getenv(&quot;CARBINE_CUPS&quot;) ? cmd(&quot;cupsd&quot;) : &quot;/usr/local/sbin/cupsd&quot;, F_OK) == 0;
+<a href="#l300" class="line" id="l300">    300</a> }
+<a href="#l301" class="line" id="l301">    301</a> 
+<a href="#l302" class="line" id="l302">    302</a> /* mag asks before it does; cups-filters turns pages into what printers take */
+<a href="#l303" class="line" id="l303">    303</a> static void
+<a href="#l304" class="line" id="l304">    304</a> install(struct kw *w)
+<a href="#l305" class="line" id="l305">    305</a> {
+<a href="#l306" class="line" id="l306">    306</a> 	const char *mag = getenv(&quot;CARBINE_MAG&quot;);
+<a href="#l307" class="line" id="l307">    307</a> 
+<a href="#l308" class="line" id="l308">    308</a> 	terminal((char *[]){ &quot;doas&quot;, (char *)(mag ? mag : &quot;mag&quot;), &quot;install&quot;, &quot;cups&quot;, &quot;cups-filters&quot;, NULL });
+<a href="#l309" class="line" id="l309">    309</a> }
+<a href="#l310" class="line" id="l310">    310</a> 
+<a href="#l311" class="line" id="l311">    311</a> static void
+<a href="#l312" class="line" id="l312">    312</a> start(struct kw *w)
+<a href="#l313" class="line" id="l313">    313</a> {
+<a href="#l314" class="line" id="l314">    314</a> 	terminal((char *[]){ &quot;doas&quot;, &quot;sh&quot;, &quot;-c&quot;, (char *)cups_start, NULL });
+<a href="#l315" class="line" id="l315">    315</a> }
+<a href="#l316" class="line" id="l316">    316</a> 
+<a href="#l317" class="line" id="l317">    317</a> static void
+<a href="#l318" class="line" id="l318">    318</a> watch(void)
+<a href="#l319" class="line" id="l319">    319</a> {
+<a href="#l320" class="line" id="l320">    320</a> 	char s[64];
+<a href="#l321" class="line" id="l321">    321</a> 
+<a href="#l322" class="line" id="l322">    322</a> 	if (have_cups() != installed)
+<a href="#l323" class="line" id="l323">    323</a> 		reshow();
+<a href="#l324" class="line" id="l324">    324</a> 	else if (!capture((char *[]){ cmd(&quot;lpstat&quot;), &quot;-r&quot;, NULL }, s, sizeof s) || strstr(s, &quot;not running&quot;)) {
+<a href="#l325" class="line" id="l325">    325</a> 		if (running)
+<a href="#l326" class="line" id="l326">    326</a> 			reshow();
+<a href="#l327" class="line" id="l327">    327</a> 	} else if (!running)
+<a href="#l328" class="line" id="l328">    328</a> 		reshow();
+<a href="#l329" class="line" id="l329">    329</a> 	else if (!adding)
+<a href="#l330" class="line" id="l330">    330</a> 		read_cups();
+<a href="#l331" class="line" id="l331">    331</a> }
+<a href="#l332" class="line" id="l332">    332</a> 
+<a href="#l333" class="line" id="l333">    333</a> struct kw *
+<a href="#l334" class="line" id="l334">    334</a> printers_pane(void)
+<a href="#l335" class="line" id="l335">    335</a> {
+<a href="#l336" class="line" id="l336">    336</a> 	struct kw *col = k_col(8, 12), *row = k_row(8, 0);
+<a href="#l337" class="line" id="l337">    337</a> 	char s[64];
+<a href="#l338" class="line" id="l338">    338</a> 
+<a href="#l339" class="line" id="l339">    339</a> 	plist = jlist = dlist = NULL;
+<a href="#l340" class="line" id="l340">    340</a> 	running = capture((char *[]){ cmd(&quot;lpstat&quot;), &quot;-r&quot;, NULL }, s, sizeof s) &amp;&amp; !strstr(s, &quot;not running&quot;);
+<a href="#l341" class="line" id="l341">    341</a> 	refresh(3000, watch);
+<a href="#l342" class="line" id="l342">    342</a> 	if (!(installed = have_cups())) {
+<a href="#l343" class="line" id="l343">    343</a> 		k_add(col, k_label(&quot;Printing needs CUPS, which is not installed.&quot;, 0), 0);
+<a href="#l344" class="line" id="l344">    344</a> 		k_add(row, button(&quot;Install CUPS…&quot;, install, NULL), 0);
+<a href="#l345" class="line" id="l345">    345</a> 		k_add(col, row, 0);
+<a href="#l346" class="line" id="l346">    346</a> 		return col;
+<a href="#l347" class="line" id="l347">    347</a> 	}
+<a href="#l348" class="line" id="l348">    348</a> 	if (!running) {
+<a href="#l349" class="line" id="l349">    349</a> 		k_add(col, k_label(&quot;The printing service of CUPS is not running.&quot;, 0), 0);
+<a href="#l350" class="line" id="l350">    350</a> 		k_add(row, button(&quot;Start Printing…&quot;, start, NULL), 0);
+<a href="#l351" class="line" id="l351">    351</a> 		k_add(col, row, 0);
+<a href="#l352" class="line" id="l352">    352</a> 		return col;
+<a href="#l353" class="line" id="l353">    353</a> 	}
+<a href="#l354" class="line" id="l354">    354</a> 	status = k_label(&quot;&quot;, 0);
+<a href="#l355" class="line" id="l355">    355</a> 	if (adding) {
+<a href="#l356" class="line" id="l356">    356</a> 		k_add(col, status, 0);
+<a href="#l357" class="line" id="l357">    357</a> 		struct kw *end = k_add(col, k_new(sizeof *end), 0);
+<a href="#l358" class="line" id="l358">    358</a> 
+<a href="#l359" class="line" id="l359">    359</a> 		end-&gt;free = left;
+<a href="#l360" class="line" id="l360">    360</a> 		dlist = k_list(&amp;device_ops, KLIST, NULL);
+<a href="#l361" class="line" id="l361">    361</a> 		k_add(col, k_scroll(dlist), 1);
+<a href="#l362" class="line" id="l362">    362</a> 		k_add(row, button(&quot;Back&quot;, go_back, NULL), 0);
+<a href="#l363" class="line" id="l363">    363</a> 		k_add(row, k_space(0), 1);
+<a href="#l364" class="line" id="l364">    364</a> 		k_add(row, button(&quot;Add&quot;, add_printer, NULL), 0);
+<a href="#l365" class="line" id="l365">    365</a> 		k_add(col, row, 0);
+<a href="#l366" class="line" id="l366">    366</a> 		k_label_set(status, &quot;Looking for printers…&quot;);
+<a href="#l367" class="line" id="l367">    367</a> 		ndevices = 0;
+<a href="#l368" class="line" id="l368">    368</a> 		look();
+<a href="#l369" class="line" id="l369">    369</a> 		return col;
+<a href="#l370" class="line" id="l370">    370</a> 	}
+<a href="#l371" class="line" id="l371">    371</a> 	k_add(col, status, 0);
+<a href="#l372" class="line" id="l372">    372</a> 	plist = k_list(&amp;printer_ops, KLIST, NULL);
+<a href="#l373" class="line" id="l373">    373</a> 	k_add(col, k_scroll(plist), 2);
+<a href="#l374" class="line" id="l374">    374</a> 	k_add(row, button(&quot;Add Printer…&quot;, go_add, NULL), 0);
+<a href="#l375" class="line" id="l375">    375</a> 	k_add(row, button(&quot;Remove&quot;, remove_printer, NULL), 0);
+<a href="#l376" class="line" id="l376">    376</a> 	k_add(row, k_space(0), 1);
+<a href="#l377" class="line" id="l377">    377</a> 	k_add(row, button(&quot;Make Default&quot;, make_default, NULL), 0);
+<a href="#l378" class="line" id="l378">    378</a> 	k_add(row, button(&quot;Print Test Page&quot;, test_page, NULL), 0);
+<a href="#l379" class="line" id="l379">    379</a> 	k_add(col, row, 0);
+<a href="#l380" class="line" id="l380">    380</a> 	jlist = k_list(&amp;job_ops, KLIST, NULL);
+<a href="#l381" class="line" id="l381">    381</a> 	k_add(col, k_scroll(jlist), 1);
+<a href="#l382" class="line" id="l382">    382</a> 	row = k_row(8, 0);
+<a href="#l383" class="line" id="l383">    383</a> 	k_add(row, k_space(0), 1);
+<a href="#l384" class="line" id="l384">    384</a> 	k_add(row, button(&quot;Cancel Job&quot;, cancel_job, NULL), 0);
+<a href="#l385" class="line" id="l385">    385</a> 	k_add(col, row, 0);
+<a href="#l386" class="line" id="l386">    386</a> 	nprinters = njobs = -1;
+<a href="#l387" class="line" id="l387">    387</a> 	read_cups();
+<a href="#l388" class="line" id="l388">    388</a> 	return col;
+<a href="#l389" class="line" id="l389">    389</a> }
+</pre>
+</div>
+</body>
+</html>

@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>The dock can hide: in Settings and in its own menu - carbine - The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>carbine</h1><span class="desc">The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/carbine">https://github.com/tortr-rs/carbine</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<pre><b>commit</b> <a href="../commit/e8ff5a8712b472b1b7740590a0a4daccf3ec2f8e.html">e8ff5a8712b472b1b7740590a0a4daccf3ec2f8e</a>
+<b>parent</b> <a href="../commit/7d8e4f899a51f756a32d328f4c1b833e97279cb5.html">7d8e4f899a51f756a32d328f4c1b833e97279cb5</a>
+<b>Author:</b> torter &lt;<a href="mailto:koubbamohamedrayan@gmail.com">koubbamohamedrayan@gmail.com</a>&gt;
+<b>Date:</b>   Sun, 27 Dec 2026 03:59:40 +0000
+
+The dock can hide: in Settings and in its own menu
+
+<b>Diffstat:</b>
+<table><tr><td class="M">M</td><td><a href="#h0">dock/dock.c</a></td><td> | </td><td class="num">51</td><td><span class="i">+++++++++++++++++++++++++++++++++++++++++++++++</span><span class="d">----</span></td></tr>
+<tr><td class="M">M</td><td><a href="#h1">settings/panes.c</a></td><td> | </td><td class="num">3</td><td><span class="i">+++</span><span class="d"></span></td></tr>
+<tr><td class="M">M</td><td><a href="#h2">wm/test</a></td><td> | </td><td class="num">13</td><td><span class="i">+++++++++++++</span><span class="d"></span></td></tr>
+</table></pre><pre>3 files changed, 63 insertions(+), 4 deletions(-)
+<hr/><b>diff --git a/<a id="h0" href="../file/dock/dock.c.html">dock/dock.c</a> b/<a href="../file/dock/dock.c.html">dock/dock.c</a></b>
+<a href="#h0-0" id="h0-0" class="h">@@ -36,7 +36,8 @@ struct item {
+</a> static struct kwin *win, *askwin;
+ static struct kw *dock;
+ static struct item *items, *hot, *held, *menuof, *dropon;
+<a href="#h0-0-3" id="h0-0-3" class="d">-static int base, inside, menuopen, moved, dragoff, full;
+</a><a href="#h0-0-4" id="h0-0-4" class="i">+static int base, inside, menuopen, moved, dragoff, full, hide;
+</a><a href="#h0-0-5" id="h0-0-5" class="i">+static double up = 1;		/* 0: hidden below the edge */
+</a> static int icon, big;		/* the settings&#39; sizes: at rest, under the pointer */
+ static double mx, my, zoom, px, pw;
+ static double downx, downy;
+<a href="#h0-1" id="h0-1" class="h">@@ -348,6 +349,12 @@ frame(uint32_t now)
+</a> 	int busy = 0, x, y, w;
+ 
+ 	last = now;
+<a href="#h0-1-3" id="h0-1-3" class="i">+	goal = !hide || inside || menuopen || dropon || held;
+</a><a href="#h0-1-4" id="h0-1-4" class="i">+	if (fabs(goal - up) &gt; 0.01) {
+</a><a href="#h0-1-5" id="h0-1-5" class="i">+		up += (goal - up) * k;
+</a><a href="#h0-1-6" id="h0-1-6" class="i">+		busy = 1;
+</a><a href="#h0-1-7" id="h0-1-7" class="i">+	} else
+</a><a href="#h0-1-8" id="h0-1-8" class="i">+		up = goal;
+</a> 	goal = (inside || menuopen || dropon) &amp;&amp; !dragoff ? 1 : 0;
+ 	if (fabs(goal - zoom) &gt; 0.004) {
+ 		zoom += (goal - zoom) * k;
+<a href="#h0-2" id="h0-2" class="h">@@ -390,6 +397,8 @@ frame(uint32_t now)
+</a> 	x = px - look_shelfside(base);
+ 	w = pw + 2 * look_shelfside(base);
+ 	y = top() - (zoom &gt; 0.02 ? MAX(big - base, 0) * zoom + 6 : 0);
+<a href="#h0-2-3" id="h0-2-3" class="i">+	if (hide &amp;&amp; !inside &amp;&amp; !menuopen &amp;&amp; !dropon &amp;&amp; !held)
+</a><a href="#h0-2-4" id="h0-2-4" class="i">+		y = dock-&gt;h - 2;
+</a> 	if (x != ix || w != iw || y != iy)
+ 		k_input(win, ix = x, iy = y, iw = w, dock-&gt;h);
+ 	k_dirty(dock);
+<a href="#h0-3" id="h0-3" class="h">@@ -455,6 +464,8 @@ draw(struct kw *w, cairo_t *cr)
+</a> 	uint32_t now = k_now();
+ 	struct item *i;
+ 
+<a href="#h0-3-3" id="h0-3-3" class="i">+	/* clear of the shelf, the lights and the mirror */
+</a><a href="#h0-3-4" id="h0-3-4" class="i">+	cairo_translate(cr, 0, round((1 - up) * (dock-&gt;h - top() + 16)));
+</a> 	look_shelf(cr, round(px), round(pw), dock-&gt;h, base);
+ 	look_mirror(cr, dock-&gt;h, base);
+ 	for (i = items; i; i = i-&gt;next)
+<a href="#h0-4" id="h0-4" class="h">@@ -571,6 +582,33 @@ context(struct item *i)
+</a> 	menuof = i;
+ }
+ 
+<a href="#h0-4-3" id="h0-4-3" class="i">+/* the dock&#39;s own menu, on the line or the bare shelf */
+</a><a href="#h0-4-4" id="h0-4-4" class="i">+static void
+</a><a href="#h0-4-5" id="h0-4-5" class="i">+mi_hiding(struct kitem *k)
+</a><a href="#h0-4-6" id="h0-4-6" class="i">+{
+</a><a href="#h0-4-7" id="h0-4-7" class="i">+	k_confset(&quot;dock.hide&quot;, hide ? &quot;0&quot; : &quot;1&quot;);
+</a><a href="#h0-4-8" id="h0-4-8" class="i">+	sh_reload();		/* comes back to reloaded() */
+</a><a href="#h0-4-9" id="h0-4-9" class="i">+}
+</a><a href="#h0-4-10" id="h0-4-10" class="i">+
+</a><a href="#h0-4-11" id="h0-4-11" class="i">+static void
+</a><a href="#h0-4-12" id="h0-4-12" class="i">+mi_settings(struct kitem *k)
+</a><a href="#h0-4-13" id="h0-4-13" class="i">+{
+</a><a href="#h0-4-14" id="h0-4-14" class="i">+	char *prog = (char *)k_program(&quot;settings&quot;, &quot;carbine-settings&quot;);
+</a><a href="#h0-4-15" id="h0-4-15" class="i">+
+</a><a href="#h0-4-16" id="h0-4-16" class="i">+	if (k_spawn((char *[]){ prog, NULL }) &lt; 0)
+</a><a href="#h0-4-17" id="h0-4-17" class="i">+		warn(&quot;%s&quot;, prog);
+</a><a href="#h0-4-18" id="h0-4-18" class="i">+}
+</a><a href="#h0-4-19" id="h0-4-19" class="i">+
+</a><a href="#h0-4-20" id="h0-4-20" class="i">+static void
+</a><a href="#h0-4-21" id="h0-4-21" class="i">+dockmenu(double x)
+</a><a href="#h0-4-22" id="h0-4-22" class="i">+{
+</a><a href="#h0-4-23" id="h0-4-23" class="i">+	memset(menu, 0, sizeof menu);
+</a><a href="#h0-4-24" id="h0-4-24" class="i">+	menu[0] = (struct kitem){ hide ? &quot;Turn Hiding Off&quot; : &quot;Turn Hiding On&quot;, NULL, mi_hiding };
+</a><a href="#h0-4-25" id="h0-4-25" class="i">+	menu[1] = (struct kitem){ &quot;Settings…&quot;, NULL, mi_settings };
+</a><a href="#h0-4-26" id="h0-4-26" class="i">+	k_popup(dock, x - 60, dock-&gt;h - look.dockfoot - MAX(big, base) - 8, menu, menuclosed, NULL);
+</a><a href="#h0-4-27" id="h0-4-27" class="i">+	menuopen = 1;
+</a><a href="#h0-4-28" id="h0-4-28" class="i">+}
+</a><a href="#h0-4-29" id="h0-4-29" class="i">+
+</a> /* moving an icon: it takes the place it is held over, the others make room */
+ 
+ static void
+<a href="#h0-5" id="h0-5" class="h">@@ -682,8 +720,11 @@ event(struct kw *w, struct kev *e)
+</a> 		wake();
+ 		return 1;
+ 	case KDOWN:
+<a href="#h0-5-3" id="h0-5-3" class="d">-		if ((i = at(e-&gt;x, e-&gt;y)) == NULL)
+</a><a href="#h0-5-4" id="h0-5-4" class="i">+		if ((i = at(e-&gt;x, e-&gt;y)) == NULL) {
+</a><a href="#h0-5-5" id="h0-5-5" class="i">+			if (e-&gt;button == 3)
+</a><a href="#h0-5-6" id="h0-5-6" class="i">+				dockmenu(e-&gt;x);
+</a> 			return 1;
+<a href="#h0-5-8" id="h0-5-8" class="i">+		}
+</a> 		if (e-&gt;button == 3)
+ 			context(i);
+ 		else if (e-&gt;button == 1) {
+<a href="#h0-6" id="h0-6" class="h">@@ -744,6 +785,7 @@ sizes(void)
+</a> 	big = k_confnum(&quot;dock.magnify&quot;, 1, 0, 1) ?
+ 	    k_confnum(&quot;dock.big&quot;, look.dockbig, 64, TALL - 50) : icon;
+ 	big = MAX(big, icon);
+<a href="#h0-6-3" id="h0-6-3" class="i">+	hide = k_confnum(&quot;dock.hide&quot;, 0, 0, 1);
+</a> }
+ 
+ static void
+<a href="#h0-7" id="h0-7" class="h">@@ -754,7 +796,7 @@ reloaded(void)
+</a> 	sizes();
+ 	for (i = items; i; i = i-&gt;next)
+ 		i-&gt;told = 0;
+<a href="#h0-7-3" id="h0-7-3" class="d">-	k_layer_size(win, 0, TALL, icon + look.dockfoot + 4);
+</a><a href="#h0-7-4" id="h0-7-4" class="i">+	k_layer_size(win, 0, TALL, hide ? 0 : icon + look.dockfoot + 4);
+</a> 	arrange();
+ 	wake();
+ }
+<a href="#h0-8" id="h0-8" class="h">@@ -775,7 +817,8 @@ main(void)
+</a> {
+ 	k_init(&quot;carbine-dock&quot;);
+ 	sizes();
+<a href="#h0-8-3" id="h0-8-3" class="d">-	win = k_layer(&quot;dock&quot;, 2, 2 | 4 | 8, 0, TALL, icon + look.dockfoot + 4, 0);
+</a><a href="#h0-8-4" id="h0-8-4" class="i">+	up = !hide;
+</a><a href="#h0-8-5" id="h0-8-5" class="i">+	win = k_layer(&quot;dock&quot;, 2, 2 | 4 | 8, 0, TALL, hide ? 0 : icon + look.dockfoot + 4, 0);
+</a> 	dock = k_new(sizeof *dock);
+ 	dock-&gt;w = 1000;
+ 	dock-&gt;h = TALL;
+<b>diff --git a/<a id="h1" href="../file/settings/panes.c.html">settings/panes.c</a> b/<a href="../file/settings/panes.c.html">settings/panes.c</a></b>
+<a href="#h1-0" id="h1-0" class="h">@@ -211,6 +211,7 @@ static struct kw *bigger;
+</a> 
+ static void dock_size(struct kw *w) { setnum(&quot;dock.size&quot;, k_value(w)); }
+ static void dock_big(struct kw *w) { setnum(&quot;dock.big&quot;, k_value(w)); }
+<a href="#h1-0-3" id="h1-0-3" class="i">+static void dock_hide(struct kw *w) { setnum(&quot;dock.hide&quot;, k_checked(w)); }
+</a> 
+ static void
+ dock_magnify(struct kw *w)
+<a href="#h1-1" id="h1-1" class="h">@@ -230,6 +231,8 @@ dock_pane(void)
+</a> 	bigger = k_slider(64, 160, k_confnum(&quot;dock.big&quot;, 108, 64, 160), dock_big, NULL);
+ 	k_off(bigger, !on);
+ 	k_add(col, labelled(&quot;Magnified size:&quot;, bigger), 0);
+<a href="#h1-1-3" id="h1-1-3" class="i">+	k_add(col, labelled(&quot;&quot;, k_check(&quot;Automatically hide and show the Dock&quot;,
+</a><a href="#h1-1-4" id="h1-1-4" class="i">+	    k_confnum(&quot;dock.hide&quot;, 0, 0, 1), dock_hide, NULL)), 0);
+</a> 	return col;
+ }
+ 
+<b>diff --git a/<a id="h2" href="../file/wm/test.html">wm/test</a> b/<a href="../file/wm/test.html">wm/test</a></b>
+<a href="#h2-0" id="h2-0" class="h">@@ -118,6 +118,19 @@ if [ -x &quot;$out/files/carbine-files&quot; ]; then	# a program that dies in the middle o
+</a> fi
+ kill -0 $pid || { echo &#39;NOT	carbine has ended&#39;; cat $dir/log; bad=1; }
+ 
+<a href="#h2-0-3" id="h2-0-3" class="i">+# A hidden dock leaves the whole screen to a zoomed window.
+</a><a href="#h2-0-4" id="h2-0-4" class="i">+kill $pid; wait $pid 2&gt;/dev/null
+</a><a href="#h2-0-5" id="h2-0-5" class="i">+mkdir -p $dir/home/.config/carbine
+</a><a href="#h2-0-6" id="h2-0-6" class="i">+echo dock.hide 1 &gt;$dir/home/.config/carbine/settings
+</a><a href="#h2-0-7" id="h2-0-7" class="i">+env -u XDG_CONFIG_HOME &quot;$out/carbine&quot; &quot;$out/kit/demo&quot; &gt;$dir/log 2&gt;&amp;1 &amp;
+</a><a href="#h2-0-8" id="h2-0-8" class="i">+pid=$!
+</a><a href="#h2-0-9" id="h2-0-9" class="i">+sleep 2
+</a><a href="#h2-0-10" id="h2-0-10" class="i">+set -- $(top)
+</a><a href="#h2-0-11" id="h2-0-11" class="i">+say &quot;move $(($1 + 57)) $(($2 - 11))&quot; &#39;button click&#39; &gt;/dev/null
+</a><a href="#h2-0-12" id="h2-0-12" class="i">+sleep .5; set -- $(top)
+</a><a href="#h2-0-13" id="h2-0-13" class="i">+if [ &quot;$(($2 + $4))&quot; = 900 ]; then echo &#39;ok	a hidden dock takes no room&#39;; else echo &quot;NOT	a hidden dock takes no room: $*&quot;; bad=1; fi
+</a><a href="#h2-0-14" id="h2-0-14" class="i">+rm -r $dir/home/.config
+</a><a href="#h2-0-15" id="h2-0-15" class="i">+
+</a> # The lock, in the build that takes a checker which is not setuid.
+ if [ -x &quot;$out/locktest/carbine&quot; ]; then
+ 	kill $pid; wait $pid 2&gt;/dev/null
+</pre>
+</div>
+</body>
+</html>

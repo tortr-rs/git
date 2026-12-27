@@ -1,0 +1,605 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>OpenBSD, pkgsrc, Gentoo&#39;s binhost and DragonFly install in a root of their own, with dependencies and the system&#39;s base; openbsd: pkgsrc: gentoo: dragonfly: - mag - Chamesle&#39;s system management in one C file: packages, services, the init and the boot loader
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="mag.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="mag.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>mag</h1><span class="desc">Chamesle&#39;s system management in one C file: packages, services, the init and the boot loader
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/mag">https://github.com/tortr-rs/mag</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<pre><b>commit</b> <a href="../commit/47e00d240a543ea24e96fb7aa8fd7052c1cd5b70.html">47e00d240a543ea24e96fb7aa8fd7052c1cd5b70</a>
+<b>parent</b> <a href="../commit/a637a36d8a5a2b43334bdee028b1a87da498b598.html">a637a36d8a5a2b43334bdee028b1a87da498b598</a>
+<b>Author:</b> torter &lt;<a href="mailto:koubbamohamedrayan@gmail.com">koubbamohamedrayan@gmail.com</a>&gt;
+<b>Date:</b>   Fri, 25 Dec 2026 15:47:49 +0000
+
+OpenBSD, pkgsrc, Gentoo&#39;s binhost and DragonFly install in a root of their own, with dependencies and the system&#39;s base; openbsd: pkgsrc: gentoo: dragonfly:
+
+<b>Diffstat:</b>
+<table><tr><td class="M">M</td><td><a href="#h0">mag.c</a></td><td> | </td><td class="num">424</td><td><span class="i">++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++</span><span class="d">---</span></td></tr>
+</table></pre><pre>1 file changed, 411 insertions(+), 13 deletions(-)
+<hr/><b>diff --git a/<a id="h0" href="../file/mag.c.html">mag.c</a> b/<a href="../file/mag.c.html">mag.c</a></b>
+<a href="#h0-0" id="h0-0" class="h">@@ -1958,8 +1958,10 @@ enum { APK, CRUX, VOID, EXHERBO, PACMAN, AUR, DEB, RPM, GENTOO, PKGSRC, FREEBSD,
+</a> static const char *const kind_name[] = { &quot;&quot;, &quot;crux&quot;, &quot;void&quot;, &quot;exherbo&quot;, &quot;pacman&quot;, &quot;aur&quot;, &quot;deb&quot;, &quot;rpm&quot;, &quot;gentoo&quot;, &quot;pkgsrc&quot;, &quot;freebsd&quot;, &quot;dragonfly&quot;, &quot;openbsd&quot; };
+ #define BUILT(k) ((k) == CRUX || (k) == VOID || (k) == EXHERBO || (k) == AUR)
+ /* deb, rpm: alone, by name only. freebsd is a real repo */
+<a href="#h0-0-3" id="h0-0-3" class="d">-#define OTHER(k) ((k) &gt;= DEB &amp;&amp; (k) != FREEBSD)
+</a><a href="#h0-0-4" id="h0-0-4" class="d">-#define LISTED(k) ((k) &gt;= GENTOO &amp;&amp; (k) != FREEBSD)
+</a><a href="#h0-0-5" id="h0-0-5" class="i">+#define OTHER(k) ((k) &gt;= DEB &amp;&amp; (k) != FREEBSD &amp;&amp; (k) != own)
+</a><a href="#h0-0-6" id="h0-0-6" class="i">+#define LISTED(k) ((k) &gt;= GENTOO &amp;&amp; (k) != FREEBSD &amp;&amp; (k) != own)
+</a><a href="#h0-0-7" id="h0-0-7" class="i">+/* Gentoo and the other BSDs have a root each in /compat, and there their packages are the system&#39;s own; -1 elsewhere */
+</a><a href="#h0-0-8" id="h0-0-8" class="i">+static int own = -1;
+</a> /* pacman&#39;s version order once a repo is a pacman one: a machine is one or the other */
+ static int alpm_order;
+ 
+<a href="#h0-1" id="h0-1" class="h">@@ -2010,6 +2012,8 @@ static void load_repos(void)
+</a>             }
+         }
+         if (kinds[repo_urls.n] == PACMAN || kinds[repo_urls.n] == AUR) alpm_order = 1;
+<a href="#h0-1-3" id="h0-1-3" class="i">+        k = kinds[repo_urls.n];
+</a><a href="#h0-1-4" id="h0-1-4" class="i">+        if (*root &amp;&amp; (k == PKGSRC || k == DFLY || k == OPENBSD || (k == GENTOO &amp;&amp; strstr(line, &quot;/binpackages/&quot;)))) own = k;
+</a>         push(&amp;repo_urls, xstrdup(line));
+     }
+     free(t); free(f); free(d);
+<a href="#h0-2" id="h0-2" class="h">@@ -5594,6 +5598,202 @@ static char *gentoo_deps(const char *s)
+</a>     return (char *)b.p;
+ }
+ 
+<a href="#h0-2-3" id="h0-2-3" class="i">+/* ---- Gentoo&#39;s binhost: Packages.gz is the index, a .gpkg.tar a tar with the files in image.tar.xz ----
+</a><a href="#h0-2-4" id="h0-2-4" class="i">+ *
+</a><a href="#h0-2-5" id="h0-2-5" class="i">+ * a name can be in several categories and have several slots. it stays bare when it is the only one; virtual/x,
+</a><a href="#h0-2-6" id="h0-2-6" class="i">+ * app-alternatives/x and the acct ones get their category in front, a slot goes behind: python-3.13 */
+</a><a href="#h0-2-7" id="h0-2-7" class="i">+
+</a><a href="#h0-2-8" id="h0-2-8" class="i">+struct gent { char *cp, *ver, *slot, *rdep, *path, *size, *desc, *name; long time; int score, multi; };
+</a><a href="#h0-2-9" id="h0-2-9" class="i">+static struct gent *gents;
+</a><a href="#h0-2-10" id="h0-2-10" class="i">+static int ngents;
+</a><a href="#h0-2-11" id="h0-2-11" class="i">+
+</a><a href="#h0-2-12" id="h0-2-12" class="i">+static int cmp_gent(const void *a, const void *b)
+</a><a href="#h0-2-13" id="h0-2-13" class="i">+{
+</a><a href="#h0-2-14" id="h0-2-14" class="i">+    const struct gent *x = a, *y = b;
+</a><a href="#h0-2-15" id="h0-2-15" class="i">+    int c = strcmp(x-&gt;cp, y-&gt;cp);
+</a><a href="#h0-2-16" id="h0-2-16" class="i">+    if (!c) c = strcmp(x-&gt;slot, y-&gt;slot);
+</a><a href="#h0-2-17" id="h0-2-17" class="i">+    if (!c) c = -vercmp(x-&gt;ver, y-&gt;ver);
+</a><a href="#h0-2-18" id="h0-2-18" class="i">+    if (!c) c = y-&gt;score - x-&gt;score;
+</a><a href="#h0-2-19" id="h0-2-19" class="i">+    return c ? c : (y-&gt;time &gt; x-&gt;time) - (y-&gt;time &lt; x-&gt;time);
+</a><a href="#h0-2-20" id="h0-2-20" class="i">+}
+</a><a href="#h0-2-21" id="h0-2-21" class="i">+static int cmp_gname(const void *a, const void *b) { return strcmp(strchr((*(struct gent *const *)a)-&gt;cp, &#39;/&#39;), strchr((*(struct gent *const *)b)-&gt;cp, &#39;/&#39;)); }
+</a><a href="#h0-2-22" id="h0-2-22" class="i">+
+</a><a href="#h0-2-23" id="h0-2-23" class="i">+/* the package an atom means, &gt;=dev-lang/python-3.13:3.13[ssl] */
+</a><a href="#h0-2-24" id="h0-2-24" class="i">+static struct gent *gent_find(const char *atom)
+</a><a href="#h0-2-25" id="h0-2-25" class="i">+{
+</a><a href="#h0-2-26" id="h0-2-26" class="i">+    char *a = xstrdup(atom), *t = a, *slot = NULL, *ver = NULL, *pn = NULL, *s;
+</a><a href="#h0-2-27" id="h0-2-27" class="i">+    struct gent *best = NULL;
+</a><a href="#h0-2-28" id="h0-2-28" class="i">+    int op = 0, eq = 0, lo = 0, hi = ngents;
+</a><a href="#h0-2-29" id="h0-2-29" class="i">+    while (*t &amp;&amp; strchr(&quot;&lt;&gt;=~&quot;, *t)) { if (*t == &#39;=&#39;) eq = 1; else op = *t; t++; }
+</a><a href="#h0-2-30" id="h0-2-30" class="i">+    if ((s = strchr(t, &#39;[&#39;))) *s = 0;
+</a><a href="#h0-2-31" id="h0-2-31" class="i">+    if ((s = strstr(t, &quot;::&quot;))) *s = 0;
+</a><a href="#h0-2-32" id="h0-2-32" class="i">+    if ((s = strchr(t, &#39;:&#39;))) { *s++ = 0; slot = s; s[strcspn(s, &quot;/=*&quot;)] = 0; if (!*slot) slot = NULL; }
+</a><a href="#h0-2-33" id="h0-2-33" class="i">+    if ((s = strchr(t, &#39;*&#39;))) { *s = 0; op = &#39;~&#39;; }
+</a><a href="#h0-2-34" id="h0-2-34" class="i">+    if (op || eq) { gentoo_pf(t, &amp;pn, &amp;ver); t = pn; }
+</a><a href="#h0-2-35" id="h0-2-35" class="i">+    while (lo &lt; hi) { int m = (lo + hi) / 2; if (strcmp(gents[m].cp, t) &lt; 0) lo = m + 1; else hi = m; }
+</a><a href="#h0-2-36" id="h0-2-36" class="i">+    for (; lo &lt; ngents &amp;&amp; !strcmp(gents[lo].cp, t); lo++) {
+</a><a href="#h0-2-37" id="h0-2-37" class="i">+        struct gent *g = &amp;gents[lo];
+</a><a href="#h0-2-38" id="h0-2-38" class="i">+        int c = ver ? vercmp(g-&gt;ver, ver) : 0;
+</a><a href="#h0-2-39" id="h0-2-39" class="i">+        if (slot &amp;&amp; strcmp(g-&gt;slot, slot)) continue;
+</a><a href="#h0-2-40" id="h0-2-40" class="i">+        if (ver &amp;&amp; (op == &#39;&gt;&#39; ? c &lt; 0 || (!c &amp;&amp; !eq) : op == &#39;&lt;&#39; ? c &gt; 0 || (!c &amp;&amp; !eq) : strncmp(g-&gt;ver, ver, strlen(ver)) != 0)) continue;
+</a><a href="#h0-2-41" id="h0-2-41" class="i">+        if (!best || vercmp(g-&gt;ver, best-&gt;ver) &gt; 0) best = g;
+</a><a href="#h0-2-42" id="h0-2-42" class="i">+    }
+</a><a href="#h0-2-43" id="h0-2-43" class="i">+    free(a); free(pn); free(ver);
+</a><a href="#h0-2-44" id="h0-2-44" class="i">+    return best;
+</a><a href="#h0-2-45" id="h0-2-45" class="i">+}
+</a><a href="#h0-2-46" id="h0-2-46" class="i">+
+</a><a href="#h0-2-47" id="h0-2-47" class="i">+/* one thing of an RDEPEND: an atom, a ( group ), or || ( a b ), of which the first that is there is taken */
+</a><a href="#h0-2-48" id="h0-2-48" class="i">+static int gent_dep(const struct list *w, int *i, struct buf *out)
+</a><a href="#h0-2-49" id="h0-2-49" class="i">+{
+</a><a href="#h0-2-50" id="h0-2-50" class="i">+    const char *t = w-&gt;v[(*i)++];
+</a><a href="#h0-2-51" id="h0-2-51" class="i">+    struct gent *g;
+</a><a href="#h0-2-52" id="h0-2-52" class="i">+    int ok = 1;
+</a><a href="#h0-2-53" id="h0-2-53" class="i">+    if (!strcmp(t, &quot;||&quot;)) {
+</a><a href="#h0-2-54" id="h0-2-54" class="i">+        if (*i &lt; w-&gt;n &amp;&amp; !strcmp(w-&gt;v[*i], &quot;(&quot;)) ++*i;
+</a><a href="#h0-2-55" id="h0-2-55" class="i">+        for (ok = 0; *i &lt; w-&gt;n &amp;&amp; strcmp(w-&gt;v[*i], &quot;)&quot;); ) {
+</a><a href="#h0-2-56" id="h0-2-56" class="i">+            struct buf b = { 0 };
+</a><a href="#h0-2-57" id="h0-2-57" class="i">+            if (gent_dep(w, i, &amp;b) &amp;&amp; !ok) { ok = 1; if (b.n) buf_add(out, b.p, b.n); }
+</a><a href="#h0-2-58" id="h0-2-58" class="i">+            free(b.p);
+</a><a href="#h0-2-59" id="h0-2-59" class="i">+        }
+</a><a href="#h0-2-60" id="h0-2-60" class="i">+        ++*i;
+</a><a href="#h0-2-61" id="h0-2-61" class="i">+        return ok;
+</a><a href="#h0-2-62" id="h0-2-62" class="i">+    }
+</a><a href="#h0-2-63" id="h0-2-63" class="i">+    if (!strcmp(t, &quot;(&quot;)) {
+</a><a href="#h0-2-64" id="h0-2-64" class="i">+        while (*i &lt; w-&gt;n &amp;&amp; strcmp(w-&gt;v[*i], &quot;)&quot;)) ok &amp;= gent_dep(w, i, out);
+</a><a href="#h0-2-65" id="h0-2-65" class="i">+        ++*i;
+</a><a href="#h0-2-66" id="h0-2-66" class="i">+        return ok;
+</a><a href="#h0-2-67" id="h0-2-67" class="i">+    }
+</a><a href="#h0-2-68" id="h0-2-68" class="i">+    if (t[strlen(t) - 1] == &#39;?&#39;) return *i &lt; w-&gt;n ? gent_dep(w, i, out) : 1;
+</a><a href="#h0-2-69" id="h0-2-69" class="i">+    if (*t == &#39;!&#39; || !strcmp(t, &quot;)&quot;)) return 1;
+</a><a href="#h0-2-70" id="h0-2-70" class="i">+    if (!(g = gent_find(t))) return 0;
+</a><a href="#h0-2-71" id="h0-2-71" class="i">+    buf_add(out, &quot; &quot;, 1); buf_puts(out, g-&gt;name);
+</a><a href="#h0-2-72" id="h0-2-72" class="i">+    return 1;
+</a><a href="#h0-2-73" id="h0-2-73" class="i">+}
+</a><a href="#h0-2-74" id="h0-2-74" class="i">+
+</a><a href="#h0-2-75" id="h0-2-75" class="i">+static int sync_gentoo_bin(int i)
+</a><a href="#h0-2-76" id="h0-2-76" class="i">+{
+</a><a href="#h0-2-77" id="h0-2-77" class="i">+    static const char *const keys[] = { &quot;CPV: &quot;, &quot;SLOT: &quot;, &quot;RDEPEND: &quot;, &quot;PATH: &quot;, &quot;SIZE: &quot;, &quot;DESC: &quot;, &quot;BUILD_TIME: &quot;, &quot;USE: &quot; };
+</a><a href="#h0-2-78" id="h0-2-78" class="i">+    static const char *const front[] = { &quot;virtual/&quot;, &quot;app-alternatives/&quot;, &quot;acct-user/&quot;, &quot;acct-group/&quot; };
+</a><a href="#h0-2-79" id="h0-2-79" class="i">+    char *d = tree_dir(i), *f = fmt(&quot;%s/Packages.gz&quot;, d), *url = fmt(&quot;%s/Packages.gz&quot;, repo_urls.v[i]), *p, *next;
+</a><a href="#h0-2-80" id="h0-2-80" class="i">+    struct buf t = { 0 }, b = { 0 };
+</a><a href="#h0-2-81" id="h0-2-81" class="i">+    struct gent **by = NULL;
+</a><a href="#h0-2-82" id="h0-2-82" class="i">+    int bad = 1, j, k, n;
+</a><a href="#h0-2-83" id="h0-2-83" class="i">+    mkpath(d, 0755);
+</a><a href="#h0-2-84" id="h0-2-84" class="i">+    printf(&quot;==&gt; %s\n&quot;, url);
+</a><a href="#h0-2-85" id="h0-2-85" class="i">+    buf_add(&amp;t, &quot;&quot;, 0);
+</a><a href="#h0-2-86" id="h0-2-86" class="i">+    if (download(url, f) || unpack_file(f, to_buf, &amp;t)) { say(&quot;could not fetch %s&quot;, url); goto out; }
+</a><a href="#h0-2-87" id="h0-2-87" class="i">+    ngents = 0;
+</a><a href="#h0-2-88" id="h0-2-88" class="i">+    for (p = (char *)t.p; p &amp;&amp; *p; p = next) {
+</a><a href="#h0-2-89" id="h0-2-89" class="i">+        char *v[8] = { 0 }, *line, *ln, *sl, *use;
+</a><a href="#h0-2-90" id="h0-2-90" class="i">+        struct gent g;
+</a><a href="#h0-2-91" id="h0-2-91" class="i">+        if ((next = strstr(p, &quot;\n\n&quot;))) { *next = 0; next += 2; }
+</a><a href="#h0-2-92" id="h0-2-92" class="i">+        for (line = p; line &amp;&amp; *line; line = ln) {
+</a><a href="#h0-2-93" id="h0-2-93" class="i">+            if ((ln = strchr(line, &#39;\n&#39;))) *ln++ = 0;
+</a><a href="#h0-2-94" id="h0-2-94" class="i">+            for (k = 0; k &lt; 8; k++) if (!strncmp(line, keys[k], strlen(keys[k]))) v[k] = line + strlen(keys[k]);
+</a><a href="#h0-2-95" id="h0-2-95" class="i">+        }
+</a><a href="#h0-2-96" id="h0-2-96" class="i">+        if (!v[0] || !v[3] || !strchr(v[0], &#39;/&#39;)) continue;
+</a><a href="#h0-2-97" id="h0-2-97" class="i">+        memset(&amp;g, 0, sizeof g);
+</a><a href="#h0-2-98" id="h0-2-98" class="i">+        gentoo_pf(v[0], &amp;g.cp, &amp;g.ver);
+</a><a href="#h0-2-99" id="h0-2-99" class="i">+        g.slot = xstrdup(v[1] ? v[1] : &quot;0&quot;);
+</a><a href="#h0-2-100" id="h0-2-100" class="i">+        if ((sl = strchr(g.slot, &#39;/&#39;))) *sl = 0;
+</a><a href="#h0-2-101" id="h0-2-101" class="i">+        g.rdep = v[2]; g.path = v[3]; g.size = v[4]; g.desc = v[5]; g.time = v[6] ? atol(v[6]) : 0;
+</a><a href="#h0-2-102" id="h0-2-102" class="i">+        use = fmt(&quot; %s &quot;, v[7] ? v[7] : &quot;&quot;);
+</a><a href="#h0-2-103" id="h0-2-103" class="i">+        g.score = 2 * !strstr(use, &quot; systemd &quot;) + !strstr(use, &quot; selinux &quot;);
+</a><a href="#h0-2-104" id="h0-2-104" class="i">+        free(use);
+</a><a href="#h0-2-105" id="h0-2-105" class="i">+        if (ngents % 1024 == 0) gents = xrealloc(gents, (ngents + 1024) * sizeof *gents);
+</a><a href="#h0-2-106" id="h0-2-106" class="i">+        gents[ngents++] = g;
+</a><a href="#h0-2-107" id="h0-2-107" class="i">+    }
+</a><a href="#h0-2-108" id="h0-2-108" class="i">+    if (!ngents) { say(&quot;%s is broken&quot;, url); goto out; }
+</a><a href="#h0-2-109" id="h0-2-109" class="i">+    qsort(gents, ngents, sizeof *gents, cmp_gent);
+</a><a href="#h0-2-110" id="h0-2-110" class="i">+    for (j = n = 0; j &lt; ngents; j++)      /* the best build of the newest version in each slot */
+</a><a href="#h0-2-111" id="h0-2-111" class="i">+        if (!n || strcmp(gents[n - 1].cp, gents[j].cp) || strcmp(gents[n - 1].slot, gents[j].slot)) gents[n++] = gents[j];
+</a><a href="#h0-2-112" id="h0-2-112" class="i">+    ngents = n;
+</a><a href="#h0-2-113" id="h0-2-113" class="i">+    by = xmalloc(n * sizeof *by);
+</a><a href="#h0-2-114" id="h0-2-114" class="i">+    for (j = 0; j &lt; n; j++) {
+</a><a href="#h0-2-115" id="h0-2-115" class="i">+        by[j] = &amp;gents[j];
+</a><a href="#h0-2-116" id="h0-2-116" class="i">+        if ((j &amp;&amp; !strcmp(gents[j - 1].cp, gents[j].cp)) || (j + 1 &lt; n &amp;&amp; !strcmp(gents[j + 1].cp, gents[j].cp))) gents[j].multi = 1;
+</a><a href="#h0-2-117" id="h0-2-117" class="i">+        for (k = 0; k &lt; 4; k++) if (!strncmp(gents[j].cp, front[k], strlen(front[k]))) gents[j].multi |= 2;
+</a><a href="#h0-2-118" id="h0-2-118" class="i">+    }
+</a><a href="#h0-2-119" id="h0-2-119" class="i">+    qsort(by, n, sizeof *by, cmp_gname);
+</a><a href="#h0-2-120" id="h0-2-120" class="i">+    for (j = 0; j &lt; n; j++) {
+</a><a href="#h0-2-121" id="h0-2-121" class="i">+        int o;
+</a><a href="#h0-2-122" id="h0-2-122" class="i">+        for (o = j - 1; o &gt;= 0 &amp;&amp; !cmp_gname(&amp;by[o], &amp;by[j]); o--)
+</a><a href="#h0-2-123" id="h0-2-123" class="i">+            if (strcmp(by[o]-&gt;cp, by[j]-&gt;cp) &amp;&amp; !(by[o]-&gt;multi &amp; 2) &amp;&amp; !(by[j]-&gt;multi &amp; 2)) { by[o]-&gt;multi |= 4; by[j]-&gt;multi |= 4; }
+</a><a href="#h0-2-124" id="h0-2-124" class="i">+    }
+</a><a href="#h0-2-125" id="h0-2-125" class="i">+    for (j = 0; j &lt; n; j++) {
+</a><a href="#h0-2-126" id="h0-2-126" class="i">+        struct gent *g = &amp;gents[j];
+</a><a href="#h0-2-127" id="h0-2-127" class="i">+        char *pn = g-&gt;multi &amp; 6 ? xstrdup(g-&gt;cp) : xstrdup(strchr(g-&gt;cp, &#39;/&#39;) + 1), *s;
+</a><a href="#h0-2-128" id="h0-2-128" class="i">+        if ((s = strchr(pn, &#39;/&#39;))) *s = &#39;-&#39;;
+</a><a href="#h0-2-129" id="h0-2-129" class="i">+        g-&gt;name = g-&gt;multi &amp; 1 ? fmt(&quot;%s-%s&quot;, pn, g-&gt;slot) : xstrdup(pn);
+</a><a href="#h0-2-130" id="h0-2-130" class="i">+        free(pn);
+</a><a href="#h0-2-131" id="h0-2-131" class="i">+    }
+</a><a href="#h0-2-132" id="h0-2-132" class="i">+    for (j = 0; j &lt; n; j++) {
+</a><a href="#h0-2-133" id="h0-2-133" class="i">+        struct gent *g = &amp;gents[j];
+</a><a href="#h0-2-134" id="h0-2-134" class="i">+        struct buf dep = { 0 }, prov = { 0 };
+</a><a href="#h0-2-135" id="h0-2-135" class="i">+        struct list w = words(g-&gt;rdep ? g-&gt;rdep : &quot;&quot;);
+</a><a href="#h0-2-136" id="h0-2-136" class="i">+        char *bare = strchr(g-&gt;cp, &#39;/&#39;) + 1;
+</a><a href="#h0-2-137" id="h0-2-137" class="i">+        buf_puts(&amp;dep, &quot;baselayout app-alternatives-sh coreutils&quot;);
+</a><a href="#h0-2-138" id="h0-2-138" class="i">+        for (k = 0; k &lt; w.n; ) gent_dep(&amp;w, &amp;k, &amp;dep);
+</a><a href="#h0-2-139" id="h0-2-139" class="i">+        if (!strcmp(g-&gt;name, &quot;baselayout&quot;)) { dep.n = 0; buf_add(&amp;dep, &quot;&quot;, 0); }
+</a><a href="#h0-2-140" id="h0-2-140" class="i">+        if (strcmp(g-&gt;name, bare) &amp;&amp; !(g-&gt;multi &amp; 2)) { buf_puts(&amp;prov, bare); buf_puts(&amp;prov, &quot;=&quot;); buf_puts(&amp;prov, g-&gt;ver); }
+</a><a href="#h0-2-141" id="h0-2-141" class="i">+        field(&amp;b, &#39;P&#39;, g-&gt;name); field(&amp;b, &#39;V&#39;, g-&gt;ver); field(&amp;b, &#39;T&#39;, g-&gt;desc ? g-&gt;desc : g-&gt;cp); field(&amp;b, &#39;F&#39;, g-&gt;path); field(&amp;b, &#39;S&#39;, g-&gt;size);
+</a><a href="#h0-2-142" id="h0-2-142" class="i">+        if (dep.n) field(&amp;b, &#39;D&#39;, (char *)dep.p);
+</a><a href="#h0-2-143" id="h0-2-143" class="i">+        if (prov.n) field(&amp;b, &#39;p&#39;, (char *)prov.p);
+</a><a href="#h0-2-144" id="h0-2-144" class="i">+        buf_add(&amp;b, &quot;\n&quot;, 1);
+</a><a href="#h0-2-145" id="h0-2-145" class="i">+        free(dep.p); free(prov.p);
+</a><a href="#h0-2-146" id="h0-2-146" class="i">+        list_free(&amp;w);
+</a><a href="#h0-2-147" id="h0-2-147" class="i">+    }
+</a><a href="#h0-2-148" id="h0-2-148" class="i">+    bad = write_index(i, &amp;b);
+</a><a href="#h0-2-149" id="h0-2-149" class="i">+out:
+</a><a href="#h0-2-150" id="h0-2-150" class="i">+    free(by); free(d); free(f); free(url); free(t.p); free(b.p);
+</a><a href="#h0-2-151" id="h0-2-151" class="i">+    return bad;
+</a><a href="#h0-2-152" id="h0-2-152" class="i">+}
+</a><a href="#h0-2-153" id="h0-2-153" class="i">+
+</a><a href="#h0-2-154" id="h0-2-154" class="i">+/* a tar that is not compressed */
+</a><a href="#h0-2-155" id="h0-2-155" class="i">+static int plain_unpack(const char *file, struct tar *t)
+</a><a href="#h0-2-156" id="h0-2-156" class="i">+{
+</a><a href="#h0-2-157" id="h0-2-157" class="i">+    static unsigned char b[65536];
+</a><a href="#h0-2-158" id="h0-2-158" class="i">+    int fd = open(file, O_RDONLY);
+</a><a href="#h0-2-159" id="h0-2-159" class="i">+    ssize_t n = -1;
+</a><a href="#h0-2-160" id="h0-2-160" class="i">+    if (fd &lt; 0) return -1;
+</a><a href="#h0-2-161" id="h0-2-161" class="i">+    while ((n = read(fd, b, sizeof b)) &gt; 0) tar_out(t, b, n);
+</a><a href="#h0-2-162" id="h0-2-162" class="i">+    close(fd);
+</a><a href="#h0-2-163" id="h0-2-163" class="i">+    return n &lt; 0 || t-&gt;bad || t-&gt;left ? -1 : 0;
+</a><a href="#h0-2-164" id="h0-2-164" class="i">+}
+</a><a href="#h0-2-165" id="h0-2-165" class="i">+
+</a><a href="#h0-2-166" id="h0-2-166" class="i">+static int gpkg_unpack(const struct pkg *p, const char *file, const char *stage, struct tar *ctl)
+</a><a href="#h0-2-167" id="h0-2-167" class="i">+{
+</a><a href="#h0-2-168" id="h0-2-168" class="i">+    char *tmp = fmt(&quot;%s.gpkg&quot;, stage), *img = fmt(&quot;%s.img&quot;, stage), *f = NULL;
+</a><a href="#h0-2-169" id="h0-2-169" class="i">+    struct list files = { 0 }, dirs = { 0 };
+</a><a href="#h0-2-170" id="h0-2-170" class="i">+    struct tar t;
+</a><a href="#h0-2-171" id="h0-2-171" class="i">+    int i, ok = -1;
+</a><a href="#h0-2-172" id="h0-2-172" class="i">+    memset(ctl, 0, sizeof *ctl);
+</a><a href="#h0-2-173" id="h0-2-173" class="i">+    memset(&amp;t, 0, sizeof t);
+</a><a href="#h0-2-174" id="h0-2-174" class="i">+    rmtree(stage); rmtree(tmp); rmtree(img);
+</a><a href="#h0-2-175" id="h0-2-175" class="i">+    mkpath(tmp, 0755); mkpath(img, 0755);
+</a><a href="#h0-2-176" id="h0-2-176" class="i">+    t.dir = tmp;
+</a><a href="#h0-2-177" id="h0-2-177" class="i">+    if (plain_unpack(file, &amp;t)) { say(&quot;%s: cannot unpack it&quot;, p-&gt;name); goto out; }
+</a><a href="#h0-2-178" id="h0-2-178" class="i">+    tar_free(&amp;t);
+</a><a href="#h0-2-179" id="h0-2-179" class="i">+    walk(tmp, &quot;&quot;, &amp;files, &amp;dirs);
+</a><a href="#h0-2-180" id="h0-2-180" class="i">+    for (i = 0; i &lt; files.n; i++) {
+</a><a href="#h0-2-181" id="h0-2-181" class="i">+        size_t l = strlen(files.v[i]);
+</a><a href="#h0-2-182" id="h0-2-182" class="i">+        if (strstr(files.v[i], &quot;/image.tar&quot;) &amp;&amp; strcmp(files.v[i] + l - 4, &quot;.sig&quot;)) f = fmt(&quot;%s/%s&quot;, tmp, files.v[i]);
+</a><a href="#h0-2-183" id="h0-2-183" class="i">+    }
+</a><a href="#h0-2-184" id="h0-2-184" class="i">+    if (!f) { say(&quot;%s: there is no image in it&quot;, p-&gt;name); goto out; }
+</a><a href="#h0-2-185" id="h0-2-185" class="i">+    memset(&amp;t, 0, sizeof t);
+</a><a href="#h0-2-186" id="h0-2-186" class="i">+    t.dir = img;
+</a><a href="#h0-2-187" id="h0-2-187" class="i">+    if (unpack_file(f, tar_out, &amp;t) || t.bad) { say(&quot;%s: cannot unpack its files&quot;, p-&gt;name); goto out; }
+</a><a href="#h0-2-188" id="h0-2-188" class="i">+    free(f); f = fmt(&quot;%s/image&quot;, img);
+</a><a href="#h0-2-189" id="h0-2-189" class="i">+    if (rename(f, stage) &lt; 0) mkpath(stage, 0755);      /* a virtual has none */
+</a><a href="#h0-2-190" id="h0-2-190" class="i">+    ok = 0;
+</a><a href="#h0-2-191" id="h0-2-191" class="i">+out:
+</a><a href="#h0-2-192" id="h0-2-192" class="i">+    tar_free(&amp;t);
+</a><a href="#h0-2-193" id="h0-2-193" class="i">+    rmtree(tmp); rmtree(img);
+</a><a href="#h0-2-194" id="h0-2-194" class="i">+    list_free(&amp;files); list_free(&amp;dirs);
+</a><a href="#h0-2-195" id="h0-2-195" class="i">+    free(tmp); free(img); free(f);
+</a><a href="#h0-2-196" id="h0-2-196" class="i">+    return ok;
+</a><a href="#h0-2-197" id="h0-2-197" class="i">+}
+</a><a href="#h0-2-198" id="h0-2-198" class="i">+
+</a> static int sync_gentoo(int i)
+ {
+     const char *url = repo_urls.v[i];
+<a href="#h0-3" id="h0-3" class="h">@@ -5602,6 +5802,7 @@ static int sync_gentoo(int i)
+</a>     struct buf b = { 0 };
+     size_t sn;
+     int bad = 1, j;
+<a href="#h0-3-3" id="h0-3-3" class="i">+    if (strstr(url, &quot;/binpackages/&quot;)) { free(d); free(f); free(su); free(sf); return sync_gentoo_bin(i); }
+</a>     memset(&amp;t, 0, sizeof t);
+     mkpath(d, 0755);
+     printf(&quot;==&gt; %s\n&quot;, url);
+<a href="#h0-4" id="h0-4" class="h">@@ -5684,7 +5885,9 @@ static int sync_pkgsrc(int i)
+</a>     for (p = (char *)t.p; p &amp;&amp; *p; p = next) {
+         char *line, *ln, *name = NULL, *ver = NULL, *comment = NULL, *file = NULL, *size = NULL, *isz = NULL, *path = NULL;
+         struct buf deps = { 0 };
+<a href="#h0-4-3" id="h0-4-3" class="i">+        int xlib = 0;
+</a>         if ((next = strstr(p, &quot;\n\n&quot;))) { *next = 0; next += 2; }
+<a href="#h0-4-5" id="h0-4-5" class="i">+        buf_puts(&amp;deps, &quot;netbsd-base&quot;);
+</a>         for (line = p; line &amp;&amp; *line; line = ln) {
+             char *eq;
+             if ((ln = strchr(line, &#39;\n&#39;))) *ln++ = 0;
+<a href="#h0-5" id="h0-5" class="h">@@ -5696,12 +5899,16 @@ static int sync_pkgsrc(int i)
+</a>             else if (!strcmp(line, &quot;FILE_SIZE&quot;)) size = eq;
+             else if (!strcmp(line, &quot;SIZE_PKG&quot;)) isz = eq;
+             else if (!strcmp(line, &quot;PKGPATH&quot;)) path = eq;
+<a href="#h0-5-3" id="h0-5-3" class="i">+            else if (!strcmp(line, &quot;REQUIRES&quot;) &amp;&amp; !strncmp(eq, &quot;/usr/X11R7/&quot;, 11)) xlib = 1;
+</a>             else if (!strcmp(line, &quot;DEPENDS&quot;)) {
+<a href="#h0-5-5" id="h0-5-5" class="d">-                size_t l = strcspn(eq, &quot;&lt;&gt;=[{*:&quot;);
+</a><a href="#h0-5-6" id="h0-5-6" class="i">+                size_t l;
+</a><a href="#h0-5-7" id="h0-5-7" class="i">+                if (*eq == &#39;{&#39;) eq++;
+</a><a href="#h0-5-8" id="h0-5-8" class="i">+                l = strcspn(eq, &quot;&lt;&gt;=[{*:,}&quot;);
+</a>                 while (l &amp;&amp; (eq[l - 1] == &#39;-&#39;)) l--;
+                 if (l) { if (deps.n) buf_add(&amp;deps, &quot; &quot;, 1); buf_add(&amp;deps, eq, l); }
+             }
+         }
+<a href="#h0-5-13" id="h0-5-13" class="i">+        if (xlib) buf_puts(&amp;deps, &quot; netbsd-xbase&quot;);
+</a>         if (name &amp;&amp; ver) {
+             char *fn = file ? xstrdup(file) : fmt(&quot;%s-%s.tgz&quot;, name, ver);
+             field(&amp;b, &#39;P&#39;, name); field(&amp;b, &#39;V&#39;, ver); field(&amp;b, &#39;T&#39;, comment); field(&amp;b, &#39;F&#39;, fn); field(&amp;b, &#39;S&#39;, size); field(&amp;b, &#39;I&#39;, isz);
+<a href="#h0-6" id="h0-6" class="h">@@ -5711,6 +5918,18 @@ static int sync_pkgsrc(int i)
+</a>         }
+         free(name); free(ver); free(deps.p);
+     }
+<a href="#h0-6-3" id="h0-6-3" class="i">+    {   /* .../NetBSD/x86_64/11.0/All: the system those were built on, whose libc and ld.elf_so they want */
+</a><a href="#h0-6-4" id="h0-6-4" class="i">+        const char *e = strstr(base, &quot;/x86_64/&quot;);
+</a><a href="#h0-6-5" id="h0-6-5" class="i">+        int n = e ? strcspn(e + 8, &quot;/_&quot;) : 0;
+</a><a href="#h0-6-6" id="h0-6-6" class="i">+        if (n) {
+</a><a href="#h0-6-7" id="h0-6-7" class="i">+            static const char *const set[] = { &quot;base&quot;, &quot;xbase&quot; };
+</a><a href="#h0-6-8" id="h0-6-8" class="i">+            for (int k = 0; k &lt; 2; k++) {
+</a><a href="#h0-6-9" id="h0-6-9" class="i">+                char *u = fmt(&quot;https://cdn.netbsd.org/pub/NetBSD/NetBSD-%.*s/amd64/binary/sets/%s.tar.xz&quot;, n, e + 8, set[k]), *nm = fmt(&quot;netbsd-%s&quot;, set[k]), *v = xstrndup(e + 8, n);
+</a><a href="#h0-6-10" id="h0-6-10" class="i">+                field(&amp;b, &#39;P&#39;, nm); field(&amp;b, &#39;V&#39;, v); field(&amp;b, &#39;T&#39;, &quot;NetBSD itself, from its own sets&quot;); field(&amp;b, &#39;F&#39;, u); buf_add(&amp;b, &quot;\n&quot;, 1);
+</a><a href="#h0-6-11" id="h0-6-11" class="i">+                free(u); free(nm); free(v);
+</a><a href="#h0-6-12" id="h0-6-12" class="i">+            }
+</a><a href="#h0-6-13" id="h0-6-13" class="i">+        }
+</a><a href="#h0-6-14" id="h0-6-14" class="i">+    }
+</a>     bad = write_index(i, &amp;b);
+ out:
+     free(d); free(f); free(url); free(t.p); free(b.p);
+<a href="#h0-7" id="h0-7" class="h">@@ -5795,6 +6014,18 @@ out:
+</a> 
+ /* ---- OpenBSD: index.txt, the package directory as ls -l lists it ---- */
+ 
+<a href="#h0-7-3" id="h0-7-3" class="i">+/* vim-9.1.0-gtk3 is the gtk3 flavor of vim 9.1.0, which pkg_add calls vim--gtk3 */
+</a><a href="#h0-7-4" id="h0-7-4" class="i">+static void obsd_name(const char *stem, char **name, char **ver)
+</a><a href="#h0-7-5" id="h0-7-5" class="i">+{
+</a><a href="#h0-7-6" id="h0-7-6" class="i">+    char *fl;
+</a><a href="#h0-7-7" id="h0-7-7" class="i">+    name_ver(stem, 1, name, ver);
+</a><a href="#h0-7-8" id="h0-7-8" class="i">+    if ((fl = strchr(*ver, &#39;-&#39;))) {
+</a><a href="#h0-7-9" id="h0-7-9" class="i">+        char *n = fmt(&quot;%s--%s&quot;, *name, fl + 1);
+</a><a href="#h0-7-10" id="h0-7-10" class="i">+        *fl = 0;
+</a><a href="#h0-7-11" id="h0-7-11" class="i">+        free(*name); *name = n;
+</a><a href="#h0-7-12" id="h0-7-12" class="i">+    }
+</a><a href="#h0-7-13" id="h0-7-13" class="i">+}
+</a><a href="#h0-7-14" id="h0-7-14" class="i">+
+</a> static int sync_openbsd(int i)
+ {
+     const char *base = repo_urls.v[i];
+<a href="#h0-8" id="h0-8" class="h">@@ -5813,7 +6044,7 @@ static int sync_openbsd(int i)
+</a>             size_t l = strlen(file);
+             if (l &gt; 4 &amp;&amp; !strcmp(file + l - 4, &quot;.tgz&quot;)) {
+                 stem = xstrndup(file, l - 4);
+<a href="#h0-8-3" id="h0-8-3" class="d">-                name_ver(stem, 1, &amp;name, &amp;ver);
+</a><a href="#h0-8-4" id="h0-8-4" class="i">+                obsd_name(stem, &amp;name, &amp;ver);
+</a>                 field(&amp;b, &#39;P&#39;, name); field(&amp;b, &#39;V&#39;, ver); field(&amp;b, &#39;F&#39;, file); field(&amp;b, &#39;S&#39;, w.v[4]);
+                 buf_add(&amp;b, &quot;\n&quot;, 1);
+                 free(stem); free(name); free(ver);
+<a href="#h0-9" id="h0-9" class="h">@@ -5821,12 +6052,162 @@ static int sync_openbsd(int i)
+</a>         }
+         list_free(&amp;w);
+     }
+<a href="#h0-9-3" id="h0-9-3" class="i">+    {   /* .../OpenBSD/8.0/packages/amd64: the release whose libc and ld.so they want, base80.tgz */
+</a><a href="#h0-9-4" id="h0-9-4" class="i">+        const char *e = strstr(base, &quot;/OpenBSD/&quot;), *a = strrchr(base, &#39;/&#39;);
+</a><a href="#h0-9-5" id="h0-9-5" class="i">+        int n = e ? strcspn(e + 9, &quot;/&quot;) : 0;
+</a><a href="#h0-9-6" id="h0-9-6" class="i">+        if (n == 3 &amp;&amp; a) {
+</a><a href="#h0-9-7" id="h0-9-7" class="i">+            static const char *const set[] = { &quot;base&quot;, &quot;xbase&quot; };
+</a><a href="#h0-9-8" id="h0-9-8" class="i">+            for (int k = 0; k &lt; 2; k++) {
+</a><a href="#h0-9-9" id="h0-9-9" class="i">+                char *u = fmt(&quot;%.*s%.3s%s/%s%c%c.tgz&quot;, (int)(e + 9 - base), base, e + 9, a, set[k], e[9], e[11]), *nm = fmt(&quot;openbsd-%s&quot;, set[k]), *v = xstrndup(e + 9, n);
+</a><a href="#h0-9-10" id="h0-9-10" class="i">+                field(&amp;b, &#39;P&#39;, nm); field(&amp;b, &#39;V&#39;, v); field(&amp;b, &#39;T&#39;, &quot;OpenBSD itself, from its own sets&quot;); field(&amp;b, &#39;F&#39;, u); buf_add(&amp;b, &quot;\n&quot;, 1);
+</a><a href="#h0-9-11" id="h0-9-11" class="i">+                free(u); free(nm); free(v);
+</a><a href="#h0-9-12" id="h0-9-12" class="i">+            }
+</a><a href="#h0-9-13" id="h0-9-13" class="i">+        }
+</a><a href="#h0-9-14" id="h0-9-14" class="i">+    }
+</a>     bad = write_index(i, &amp;b);
+ out:
+     free(d); free(f); free(url); free(t); free(b.p);
+     return bad;
+ }
+ 
+<a href="#h0-9-21" id="h0-9-21" class="i">+/* ---- the BSDs&#39; own packages: a .tgz whose +CONTENTS says where its files go ---- */
+</a><a href="#h0-9-22" id="h0-9-22" class="i">+
+</a><a href="#h0-9-23" id="h0-9-23" class="i">+static char *tar_text(const char *file, const char *name)
+</a><a href="#h0-9-24" id="h0-9-24" class="i">+{
+</a><a href="#h0-9-25" id="h0-9-25" class="i">+    struct tar t;
+</a><a href="#h0-9-26" id="h0-9-26" class="i">+    struct ent *e;
+</a><a href="#h0-9-27" id="h0-9-27" class="i">+    char *s = NULL;
+</a><a href="#h0-9-28" id="h0-9-28" class="i">+    memset(&amp;t, 0, sizeof t);
+</a><a href="#h0-9-29" id="h0-9-29" class="i">+    t.keep = name;
+</a><a href="#h0-9-30" id="h0-9-30" class="i">+    if (!unpack_file(file, tar_out, &amp;t) &amp;&amp; (e = tar_find(&amp;t, name))) s = xstrndup((char *)e-&gt;data.p, e-&gt;data.n);
+</a><a href="#h0-9-31" id="h0-9-31" class="i">+    tar_free(&amp;t);
+</a><a href="#h0-9-32" id="h0-9-32" class="i">+    return s;
+</a><a href="#h0-9-33" id="h0-9-33" class="i">+}
+</a><a href="#h0-9-34" id="h0-9-34" class="i">+
+</a><a href="#h0-9-35" id="h0-9-35" class="i">+static char *pkg_file(const struct pkg *p);
+</a><a href="#h0-9-36" id="h0-9-36" class="i">+static void fetch_pkg(const struct pkg *p, const char *file);
+</a><a href="#h0-9-37" id="h0-9-37" class="i">+
+</a><a href="#h0-9-38" id="h0-9-38" class="i">+/* OpenBSD&#39;s list has no dependencies, only the packages do: @depend PATH:SPEC:NAME-VERSION, and @wantlib for X&#39;s */
+</a><a href="#h0-9-39" id="h0-9-39" class="i">+static void obsd_deps(struct pkg *p)
+</a><a href="#h0-9-40" id="h0-9-40" class="i">+{
+</a><a href="#h0-9-41" id="h0-9-41" class="i">+    static const char *const xl[] = { &quot;X&quot;, &quot;x&quot;, &quot;GL&quot;, &quot;EGL&quot;, &quot;GLU&quot;, &quot;gbm&quot;, &quot;drm&quot;, &quot;ICE&quot;, &quot;SM&quot;, &quot;fontconfig&quot;, &quot;freetype&quot;, &quot;pixman-1&quot;, &quot;vulkan&quot; };
+</a><a href="#h0-9-42" id="h0-9-42" class="i">+    char *file, *c, *line, *next;
+</a><a href="#h0-9-43" id="h0-9-43" class="i">+    struct buf d = { 0 };
+</a><a href="#h0-9-44" id="h0-9-44" class="i">+    int x = 0, i;
+</a><a href="#h0-9-45" id="h0-9-45" class="i">+    if (p-&gt;deps || !strncmp(p-&gt;name, &quot;openbsd-&quot;, 8)) return;
+</a><a href="#h0-9-46" id="h0-9-46" class="i">+    file = pkg_file(p);
+</a><a href="#h0-9-47" id="h0-9-47" class="i">+    if (!exists(file)) { mkparent(file); fetch_pkg(p, file); }
+</a><a href="#h0-9-48" id="h0-9-48" class="i">+    if (!(c = tar_text(file, &quot;+CONTENTS&quot;))) die(&quot;%s has no list of its files&quot;, file);
+</a><a href="#h0-9-49" id="h0-9-49" class="i">+    buf_puts(&amp;d, &quot;openbsd-base&quot;);
+</a><a href="#h0-9-50" id="h0-9-50" class="i">+    for (line = c; line &amp;&amp; *line; line = next) {
+</a><a href="#h0-9-51" id="h0-9-51" class="i">+        if ((next = strchr(line, &#39;\n&#39;))) *next++ = 0;
+</a><a href="#h0-9-52" id="h0-9-52" class="i">+        if (!strncmp(line, &quot;@depend &quot;, 8)) {
+</a><a href="#h0-9-53" id="h0-9-53" class="i">+            char *s = strrchr(line, &#39;:&#39;), *n, *v;
+</a><a href="#h0-9-54" id="h0-9-54" class="i">+            if (!s) continue;
+</a><a href="#h0-9-55" id="h0-9-55" class="i">+            obsd_name(s + 1, &amp;n, &amp;v);
+</a><a href="#h0-9-56" id="h0-9-56" class="i">+            buf_add(&amp;d, &quot; &quot;, 1); buf_puts(&amp;d, n);
+</a><a href="#h0-9-57" id="h0-9-57" class="i">+            free(n); free(v);
+</a><a href="#h0-9-58" id="h0-9-58" class="i">+        } else if (!strncmp(line, &quot;@wantlib &quot;, 9) &amp;&amp; !strchr(line, &#39;/&#39;)) {
+</a><a href="#h0-9-59" id="h0-9-59" class="i">+            size_t n = strcspn(line + 9, &quot;.&quot;);
+</a><a href="#h0-9-60" id="h0-9-60" class="i">+            if (n &gt; 1 &amp;&amp; (line[9] == &#39;X&#39; || !strncmp(line + 9, &quot;xcb&quot;, 3))) x = 1;
+</a><a href="#h0-9-61" id="h0-9-61" class="i">+            for (i = 2; i &lt; 13; i++) if (strlen(xl[i]) == n &amp;&amp; !strncmp(line + 9, xl[i], n)) x = 1;
+</a><a href="#h0-9-62" id="h0-9-62" class="i">+        }
+</a><a href="#h0-9-63" id="h0-9-63" class="i">+    }
+</a><a href="#h0-9-64" id="h0-9-64" class="i">+    if (x) buf_puts(&amp;d, &quot; openbsd-xbase&quot;);
+</a><a href="#h0-9-65" id="h0-9-65" class="i">+    p-&gt;deps = xstrdup((char *)d.p);
+</a><a href="#h0-9-66" id="h0-9-66" class="i">+    free(d.p); free(c); free(file);
+</a><a href="#h0-9-67" id="h0-9-67" class="i">+}
+</a><a href="#h0-9-68" id="h0-9-68" class="i">+
+</a><a href="#h0-9-69" id="h0-9-69" class="i">+/* a system&#39;s own set: OpenBSD&#39;s has the kit it relinks its kernel from at boot, which is most of it */
+</a><a href="#h0-9-70" id="h0-9-70" class="i">+static int set_unpack(const char *name, const char *file, const char *stage)
+</a><a href="#h0-9-71" id="h0-9-71" class="i">+{
+</a><a href="#h0-9-72" id="h0-9-72" class="i">+    static const char *const no[] = { &quot;usr/share/relink&quot;, &quot;dev&quot;, &quot;tmp&quot;, &quot;root&quot;, &quot;home&quot;, &quot;var/run&quot;, &quot;var/tmp&quot; };
+</a><a href="#h0-9-73" id="h0-9-73" class="i">+    struct tar t;
+</a><a href="#h0-9-74" id="h0-9-74" class="i">+    int i, bad;
+</a><a href="#h0-9-75" id="h0-9-75" class="i">+    memset(&amp;t, 0, sizeof t);
+</a><a href="#h0-9-76" id="h0-9-76" class="i">+    t.dir = stage;
+</a><a href="#h0-9-77" id="h0-9-77" class="i">+    bad = unpack_file(file, tar_out, &amp;t) || t.bad;
+</a><a href="#h0-9-78" id="h0-9-78" class="i">+    tar_free(&amp;t);
+</a><a href="#h0-9-79" id="h0-9-79" class="i">+    if (bad) { say(&quot;%s: cannot unpack it&quot;, name); return -1; }
+</a><a href="#h0-9-80" id="h0-9-80" class="i">+    for (i = 0; i &lt; 7; i++) { char *f = fmt(&quot;%s/%s&quot;, stage, no[i]); rmtree(f); free(f); }
+</a><a href="#h0-9-81" id="h0-9-81" class="i">+    return 0;
+</a><a href="#h0-9-82" id="h0-9-82" class="i">+}
+</a><a href="#h0-9-83" id="h0-9-83" class="i">+
+</a><a href="#h0-9-84" id="h0-9-84" class="i">+static int tgz_unpack(const struct pkg *p, const char *file, const char *stage, struct tar *ctl)
+</a><a href="#h0-9-85" id="h0-9-85" class="i">+{
+</a><a href="#h0-9-86" id="h0-9-86" class="i">+    char *c = NULL, *in = NULL, *line, *next, *pre = NULL, *cwd = NULL, *last = NULL, *dir = NULL, *from, *to;
+</a><a href="#h0-9-87" id="h0-9-87" class="i">+    struct tar t;
+</a><a href="#h0-9-88" id="h0-9-88" class="i">+    DIR *d;
+</a><a href="#h0-9-89" id="h0-9-89" class="i">+    struct dirent *e;
+</a><a href="#h0-9-90" id="h0-9-90" class="i">+    struct stat st;
+</a><a href="#h0-9-91" id="h0-9-91" class="i">+    int ok = -1;
+</a><a href="#h0-9-92" id="h0-9-92" class="i">+    memset(ctl, 0, sizeof *ctl);
+</a><a href="#h0-9-93" id="h0-9-93" class="i">+    memset(&amp;t, 0, sizeof t);
+</a><a href="#h0-9-94" id="h0-9-94" class="i">+    rmtree(stage);
+</a><a href="#h0-9-95" id="h0-9-95" class="i">+    mkpath(stage, 0755);
+</a><a href="#h0-9-96" id="h0-9-96" class="i">+    if (!strncmp(p-&gt;name, &quot;openbsd-&quot;, 8) || (!strncmp(p-&gt;name, &quot;netbsd-&quot;, 7) &amp;&amp; strstr(p-&gt;file, &quot;/sets/&quot;))) return set_unpack(p-&gt;name, file, stage);
+</a><a href="#h0-9-97" id="h0-9-97" class="i">+    if (!(c = tar_text(file, &quot;+CONTENTS&quot;))) { say(&quot;%s: it has no list of its files&quot;, p-&gt;name); return -1; }
+</a><a href="#h0-9-98" id="h0-9-98" class="i">+    in = tar_text(file, &quot;+INSTALL&quot;);
+</a><a href="#h0-9-99" id="h0-9-99" class="i">+    line = !strncmp(c, &quot;@cwd &quot;, 5) ? c : strstr(c, &quot;\n@cwd &quot;);
+</a><a href="#h0-9-100" id="h0-9-100" class="i">+    if (line) { line += *line == &#39;\n&#39; ? 6 : 5; pre = xstrndup(line, strcspn(line, &quot;\n&quot;)); }
+</a><a href="#h0-9-101" id="h0-9-101" class="i">+    else pre = xstrdup(&quot;/usr/local&quot;);
+</a><a href="#h0-9-102" id="h0-9-102" class="i">+    dir = fmt(&quot;%s%s&quot;, stage, pre);
+</a><a href="#h0-9-103" id="h0-9-103" class="i">+    mkpath(dir, 0755);
+</a><a href="#h0-9-104" id="h0-9-104" class="i">+    t.dir = dir;
+</a><a href="#h0-9-105" id="h0-9-105" class="i">+    if (unpack_file(file, tar_out, &amp;t) || t.bad) { say(&quot;%s: cannot unpack it&quot;, p-&gt;name); goto out; }
+</a><a href="#h0-9-106" id="h0-9-106" class="i">+    if ((d = opendir(dir))) {
+</a><a href="#h0-9-107" id="h0-9-107" class="i">+        while ((e = readdir(d))) if (*e-&gt;d_name == &#39;+&#39;) { from = fmt(&quot;%s/%s&quot;, dir, e-&gt;d_name); if (lstat(from, &amp;st) == 0 &amp;&amp; S_ISREG(st.st_mode)) unlink(from); free(from); }
+</a><a href="#h0-9-108" id="h0-9-108" class="i">+        closedir(d);
+</a><a href="#h0-9-109" id="h0-9-109" class="i">+    }
+</a><a href="#h0-9-110" id="h0-9-110" class="i">+    cwd = xstrdup(pre);
+</a><a href="#h0-9-111" id="h0-9-111" class="i">+    for (line = c; line &amp;&amp; *line; line = next) {
+</a><a href="#h0-9-112" id="h0-9-112" class="i">+        char *f = line;
+</a><a href="#h0-9-113" id="h0-9-113" class="i">+        if ((next = strchr(line, &#39;\n&#39;))) *next++ = 0;
+</a><a href="#h0-9-114" id="h0-9-114" class="i">+        if (!strncmp(line, &quot;@cwd &quot;, 5)) { free(cwd); cwd = xstrdup(line + 5); continue; }
+</a><a href="#h0-9-115" id="h0-9-115" class="i">+        if (!strncmp(line, &quot;@sample &quot;, 8) &amp;&amp; last) {    /* the settings a new install starts with */
+</a><a href="#h0-9-116" id="h0-9-116" class="i">+            size_t l;
+</a><a href="#h0-9-117" id="h0-9-117" class="i">+            f = line + 8; l = strlen(f);
+</a><a href="#h0-9-118" id="h0-9-118" class="i">+            to = *f == &#39;/&#39; ? fmt(&quot;%s%s&quot;, stage, f) : fmt(&quot;%s%s/%s&quot;, stage, pre, f);
+</a><a href="#h0-9-119" id="h0-9-119" class="i">+            if (l &amp;&amp; f[l - 1] == &#39;/&#39;) mkpath(to, 0755);
+</a><a href="#h0-9-120" id="h0-9-120" class="i">+            else if (lstat(last, &amp;st) == 0 &amp;&amp; S_ISREG(st.st_mode)) { mkparent(to); copy_into(last, to, &amp;st); }
+</a><a href="#h0-9-121" id="h0-9-121" class="i">+            free(to);
+</a><a href="#h0-9-122" id="h0-9-122" class="i">+            continue;
+</a><a href="#h0-9-123" id="h0-9-123" class="i">+        }
+</a><a href="#h0-9-124" id="h0-9-124" class="i">+        if (*line == &#39;@&#39;) {
+</a><a href="#h0-9-125" id="h0-9-125" class="i">+            if (!(f = strchr(line, &#39; &#39;)) || (strncmp(line, &quot;@bin&quot;, 4) &amp;&amp; strncmp(line, &quot;@lib&quot;, 4) &amp;&amp; strncmp(line, &quot;@man&quot;, 4) &amp;&amp; strncmp(line, &quot;@so&quot;, 3)
+</a><a href="#h0-9-126" id="h0-9-126" class="i">+                &amp;&amp; strncmp(line, &quot;@shell&quot;, 6) &amp;&amp; strncmp(line, &quot;@file&quot;, 5) &amp;&amp; strncmp(line, &quot;@info&quot;, 5) &amp;&amp; strncmp(line, &quot;@rcscript&quot;, 9) &amp;&amp; strncmp(line, &quot;@static-lib&quot;, 11))) continue;
+</a><a href="#h0-9-127" id="h0-9-127" class="i">+            f++;
+</a><a href="#h0-9-128" id="h0-9-128" class="i">+        }
+</a><a href="#h0-9-129" id="h0-9-129" class="i">+        if (!*f || f[strlen(f) - 1] == &#39;/&#39;) continue;
+</a><a href="#h0-9-130" id="h0-9-130" class="i">+        if (*f == &#39;/&#39;) f++;
+</a><a href="#h0-9-131" id="h0-9-131" class="i">+        from = fmt(&quot;%s/%s&quot;, dir, f);
+</a><a href="#h0-9-132" id="h0-9-132" class="i">+        if (strcmp(cwd, pre)) {
+</a><a href="#h0-9-133" id="h0-9-133" class="i">+            to = fmt(&quot;%s%s/%s&quot;, stage, !strcmp(cwd, &quot;/&quot;) ? &quot;&quot; : cwd, f);
+</a><a href="#h0-9-134" id="h0-9-134" class="i">+            if (lstat(from, &amp;st) == 0) { mkparent(to); rename(from, to); free(from); from = to; } else free(to);
+</a><a href="#h0-9-135" id="h0-9-135" class="i">+        }
+</a><a href="#h0-9-136" id="h0-9-136" class="i">+        free(last); last = from;
+</a><a href="#h0-9-137" id="h0-9-137" class="i">+    }
+</a><a href="#h0-9-138" id="h0-9-138" class="i">+    /* pkgsrc&#39;s: &quot;# FILE: /usr/pkg/etc/x c /usr/pkg/share/examples/x 0644&quot; */
+</a><a href="#h0-9-139" id="h0-9-139" class="i">+    for (line = in; line &amp;&amp; *line; line = next) {
+</a><a href="#h0-9-140" id="h0-9-140" class="i">+        struct list w;
+</a><a href="#h0-9-141" id="h0-9-141" class="i">+        if ((next = strchr(line, &#39;\n&#39;))) *next++ = 0;
+</a><a href="#h0-9-142" id="h0-9-142" class="i">+        if (strncmp(line, &quot;# FILE: &quot;, 8)) continue;
+</a><a href="#h0-9-143" id="h0-9-143" class="i">+        w = words(line + 8);
+</a><a href="#h0-9-144" id="h0-9-144" class="i">+        if (w.n &gt;= 3 &amp;&amp; strchr(w.v[1], &#39;c&#39;)) {
+</a><a href="#h0-9-145" id="h0-9-145" class="i">+            from = *w.v[2] == &#39;/&#39; ? fmt(&quot;%s%s&quot;, stage, w.v[2]) : fmt(&quot;%s/%s&quot;, dir, w.v[2]);
+</a><a href="#h0-9-146" id="h0-9-146" class="i">+            to = *w.v[0] == &#39;/&#39; ? fmt(&quot;%s%s&quot;, stage, w.v[0]) : fmt(&quot;%s/%s&quot;, dir, w.v[0]);
+</a><a href="#h0-9-147" id="h0-9-147" class="i">+            if (lstat(from, &amp;st) == 0 &amp;&amp; S_ISREG(st.st_mode) &amp;&amp; !exists(to)) { mkparent(to); copy_into(from, to, &amp;st); }
+</a><a href="#h0-9-148" id="h0-9-148" class="i">+            free(from); free(to);
+</a><a href="#h0-9-149" id="h0-9-149" class="i">+        }
+</a><a href="#h0-9-150" id="h0-9-150" class="i">+        list_free(&amp;w);
+</a><a href="#h0-9-151" id="h0-9-151" class="i">+    }
+</a><a href="#h0-9-152" id="h0-9-152" class="i">+    ok = 0;
+</a><a href="#h0-9-153" id="h0-9-153" class="i">+out:
+</a><a href="#h0-9-154" id="h0-9-154" class="i">+    tar_free(&amp;t);
+</a><a href="#h0-9-155" id="h0-9-155" class="i">+    free(c); free(in); free(pre); free(cwd); free(last); free(dir);
+</a><a href="#h0-9-156" id="h0-9-156" class="i">+    return ok;
+</a><a href="#h0-9-157" id="h0-9-157" class="i">+}
+</a><a href="#h0-9-158" id="h0-9-158" class="i">+
+</a> /* ---- recipes and their sources: the ebuild or the port&#39;s Makefile, distfiles checked against its sums ---- */
+ 
+ static const char *recipe_base(int k)
+<a href="#h0-10" id="h0-10" class="h">@@ -5967,7 +6348,7 @@ static char *pkg_file(const struct pkg *p)
+</a>     if (OTHER(kinds[p-&gt;repo]) &amp;&amp; is_local(p)) return xstrdup(p-&gt;file);
+     if (kinds[p-&gt;repo] == PACMAN) return fmt(&quot;%s/var/cache/mag/pkg/%s&quot;, root, p-&gt;file);
+     if (kinds[p-&gt;repo] == FREEBSD) { b = strrchr(p-&gt;file, &#39;/&#39;); return fmt(&quot;%s/var/cache/mag/pkg/%s&quot;, root, b ? b + 1 : p-&gt;file); }
+<a href="#h0-10-3" id="h0-10-3" class="d">-    if (OTHER(kinds[p-&gt;repo]) &amp;&amp; p-&gt;file) { b = strrchr(p-&gt;file, &#39;/&#39;); return fmt(&quot;%s/var/cache/mag/pkg/%s&quot;, root, b ? b + 1 : p-&gt;file); }
+</a><a href="#h0-10-4" id="h0-10-4" class="i">+    if ((OTHER(kinds[p-&gt;repo]) || kinds[p-&gt;repo] == own) &amp;&amp; p-&gt;file) { b = strrchr(p-&gt;file, &#39;/&#39;); return fmt(&quot;%s/var/cache/mag/pkg/%s&quot;, root, b ? b + 1 : p-&gt;file); }
+</a>     return fmt(&quot;%s/var/cache/mag/pkg/%s-%s.apk&quot;, root, p-&gt;name, p-&gt;ver);
+ }
+ 
+<a href="#h0-11" id="h0-11" class="h">@@ -5976,7 +6357,8 @@ static char *pkg_url(const struct pkg *p)
+</a>     int k = kinds[p-&gt;repo];
+     char *b, *u;
+     if (k == DEB) { struct list w = words(repo_urls.v[p-&gt;repo]); u = fmt(&quot;%s/%s&quot;, w.v[0], p-&gt;file); list_free(&amp;w); return u; }
+<a href="#h0-11-3" id="h0-11-3" class="d">-    if (OTHER(k) || k == FREEBSD) return fmt(&quot;%s/%s&quot;, repo_urls.v[p-&gt;repo], p-&gt;file);
+</a><a href="#h0-11-4" id="h0-11-4" class="i">+    if (!strncmp(p-&gt;file ? p-&gt;file : &quot;&quot;, &quot;https://&quot;, 8)) return xstrdup(p-&gt;file);
+</a><a href="#h0-11-5" id="h0-11-5" class="i">+    if (OTHER(k) || k == FREEBSD || k == own) return fmt(&quot;%s/%s&quot;, repo_urls.v[p-&gt;repo], p-&gt;file);
+</a>     b = pac_base(p-&gt;repo);
+     u = k == PACMAN ? fmt(&quot;%s/%s&quot;, b, p-&gt;file) : fmt(&quot;%s/%s-%s.apk&quot;, b, p-&gt;name, p-&gt;ver);
+     free(b);
+<a href="#h0-12" id="h0-12" class="h">@@ -6143,7 +6525,8 @@ static void install_one(struct pkg *p, int explicit, const struct list *planned)
+</a>     struct tar ctl;
+     int i, bad = 0, port = BUILT(kinds[p-&gt;repo]);
+     int (*un)(const struct pkg *, const char *, const char *, struct tar *) = kinds[p-&gt;repo] == PACMAN ? pac_unpack : kinds[p-&gt;repo] == DEB ? deb_unpack
+<a href="#h0-12-3" id="h0-12-3" class="d">-        : kinds[p-&gt;repo] == RPM ? rpm_unpack : kinds[p-&gt;repo] == FREEBSD ? bsd_unpack : unpack;
+</a><a href="#h0-12-4" id="h0-12-4" class="i">+        : kinds[p-&gt;repo] == RPM ? rpm_unpack : kinds[p-&gt;repo] == FREEBSD || kinds[p-&gt;repo] == DFLY ? bsd_unpack
+</a><a href="#h0-12-5" id="h0-12-5" class="i">+        : kinds[p-&gt;repo] == GENTOO ? gpkg_unpack : kinds[p-&gt;repo] == PKGSRC || kinds[p-&gt;repo] == OPENBSD ? tgz_unpack : unpack;
+</a>     list_free(&amp;named);
+     named_sorted = 0;
+     for (i = 0; i &lt; 2; i++) { free(ids[i].name); ids[i].name = NULL; }
+<a href="#h0-13" id="h0-13" class="h">@@ -6363,6 +6746,7 @@ static void plan(struct pkg *p, struct list *order, struct list *stack)
+</a>     if (has(order, p-&gt;name) || has(stack, p-&gt;name)) return;
+     if (OTHER(k)) { push(order, p-&gt;name); return; }   /* another system&#39;s names: its dependencies are not ours to install */
+     push(stack, p-&gt;name);
+<a href="#h0-13-3" id="h0-13-3" class="i">+    if (k == OPENBSD) obsd_deps(p);
+</a>     if (port &amp;&amp; k != AUR) { plan_tool(&quot;build-base&quot;, order, stack); plan_tool(&quot;pkgconf&quot;, order, stack); plan_tool(&quot;bash&quot;, order, stack); }
+     if (tree) { plan_tool(&quot;tar&quot;, order, stack); plan_tool(&quot;xz&quot;, order, stack); }
+     if (k == AUR) { plan_tool(&quot;base-devel&quot;, order, stack); plan_tool(&quot;git&quot;, order, stack); }
+<a href="#h0-14" id="h0-14" class="h">@@ -6585,7 +6969,14 @@ static int apply(const struct list *order, const struct list *want)
+</a>         pending_save();
+     }
+     run_waiting();
+<a href="#h0-14-3" id="h0-14-3" class="d">-    triggers(&amp;changed_dirs), bsd_triggers(&amp;changed_dirs);
+</a><a href="#h0-14-4" id="h0-14-4" class="i">+    if (own &lt; 0) triggers(&amp;changed_dirs), bsd_triggers(&amp;changed_dirs);
+</a><a href="#h0-14-5" id="h0-14-5" class="i">+#ifdef __FreeBSD__
+</a><a href="#h0-14-6" id="h0-14-6" class="i">+    if (own == GENTOO) {
+</a><a href="#h0-14-7" id="h0-14-7" class="i">+        pid_t pid = fork();
+</a><a href="#h0-14-8" id="h0-14-8" class="i">+        if (!pid) { if (!chroot(root) &amp;&amp; !chdir(&quot;/&quot;)) execl(&quot;/sbin/ldconfig&quot;, &quot;ldconfig&quot;, (char *)0); _exit(127); }
+</a><a href="#h0-14-9" id="h0-14-9" class="i">+        wait_for(pid);
+</a><a href="#h0-14-10" id="h0-14-10" class="i">+    }
+</a><a href="#h0-14-11" id="h0-14-11" class="i">+#endif
+</a>     after_run();
+     {
+         char *f = pending_file();
+<a href="#h0-15" id="h0-15" class="h">@@ -7056,10 +7447,13 @@ static int fam_mounts(void)
+</a> {
+     static const char sh[] =
+         &quot;r=/compat/$1; m() { mount -p | awk -v d=\&quot;$1\&quot; &#39;$2 == d { f = 1 } END { exit !f }&#39;; }\n&quot;
+<a href="#h0-15-3" id="h0-15-3" class="i">+        /* Gentoo&#39;s /bin and the rest are links into /usr, which its installer makes and not a package */
+</a><a href="#h0-15-4" id="h0-15-4" class="i">+        &quot;[ $1 != gentoo ] || [ -e $r/bin ] || { mkdir -p $r/usr/bin $r/usr/lib $r/usr/lib64; ln -s bin $r/usr/sbin; ln -s usr/bin $r/bin; ln -s usr/bin $r/sbin; ln -s usr/lib $r/lib; ln -s usr/lib64 $r/lib64; }\n&quot;
+</a>         &quot;for d in dev proc sys tmp home root etc run; do mkdir -p $r/$d; done\n&quot;
+         &quot;m $r/dev || mount -t nullfs /dev $r/dev\n&quot;
+<a href="#h0-15-7" id="h0-15-7" class="i">+        &quot;case $1 in openbsd|netbsd|dragonfly) kldload -nq bsdpers;; *)\n&quot;
+</a>         &quot;m $r/proc || mount -t linprocfs linprocfs $r/proc\n&quot;
+<a href="#h0-15-9" id="h0-15-9" class="d">-        &quot;m $r/sys || mount -t linsysfs linsysfs $r/sys\n&quot;
+</a><a href="#h0-15-10" id="h0-15-10" class="i">+        &quot;m $r/sys || mount -t linsysfs linsysfs $r/sys;; esac\n&quot;
+</a>         &quot;m $r/tmp || mount -t nullfs /tmp $r/tmp\n&quot;
+         &quot;m $r/root || mount -t nullfs /root $r/root\n&quot;
+         &quot;h=$(realpath /home); m $r/home || mount -t nullfs $h $r/home\n&quot;
+<a href="#h0-16" id="h0-16" class="h">@@ -7097,8 +7491,9 @@ static int fam_run(int n, char **a)
+</a>     if (geteuid()) sys4(544, 0, getpid(), 19, (long)&amp;one);
+     if (chroot(r) &lt; 0) die(&quot;chroot %s: %s%s&quot;, r, strerror(errno), geteuid() ? &quot; (security.bsd.unprivileged_chroot must be 1)&quot; : &quot;&quot;);
+     if (chdir(cwd) &lt; 0) chdir(&quot;/&quot;);
+<a href="#h0-16-3" id="h0-16-3" class="d">-    setenv(&quot;PATH&quot;, &quot;/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin&quot;, 1);
+</a><a href="#h0-16-4" id="h0-16-4" class="d">-    unsetenv(&quot;LD_LIBRARY_PATH&quot;);
+</a><a href="#h0-16-5" id="h0-16-5" class="i">+    setenv(&quot;PATH&quot;, &quot;/usr/local/sbin:/usr/local/bin:/usr/pkg/sbin:/usr/pkg/bin:/usr/sbin:/usr/bin:/sbin:/bin&quot;, 1);
+</a><a href="#h0-16-6" id="h0-16-6" class="i">+    /* OpenBSD&#39;s ld.so knows /usr/local/lib from a file its boot scripts make */
+</a><a href="#h0-16-7" id="h0-16-7" class="i">+    if (!strcmp(a[0], &quot;openbsd&quot;)) setenv(&quot;LD_LIBRARY_PATH&quot;, &quot;/usr/local/lib:/usr/X11R6/lib&quot;, 1); else unsetenv(&quot;LD_LIBRARY_PATH&quot;);
+</a>     execvp(a[1], a + 1);
+     fprintf(stderr, &quot;%s: %s: %s\n&quot;, prog, a[1], strerror(errno));
+     return errno == ENOENT ? 127 : 126;
+<a href="#h0-17" id="h0-17" class="h">@@ -7153,8 +7548,10 @@ static void fam_links(void)
+</a>                 const char *p = fs.v[k], *b = strrchr(p, &#39;/&#39;);
+                 char *full, *l, *t;
+                 struct stat st;
+<a href="#h0-17-3" id="h0-17-3" class="d">-                int bin = b &amp;&amp; (!strncmp(p, &quot;usr/bin/&quot;, 8) || !strncmp(p, &quot;bin/&quot;, 4) || !strncmp(p, &quot;usr/sbin/&quot;, 9) || !strncmp(p, &quot;sbin/&quot;, 5));
+</a><a href="#h0-17-4" id="h0-17-4" class="d">-                if (!bin || strchr(p + (p[0] == &#39;u&#39; ? 4 : 0), &#39;/&#39;) != b || on_path(b + 1)) continue;
+</a><a href="#h0-17-5" id="h0-17-5" class="i">+                static const char *const dirs[] = { &quot;usr/bin&quot;, &quot;bin&quot;, &quot;usr/sbin&quot;, &quot;sbin&quot;, &quot;usr/local/bin&quot;, &quot;usr/local/sbin&quot;, &quot;usr/pkg/bin&quot;, &quot;usr/pkg/sbin&quot; };
+</a><a href="#h0-17-6" id="h0-17-6" class="i">+                int bin = 0, x;
+</a><a href="#h0-17-7" id="h0-17-7" class="i">+                for (x = 0; b &amp;&amp; x &lt; 8; x++) bin |= strlen(dirs[x]) == (size_t)(b - p) &amp;&amp; !strncmp(p, dirs[x], b - p);
+</a><a href="#h0-17-8" id="h0-17-8" class="i">+                if (!bin || on_path(b + 1)) continue;
+</a>                 full = fmt(&quot;%s/%s&quot;, r, p);
+                 if (lstat(full, &amp;st) == 0 &amp;&amp; (S_ISLNK(st.st_mode) || (S_ISREG(st.st_mode) &amp;&amp; st.st_mode &amp; 0111))) {
+                     l = fmt(&quot;/usr/local/bin/%s&quot;, b + 1);
+<a href="#h0-18" id="h0-18" class="h">@@ -7189,6 +7586,7 @@ static int fam_cmd(const char *cmd, int *n, char **a)
+</a>         int m = 0;
+         for (j = k = 0; j &lt; *n; j++)
+             if (!strncmp(a[j], f.v[i], l) &amp;&amp; a[j][l] == &#39;:&#39; &amp;&amp; a[j][l + 1]) mine[m++] = a[j] + l + 1;
+<a href="#h0-18-3" id="h0-18-3" class="i">+            else if (!strcmp(f.v[i], &quot;netbsd&quot;) &amp;&amp; !strncmp(a[j], &quot;pkgsrc:&quot;, 7) &amp;&amp; a[j][7]) mine[m++] = a[j] + 7;
+</a>             else a[k++] = a[j];
+         *n = k;
+         if (m) {
+</pre>
+</div>
+</body>
+</html>

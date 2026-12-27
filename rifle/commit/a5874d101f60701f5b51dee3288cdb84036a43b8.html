@@ -1,0 +1,831 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>local time in date, ls, stat and touch; timeout, kill and trap use Noel&#39;s clock and signal numbers; c.h with time zones - rifle - Chamesle&#39;s system utils in one C file: the shell, the everyday commands, make, doas and net
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="rifle.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="rifle.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>rifle</h1><span class="desc">Chamesle&#39;s system utils in one C file: the shell, the everyday commands, make, doas and net
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/rifle">https://github.com/tortr-rs/rifle</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<pre><b>commit</b> <a href="../commit/a5874d101f60701f5b51dee3288cdb84036a43b8.html">a5874d101f60701f5b51dee3288cdb84036a43b8</a>
+<b>parent</b> <a href="../commit/6dbb68e7ba175d023b8e98f2319324bfd96756c7.html">6dbb68e7ba175d023b8e98f2319324bfd96756c7</a>
+<b>Author:</b> torter &lt;<a href="mailto:koubbamohamedrayan@gmail.com">koubbamohamedrayan@gmail.com</a>&gt;
+<b>Date:</b>   Thu, 24 Dec 2026 22:12:59 +0000
+
+local time in date, ls, stat and touch; timeout, kill and trap use Noel&#39;s clock and signal numbers; c.h with time zones
+
+<b>Diffstat:</b>
+<table><tr><td class="M">M</td><td><a href="#h0">c.h</a></td><td> | </td><td class="num">446</td><td><span class="i">++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++</span><span class="d">-------------</span></td></tr>
+<tr><td class="M">M</td><td><a href="#h1">rifle.c</a></td><td> | </td><td class="num">96</td><td><span class="i">+++++++++++++++++++++++++++++++++++++++++++++++++++++</span><span class="d">---------------------------</span></td></tr>
+<tr><td class="M">M</td><td><a href="#h2">tests/cases</a></td><td> | </td><td class="num">6</td><td><span class="i">++++++</span><span class="d"></span></td></tr>
+</table></pre><pre>3 files changed, 446 insertions(+), 102 deletions(-)
+<hr/><b>diff --git a/<a id="h0" href="../file/c.h.html">c.h</a> b/<a href="../file/c.h.html">c.h</a></b>
+<a href="#h0-0" id="h0-0" class="h">@@ -6,6 +6,12 @@
+</a> #ifndef C_H
+ #define C_H
+ 
+<a href="#h0-0-3" id="h0-0-3" class="i">+/* lock hooks: empty for a program built on c.h, a real lock in libc-chamesle.so where threads exist */
+</a><a href="#h0-0-4" id="h0-0-4" class="i">+#ifndef C_LOCK
+</a><a href="#h0-0-5" id="h0-0-5" class="i">+#define C_LOCK(l)
+</a><a href="#h0-0-6" id="h0-0-6" class="i">+#define C_UNLOCK(l)
+</a><a href="#h0-0-7" id="h0-0-7" class="i">+#endif
+</a><a href="#h0-0-8" id="h0-0-8" class="i">+
+</a> /* ---- types ---- */
+ typedef __SIZE_TYPE__ size_t;
+ typedef __PTRDIFF_TYPE__ ssize_t;
+<a href="#h0-1" id="h0-1" class="h">@@ -2219,38 +2225,45 @@ __asm__(&quot;.text\n.global setjmp\n.global _setjmp\nsetjmp:\n_setjmp:\n&quot;
+</a> #endif
+ 
+ /* ---- time ---- */
+<a href="#h0-1-3" id="h0-1-3" class="d">-struct tm { int tm_sec, tm_min, tm_hour, tm_mday, tm_mon, tm_year, tm_wday, tm_yday, tm_isdst; };
+</a><a href="#h0-1-4" id="h0-1-4" class="d">-/* there are no time zones here: local time is UTC */
+</a><a href="#h0-1-5" id="h0-1-5" class="d">-struct tm *localtime(const time_t *t)
+</a><a href="#h0-1-6" id="h0-1-6" class="i">+struct tm { int tm_sec, tm_min, tm_hour, tm_mday, tm_mon, tm_year, tm_wday, tm_yday, tm_isdst; long tm_gmtoff; const char *tm_zone; };
+</a><a href="#h0-1-7" id="h0-1-7" class="i">+/* s + off as a date. -1: the year does not fit */
+</a><a href="#h0-1-8" id="h0-1-8" class="i">+#ifndef C_DECLS_ONLY
+</a><a href="#h0-1-9" id="h0-1-9" class="i">+static int c_tmof(long long s, long off, int dst, const char *zone, struct tm *r)
+</a><a href="#h0-1-10" id="h0-1-10" class="i">+{
+</a><a href="#h0-1-11" id="h0-1-11" class="i">+    long long days, era, y;
+</a><a href="#h0-1-12" id="h0-1-12" class="i">+    int rem, doe, yoe, doy, mp;
+</a><a href="#h0-1-13" id="h0-1-13" class="i">+    if (s &gt; (1LL &lt;&lt; 62) || s &lt; -(1LL &lt;&lt; 62)) { errno = EOVERFLOW; return -1; }
+</a><a href="#h0-1-14" id="h0-1-14" class="i">+    s += off; days = s / 86400; rem = s % 86400;
+</a><a href="#h0-1-15" id="h0-1-15" class="i">+    if (rem &lt; 0) { rem += 86400; days--; }
+</a><a href="#h0-1-16" id="h0-1-16" class="i">+    r-&gt;tm_hour = rem / 3600; r-&gt;tm_min = rem / 60 % 60; r-&gt;tm_sec = rem % 60;
+</a><a href="#h0-1-17" id="h0-1-17" class="i">+    r-&gt;tm_wday = ((int)(days % 7) + 11) % 7;
+</a><a href="#h0-1-18" id="h0-1-18" class="i">+    days += 719468;     /* years from March, eras of 400 */
+</a><a href="#h0-1-19" id="h0-1-19" class="i">+    era = (days &gt;= 0 ? days : days - 146096) / 146097;
+</a><a href="#h0-1-20" id="h0-1-20" class="i">+    doe = days - era * 146097;
+</a><a href="#h0-1-21" id="h0-1-21" class="i">+    yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+</a><a href="#h0-1-22" id="h0-1-22" class="i">+    doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+</a><a href="#h0-1-23" id="h0-1-23" class="i">+    mp = (5 * doy + 2) / 153;
+</a><a href="#h0-1-24" id="h0-1-24" class="i">+    r-&gt;tm_mday = doy - (153 * mp + 2) / 5 + 1;
+</a><a href="#h0-1-25" id="h0-1-25" class="i">+    r-&gt;tm_mon = mp &lt; 10 ? mp + 2 : mp - 10;
+</a><a href="#h0-1-26" id="h0-1-26" class="i">+    y = yoe + era * 400 + (r-&gt;tm_mon &lt; 2);
+</a><a href="#h0-1-27" id="h0-1-27" class="i">+    if (y - 1900 != (int)(y - 1900)) { errno = EOVERFLOW; return -1; }
+</a><a href="#h0-1-28" id="h0-1-28" class="i">+    r-&gt;tm_year = y - 1900;
+</a><a href="#h0-1-29" id="h0-1-29" class="i">+    r-&gt;tm_yday = r-&gt;tm_mon &lt; 2 ? doy - 306 : doy + 59 + (y % 4 == 0 &amp;&amp; (y % 100 || y % 400 == 0));
+</a><a href="#h0-1-30" id="h0-1-30" class="i">+    r-&gt;tm_isdst = dst; r-&gt;tm_gmtoff = off; r-&gt;tm_zone = zone;
+</a><a href="#h0-1-31" id="h0-1-31" class="i">+    return 0;
+</a><a href="#h0-1-32" id="h0-1-32" class="i">+}
+</a><a href="#h0-1-33" id="h0-1-33" class="i">+#endif
+</a><a href="#h0-1-34" id="h0-1-34" class="i">+struct tm *gmtime_r(const time_t *t, struct tm *out)
+</a> #ifdef C_DECLS_ONLY
+ ;
+ #else
+<a href="#h0-1-38" id="h0-1-38" class="d">-{
+</a><a href="#h0-1-39" id="h0-1-39" class="d">-    static struct tm r;
+</a><a href="#h0-1-40" id="h0-1-40" class="d">-    long s = *t, days = s / 86400, rem = s % 86400, y = 1970;
+</a><a href="#h0-1-41" id="h0-1-41" class="d">-    static const int md[] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+</a><a href="#h0-1-42" id="h0-1-42" class="d">-    r.tm_hour = rem / 3600; r.tm_min = rem / 60 % 60; r.tm_sec = rem % 60;
+</a><a href="#h0-1-43" id="h0-1-43" class="d">-    r.tm_wday = (days + 4) % 7;
+</a><a href="#h0-1-44" id="h0-1-44" class="d">-    for (;;) {
+</a><a href="#h0-1-45" id="h0-1-45" class="d">-        int len = (y % 4 == 0 &amp;&amp; (y % 100 || y % 400 == 0)) ? 366 : 365;
+</a><a href="#h0-1-46" id="h0-1-46" class="d">-        if (days &lt; len) break;
+</a><a href="#h0-1-47" id="h0-1-47" class="d">-        days -= len; y++;
+</a><a href="#h0-1-48" id="h0-1-48" class="d">-    }
+</a><a href="#h0-1-49" id="h0-1-49" class="d">-    r.tm_year = y - 1900; r.tm_yday = days;
+</a><a href="#h0-1-50" id="h0-1-50" class="d">-    for (r.tm_mon = 0; ; r.tm_mon++) {
+</a><a href="#h0-1-51" id="h0-1-51" class="d">-        int len = md[r.tm_mon] + (r.tm_mon == 1 &amp;&amp; (y % 4 == 0 &amp;&amp; (y % 100 || y % 400 == 0)));
+</a><a href="#h0-1-52" id="h0-1-52" class="d">-        if (days &lt; len) break;
+</a><a href="#h0-1-53" id="h0-1-53" class="d">-        days -= len;
+</a><a href="#h0-1-54" id="h0-1-54" class="d">-    }
+</a><a href="#h0-1-55" id="h0-1-55" class="d">-    r.tm_mday = days + 1; r.tm_isdst = 0;
+</a><a href="#h0-1-56" id="h0-1-56" class="d">-    return &amp;r;
+</a><a href="#h0-1-57" id="h0-1-57" class="d">-}
+</a><a href="#h0-1-58" id="h0-1-58" class="i">+{ return c_tmof(*t, 0, 0, &quot;UTC&quot;, out) ? NULL : out; }
+</a> #endif
+ struct tm *gmtime(const time_t *t)
+ #ifdef C_DECLS_ONLY
+ ;
+ #else
+<a href="#h0-1-64" id="h0-1-64" class="d">-{ return localtime(t); }
+</a><a href="#h0-1-65" id="h0-1-65" class="i">+{ static struct tm r; return gmtime_r(t, &amp;r); }
+</a> #endif
+ struct timeval { long tv_sec, tv_usec; };
+ int gettimeofday(struct timeval *tv, void *tz)
+<a href="#h0-2" id="h0-2" class="h">@@ -3166,10 +3179,9 @@ struct group *getgrgid(gid_t gid)
+</a> { return c_getgr(NULL, gid); }
+ #endif
+ 
+<a href="#h0-2-3" id="h0-2-3" class="d">-/* ---- time, written out [rifle] ----
+</a><a href="#h0-2-4" id="h0-2-4" class="d">- * the days between 1970 and a date, counted the way everyone does it. TZ isn&#39;t read yet: the time is UTC */
+</a><a href="#h0-2-5" id="h0-2-5" class="i">+/* ---- time zones and time, written out [rifle] ---- */
+</a> #ifndef C_DECLS_ONLY
+<a href="#h0-2-7" id="h0-2-7" class="d">-static long c_days(long y, int m, int d)   /* m 1..12 */
+</a><a href="#h0-2-8" id="h0-2-8" class="i">+static long c_days(long y, int m, int d)   /* days since 1970, m 1..12 */
+</a> {
+     y -= m &lt;= 2;
+     long era = (y &gt;= 0 ? y : y - 399) / 400, yoe = y - era * 400;
+<a href="#h0-3" id="h0-3" class="h">@@ -3177,21 +3189,330 @@ static long c_days(long y, int m, int d)   /* m 1..12 */
+</a>     return era * 146097 + doe - 719468;
+ }
+ #endif
+<a href="#h0-3-3" id="h0-3-3" class="i">+#ifndef C_DECLS_ONLY
+</a><a href="#h0-3-4" id="h0-3-4" class="i">+static long long c_secs(const struct tm *t)     /* the fields as UTC, out of range or not */
+</a><a href="#h0-3-5" id="h0-3-5" class="i">+{
+</a><a href="#h0-3-6" id="h0-3-6" class="i">+    long y = 1900L + t-&gt;tm_year + t-&gt;tm_mon / 12; int m = t-&gt;tm_mon % 12;
+</a><a href="#h0-3-7" id="h0-3-7" class="i">+    if (m &lt; 0) { m += 12; y--; }
+</a><a href="#h0-3-8" id="h0-3-8" class="i">+    return (c_days(y, m + 1, 1) + (long long)t-&gt;tm_mday - 1) * 86400 + t-&gt;tm_hour * 3600LL + t-&gt;tm_min * 60LL + t-&gt;tm_sec;
+</a><a href="#h0-3-9" id="h0-3-9" class="i">+}
+</a><a href="#h0-3-10" id="h0-3-10" class="i">+#endif
+</a> time_t timegm(struct tm *t)
+ #ifdef C_DECLS_ONLY
+ ;
+ #else
+ {
+<a href="#h0-3-16" id="h0-3-16" class="d">-    long y = t-&gt;tm_year + 1900 + t-&gt;tm_mon / 12; int m = t-&gt;tm_mon % 12;
+</a><a href="#h0-3-17" id="h0-3-17" class="d">-    if (m &lt; 0) { m += 12; y--; }
+</a><a href="#h0-3-18" id="h0-3-18" class="d">-    return c_days(y, m + 1, 1) * 86400L + (t-&gt;tm_mday - 1) * 86400L + t-&gt;tm_hour * 3600L + t-&gt;tm_min * 60L + t-&gt;tm_sec;
+</a><a href="#h0-3-19" id="h0-3-19" class="i">+    struct tm r;
+</a><a href="#h0-3-20" id="h0-3-20" class="i">+    long long s = c_secs(t);
+</a><a href="#h0-3-21" id="h0-3-21" class="i">+    if ((time_t)s != s) { errno = EOVERFLOW; return -1; }
+</a><a href="#h0-3-22" id="h0-3-22" class="i">+    if (c_tmof(s, 0, 0, &quot;UTC&quot;, &amp;r)) return -1;
+</a><a href="#h0-3-23" id="h0-3-23" class="i">+    *t = r;
+</a><a href="#h0-3-24" id="h0-3-24" class="i">+    return s;
+</a><a href="#h0-3-25" id="h0-3-25" class="i">+}
+</a><a href="#h0-3-26" id="h0-3-26" class="i">+#endif
+</a><a href="#h0-3-27" id="h0-3-27" class="i">+
+</a><a href="#h0-3-28" id="h0-3-28" class="i">+#ifdef C_DECLS_ONLY
+</a><a href="#h0-3-29" id="h0-3-29" class="i">+extern long timezone;
+</a><a href="#h0-3-30" id="h0-3-30" class="i">+#else
+</a><a href="#h0-3-31" id="h0-3-31" class="i">+long timezone;
+</a><a href="#h0-3-32" id="h0-3-32" class="i">+#endif
+</a><a href="#h0-3-33" id="h0-3-33" class="i">+#ifdef C_DECLS_ONLY
+</a><a href="#h0-3-34" id="h0-3-34" class="i">+extern int daylight;
+</a><a href="#h0-3-35" id="h0-3-35" class="i">+#else
+</a><a href="#h0-3-36" id="h0-3-36" class="i">+int daylight;
+</a><a href="#h0-3-37" id="h0-3-37" class="i">+#endif
+</a><a href="#h0-3-38" id="h0-3-38" class="i">+#ifdef C_DECLS_ONLY
+</a><a href="#h0-3-39" id="h0-3-39" class="i">+extern char *tzname[2];
+</a><a href="#h0-3-40" id="h0-3-40" class="i">+#else
+</a><a href="#h0-3-41" id="h0-3-41" class="i">+char *tzname[2] = { &quot;UTC&quot;, &quot;UTC&quot; };
+</a><a href="#h0-3-42" id="h0-3-42" class="i">+#endif
+</a><a href="#h0-3-43" id="h0-3-43" class="i">+/* TZ: a TZif file (RFC 9636), or a POSIX rule, which is also the footer of the file for the years past its table */
+</a><a href="#h0-3-44" id="h0-3-44" class="i">+struct c_tzrule { int kind, m, w, d; long at; };
+</a><a href="#h0-3-45" id="h0-3-45" class="i">+#ifndef C_DECLS_ONLY
+</a><a href="#h0-3-46" id="h0-3-46" class="i">+static struct {
+</a><a href="#h0-3-47" id="h0-3-47" class="i">+    int set;
+</a><a href="#h0-3-48" id="h0-3-48" class="i">+    char name[256];
+</a><a href="#h0-3-49" id="h0-3-49" class="i">+    unsigned char *buf;
+</a><a href="#h0-3-50" id="h0-3-50" class="i">+    const unsigned char *times, *idx, *types;
+</a><a href="#h0-3-51" id="h0-3-51" class="i">+    int ntime, ntype, w, rule;
+</a><a href="#h0-3-52" id="h0-3-52" class="i">+    const char *abbr[256];
+</a><a href="#h0-3-53" id="h0-3-53" class="i">+    const char *std, *dst;
+</a><a href="#h0-3-54" id="h0-3-54" class="i">+    long stdoff, dstoff;
+</a><a href="#h0-3-55" id="h0-3-55" class="i">+    struct c_tzrule from, to;
+</a><a href="#h0-3-56" id="h0-3-56" class="i">+} c_tz;
+</a><a href="#h0-3-57" id="h0-3-57" class="i">+#endif
+</a><a href="#h0-3-58" id="h0-3-58" class="i">+
+</a><a href="#h0-3-59" id="h0-3-59" class="i">+/* tm_zone outlives the zone: names are kept */
+</a><a href="#h0-3-60" id="h0-3-60" class="i">+#ifndef C_DECLS_ONLY
+</a><a href="#h0-3-61" id="h0-3-61" class="i">+static const char *c_tzkeep(const char *s, size_t n)
+</a><a href="#h0-3-62" id="h0-3-62" class="i">+{
+</a><a href="#h0-3-63" id="h0-3-63" class="i">+    static struct c_tzab { struct c_tzab *next; char s[]; } *all;
+</a><a href="#h0-3-64" id="h0-3-64" class="i">+    struct c_tzab *a;
+</a><a href="#h0-3-65" id="h0-3-65" class="i">+    for (a = all; a; a = a-&gt;next) if (!strncmp(a-&gt;s, s, n) &amp;&amp; !a-&gt;s[n]) return a-&gt;s;
+</a><a href="#h0-3-66" id="h0-3-66" class="i">+    if (!(a = malloc(sizeof *a + n + 1))) return &quot;&quot;;
+</a><a href="#h0-3-67" id="h0-3-67" class="i">+    memcpy(a-&gt;s, s, n); a-&gt;s[n] = 0;
+</a><a href="#h0-3-68" id="h0-3-68" class="i">+    a-&gt;next = all; all = a;
+</a><a href="#h0-3-69" id="h0-3-69" class="i">+    return a-&gt;s;
+</a><a href="#h0-3-70" id="h0-3-70" class="i">+}
+</a><a href="#h0-3-71" id="h0-3-71" class="i">+#endif
+</a><a href="#h0-3-72" id="h0-3-72" class="i">+#ifndef C_DECLS_ONLY
+</a><a href="#h0-3-73" id="h0-3-73" class="i">+static const char *c_tzabbr(const char **s)
+</a><a href="#h0-3-74" id="h0-3-74" class="i">+{
+</a><a href="#h0-3-75" id="h0-3-75" class="i">+    const char *b = *s, *e;
+</a><a href="#h0-3-76" id="h0-3-76" class="i">+    if (*b == &#39;&lt;&#39;) { for (e = ++b; *e &amp;&amp; *e != &#39;&gt;&#39;; e++) ; if (!*e) return NULL; *s = e + 1; }
+</a><a href="#h0-3-77" id="h0-3-77" class="i">+    else { for (e = b; (*e | 32) &gt;= &#39;a&#39; &amp;&amp; (*e | 32) &lt;= &#39;z&#39;; e++) ; *s = e; }
+</a><a href="#h0-3-78" id="h0-3-78" class="i">+    return e - b &lt; 3 ? NULL : c_tzkeep(b, e - b);
+</a><a href="#h0-3-79" id="h0-3-79" class="i">+}
+</a><a href="#h0-3-80" id="h0-3-80" class="i">+#endif
+</a><a href="#h0-3-81" id="h0-3-81" class="i">+#ifndef C_DECLS_ONLY
+</a><a href="#h0-3-82" id="h0-3-82" class="i">+static int c_tznum(const char **s, int lo, int hi)      /* -1: not there, or out of lo..hi */
+</a><a href="#h0-3-83" id="h0-3-83" class="i">+{
+</a><a href="#h0-3-84" id="h0-3-84" class="i">+    int v = 0;
+</a><a href="#h0-3-85" id="h0-3-85" class="i">+    if (**s &lt; &#39;0&#39; || **s &gt; &#39;9&#39;) return -1;
+</a><a href="#h0-3-86" id="h0-3-86" class="i">+    while (**s &gt;= &#39;0&#39; &amp;&amp; **s &lt;= &#39;9&#39;) if ((v = v * 10 + *(*s)++ - &#39;0&#39;) &gt; hi) return -1;
+</a><a href="#h0-3-87" id="h0-3-87" class="i">+    return v &lt; lo ? -1 : v;
+</a><a href="#h0-3-88" id="h0-3-88" class="i">+}
+</a><a href="#h0-3-89" id="h0-3-89" class="i">+#endif
+</a><a href="#h0-3-90" id="h0-3-90" class="i">+#ifndef C_DECLS_ONLY
+</a><a href="#h0-3-91" id="h0-3-91" class="i">+static int c_tzhms(const char **s, long *out)
+</a><a href="#h0-3-92" id="h0-3-92" class="i">+{
+</a><a href="#h0-3-93" id="h0-3-93" class="i">+    int neg = **s == &#39;-&#39;, h, m = 0, sec = 0;
+</a><a href="#h0-3-94" id="h0-3-94" class="i">+    if (**s == &#39;-&#39; || **s == &#39;+&#39;) ++*s;
+</a><a href="#h0-3-95" id="h0-3-95" class="i">+    if ((h = c_tznum(s, 0, 167)) &lt; 0) return -1;
+</a><a href="#h0-3-96" id="h0-3-96" class="i">+    if (**s == &#39;:&#39;) { ++*s; if ((m = c_tznum(s, 0, 59)) &lt; 0) return -1; }
+</a><a href="#h0-3-97" id="h0-3-97" class="i">+    if (**s == &#39;:&#39;) { ++*s; if ((sec = c_tznum(s, 0, 59)) &lt; 0) return -1; }
+</a><a href="#h0-3-98" id="h0-3-98" class="i">+    *out = h * 3600L + m * 60 + sec;
+</a><a href="#h0-3-99" id="h0-3-99" class="i">+    if (neg) *out = -*out;
+</a><a href="#h0-3-100" id="h0-3-100" class="i">+    return 0;
+</a><a href="#h0-3-101" id="h0-3-101" class="i">+}
+</a><a href="#h0-3-102" id="h0-3-102" class="i">+#endif
+</a><a href="#h0-3-103" id="h0-3-103" class="i">+#ifndef C_DECLS_ONLY
+</a><a href="#h0-3-104" id="h0-3-104" class="i">+static int c_tzwhen(const char **s, struct c_tzrule *r)
+</a><a href="#h0-3-105" id="h0-3-105" class="i">+{
+</a><a href="#h0-3-106" id="h0-3-106" class="i">+    if (*(*s)++ != &#39;,&#39;) return -1;
+</a><a href="#h0-3-107" id="h0-3-107" class="i">+    r-&gt;kind = 0; r-&gt;at = 7200;
+</a><a href="#h0-3-108" id="h0-3-108" class="i">+    if (**s == &#39;M&#39;) {
+</a><a href="#h0-3-109" id="h0-3-109" class="i">+        r-&gt;kind = *(*s)++;
+</a><a href="#h0-3-110" id="h0-3-110" class="i">+        if ((r-&gt;m = c_tznum(s, 1, 12)) &lt; 0 || *(*s)++ != &#39;.&#39;) return -1;
+</a><a href="#h0-3-111" id="h0-3-111" class="i">+        if ((r-&gt;w = c_tznum(s, 1, 5)) &lt; 0 || *(*s)++ != &#39;.&#39;) return -1;
+</a><a href="#h0-3-112" id="h0-3-112" class="i">+        if ((r-&gt;d = c_tznum(s, 0, 6)) &lt; 0) return -1;
+</a><a href="#h0-3-113" id="h0-3-113" class="i">+    } else {
+</a><a href="#h0-3-114" id="h0-3-114" class="i">+        if (**s == &#39;J&#39;) r-&gt;kind = *(*s)++;
+</a><a href="#h0-3-115" id="h0-3-115" class="i">+        if ((r-&gt;d = c_tznum(s, r-&gt;kind == &#39;J&#39;, 365)) &lt; 0) return -1;
+</a><a href="#h0-3-116" id="h0-3-116" class="i">+    }
+</a><a href="#h0-3-117" id="h0-3-117" class="i">+    if (**s == &#39;/&#39;) { ++*s; return c_tzhms(s, &amp;r-&gt;at); }
+</a><a href="#h0-3-118" id="h0-3-118" class="i">+    return 0;
+</a><a href="#h0-3-119" id="h0-3-119" class="i">+}
+</a><a href="#h0-3-120" id="h0-3-120" class="i">+#endif
+</a><a href="#h0-3-121" id="h0-3-121" class="i">+#ifndef C_DECLS_ONLY
+</a><a href="#h0-3-122" id="h0-3-122" class="i">+static int c_tzposix(const char *s)
+</a><a href="#h0-3-123" id="h0-3-123" class="i">+{
+</a><a href="#h0-3-124" id="h0-3-124" class="i">+    long v;
+</a><a href="#h0-3-125" id="h0-3-125" class="i">+    c_tz.rule = 0; c_tz.dst = NULL;
+</a><a href="#h0-3-126" id="h0-3-126" class="i">+    if (!(c_tz.std = c_tzabbr(&amp;s)) || c_tzhms(&amp;s, &amp;v)) return -1;
+</a><a href="#h0-3-127" id="h0-3-127" class="i">+    c_tz.stdoff = -v;
+</a><a href="#h0-3-128" id="h0-3-128" class="i">+    if (*s) {
+</a><a href="#h0-3-129" id="h0-3-129" class="i">+        if (!(c_tz.dst = c_tzabbr(&amp;s))) return -1;
+</a><a href="#h0-3-130" id="h0-3-130" class="i">+        c_tz.dstoff = c_tz.stdoff + 3600;
+</a><a href="#h0-3-131" id="h0-3-131" class="i">+        if (*s &amp;&amp; *s != &#39;,&#39;) { if (c_tzhms(&amp;s, &amp;v)) return -1; c_tz.dstoff = -v; }
+</a><a href="#h0-3-132" id="h0-3-132" class="i">+        if (!*s) s = &quot;,M3.2.0,M11.1.0&quot;;
+</a><a href="#h0-3-133" id="h0-3-133" class="i">+        if (c_tzwhen(&amp;s, &amp;c_tz.from) || c_tzwhen(&amp;s, &amp;c_tz.to) || *s) return -1;
+</a><a href="#h0-3-134" id="h0-3-134" class="i">+    }
+</a><a href="#h0-3-135" id="h0-3-135" class="i">+    c_tz.rule = 1;
+</a><a href="#h0-3-136" id="h0-3-136" class="i">+    return 0;
+</a><a href="#h0-3-137" id="h0-3-137" class="i">+}
+</a><a href="#h0-3-138" id="h0-3-138" class="i">+#endif
+</a><a href="#h0-3-139" id="h0-3-139" class="i">+#ifndef C_DECLS_ONLY
+</a><a href="#h0-3-140" id="h0-3-140" class="i">+static long long c_tzbe(const unsigned char *p, int n)
+</a><a href="#h0-3-141" id="h0-3-141" class="i">+{
+</a><a href="#h0-3-142" id="h0-3-142" class="i">+    long long v = (signed char)*p;
+</a><a href="#h0-3-143" id="h0-3-143" class="i">+    while (--n) v = v * 256 + *++p;
+</a><a href="#h0-3-144" id="h0-3-144" class="i">+    return v;
+</a><a href="#h0-3-145" id="h0-3-145" class="i">+}
+</a><a href="#h0-3-146" id="h0-3-146" class="i">+#endif
+</a><a href="#h0-3-147" id="h0-3-147" class="i">+#ifndef C_DECLS_ONLY
+</a><a href="#h0-3-148" id="h0-3-148" class="i">+static int c_tzfile(const char *name)
+</a><a href="#h0-3-149" id="h0-3-149" class="i">+{
+</a><a href="#h0-3-150" id="h0-3-150" class="i">+    char path[PATH_MAX], foot[128];
+</a><a href="#h0-3-151" id="h0-3-151" class="i">+    const unsigned char *p, *end, *q;
+</a><a href="#h0-3-152" id="h0-3-152" class="i">+    long long n[6], body;
+</a><a href="#h0-3-153" id="h0-3-153" class="i">+    int fd, i, len = 0, k, w = 4;
+</a><a href="#h0-3-154" id="h0-3-154" class="i">+    if (strstr(name, &quot;..&quot;) || strlen(name) + 32 &gt; sizeof path) return -1;
+</a><a href="#h0-3-155" id="h0-3-155" class="i">+    strcpy(path, *name == &#39;/&#39; ? &quot;&quot; : &quot;/usr/share/zoneinfo/&quot;); strcat(path, name);
+</a><a href="#h0-3-156" id="h0-3-156" class="i">+    if ((fd = open(path, O_RDONLY | O_CLOEXEC)) &lt; 0) return -1;
+</a><a href="#h0-3-157" id="h0-3-157" class="i">+    if (!(c_tz.buf = malloc(65536))) { close(fd); return -1; }
+</a><a href="#h0-3-158" id="h0-3-158" class="i">+    while (len &lt; 65536 &amp;&amp; (k = read(fd, c_tz.buf + len, 65536 - len)) &gt; 0) len += k;
+</a><a href="#h0-3-159" id="h0-3-159" class="i">+    close(fd);
+</a><a href="#h0-3-160" id="h0-3-160" class="i">+    p = c_tz.buf; end = p + len;
+</a><a href="#h0-3-161" id="h0-3-161" class="i">+    for (;;) {
+</a><a href="#h0-3-162" id="h0-3-162" class="i">+        if (end - p &lt; 44 || memcmp(p, &quot;TZif&quot;, 4)) goto bad;
+</a><a href="#h0-3-163" id="h0-3-163" class="i">+        for (i = 0; i &lt; 6; i++) if ((n[i] = c_tzbe(p + 20 + 4 * i, 4)) &lt; 0) goto bad;     /* isut isstd leap time type char */
+</a><a href="#h0-3-164" id="h0-3-164" class="i">+        body = n[3] * (w + 1) + n[4] * 6 + n[5] + n[2] * (w + 4) + n[1] + n[0];
+</a><a href="#h0-3-165" id="h0-3-165" class="i">+        if (body &gt; end - p - 44) goto bad;
+</a><a href="#h0-3-166" id="h0-3-166" class="i">+        if (w == 8 || p[4] &lt; &#39;2&#39;) break;
+</a><a href="#h0-3-167" id="h0-3-167" class="i">+        p += 44 + body; w = 8;
+</a><a href="#h0-3-168" id="h0-3-168" class="i">+    }
+</a><a href="#h0-3-169" id="h0-3-169" class="i">+    if (n[4] &lt; 1 || n[4] &gt; 256 || n[5] &lt; 1) goto bad;
+</a><a href="#h0-3-170" id="h0-3-170" class="i">+    c_tz.w = w; c_tz.ntime = n[3]; c_tz.ntype = n[4];
+</a><a href="#h0-3-171" id="h0-3-171" class="i">+    c_tz.times = p + 44; c_tz.idx = c_tz.times + n[3] * w; c_tz.types = c_tz.idx + n[3];
+</a><a href="#h0-3-172" id="h0-3-172" class="i">+    q = c_tz.types + n[4] * 6;
+</a><a href="#h0-3-173" id="h0-3-173" class="i">+    if (q[n[5] - 1]) goto bad;
+</a><a href="#h0-3-174" id="h0-3-174" class="i">+    for (i = 0; i &lt; c_tz.ntime; i++) if (c_tz.idx[i] &gt;= n[4]) goto bad;
+</a><a href="#h0-3-175" id="h0-3-175" class="i">+    for (i = 0; i &lt; c_tz.ntype; i++) {
+</a><a href="#h0-3-176" id="h0-3-176" class="i">+        const char *a = (const char *)q + c_tz.types[i * 6 + 5];
+</a><a href="#h0-3-177" id="h0-3-177" class="i">+        if (c_tz.types[i * 6 + 5] &gt;= n[5]) goto bad;
+</a><a href="#h0-3-178" id="h0-3-178" class="i">+        c_tz.abbr[i] = c_tzkeep(a, strlen(a));
+</a><a href="#h0-3-179" id="h0-3-179" class="i">+    }
+</a><a href="#h0-3-180" id="h0-3-180" class="i">+    c_tz.rule = 0;
+</a><a href="#h0-3-181" id="h0-3-181" class="i">+    if (w == 8 &amp;&amp; (p += 44 + body) &lt; end &amp;&amp; *p++ == &#39;\n&#39;) {
+</a><a href="#h0-3-182" id="h0-3-182" class="i">+        for (i = 0; p + i &lt; end &amp;&amp; p[i] != &#39;\n&#39; &amp;&amp; i &lt; (int)sizeof foot - 1; i++) foot[i] = p[i];
+</a><a href="#h0-3-183" id="h0-3-183" class="i">+        foot[i] = 0;
+</a><a href="#h0-3-184" id="h0-3-184" class="i">+        if (p + i &lt; end &amp;&amp; p[i] == &#39;\n&#39; &amp;&amp; i) c_tzposix(foot);
+</a><a href="#h0-3-185" id="h0-3-185" class="i">+    }
+</a><a href="#h0-3-186" id="h0-3-186" class="i">+    return 0;
+</a><a href="#h0-3-187" id="h0-3-187" class="i">+bad:
+</a><a href="#h0-3-188" id="h0-3-188" class="i">+    free(c_tz.buf); c_tz.buf = NULL; c_tz.ntime = c_tz.ntype = 0;
+</a><a href="#h0-3-189" id="h0-3-189" class="i">+    return -1;
+</a><a href="#h0-3-190" id="h0-3-190" class="i">+}
+</a><a href="#h0-3-191" id="h0-3-191" class="i">+#endif
+</a><a href="#h0-3-192" id="h0-3-192" class="i">+#ifndef C_DECLS_ONLY
+</a><a href="#h0-3-193" id="h0-3-193" class="i">+static long c_tztype(int i, int *dst, const char **zone)
+</a><a href="#h0-3-194" id="h0-3-194" class="i">+{
+</a><a href="#h0-3-195" id="h0-3-195" class="i">+    *dst = !!c_tz.types[i * 6 + 4]; *zone = c_tz.abbr[i];
+</a><a href="#h0-3-196" id="h0-3-196" class="i">+    return c_tzbe(c_tz.types + i * 6, 4);
+</a><a href="#h0-3-197" id="h0-3-197" class="i">+}
+</a><a href="#h0-3-198" id="h0-3-198" class="i">+#endif
+</a><a href="#h0-3-199" id="h0-3-199" class="i">+#ifndef C_DECLS_ONLY
+</a><a href="#h0-3-200" id="h0-3-200" class="i">+static long long c_tzstart(long y, const struct c_tzrule *r)
+</a><a href="#h0-3-201" id="h0-3-201" class="i">+{
+</a><a href="#h0-3-202" id="h0-3-202" class="i">+    long d = c_days(y, 1, 1), n;
+</a><a href="#h0-3-203" id="h0-3-203" class="i">+    if (r-&gt;kind == &#39;M&#39;) {
+</a><a href="#h0-3-204" id="h0-3-204" class="i">+        d = c_days(y, r-&gt;m, 1); n = c_days(y + r-&gt;m / 12, r-&gt;m % 12 + 1, 1);
+</a><a href="#h0-3-205" id="h0-3-205" class="i">+        d += (r-&gt;d - (d % 7 + 11) % 7 + 7) % 7 + (r-&gt;w - 1) * 7;
+</a><a href="#h0-3-206" id="h0-3-206" class="i">+        while (d &gt;= n) d -= 7;
+</a><a href="#h0-3-207" id="h0-3-207" class="i">+    } else d += r-&gt;d - (r-&gt;kind == &#39;J&#39; &amp;&amp; (r-&gt;d &lt; 60 || c_days(y, 3, 1) - d == 59));
+</a><a href="#h0-3-208" id="h0-3-208" class="i">+    return d * 86400LL + r-&gt;at;
+</a><a href="#h0-3-209" id="h0-3-209" class="i">+}
+</a><a href="#h0-3-210" id="h0-3-210" class="i">+#endif
+</a><a href="#h0-3-211" id="h0-3-211" class="i">+#ifndef C_DECLS_ONLY
+</a><a href="#h0-3-212" id="h0-3-212" class="i">+static long c_tzfind(long long t, int *dst, const char **zone)     /* the offset at t */
+</a><a href="#h0-3-213" id="h0-3-213" class="i">+{
+</a><a href="#h0-3-214" id="h0-3-214" class="i">+    int lo = 0, hi = c_tz.ntime;
+</a><a href="#h0-3-215" id="h0-3-215" class="i">+    struct tm r;
+</a><a href="#h0-3-216" id="h0-3-216" class="i">+    if (c_tz.ntype &amp;&amp; hi &amp;&amp; t &lt; c_tzbe(c_tz.times, c_tz.w)) return c_tztype(0, dst, zone);
+</a><a href="#h0-3-217" id="h0-3-217" class="i">+    if (hi &amp;&amp; (t &lt; c_tzbe(c_tz.times + (hi - 1) * c_tz.w, c_tz.w) || !c_tz.rule)) {
+</a><a href="#h0-3-218" id="h0-3-218" class="i">+        while (hi - lo &gt; 1) {
+</a><a href="#h0-3-219" id="h0-3-219" class="i">+            int mid = (lo + hi) / 2;
+</a><a href="#h0-3-220" id="h0-3-220" class="i">+            if (t &lt; c_tzbe(c_tz.times + mid * c_tz.w, c_tz.w)) hi = mid; else lo = mid;
+</a><a href="#h0-3-221" id="h0-3-221" class="i">+        }
+</a><a href="#h0-3-222" id="h0-3-222" class="i">+        return c_tztype(c_tz.idx[lo], dst, zone);
+</a><a href="#h0-3-223" id="h0-3-223" class="i">+    }
+</a><a href="#h0-3-224" id="h0-3-224" class="i">+    if (!c_tz.rule) return c_tztype(0, dst, zone);
+</a><a href="#h0-3-225" id="h0-3-225" class="i">+    *dst = 0; *zone = c_tz.std;
+</a><a href="#h0-3-226" id="h0-3-226" class="i">+    if (c_tz.dst &amp;&amp; !c_tmof(t, c_tz.stdoff, 0, NULL, &amp;r)) {
+</a><a href="#h0-3-227" id="h0-3-227" class="i">+        long long a = c_tzstart(r.tm_year + 1900L, &amp;c_tz.from) - c_tz.stdoff, b = c_tzstart(r.tm_year + 1900L, &amp;c_tz.to) - c_tz.dstoff;
+</a><a href="#h0-3-228" id="h0-3-228" class="i">+        if (a &lt; b ? t &gt;= a &amp;&amp; t &lt; b : t &gt;= a || t &lt; b) { *dst = 1; *zone = c_tz.dst; return c_tz.dstoff; }
+</a><a href="#h0-3-229" id="h0-3-229" class="i">+    }
+</a><a href="#h0-3-230" id="h0-3-230" class="i">+    return c_tz.stdoff;
+</a> }
+ #endif
+<a href="#h0-3-233" id="h0-3-233" class="i">+#ifndef C_DECLS_ONLY
+</a><a href="#h0-3-234" id="h0-3-234" class="i">+static void c_tzload(void)      /* C_LOCK(c_tz_lock) held */
+</a><a href="#h0-3-235" id="h0-3-235" class="i">+{
+</a><a href="#h0-3-236" id="h0-3-236" class="i">+    const char *e = getenv(&quot;TZ&quot;), *z;
+</a><a href="#h0-3-237" id="h0-3-237" class="i">+    int i, d;
+</a><a href="#h0-3-238" id="h0-3-238" class="i">+    if (c_tz.set == 1 + !!e &amp;&amp; (!e || !strncmp(e, c_tz.name, sizeof c_tz.name - 1))) return;
+</a><a href="#h0-3-239" id="h0-3-239" class="i">+    c_tz.set = 1 + !!e;
+</a><a href="#h0-3-240" id="h0-3-240" class="i">+    c_tz.name[0] = 0;
+</a><a href="#h0-3-241" id="h0-3-241" class="i">+    if (e) { strncpy(c_tz.name, e, sizeof c_tz.name - 1); c_tz.name[sizeof c_tz.name - 1] = 0; }
+</a><a href="#h0-3-242" id="h0-3-242" class="i">+    free(c_tz.buf); c_tz.buf = NULL; c_tz.ntime = c_tz.ntype = c_tz.rule = 0;
+</a><a href="#h0-3-243" id="h0-3-243" class="i">+    if (e &amp;&amp; (getuid() != geteuid() || getgid() != getegid())) e = NULL;
+</a><a href="#h0-3-244" id="h0-3-244" class="i">+    if (e &amp;&amp; *e == &#39;:&#39;) e++;
+</a><a href="#h0-3-245" id="h0-3-245" class="i">+    if (e ? !*e || (c_tzfile(e) &amp;&amp; c_tzposix(e)) : c_tzfile(&quot;/etc/localtime&quot;)) c_tzposix(&quot;UTC0&quot;);
+</a><a href="#h0-3-246" id="h0-3-246" class="i">+    timezone = daylight = 0; tzname[0] = tzname[1] = NULL;
+</a><a href="#h0-3-247" id="h0-3-247" class="i">+    for (i = 0; i &lt; (c_tz.ntime ? c_tz.ntime : c_tz.ntype); i++) {
+</a><a href="#h0-3-248" id="h0-3-248" class="i">+        long off = c_tztype(c_tz.ntime ? c_tz.idx[i] : i, &amp;d, &amp;z);
+</a><a href="#h0-3-249" id="h0-3-249" class="i">+        tzname[d] = (char *)z;
+</a><a href="#h0-3-250" id="h0-3-250" class="i">+        if (d) daylight = 1; else timezone = -off;
+</a><a href="#h0-3-251" id="h0-3-251" class="i">+    }
+</a><a href="#h0-3-252" id="h0-3-252" class="i">+    if (c_tz.rule) {
+</a><a href="#h0-3-253" id="h0-3-253" class="i">+        tzname[0] = (char *)c_tz.std; timezone = -c_tz.stdoff;
+</a><a href="#h0-3-254" id="h0-3-254" class="i">+        if (c_tz.dst) { tzname[1] = (char *)c_tz.dst; daylight = 1; }
+</a><a href="#h0-3-255" id="h0-3-255" class="i">+    }
+</a><a href="#h0-3-256" id="h0-3-256" class="i">+    if (!tzname[0]) tzname[0] = tzname[1] ? tzname[1] : &quot;UTC&quot;;
+</a><a href="#h0-3-257" id="h0-3-257" class="i">+    if (!tzname[1]) tzname[1] = tzname[0];
+</a><a href="#h0-3-258" id="h0-3-258" class="i">+}
+</a><a href="#h0-3-259" id="h0-3-259" class="i">+#endif
+</a><a href="#h0-3-260" id="h0-3-260" class="i">+void tzset(void)
+</a><a href="#h0-3-261" id="h0-3-261" class="i">+#ifdef C_DECLS_ONLY
+</a><a href="#h0-3-262" id="h0-3-262" class="i">+;
+</a><a href="#h0-3-263" id="h0-3-263" class="i">+#else
+</a><a href="#h0-3-264" id="h0-3-264" class="i">+{ C_LOCK(c_tz_lock); c_tzload(); C_UNLOCK(c_tz_lock); }
+</a><a href="#h0-3-265" id="h0-3-265" class="i">+#endif
+</a><a href="#h0-3-266" id="h0-3-266" class="i">+struct tm *localtime_r(const time_t *t, struct tm *out)
+</a><a href="#h0-3-267" id="h0-3-267" class="i">+#ifdef C_DECLS_ONLY
+</a><a href="#h0-3-268" id="h0-3-268" class="i">+;
+</a><a href="#h0-3-269" id="h0-3-269" class="i">+#else
+</a><a href="#h0-3-270" id="h0-3-270" class="i">+{
+</a><a href="#h0-3-271" id="h0-3-271" class="i">+    const char *z;
+</a><a href="#h0-3-272" id="h0-3-272" class="i">+    int dst;
+</a><a href="#h0-3-273" id="h0-3-273" class="i">+    long off;
+</a><a href="#h0-3-274" id="h0-3-274" class="i">+    C_LOCK(c_tz_lock);
+</a><a href="#h0-3-275" id="h0-3-275" class="i">+    if (!c_tz.set) c_tzload();
+</a><a href="#h0-3-276" id="h0-3-276" class="i">+    off = c_tzfind(*t, &amp;dst, &amp;z);
+</a><a href="#h0-3-277" id="h0-3-277" class="i">+    C_UNLOCK(c_tz_lock);
+</a><a href="#h0-3-278" id="h0-3-278" class="i">+    return c_tmof(*t, off, dst, z, out) ? NULL : out;
+</a><a href="#h0-3-279" id="h0-3-279" class="i">+}
+</a><a href="#h0-3-280" id="h0-3-280" class="i">+#endif
+</a><a href="#h0-3-281" id="h0-3-281" class="i">+struct tm *localtime(const time_t *t)
+</a><a href="#h0-3-282" id="h0-3-282" class="i">+#ifdef C_DECLS_ONLY
+</a><a href="#h0-3-283" id="h0-3-283" class="i">+;
+</a><a href="#h0-3-284" id="h0-3-284" class="i">+#else
+</a><a href="#h0-3-285" id="h0-3-285" class="i">+{ static struct tm r; tzset(); return localtime_r(t, &amp;r); }
+</a><a href="#h0-3-286" id="h0-3-286" class="i">+#endif
+</a> time_t mktime(struct tm *t)
+ #ifdef C_DECLS_ONLY
+ ;
+ #else
+<a href="#h0-3-291" id="h0-3-291" class="d">-{ return timegm(t); }
+</a><a href="#h0-3-292" id="h0-3-292" class="i">+{
+</a><a href="#h0-3-293" id="h0-3-293" class="i">+    long long u = c_secs(t), a, b, v;
+</a><a href="#h0-3-294" id="h0-3-294" class="i">+    long oa, ob, o;
+</a><a href="#h0-3-295" id="h0-3-295" class="i">+    int da, db, d, i, want = t-&gt;tm_isdst;
+</a><a href="#h0-3-296" id="h0-3-296" class="i">+    const char *z;
+</a><a href="#h0-3-297" id="h0-3-297" class="i">+    struct tm r;
+</a><a href="#h0-3-298" id="h0-3-298" class="i">+    C_LOCK(c_tz_lock);
+</a><a href="#h0-3-299" id="h0-3-299" class="i">+    c_tzload();
+</a><a href="#h0-3-300" id="h0-3-300" class="i">+    /* the offsets on either side; in a gap the one before it, as the others do */
+</a><a href="#h0-3-301" id="h0-3-301" class="i">+    oa = c_tzfind(u - 86400, &amp;d, &amp;z); ob = c_tzfind(u + 86400, &amp;d, &amp;z);
+</a><a href="#h0-3-302" id="h0-3-302" class="i">+    a = u - oa; b = u - ob;
+</a><a href="#h0-3-303" id="h0-3-303" class="i">+    da = c_tzfind(a, &amp;d, &amp;z) == oa; db = c_tzfind(b, &amp;i, &amp;z) == ob;
+</a><a href="#h0-3-304" id="h0-3-304" class="i">+    v = db &amp;&amp; (!da || (want &gt;= 0 &amp;&amp; d != !!want)) ? b : a;
+</a><a href="#h0-3-305" id="h0-3-305" class="i">+    o = c_tzfind(v, &amp;d, &amp;z);
+</a><a href="#h0-3-306" id="h0-3-306" class="i">+    /* summer time asked for in winter, or the other way: that clock&#39;s offset */
+</a><a href="#h0-3-307" id="h0-3-307" class="i">+    if (want &gt;= 0 &amp;&amp; d != !!want)
+</a><a href="#h0-3-308" id="h0-3-308" class="i">+        for (i = 2; i &lt; 28; i++) {
+</a><a href="#h0-3-309" id="h0-3-309" class="i">+            o = c_tzfind(v + (i &amp; 1 ? -1 : 1) * (i / 2) * 28 * 86400LL, &amp;d, &amp;z);
+</a><a href="#h0-3-310" id="h0-3-310" class="i">+            if (d == !!want) { v = u - o; break; }
+</a><a href="#h0-3-311" id="h0-3-311" class="i">+        }
+</a><a href="#h0-3-312" id="h0-3-312" class="i">+    o = c_tzfind(v, &amp;d, &amp;z);
+</a><a href="#h0-3-313" id="h0-3-313" class="i">+    C_UNLOCK(c_tz_lock);
+</a><a href="#h0-3-314" id="h0-3-314" class="i">+    if ((time_t)v != v) { errno = EOVERFLOW; return -1; }
+</a><a href="#h0-3-315" id="h0-3-315" class="i">+    if (c_tmof(v, o, d, z, &amp;r)) return -1;
+</a><a href="#h0-3-316" id="h0-3-316" class="i">+    *t = r;
+</a><a href="#h0-3-317" id="h0-3-317" class="i">+    return v;
+</a><a href="#h0-3-318" id="h0-3-318" class="i">+}
+</a><a href="#h0-3-319" id="h0-3-319" class="i">+#endif
+</a><a href="#h0-3-320" id="h0-3-320" class="i">+#ifndef C_DECLS_ONLY
+</a><a href="#h0-3-321" id="h0-3-321" class="i">+static int c_isoweek(const struct tm *t, int *year)
+</a><a href="#h0-3-322" id="h0-3-322" class="i">+{
+</a><a href="#h0-3-323" id="h0-3-323" class="i">+    int y = t-&gt;tm_year + 1900, w = (t-&gt;tm_yday - (t-&gt;tm_wday + 6) % 7 + 10) / 7;
+</a><a href="#h0-3-324" id="h0-3-324" class="i">+#define C_P(y) (((y) + (y) / 4 - (y) / 100 + (y) / 400) % 7)
+</a><a href="#h0-3-325" id="h0-3-325" class="i">+#define C_WEEKS(y) (52 + (C_P(y) == 4 || C_P((y) - 1) == 3))
+</a><a href="#h0-3-326" id="h0-3-326" class="i">+    if (w &lt; 1) { y--; w = C_WEEKS(y); }
+</a><a href="#h0-3-327" id="h0-3-327" class="i">+    else if (w &gt; C_WEEKS(y)) { y++; w = 1; }
+</a><a href="#h0-3-328" id="h0-3-328" class="i">+    *year = y;
+</a><a href="#h0-3-329" id="h0-3-329" class="i">+    return w;
+</a><a href="#h0-3-330" id="h0-3-330" class="i">+}
+</a> #endif
+ #ifndef C_DECLS_ONLY
+ static const char *c_wday[] = { &quot;Sunday&quot;, &quot;Monday&quot;, &quot;Tuesday&quot;, &quot;Wednesday&quot;, &quot;Thursday&quot;, &quot;Friday&quot;, &quot;Saturday&quot; };
+<a href="#h0-4" id="h0-4" class="h">@@ -3212,6 +3533,7 @@ size_t strftime(char *buf, size_t cap, const char *fmt, const struct tm *t)
+</a>         if (*fmt != &#39;%&#39;) { if (n + 1 &gt;= cap) return 0; buf[n++] = *fmt; continue; }
+         fmt++;
+         if (*fmt == &#39;-&#39; || *fmt == &#39;_&#39; || *fmt == &#39;0&#39;) { pad = *fmt++; }   /* %-d no padding, %_d spaces */
+<a href="#h0-4-3" id="h0-4-3" class="i">+        if ((*fmt == &#39;E&#39; || *fmt == &#39;O&#39;) &amp;&amp; fmt[1]) fmt++;
+</a>         tmp[0] = 0;
+         switch (*fmt) {
+         case &#39;a&#39;: r = c_wday[t-&gt;tm_wday % 7]; snprintf(tmp, 4, &quot;%s&quot;, r); r = tmp; break;
+<a href="#h0-5" id="h0-5" class="h">@@ -3237,7 +3559,7 @@ size_t strftime(char *buf, size_t cap, const char *fmt, const struct tm *t)
+</a>         case &#39;P&#39;: r = t-&gt;tm_hour &lt; 12 ? &quot;am&quot; : &quot;pm&quot;; break;
+         case &#39;r&#39;: snprintf(tmp, sizeof tmp, &quot;%02d:%02d:%02d %s&quot;, t-&gt;tm_hour % 12 ? t-&gt;tm_hour % 12 : 12, t-&gt;tm_min, t-&gt;tm_sec, t-&gt;tm_hour &lt; 12 ? &quot;AM&quot; : &quot;PM&quot;); break;
+         case &#39;R&#39;: snprintf(tmp, sizeof tmp, &quot;%02d:%02d&quot;, t-&gt;tm_hour, t-&gt;tm_min); break;
+<a href="#h0-5-3" id="h0-5-3" class="d">-        case &#39;s&#39;: { struct tm c = *t; snprintf(tmp, sizeof tmp, &quot;%ld&quot;, (long)timegm(&amp;c)); break; }
+</a><a href="#h0-5-4" id="h0-5-4" class="i">+        case &#39;s&#39;: { struct tm c = *t; snprintf(tmp, sizeof tmp, &quot;%ld&quot;, (long)mktime(&amp;c)); break; }
+</a>         case &#39;S&#39;: snprintf(tmp, sizeof tmp, pad == &#39;-&#39; ? &quot;%d&quot; : pad == &#39;_&#39; ? &quot;%2d&quot; : &quot;%02d&quot;, t-&gt;tm_sec); break;
+         case &#39;t&#39;: r = &quot;\t&quot;; break;
+         case &#39;T&#39;: case &#39;X&#39;: snprintf(tmp, sizeof tmp, &quot;%02d:%02d:%02d&quot;, t-&gt;tm_hour, t-&gt;tm_min, t-&gt;tm_sec); break;
+<a href="#h0-6" id="h0-6" class="h">@@ -3246,8 +3568,14 @@ size_t strftime(char *buf, size_t cap, const char *fmt, const struct tm *t)
+</a>         case &#39;x&#39;: snprintf(tmp, sizeof tmp, &quot;%02d/%02d/%02d&quot;, t-&gt;tm_mon + 1, t-&gt;tm_mday, t-&gt;tm_year % 100); break;
+         case &#39;y&#39;: snprintf(tmp, sizeof tmp, &quot;%02d&quot;, t-&gt;tm_year % 100); break;
+         case &#39;Y&#39;: snprintf(tmp, sizeof tmp, &quot;%d&quot;, t-&gt;tm_year + 1900); break;
+<a href="#h0-6-3" id="h0-6-3" class="d">-        case &#39;z&#39;: r = &quot;+0000&quot;; break;
+</a><a href="#h0-6-4" id="h0-6-4" class="d">-        case &#39;Z&#39;: r = &quot;UTC&quot;; break;
+</a><a href="#h0-6-5" id="h0-6-5" class="i">+        case &#39;U&#39;: snprintf(tmp, sizeof tmp, &quot;%02d&quot;, (t-&gt;tm_yday + 7 - t-&gt;tm_wday) / 7); break;
+</a><a href="#h0-6-6" id="h0-6-6" class="i">+        case &#39;W&#39;: snprintf(tmp, sizeof tmp, &quot;%02d&quot;, (t-&gt;tm_yday + 7 - (t-&gt;tm_wday + 6) % 7) / 7); break;
+</a><a href="#h0-6-7" id="h0-6-7" class="i">+        case &#39;V&#39;: { int y; snprintf(tmp, sizeof tmp, &quot;%02d&quot;, c_isoweek(t, &amp;y)); break; }
+</a><a href="#h0-6-8" id="h0-6-8" class="i">+        case &#39;G&#39;: case &#39;g&#39;: { int y; c_isoweek(t, &amp;y); snprintf(tmp, sizeof tmp, *fmt == &#39;G&#39; ? &quot;%d&quot; : &quot;%02d&quot;, *fmt == &#39;G&#39; ? y : abs(y % 100)); break; }
+</a><a href="#h0-6-9" id="h0-6-9" class="i">+        case &#39;v&#39;: snprintf(tmp, sizeof tmp, &quot;%2d-%.3s-%d&quot;, t-&gt;tm_mday, c_month[t-&gt;tm_mon % 12], t-&gt;tm_year + 1900); break;
+</a><a href="#h0-6-10" id="h0-6-10" class="i">+        case &#39;z&#39;: { long o = t-&gt;tm_gmtoff / 60; snprintf(tmp, sizeof tmp, &quot;%c%02ld%02ld&quot;, t-&gt;tm_gmtoff &lt; 0 ? &#39;-&#39; : &#39;+&#39;, labs(o) / 60, labs(o) % 60); break; }
+</a><a href="#h0-6-11" id="h0-6-11" class="i">+        case &#39;Z&#39;: r = t-&gt;tm_zone ? t-&gt;tm_zone : &quot;&quot;; break;
+</a><a href="#h0-6-12" id="h0-6-12" class="i">+        case &#39;+&#39;: { size_t k = strftime(buf + n, cap - n, &quot;%a %b %e %H:%M:%S %Z %Y&quot;, t); if (!k) return 0; n += k; continue; }
+</a>         case &#39;%&#39;: r = &quot;%&quot;; break;
+         default: snprintf(tmp, sizeof tmp, &quot;%%%c&quot;, *fmt); break;
+         }
+<a href="#h0-7" id="h0-7" class="h">@@ -6322,39 +6650,6 @@ int fputs_unlocked(const char *s, FILE *f)
+</a> #define CLOCK_BOOTTIME 7
+ #define TIMER_ABSTIME 1
+ #endif
+<a href="#h0-7-3" id="h0-7-3" class="d">-#ifdef C_DECLS_ONLY
+</a><a href="#h0-7-4" id="h0-7-4" class="d">-extern long timezone;
+</a><a href="#h0-7-5" id="h0-7-5" class="d">-#else
+</a><a href="#h0-7-6" id="h0-7-6" class="d">-long timezone;
+</a><a href="#h0-7-7" id="h0-7-7" class="d">-#endif
+</a><a href="#h0-7-8" id="h0-7-8" class="d">-#ifdef C_DECLS_ONLY
+</a><a href="#h0-7-9" id="h0-7-9" class="d">-extern int daylight;
+</a><a href="#h0-7-10" id="h0-7-10" class="d">-#else
+</a><a href="#h0-7-11" id="h0-7-11" class="d">-int daylight;
+</a><a href="#h0-7-12" id="h0-7-12" class="d">-#endif
+</a><a href="#h0-7-13" id="h0-7-13" class="d">-#ifdef C_DECLS_ONLY
+</a><a href="#h0-7-14" id="h0-7-14" class="d">-extern char *tzname[2];
+</a><a href="#h0-7-15" id="h0-7-15" class="d">-#else
+</a><a href="#h0-7-16" id="h0-7-16" class="d">-char *tzname[2] = { &quot;UTC&quot;, &quot;UTC&quot; };
+</a><a href="#h0-7-17" id="h0-7-17" class="d">-#endif
+</a><a href="#h0-7-18" id="h0-7-18" class="d">-void tzset(void)
+</a><a href="#h0-7-19" id="h0-7-19" class="d">-#ifdef C_DECLS_ONLY
+</a><a href="#h0-7-20" id="h0-7-20" class="d">-;
+</a><a href="#h0-7-21" id="h0-7-21" class="d">-#else
+</a><a href="#h0-7-22" id="h0-7-22" class="d">-{ }
+</a><a href="#h0-7-23" id="h0-7-23" class="d">-#endif
+</a><a href="#h0-7-24" id="h0-7-24" class="d">-struct tm *gmtime_r(const time_t *t, struct tm *out)
+</a><a href="#h0-7-25" id="h0-7-25" class="d">-#ifdef C_DECLS_ONLY
+</a><a href="#h0-7-26" id="h0-7-26" class="d">-;
+</a><a href="#h0-7-27" id="h0-7-27" class="d">-#else
+</a><a href="#h0-7-28" id="h0-7-28" class="d">-{ *out = *gmtime(t); return out; }
+</a><a href="#h0-7-29" id="h0-7-29" class="d">-#endif
+</a><a href="#h0-7-30" id="h0-7-30" class="d">-struct tm *localtime_r(const time_t *t, struct tm *out)
+</a><a href="#h0-7-31" id="h0-7-31" class="d">-#ifdef C_DECLS_ONLY
+</a><a href="#h0-7-32" id="h0-7-32" class="d">-;
+</a><a href="#h0-7-33" id="h0-7-33" class="d">-#else
+</a><a href="#h0-7-34" id="h0-7-34" class="d">-{ *out = *localtime(t); return out; }
+</a><a href="#h0-7-35" id="h0-7-35" class="d">-#endif
+</a> double difftime(time_t a, time_t b)
+ #ifdef C_DECLS_ONLY
+ ;
+<a href="#h0-8" id="h0-8" class="h">@@ -6381,13 +6676,13 @@ char *ctime_r(const time_t *t, char *buf)
+</a> #ifdef C_DECLS_ONLY
+ ;
+ #else
+<a href="#h0-8-3" id="h0-8-3" class="d">-{ return asctime_r(localtime(t), buf); }
+</a><a href="#h0-8-4" id="h0-8-4" class="i">+{ struct tm r; return localtime_r(t, &amp;r) ? asctime_r(&amp;r, buf) : NULL; }
+</a> #endif
+ char *ctime(const time_t *t)
+ #ifdef C_DECLS_ONLY
+ ;
+ #else
+<a href="#h0-8-10" id="h0-8-10" class="d">-{ static char buf[32]; return ctime_r(t, buf); }
+</a><a href="#h0-8-11" id="h0-8-11" class="i">+{ static char buf[32]; tzset(); return ctime_r(t, buf); }
+</a> #endif
+ int clock_settime(int clk, const struct timespec *t)
+ #ifdef C_DECLS_ONLY
+<a href="#h0-9" id="h0-9" class="h">@@ -6478,7 +6773,18 @@ char *strptime(const char *s, const char *fmt, struct tm *tm)
+</a>         case &#39;F&#39;: s = strptime(s, &quot;%Y-%m-%d&quot;, tm); if (!s) return NULL; break;
+         case &#39;D&#39;: s = strptime(s, &quot;%m/%d/%y&quot;, tm); if (!s) return NULL; break;
+         case &#39;n&#39;: case &#39;t&#39;: while (isspace((unsigned char)*s)) s++; break;
+<a href="#h0-9-3" id="h0-9-3" class="d">-        case &#39;z&#39;: if (*s == &#39;Z&#39;) { s++; break; } if (*s != &#39;+&#39; &amp;&amp; *s != &#39;-&#39;) return NULL; s++; while (isdigit((unsigned char)*s) || *s == &#39;:&#39;) s++; break;
+</a><a href="#h0-9-4" id="h0-9-4" class="i">+        case &#39;z&#39;:
+</a><a href="#h0-9-5" id="h0-9-5" class="i">+            if (*s == &#39;Z&#39;) { s++; tm-&gt;tm_gmtoff = 0; break; }
+</a><a href="#h0-9-6" id="h0-9-6" class="i">+            if (*s != &#39;+&#39; &amp;&amp; *s != &#39;-&#39;) return NULL;
+</a><a href="#h0-9-7" id="h0-9-7" class="i">+            for (v = i = 0, e = (char *)s + 1; i &lt; 4 &amp;&amp; (isdigit((unsigned char)*e) || (*e == &#39;:&#39; &amp;&amp; i == 2)); e++) if (*e != &#39;:&#39;) { v = v * 10 + *e - &#39;0&#39;; i++; }
+</a><a href="#h0-9-8" id="h0-9-8" class="i">+            if (i != 2 &amp;&amp; i != 4) return NULL;
+</a><a href="#h0-9-9" id="h0-9-9" class="i">+            if (i == 2) v *= 100;
+</a><a href="#h0-9-10" id="h0-9-10" class="i">+            tm-&gt;tm_gmtoff = (v / 100 * 60 + v % 100) * (*s == &#39;-&#39; ? -60 : 60); s = e; break;
+</a><a href="#h0-9-11" id="h0-9-11" class="i">+        case &#39;s&#39;: { time_t c = strtoll(s, &amp;e, 10); if (e == s || !localtime_r(&amp;c, tm)) return NULL; s = e; break; }
+</a><a href="#h0-9-12" id="h0-9-12" class="i">+        case &#39;I&#39;: v = strtol(s, &amp;e, 10); if (e == s || v &lt; 1 || v &gt; 12) return NULL; tm-&gt;tm_hour = tm-&gt;tm_hour / 12 * 12 + v % 12; s = e; break;
+</a><a href="#h0-9-13" id="h0-9-13" class="i">+        case &#39;p&#39;:
+</a><a href="#h0-9-14" id="h0-9-14" class="i">+            if (strncasecmp(s, &quot;am&quot;, 2) &amp;&amp; strncasecmp(s, &quot;pm&quot;, 2)) return NULL;
+</a><a href="#h0-9-15" id="h0-9-15" class="i">+            tm-&gt;tm_hour = tm-&gt;tm_hour % 12 + ((*s | 32) == &#39;p&#39; ? 12 : 0); s += 2; break;
+</a>         case &#39;Z&#39;: while (isalpha((unsigned char)*s)) s++; break;
+         case &#39;%&#39;: if (*s++ != &#39;%&#39;) return NULL; break;
+         default: return NULL;
+<b>diff --git a/<a id="h1" href="../file/rifle.c.html">rifle.c</a> b/<a href="../file/rifle.c.html">rifle.c</a></b>
+<a href="#h1-0" id="h1-0" class="h">@@ -2130,13 +2130,14 @@ static char *relative_path(const char *from, const char *to)
+</a> }
+ 
+ /* @SECONDS, 2024-01-31, 2024-01-31 10:20[:30[.123]], now, today, yesterday, tomorrow, &quot;3 days ago&quot;, &quot;+2 hours&quot;.
+<a href="#h1-0-3" id="h1-0-3" class="d">- * UTC until rifle reads TZ. 0 on success */
+</a><a href="#h1-0-4" id="h1-0-4" class="i">+ * a date is local time unless Z, UTC or +hh[:mm] follows it. 0 on success */
+</a> static int parse_date(const char *s, struct timespec *ts)
+ {
+     struct timespec now;
+     struct tm t;
+     long y, mo, d, h = 0, mi = 0, sec = 0;
+<a href="#h1-0-10" id="h1-0-10" class="d">-    long nsec = 0;
+</a><a href="#h1-0-11" id="h1-0-11" class="i">+    long nsec = 0, off = 0;
+</a><a href="#h1-0-12" id="h1-0-12" class="i">+    int utc = 0;
+</a>     const char *p = s;
+     clock_gettime(0, &amp;now);
+     while (*p == &#39; &#39;) p++;
+<a href="#h1-1" id="h1-1" class="h">@@ -2168,13 +2169,24 @@ static int parse_date(const char *s, struct timespec *ts)
+</a>                 if (*p == &#39;:&#39;) { p++; sec = strtol(p, &amp;end, 10); if (end == p) return -1; p = end; }
+                 if (*p == &#39;.&#39; || *p == &#39;,&#39;) { long f = 0, digits = 0; p++; while (isdigit((unsigned char)*p)) { if (digits &lt; 9) { f = f * 10 + *p - &#39;0&#39;; digits++; } p++; } while (digits++ &lt; 9) f *= 10; nsec = f; }
+             }
+<a href="#h1-1-3" id="h1-1-3" class="d">-            if (*p == &#39;Z&#39;) p++;
+</a><a href="#h1-1-4" id="h1-1-4" class="i">+            while (*p == &#39; &#39;) p++;
+</a><a href="#h1-1-5" id="h1-1-5" class="i">+            if (*p == &#39;Z&#39;) p++, utc = 1;
+</a><a href="#h1-1-6" id="h1-1-6" class="i">+            else if (!strncasecmp(p, &quot;UTC&quot;, 3) || !strncasecmp(p, &quot;GMT&quot;, 3)) p += 3, utc = 1;
+</a><a href="#h1-1-7" id="h1-1-7" class="i">+            else if ((*p == &#39;+&#39; || *p == &#39;-&#39;) &amp;&amp; isdigit((unsigned char)p[1]) &amp;&amp; isdigit((unsigned char)p[2])) {
+</a><a href="#h1-1-8" id="h1-1-8" class="i">+                off = ((p[1] - &#39;0&#39;) * 10 + p[2] - &#39;0&#39;) * 3600L;
+</a><a href="#h1-1-9" id="h1-1-9" class="i">+                end = (char *)p + 3;
+</a><a href="#h1-1-10" id="h1-1-10" class="i">+                if (*end == &#39;:&#39;) end++;
+</a><a href="#h1-1-11" id="h1-1-11" class="i">+                if (isdigit((unsigned char)end[0]) &amp;&amp; isdigit((unsigned char)end[1])) off += ((end[0] - &#39;0&#39;) * 10 + end[1] - &#39;0&#39;) * 60, end += 2;
+</a><a href="#h1-1-12" id="h1-1-12" class="i">+                if (*p == &#39;-&#39;) off = -off;
+</a><a href="#h1-1-13" id="h1-1-13" class="i">+                p = end; utc = 1;
+</a><a href="#h1-1-14" id="h1-1-14" class="i">+            }
+</a>             while (*p == &#39; &#39;) p++;
+             if (*p) return -1;
+             if (mo &lt; 1 || mo &gt; 12 || d &lt; 1 || d &gt; 31 || h &gt; 24 || mi &gt; 59 || sec &gt; 61) return -1;
+             memset(&amp;t, 0, sizeof t);
+             t.tm_year = y - 1900; t.tm_mon = mo - 1; t.tm_mday = d; t.tm_hour = h; t.tm_min = mi; t.tm_sec = sec;
+<a href="#h1-1-20" id="h1-1-20" class="d">-            ts-&gt;tv_sec = timegm(&amp;t); ts-&gt;tv_nsec = nsec;
+</a><a href="#h1-1-21" id="h1-1-21" class="i">+            t.tm_isdst = -1;
+</a><a href="#h1-1-22" id="h1-1-22" class="i">+            ts-&gt;tv_sec = utc ? timegm(&amp;t) - off : mktime(&amp;t); ts-&gt;tv_nsec = nsec;
+</a>             return 0;
+         }
+     }
+<a href="#h1-2" id="h1-2" class="h">@@ -2209,7 +2221,7 @@ static int parse_date(const char *s, struct timespec *ts)
+</a>             while (isalpha((unsigned char)*p) &amp;&amp; i &lt; 63) word[i++] = tolower(*p++);
+             word[i] = 0;
+             if (!word[0]) return -1;
+<a href="#h1-2-3" id="h1-2-3" class="d">-            if (!strcmp(word, &quot;now&quot;) || !strcmp(word, &quot;today&quot;)) { if (word[0] == &#39;t&#39;) ts-&gt;tv_sec -= ts-&gt;tv_sec % 86400; }
+</a><a href="#h1-2-4" id="h1-2-4" class="i">+            if (!strcmp(word, &quot;now&quot;) || !strcmp(word, &quot;today&quot;)) ;
+</a>             else if (!strcmp(word, &quot;yesterday&quot;)) total -= 86400;
+             else if (!strcmp(word, &quot;tomorrow&quot;)) total += 86400;
+             else if (!strcmp(word, &quot;ago&quot;)) total = -total;
+<a href="#h1-3" id="h1-3" class="h">@@ -2725,7 +2737,8 @@ static int parse_stamp(const char *s, struct timespec *ts)
+</a>         memset(&amp;t, 0, sizeof t);
+         t.tm_year = year - 1900; t.tm_mon = mo - 1; t.tm_mday = d; t.tm_hour = h; t.tm_min = mi; t.tm_sec = sec;
+     }
+<a href="#h1-3-3" id="h1-3-3" class="d">-    ts-&gt;tv_sec = timegm(&amp;t); ts-&gt;tv_nsec = 0;
+</a><a href="#h1-3-4" id="h1-3-4" class="i">+    t.tm_isdst = -1;
+</a><a href="#h1-3-5" id="h1-3-5" class="i">+    ts-&gt;tv_sec = mktime(&amp;t); ts-&gt;tv_nsec = 0;
+</a>     return 0;
+ }
+ 
+<a href="#h1-4" id="h1-4" class="h">@@ -6795,9 +6808,10 @@ static void ls_time(const struct stat *st, char *out)
+</a>     long ns = L.sortu ? st-&gt;st_atime_nsec : L.sortc ? st-&gt;st_ctime_nsec : st-&gt;st_mtime_nsec;
+     struct tm tm;
+     time_t now = time(NULL);
+<a href="#h1-4-3" id="h1-4-3" class="d">-    struct tm *g = gmtime(&amp;t);
+</a><a href="#h1-4-4" id="h1-4-4" class="i">+    struct tm *g = localtime(&amp;t);
+</a><a href="#h1-4-5" id="h1-4-5" class="i">+    if (!g) { sprintf(out, &quot;%lld&quot;, (long long)t); return; }
+</a>     tm = *g;
+<a href="#h1-4-7" id="h1-4-7" class="d">-    if (L.full) strftime(out, 64, &quot;%Y-%m-%d %H:%M:%S&quot;, &amp;tm), sprintf(out + strlen(out), &quot;.%09ld +0000&quot;, ns);
+</a><a href="#h1-4-8" id="h1-4-8" class="i">+    if (L.full) strftime(out, 48, &quot;%Y-%m-%d %H:%M:%S&quot;, &amp;tm), sprintf(out + strlen(out), &quot;.%09ld&quot;, ns), strftime(out + strlen(out), 8, &quot; %z&quot;, &amp;tm);
+</a>     else if (L.timestyle_long) strftime(out, 64, &quot;%Y-%m-%d %H:%M&quot;, &amp;tm);
+     else if (L.timestyle_iso) strftime(out, 64, (t &gt; now - 15778476 &amp;&amp; t &lt; now + 3600) ? &quot;%m-%d %H:%M&quot; : &quot;%Y-%m-%d &quot;, &amp;tm);
+     else if (t &gt; now - 15778476 &amp;&amp; t &lt; now + 3600) strftime(out, 64, &quot;%b %e %H:%M&quot;, &amp;tm);
+<a href="#h1-5" id="h1-5" class="h">@@ -7115,9 +7129,11 @@ static const char *st_kind(mode_t m)
+</a> 
+ static void st_time(char *out, time_t t, long ns)
+ {
+<a href="#h1-5-3" id="h1-5-3" class="d">-    struct tm *g = gmtime(&amp;t);
+</a><a href="#h1-5-4" id="h1-5-4" class="d">-    strftime(out, 48, &quot;%Y-%m-%d %H:%M:%S&quot;, g);
+</a><a href="#h1-5-5" id="h1-5-5" class="d">-    sprintf(out + strlen(out), &quot;.%09ld +0000&quot;, ns);
+</a><a href="#h1-5-6" id="h1-5-6" class="i">+    struct tm *g = localtime(&amp;t);
+</a><a href="#h1-5-7" id="h1-5-7" class="i">+    if (!g) { sprintf(out, &quot;%lld&quot;, (long long)t); return; }
+</a><a href="#h1-5-8" id="h1-5-8" class="i">+    strftime(out, 40, &quot;%Y-%m-%d %H:%M:%S&quot;, g);
+</a><a href="#h1-5-9" id="h1-5-9" class="i">+    sprintf(out + strlen(out), &quot;.%09ld&quot;, ns);
+</a><a href="#h1-5-10" id="h1-5-10" class="i">+    strftime(out + strlen(out), 8, &quot; %z&quot;, g);
+</a> }
+ 
+ static void st_perm(mode_t m, char *s) { mode_string(m, s + 1); s[0] = ls_type(m); }
+<a href="#h1-6" id="h1-6" class="h">@@ -7438,6 +7454,11 @@ static int t_df(int argc, char **argv)
+</a> 
+ /* ---- date ---- */
+ 
+<a href="#h1-6-3" id="h1-6-3" class="i">+static int date_zone(char *o, const struct tm *tm)     /* +hh:mm */
+</a><a href="#h1-6-4" id="h1-6-4" class="i">+{
+</a><a href="#h1-6-5" id="h1-6-5" class="i">+    long m = labs(tm-&gt;tm_gmtoff) / 60;
+</a><a href="#h1-6-6" id="h1-6-6" class="i">+    return sprintf(o, &quot;%c%02ld:%02ld&quot;, tm-&gt;tm_gmtoff &lt; 0 ? &#39;-&#39; : &#39;+&#39;, m / 60, m % 60);
+</a><a href="#h1-6-7" id="h1-6-7" class="i">+}
+</a> static int t_date(int argc, char **argv)
+ {
+     static const struct opt lo[] = { { &quot;date&quot;, 1, &#39;d&#39; }, { &quot;utc&quot;, 0, &#39;u&#39; }, { &quot;universal&quot;, 0, &#39;u&#39; }, { &quot;reference&quot;, 1, &#39;r&#39; }, { &quot;iso-8601&quot;, 2, &#39;I&#39; },
+<a href="#h1-7" id="h1-7" class="h">@@ -7452,7 +7473,7 @@ static int t_date(int argc, char **argv)
+</a>     opts_reset();
+     while ((c = getopts(argc, argv, &quot;d:ur:I::Rs:&quot;, lo)))
+         switch (c) {
+<a href="#h1-7-3" id="h1-7-3" class="d">-        case &#39;d&#39;: ds = optarg; break; case &#39;r&#39;: ref = optarg; break; case &#39;u&#39;: break;
+</a><a href="#h1-7-4" id="h1-7-4" class="i">+        case &#39;d&#39;: ds = optarg; break; case &#39;r&#39;: ref = optarg; break; case &#39;u&#39;: setenv(&quot;TZ&quot;, &quot;UTC0&quot;, 1); break;
+</a>         case &#39;I&#39;: haveiso = 1; iso = optarg; break; case &#39;R&#39;: rfc = 1; break;
+         case &#39;s&#39;: die(1, &quot;cannot set date: Operation not permitted&quot;); break;
+         default: break;
+<a href="#h1-8" id="h1-8" class="h">@@ -7476,13 +7497,14 @@ static int t_date(int argc, char **argv)
+</a>         else if (!strcmp(iso, &quot;ns&quot;)) fmt = &quot;%Y-%m-%dT%H:%M:%S,%N%z&quot;;
+         else die(1, &quot;invalid argument &#39;%s&#39; for &#39;--iso-8601&#39;&quot;, iso);
+     }
+<a href="#h1-8-3" id="h1-8-3" class="d">-    tm = *gmtime(&amp;ts.tv_sec);
+</a><a href="#h1-8-4" id="h1-8-4" class="i">+    if (!localtime(&amp;ts.tv_sec)) die(1, &quot;time %lld is out of range&quot;, (long long)ts.tv_sec);
+</a><a href="#h1-8-5" id="h1-8-5" class="i">+    tm = *localtime(&amp;ts.tv_sec);
+</a>     o = f2;
+     for (p = fmt; *p &amp;&amp; o &lt; f2 + sizeof f2 - 24; p++) {
+         if (p[0] == &#39;%&#39; &amp;&amp; p[1] == &#39;N&#39;) { o += sprintf(o, &quot;%09ld&quot;, ts.tv_nsec); p++; }
+         else if (p[0] == &#39;%&#39; &amp;&amp; p[1] == &#39;%&#39;) { *o++ = &#39;%&#39;; *o++ = &#39;%&#39;; p++; }
+<a href="#h1-8-10" id="h1-8-10" class="d">-        else if (p[0] == &#39;%&#39; &amp;&amp; p[1] == &#39;:&#39; &amp;&amp; p[2] == &#39;z&#39;) { o += sprintf(o, &quot;+00:00&quot;); p += 2; }
+</a><a href="#h1-8-11" id="h1-8-11" class="d">-        else if (p[0] == &#39;%&#39; &amp;&amp; p[1] == &#39;z&#39; &amp;&amp; haveiso) { o += sprintf(o, &quot;+00:00&quot;); p++; }
+</a><a href="#h1-8-12" id="h1-8-12" class="i">+        else if (p[0] == &#39;%&#39; &amp;&amp; p[1] == &#39;:&#39; &amp;&amp; p[2] == &#39;z&#39;) { o += date_zone(o, &amp;tm); p += 2; }
+</a><a href="#h1-8-13" id="h1-8-13" class="i">+        else if (p[0] == &#39;%&#39; &amp;&amp; p[1] == &#39;z&#39; &amp;&amp; haveiso) { o += date_zone(o, &amp;tm); p++; }
+</a>         else if (p[0] == &#39;%&#39; &amp;&amp; p[1] == &#39;U&#39;) { o += sprintf(o, &quot;%02d&quot;, (tm.tm_yday + 7 - tm.tm_wday) / 7); p++; }
+         else if (p[0] == &#39;%&#39; &amp;&amp; p[1] == &#39;W&#39;) { o += sprintf(o, &quot;%02d&quot;, (tm.tm_yday + 7 - (tm.tm_wday + 6) % 7) / 7); p++; }
+         else *o++ = *p;
+<a href="#h1-9" id="h1-9" class="h">@@ -7591,7 +7613,7 @@ static int parse_secs(const char *s, double *out)
+</a> static double mono(void)
+ {
+     struct timespec t;
+<a href="#h1-9-3" id="h1-9-3" class="d">-    clock_gettime(1, &amp;t);
+</a><a href="#h1-9-4" id="h1-9-4" class="i">+    clock_gettime(CLOCK_MONOTONIC, &amp;t);
+</a>     return t.tv_sec + t.tv_nsec / 1e9;
+ }
+ 
+<a href="#h1-10" id="h1-10" class="h">@@ -7624,14 +7646,14 @@ static int t_timeout(int argc, char **argv)
+</a>     start = mono();
+     limit = dur ? start + dur : 0;
+     for (;;) {
+<a href="#h1-10-3" id="h1-10-3" class="d">-        pid_t r = waitpid(pid, &amp;st, 1);
+</a><a href="#h1-10-4" id="h1-10-4" class="i">+        pid_t r = waitpid(pid, &amp;st, WNOHANG);
+</a>         if (r == pid) break;
+         if (r &lt; 0 &amp;&amp; errno != EINTR) die(125, &quot;waitpid: %s&quot;, strerror(errno));
+         if (limit &amp;&amp; mono() &gt;= limit) {
+             if (!killed_by_us) {
+                 if (verbose) fprintf(stderr, &quot;%s: sending signal %d to command &#39;%s&#39;\n&quot;, prog, sig, ops[1]);
+                 kill(pid, sig);
+<a href="#h1-10-11" id="h1-10-11" class="d">-                if (sig != 9 &amp;&amp; sig != 19) kill(pid, 18);
+</a><a href="#h1-10-12" id="h1-10-12" class="i">+                if (sig != SIGKILL &amp;&amp; sig != SIGSTOP) kill(pid, SIGCONT);
+</a>                 killed_by_us = 1;
+                 if (kill_after &gt; 0) limit = mono() + kill_after; else limit = 0;
+             } else {
+<a href="#h1-11" id="h1-11" class="h">@@ -10691,35 +10713,45 @@ static int t_dir(int argc, char **argv)
+</a> 
+ /* ---- kill ---- */
+ 
+<a href="#h1-11-3" id="h1-11-3" class="i">+#ifdef __FreeBSD__
+</a><a href="#h1-11-4" id="h1-11-4" class="i">+static const char *const signames[] = { NULL, &quot;HUP&quot;, &quot;INT&quot;, &quot;QUIT&quot;, &quot;ILL&quot;, &quot;TRAP&quot;, &quot;ABRT&quot;, &quot;EMT&quot;, &quot;FPE&quot;, &quot;KILL&quot;, &quot;BUS&quot;, &quot;SEGV&quot;, &quot;SYS&quot;, &quot;PIPE&quot;,
+</a><a href="#h1-11-5" id="h1-11-5" class="i">+    &quot;ALRM&quot;, &quot;TERM&quot;, &quot;URG&quot;, &quot;STOP&quot;, &quot;TSTP&quot;, &quot;CONT&quot;, &quot;CHLD&quot;, &quot;TTIN&quot;, &quot;TTOU&quot;, &quot;IO&quot;, &quot;XCPU&quot;, &quot;XFSZ&quot;, &quot;VTALRM&quot;, &quot;PROF&quot;, &quot;WINCH&quot;, &quot;INFO&quot;, &quot;USR1&quot;, &quot;USR2&quot;,
+</a><a href="#h1-11-6" id="h1-11-6" class="i">+    &quot;THR&quot;, &quot;LIBRT&quot; };
+</a><a href="#h1-11-7" id="h1-11-7" class="i">+#define RTMIN 65
+</a><a href="#h1-11-8" id="h1-11-8" class="i">+#define RTMAX 126
+</a><a href="#h1-11-9" id="h1-11-9" class="i">+#else
+</a> static const char *const signames[] = { NULL, &quot;HUP&quot;, &quot;INT&quot;, &quot;QUIT&quot;, &quot;ILL&quot;, &quot;TRAP&quot;, &quot;ABRT&quot;, &quot;BUS&quot;, &quot;FPE&quot;, &quot;KILL&quot;, &quot;USR1&quot;, &quot;SEGV&quot;, &quot;USR2&quot;, &quot;PIPE&quot;,
+     &quot;ALRM&quot;, &quot;TERM&quot;, &quot;STKFLT&quot;, &quot;CHLD&quot;, &quot;CONT&quot;, &quot;STOP&quot;, &quot;TSTP&quot;, &quot;TTIN&quot;, &quot;TTOU&quot;, &quot;URG&quot;, &quot;XCPU&quot;, &quot;XFSZ&quot;, &quot;VTALRM&quot;, &quot;PROF&quot;, &quot;WINCH&quot;, &quot;POLL&quot;, &quot;PWR&quot;, &quot;SYS&quot; };
+<a href="#h1-11-12" id="h1-11-12" class="i">+#define RTMIN 34
+</a><a href="#h1-11-13" id="h1-11-13" class="i">+#define RTMAX 64
+</a><a href="#h1-11-14" id="h1-11-14" class="i">+#endif
+</a> #define NSIGNAMES ((int)(sizeof signames / sizeof signames[0]))
+ 
+ static int sig_number(const char *s)
+ {
+     unsigned long n;
+     int i;
+<a href="#h1-11-21" id="h1-11-21" class="d">-    if (parse_ulong(s, &amp;n)) return n &lt; 65 ? (int)n : -1;
+</a><a href="#h1-11-22" id="h1-11-22" class="i">+    if (parse_ulong(s, &amp;n)) return n &lt;= RTMAX ? (int)n : -1;
+</a>     if (!strncasecmp(s, &quot;SIG&quot;, 3)) s += 3;
+     for (i = 1; i &lt; NSIGNAMES; i++) if (!strcasecmp(s, signames[i])) return i;
+     if (!strcasecmp(s, &quot;EXIT&quot;)) return 0;
+<a href="#h1-11-26" id="h1-11-26" class="d">-    if (!strcasecmp(s, &quot;IO&quot;)) return 29;
+</a><a href="#h1-11-27" id="h1-11-27" class="d">-    if (!strcasecmp(s, &quot;CLD&quot;)) return 17;
+</a><a href="#h1-11-28" id="h1-11-28" class="i">+    if (!strcasecmp(s, &quot;IO&quot;) || !strcasecmp(s, &quot;POLL&quot;)) return SIGIO;
+</a><a href="#h1-11-29" id="h1-11-29" class="i">+    if (!strcasecmp(s, &quot;CLD&quot;)) return SIGCHLD;
+</a>     if (!strcasecmp(s, &quot;IOT&quot;)) return 6;
+<a href="#h1-11-31" id="h1-11-31" class="d">-    if (!strcasecmp(s, &quot;RTMIN&quot;)) return 34;
+</a><a href="#h1-11-32" id="h1-11-32" class="d">-    if (!strcasecmp(s, &quot;RTMAX&quot;)) return 64;
+</a><a href="#h1-11-33" id="h1-11-33" class="d">-    if (!strncasecmp(s, &quot;RTMIN+&quot;, 6) &amp;&amp; parse_ulong(s + 6, &amp;n) &amp;&amp; n &lt; 31) return 34 + n;
+</a><a href="#h1-11-34" id="h1-11-34" class="d">-    if (!strncasecmp(s, &quot;RTMAX-&quot;, 6) &amp;&amp; parse_ulong(s + 6, &amp;n) &amp;&amp; n &lt; 31) return 64 - n;
+</a><a href="#h1-11-35" id="h1-11-35" class="i">+    if (!strcasecmp(s, &quot;RTMIN&quot;)) return RTMIN;
+</a><a href="#h1-11-36" id="h1-11-36" class="i">+    if (!strcasecmp(s, &quot;RTMAX&quot;)) return RTMAX;
+</a><a href="#h1-11-37" id="h1-11-37" class="i">+    if (!strncasecmp(s, &quot;RTMIN+&quot;, 6) &amp;&amp; parse_ulong(s + 6, &amp;n) &amp;&amp; n &lt; 31) return RTMIN + n;
+</a><a href="#h1-11-38" id="h1-11-38" class="i">+    if (!strncasecmp(s, &quot;RTMAX-&quot;, 6) &amp;&amp; parse_ulong(s + 6, &amp;n) &amp;&amp; n &lt; 31) return RTMAX - n;
+</a>     return -1;
+ }
+ 
+ static const char *sig_name(int n, char *buf)
+ {
+     if (n &gt; 0 &amp;&amp; n &lt; NSIGNAMES) return signames[n];
+<a href="#h1-11-45" id="h1-11-45" class="d">-    if (n == 34) return &quot;RTMIN&quot;;
+</a><a href="#h1-11-46" id="h1-11-46" class="d">-    if (n == 64) return &quot;RTMAX&quot;;
+</a><a href="#h1-11-47" id="h1-11-47" class="d">-    if (n &gt; 34 &amp;&amp; n &lt; 49) { sprintf(buf, &quot;RTMIN+%d&quot;, n - 34); return buf; }
+</a><a href="#h1-11-48" id="h1-11-48" class="d">-    if (n &gt; 49 &amp;&amp; n &lt; 64) { sprintf(buf, &quot;RTMAX-%d&quot;, 64 - n); return buf; }
+</a><a href="#h1-11-49" id="h1-11-49" class="i">+    if (n == RTMIN) return &quot;RTMIN&quot;;
+</a><a href="#h1-11-50" id="h1-11-50" class="i">+    if (n == RTMAX) return &quot;RTMAX&quot;;
+</a><a href="#h1-11-51" id="h1-11-51" class="i">+    if (n &gt; RTMIN &amp;&amp; n &lt;= (RTMIN + RTMAX) / 2) { sprintf(buf, &quot;RTMIN+%d&quot;, n - RTMIN); return buf; }
+</a><a href="#h1-11-52" id="h1-11-52" class="i">+    if (n &gt; RTMIN &amp;&amp; n &lt; RTMAX) { sprintf(buf, &quot;RTMAX-%d&quot;, RTMAX - n); return buf; }
+</a>     return NULL;
+ }
+ 
+<a href="#h1-12" id="h1-12" class="h">@@ -10731,7 +10763,7 @@ static int t_kill(int argc, char **argv)
+</a>         int table = argv[1][1] == &#39;t&#39; || argv[1][2] == &#39;t&#39;;
+         if (argc == 2) {
+             int n, col = 0, w;
+<a href="#h1-12-3" id="h1-12-3" class="d">-            for (n = 1; n &lt; 65; n++) {
+</a><a href="#h1-12-4" id="h1-12-4" class="i">+            for (n = 1; n &lt;= RTMAX; n++) {
+</a>                 const char *s = sig_name(n, nb);
+                 if (!s) continue;
+                 if (table) { printf(&quot;%2d %-8s%s&quot;, n, s, ++col % 4 ? &quot;&quot; : &quot;\n&quot;); continue; }
+<a href="#h1-13" id="h1-13" class="h">@@ -12425,7 +12457,7 @@ static int t_stty(int argc, char **argv)
+</a>     if (ioctl(fd, 0x802c542a, &amp;t) &lt; 0) { say(&quot;%s: %s&quot;, dev ? dev : &quot;&#39;standard input&#39;&quot;, strerror(errno)); return 1; }
+     st_norm(&amp;t);
+     orig = t;
+<a href="#h1-13-3" id="h1-13-3" class="d">-    if (ioctl(fd, 0x5413, &amp;ws) == 0) havews = 1;
+</a><a href="#h1-13-4" id="h1-13-4" class="i">+    if (ioctl(fd, TIOCGWINSZ, &amp;ws) == 0) havews = 1;
+</a>     if ((all || save) &amp;&amp; ns) die(1, &quot;when specifying an output style, modes may not be set&quot;);
+     if (all &amp;&amp; save) die(1, &quot;the options for verbose and stty-readable output styles are\nmutually exclusive&quot;);
+     if (save) {
+<a href="#h1-14" id="h1-14" class="h">@@ -12489,7 +12521,7 @@ static int t_stty(int argc, char **argv)
+</a>                 n = strtol(sv[++i], &amp;e, 0);
+                 if (*e || n &lt; 0) die(1, &quot;invalid integer argument: &#39;%s&#39;&quot;, sv[i]);
+                 if (s[0] == &#39;r&#39;) ws.r = n; else ws.c = n;
+<a href="#h1-14-3" id="h1-14-3" class="d">-                ioctl(fd, 0x5414, &amp;ws);
+</a><a href="#h1-14-4" id="h1-14-4" class="i">+                ioctl(fd, TIOCSWINSZ, &amp;ws);
+</a>                 continue;
+             }
+             if (!strcmp(s, &quot;line&quot;)) {
+<b>diff --git a/<a id="h2" href="../file/tests/cases.html">tests/cases</a> b/<a href="../file/tests/cases.html">tests/cases</a></b>
+<a href="#h2-0" id="h2-0" class="h">@@ -768,6 +768,12 @@ $X timeout 0.1 sleep 5; echo $?
+</a> $X timeout -s KILL 0.1 sleep 5; echo $?
+ $X timeout --preserve-status 0.1 sleep 5; echo $?
+ $X timeout 5 nosuchcmd; echo $?
+<a href="#h2-0-3" id="h2-0-3" class="i">+$X timeout -s USR1 0.2 sh -c &#39;trap &quot;echo usr1; exit 9&quot; USR1; sleep 1&#39;; echo $?
+</a><a href="#h2-0-4" id="h2-0-4" class="i">+TZ=Europe/Paris $X date -d @1782900000 &#39;+%F %T %z %Z&#39;
+</a><a href="#h2-0-5" id="h2-0-5" class="i">+TZ=America/New_York $X date -d &#39;2026-01-01 12:00&#39; &#39;+%s %Z&#39;
+</a><a href="#h2-0-6" id="h2-0-6" class="i">+TZ=EST5EDT,M3.2.0,M11.1.0 $X date -d &#39;2026-07-01 12:00&#39; &#39;+%s %Z&#39;
+</a><a href="#h2-0-7" id="h2-0-7" class="i">+TZ=Europe/Paris $X date -u -d @1782900000 &#39;+%T %Z&#39;
+</a><a href="#h2-0-8" id="h2-0-8" class="i">+TZ=Asia/Kolkata $X touch -t 202607011200 f; $X stat -c &#39;%Y&#39; f
+</a> $X timeout 5 /bin/sh -c &#39;exit 7&#39;; echo $?
+ $X timeout 0 true; echo $?
+ $X timeout abc true; echo $?
+</pre>
+</div>
+</body>
+</html>

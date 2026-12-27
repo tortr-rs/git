@@ -1,0 +1,595 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>fbsd2.h - c - the libc of Chamesle in one header, x86_64 and i386
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="c.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="c.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>c</h1><span class="desc">the libc of Chamesle in one header, x86_64 and i386
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/c">https://github.com/tortr-rs/c</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> fbsd2.h (28161B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> /* more of FreeBSD&#39;s libc, libthr and libm for the desktop&#39;s programs: what is a system call or two, or math on what
+<a href="#l2" class="line" id="l2">      2</a>  * c.h has. The long double ones go through double where x87 has no instruction for them */
+<a href="#l3" class="line" id="l3">      3</a> 
+<a href="#l4" class="line" id="l4">      4</a> #undef SC
+<a href="#l5" class="line" id="l5">      5</a> #define SC(n, nr) long n(long a, long b, long c, long d, long e, long f) { return fail(sys6(nr, a, b, c, d, e, f)); }
+<a href="#l6" class="line" id="l6">      6</a> 
+<a href="#l7" class="line" id="l7">      7</a> /* ---- kqueue, timerfd, inotify, shared memory, System V ipc ---- */
+<a href="#l8" class="line" id="l8">      8</a> 
+<a href="#l9" class="line" id="l9">      9</a> int kqueue(void) { return fail(sys0(362)); }
+<a href="#l10" class="line" id="l10">     10</a> int kqueuex(unsigned fl) { return fail(sys1(583, fl)); }
+<a href="#l11" class="line" id="l11">     11</a> int kqueue1(int fl) { return kqueuex(fl &amp; O_CLOEXEC ? 1 : 0); }
+<a href="#l12" class="line" id="l12">     12</a> SC(kevent, 560) SC(timerfd_create, 585) SC(timerfd_gettime, 586) SC(timerfd_settime, 587) SC(inotify_rm_watch, 594)
+<a href="#l13" class="line" id="l13">     13</a> int inotify_init1(int fl) { return fail(sys3(577, 2, &amp;fl, sizeof fl)); }        /* __specialfd(SPECIALFD_INOTIFY) */
+<a href="#l14" class="line" id="l14">     14</a> int inotify_init(void) { return inotify_init1(0); }
+<a href="#l15" class="line" id="l15">     15</a> int inotify_add_watch(int fd, const char *p, unsigned m) { return fail(sys4(593, fd, -100, p, m)); }
+<a href="#l16" class="line" id="l16">     16</a> int __sys_shm_open2(const char *p, int fl, mode_t m, int sfl, const char *n) { return fail(sys5(571, p, fl, m, sfl, n)); }
+<a href="#l17" class="line" id="l17">     17</a> int shm_open(const char *p, int fl, mode_t m) { return __sys_shm_open2(p, fl | O_CLOEXEC, m, 0, 0); }
+<a href="#l18" class="line" id="l18">     18</a> int memfd_create(const char *name, unsigned fl)
+<a href="#l19" class="line" id="l19">     19</a> {
+<a href="#l20" class="line" id="l20">     20</a>     char n[256];
+<a href="#l21" class="line" id="l21">     21</a>     if (fl &amp; ~0xfc000007u) { errno = EINVAL; return -1; }
+<a href="#l22" class="line" id="l22">     22</a>     snprintf(n, sizeof n, &quot;memfd:%s&quot;, name);
+<a href="#l23" class="line" id="l23">     23</a>     /* SHM_ANON; SHM_ALLOW_SEALING 1, SHM_GROW_ON_WRITE 2 */
+<a href="#l24" class="line" id="l24">     24</a>     return __sys_shm_open2((const char *)1, O_RDWR | (fl &amp; 1 ? O_CLOEXEC : 0), 0, 2 | (fl &amp; 2 ? 1 : 0), n);
+<a href="#l25" class="line" id="l25">     25</a> }
+<a href="#l26" class="line" id="l26">     26</a> SC(shm_unlink, 483) SC(shm_rename, 572) SC(shmget, 231) SC(shmat, 228) SC(shmdt, 230) SC(shmctl, 512)
+<a href="#l27" class="line" id="l27">     27</a> SC(semget, 221) SC(semop, 222) SC(msgget, 225) SC(msgsnd, 226) SC(msgrcv, 227) SC(msgctl, 511)
+<a href="#l28" class="line" id="l28">     28</a> int semctl(int id, int n, int cmd, ...) { va_list ap; long u; va_start(ap, cmd); u = va_arg(ap, long); va_end(ap); return fail(sys4(510, id, n, cmd, &amp;u)); }
+<a href="#l29" class="line" id="l29">     29</a> int ftok(const char *p, int id)
+<a href="#l30" class="line" id="l30">     30</a> {
+<a href="#l31" class="line" id="l31">     31</a>     struct stat st;
+<a href="#l32" class="line" id="l32">     32</a>     if (stat(p, &amp;st) &lt; 0) return -1;
+<a href="#l33" class="line" id="l33">     33</a>     return (int)((unsigned)id &lt;&lt; 24 | (st.st_dev &amp; 0xff) &lt;&lt; 16 | (st.st_ino &amp; 0xffff));
+<a href="#l34" class="line" id="l34">     34</a> }
+<a href="#l35" class="line" id="l35">     35</a> 
+<a href="#l36" class="line" id="l36">     36</a> /* ---- the rest of the system calls ---- */
+<a href="#l37" class="line" id="l37">     37</a> 
+<a href="#l38" class="line" id="l38">     38</a> SC(mlockall, 324) SC(munlockall, 325) SC(preadv, 289) SC(pwritev, 290) SC(extattr_delete_fd, 373) SC(extattr_delete_file, 358)
+<a href="#l39" class="line" id="l39">     39</a> SC(kenv, 390) SC(minherit, 250) SC(uuidgen, 392) SC(unmount, 22) SC(revoke, 56) SC(undelete, 205) SC(acct, 51)
+<a href="#l40" class="line" id="l40">     40</a> SC(getloginclass, 523) SC(fhopen, 298) SC(fhstat, 553) SC(fhstatfs, 558) SC(sysarch, 165) SC(ptrace, 26) SC(jail_attach, 436)
+<a href="#l41" class="line" id="l41">     41</a> SC(getdirentries, 554) SC(utrace, 335) SC(__cap_rights_get, 515)
+<a href="#l42" class="line" id="l42">     42</a> long getdents(int fd, void *b, size_t n) { return getdirentries(fd, (long)b, n, 0, 0, 0); }
+<a href="#l43" class="line" id="l43">     43</a> long __syscall(long n, long a, long b, long c, long d, long e, long f) { return fail(sys6(n, a, b, c, d, e, f)); }
+<a href="#l44" class="line" id="l44">     44</a> int sched_getcpu(void) { return fail(sys0(581)); }
+<a href="#l45" class="line" id="l45">     45</a> int amd64_set_gsbase(void *p) { return fail(sys2(165, 131, &amp;p)); }
+<a href="#l46" class="line" id="l46">     46</a> int waitid(int t, long long id, void *si, int opt) { return fail(sys6(532, t, id, 0, opt, 0, (long)si)) &lt; 0 ? -1 : 0; }
+<a href="#l47" class="line" id="l47">     47</a> int getpeereid(int s, uid_t *u, gid_t *g)
+<a href="#l48" class="line" id="l48">     48</a> {
+<a href="#l49" class="line" id="l49">     49</a>     struct { unsigned ver; uid_t uid; short ng; gid_t gr[16]; int pid; void *pad; } x;     /* struct xucred */
+<a href="#l50" class="line" id="l50">     50</a>     socklen_t n = sizeof x;
+<a href="#l51" class="line" id="l51">     51</a>     if (getsockopt(s, 0, 1, &amp;x, &amp;n) &lt; 0) return -1;     /* SOL_LOCAL, LOCAL_PEERCRED */
+<a href="#l52" class="line" id="l52">     52</a>     *u = x.uid; *g = x.gr[0];
+<a href="#l53" class="line" id="l53">     53</a>     return 0;
+<a href="#l54" class="line" id="l54">     54</a> }
+<a href="#l55" class="line" id="l55">     55</a> int tcgetwinsize(int fd, void *w) { return ioctl(fd, TIOCGWINSZ, w); }
+<a href="#l56" class="line" id="l56">     56</a> int tcsetwinsize(int fd, const void *w) { return ioctl(fd, TIOCSWINSZ, w); }
+<a href="#l57" class="line" id="l57">     57</a> int sockatmark(int s) { int a; return ioctl(s, 0x40047307, &amp;a) &lt; 0 ? -1 : a; }
+<a href="#l58" class="line" id="l58">     58</a> int feature_present(const char *f) { char n[128]; int v; size_t l = sizeof v; snprintf(n, sizeof n, &quot;kern.features.%s&quot;, f); return !sysctlbyname(n, &amp;v, &amp;l, 0, 0) &amp;&amp; v &gt; 0; }
+<a href="#l59" class="line" id="l59">     59</a> 
+<a href="#l60" class="line" id="l60">     60</a> /* ---- contexts: FreeBSD&#39;s kernel saves and loads them ---- */
+<a href="#l61" class="line" id="l61">     61</a> 
+<a href="#l62" class="line" id="l62">     62</a> struct fctx {
+<a href="#l63" class="line" id="l63">     63</a>     unsigned long mask[2], onstack, rdi, rsi, rdx, rcx, r8, r9, rax, rbx, rbp, r10, r11, r12, r13, r14, r15, trap, addr, flags, err,
+<a href="#l64" class="line" id="l64">     64</a>         rip, cs, rflags, rsp, ss, len, fmt, own, fp[64], fsbase, gsbase, xfpu, xfpulen, spare[4];
+<a href="#l65" class="line" id="l65">     65</a>     struct fctx *link;
+<a href="#l66" class="line" id="l66">     66</a>     struct { char *sp; size_t size; int flags; } stack;
+<a href="#l67" class="line" id="l67">     67</a>     int uflags, spare2[4];
+<a href="#l68" class="line" id="l68">     68</a> };
+<a href="#l69" class="line" id="l69">     69</a> _Static_assert(__builtin_offsetof(struct fctx, link) == 16 + 800, &quot;ucontext_t&quot;);
+<a href="#l70" class="line" id="l70">     70</a> #define CTX(n, nr) __attribute__((naked)) int n(void *a, void *b) { __asm__(&quot;mov $&quot; #nr &quot;,%eax; mov %rcx,%r10; syscall; jb 1f; ret; 1: mov %eax,%edi; jmp ctx_err&quot;); }
+<a href="#l71" class="line" id="l71">     71</a> __attribute__((used)) static int ctx_err(int e) { errno = e; return -1; }
+<a href="#l72" class="line" id="l72">     72</a> CTX(getcontext, 421) CTX(setcontext, 422) CTX(swapcontext, 423)
+<a href="#l73" class="line" id="l73">     73</a> static void ctx_run(struct fctx *c, void (*f)(long, long, long, long, long, long), long *a)
+<a href="#l74" class="line" id="l74">     74</a> {
+<a href="#l75" class="line" id="l75">     75</a>     f(a[0], a[1], a[2], a[3], a[4], a[5]);
+<a href="#l76" class="line" id="l76">     76</a>     if (!c-&gt;link) exit(0);
+<a href="#l77" class="line" id="l77">     77</a>     setcontext(c-&gt;link, 0);
+<a href="#l78" class="line" id="l78">     78</a>     abort();
+<a href="#l79" class="line" id="l79">     79</a> }
+<a href="#l80" class="line" id="l80">     80</a> void makecontext(struct fctx *c, void (*f)(void), int n, ...)
+<a href="#l81" class="line" id="l81">     81</a> {
+<a href="#l82" class="line" id="l82">     82</a>     long *top, *a;
+<a href="#l83" class="line" id="l83">     83</a>     va_list ap;
+<a href="#l84" class="line" id="l84">     84</a>     int i;
+<a href="#l85" class="line" id="l85">     85</a>     if (!c || c-&gt;len != 800) return;
+<a href="#l86" class="line" id="l86">     86</a>     if (n &lt; 0 || n &gt; 6 || !c-&gt;stack.sp || c-&gt;stack.size &lt; 2048) { c-&gt;len = 0; return; }
+<a href="#l87" class="line" id="l87">     87</a>     top = (long *)((uintptr_t)(c-&gt;stack.sp + c-&gt;stack.size) &amp; ~15UL);
+<a href="#l88" class="line" id="l88">     88</a>     a = top - 6;
+<a href="#l89" class="line" id="l89">     89</a>     va_start(ap, n);
+<a href="#l90" class="line" id="l90">     90</a>     for (i = 0; i &lt; 6; i++) a[i] = i &lt; n ? va_arg(ap, long) : 0;
+<a href="#l91" class="line" id="l91">     91</a>     va_end(ap);
+<a href="#l92" class="line" id="l92">     92</a>     c-&gt;rdi = (long)c; c-&gt;rsi = (long)f; c-&gt;rdx = (long)a; c-&gt;rbp = 0;
+<a href="#l93" class="line" id="l93">     93</a>     c-&gt;rsp = c-&gt;rbx = (long)(top - 7); c-&gt;rip = (long)ctx_run;
+<a href="#l94" class="line" id="l94">     94</a> }
+<a href="#l95" class="line" id="l95">     95</a> 
+<a href="#l96" class="line" id="l96">     96</a> /* ---- signals, threads, spawn ---- */
+<a href="#l97" class="line" id="l97">     97</a> 
+<a href="#l98" class="line" id="l98">     98</a> int sigorset(sigset_t *d, const sigset_t *a, const sigset_t *b) { int i; for (i = 0; i &lt; 4; i++) ((unsigned *)d)[i] = ((unsigned *)a)[i] | ((unsigned *)b)[i]; return 0; }
+<a href="#l99" class="line" id="l99">     99</a> int sigandset(sigset_t *d, const sigset_t *a, const sigset_t *b) { int i; for (i = 0; i &lt; 4; i++) ((unsigned *)d)[i] = ((unsigned *)a)[i] &amp; ((unsigned *)b)[i]; return 0; }
+<a href="#l100" class="line" id="l100">    100</a> void (*sigset(int s, void (*h)(int)))(int) { return signal(s, h); }
+<a href="#l101" class="line" id="l101">    101</a> int pthread_getschedparam(void *t, int *pol, int *par) { (void)t; *pol = 2; *par = 0; return 0; }
+<a href="#l102" class="line" id="l102">    102</a> int pthread_setschedparam(void *t, int pol, const int *par) { (void)t; (void)par; return pol == 2 ? 0 : EPERM; }
+<a href="#l103" class="line" id="l103">    103</a> int __cxa_thread_atexit(void (*f)(void *), void *a, void *d) { return __cxa_thread_atexit_impl(f, a, d); }
+<a href="#l104" class="line" id="l104">    104</a> int posix_spawn_file_actions_addchdir(spawn_fa *f, const char *p) { return fa_add(f, 4, 0, 0, p, 0, 0); }
+<a href="#l105" class="line" id="l105">    105</a> int posix_spawn_file_actions_addchdir_np(spawn_fa *f, const char *p) { return fa_add(f, 4, 0, 0, p, 0, 0); }
+<a href="#l106" class="line" id="l106">    106</a> int posix_spawn_file_actions_addfchdir_np(spawn_fa *f, int fd) { return fa_add(f, 5, fd, 0, 0, 0, 0); }
+<a href="#l107" class="line" id="l107">    107</a> int posix_spawnattr_getflags(const spawn_at *a, short *f) { *f = (*a)-&gt;flags; return 0; }
+<a href="#l108" class="line" id="l108">    108</a> int posix_spawnattr_getpgroup(const spawn_at *a, int *p) { *p = (*a)-&gt;pgrp; return 0; }
+<a href="#l109" class="line" id="l109">    109</a> int posix_spawnattr_getsigmask(const spawn_at *a, sigset_t *m) { *m = (*a)-&gt;mask; return 0; }
+<a href="#l110" class="line" id="l110">    110</a> int posix_spawnattr_getsigdefault(const spawn_at *a, sigset_t *m) { *m = (*a)-&gt;def; return 0; }
+<a href="#l111" class="line" id="l111">    111</a> 
+<a href="#l112" class="line" id="l112">    112</a> /* named semaphores: FreeBSD&#39;s struct in a file of /tmp */
+<a href="#l113" class="line" id="l113">    113</a> 
+<a href="#l114" class="line" id="l114">    114</a> void *sem_open(const char *n, int fl, ...)
+<a href="#l115" class="line" id="l115">    115</a> {
+<a href="#l116" class="line" id="l116">    116</a>     char p[256];
+<a href="#l117" class="line" id="l117">    117</a>     struct nsem { unsigned v[4]; } *s, z = { { 0 } };
+<a href="#l118" class="line" id="l118">    118</a>     va_list ap;
+<a href="#l119" class="line" id="l119">    119</a>     int fd, made = 0;
+<a href="#l120" class="line" id="l120">    120</a>     va_start(ap, fl);
+<a href="#l121" class="line" id="l121">    121</a>     snprintf(p, sizeof p, &quot;/tmp/SEMD%s&quot;, *n == &#39;/&#39; ? n + 1 : n);
+<a href="#l122" class="line" id="l122">    122</a>     if ((fd = open(p, O_RDWR | O_CLOEXEC | (fl &amp; O_EXCL ? O_CREAT | O_EXCL : 0), 0666)) &lt; 0 &amp;&amp; (fl &amp; O_CREAT) &amp;&amp; errno == ENOENT)
+<a href="#l123" class="line" id="l123">    123</a>         fd = open(p, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0666), made = 1;
+<a href="#l124" class="line" id="l124">    124</a>     if (fl &amp; O_EXCL) made = 1;
+<a href="#l125" class="line" id="l125">    125</a>     if (fd &lt; 0) { va_end(ap); return 0; }
+<a href="#l126" class="line" id="l126">    126</a>     if (made) { mode_t m = va_arg(ap, int); fchmod(fd, m); z.v[0] = va_arg(ap, unsigned); write(fd, &amp;z, sizeof z); }
+<a href="#l127" class="line" id="l127">    127</a>     va_end(ap);
+<a href="#l128" class="line" id="l128">    128</a>     s = mmap(0, sizeof *s, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+<a href="#l129" class="line" id="l129">    129</a>     close(fd);
+<a href="#l130" class="line" id="l130">    130</a>     return s == MAP_FAILED ? 0 : s;
+<a href="#l131" class="line" id="l131">    131</a> }
+<a href="#l132" class="line" id="l132">    132</a> int sem_close(void *s) { return munmap(s, 16); }
+<a href="#l133" class="line" id="l133">    133</a> int sem_unlink(const char *n) { char p[256]; snprintf(p, sizeof p, &quot;/tmp/SEMD%s&quot;, *n == &#39;/&#39; ? n + 1 : n); return unlink(p); }
+<a href="#l134" class="line" id="l134">    134</a> 
+<a href="#l135" class="line" id="l135">    135</a> /* ---- directories, streams, strings ---- */
+<a href="#l136" class="line" id="l136">    136</a> 
+<a href="#l137" class="line" id="l137">    137</a> long telldir(DIR *d) { return d-&gt;pos &lt; d-&gt;len || !d-&gt;len ? (long)lseek(d-&gt;fd, 0, SEEK_CUR) &lt;&lt; 16 | d-&gt;pos : (long)lseek(d-&gt;fd, 0, SEEK_CUR) &lt;&lt; 16 | d-&gt;len; }
+<a href="#l138" class="line" id="l138">    138</a> void rewinddir(DIR *d) { lseek(d-&gt;fd, 0, SEEK_SET); d-&gt;pos = d-&gt;len = 0; }
+<a href="#l139" class="line" id="l139">    139</a> /* a position is where the next block starts and how far into this one; from the start again to reach it */
+<a href="#l140" class="line" id="l140">    140</a> void seekdir(DIR *d, long loc)
+<a href="#l141" class="line" id="l141">    141</a> {
+<a href="#l142" class="line" id="l142">    142</a>     if ((loc &gt;&gt; 16) == lseek(d-&gt;fd, 0, SEEK_CUR)) { d-&gt;pos = loc &amp; 0xffff; return; }
+<a href="#l143" class="line" id="l143">    143</a>     rewinddir(d);
+<a href="#l144" class="line" id="l144">    144</a>     while (readdir(d)) if (lseek(d-&gt;fd, 0, SEEK_CUR) &gt;= loc &gt;&gt; 16) { d-&gt;pos = loc &amp; 0xffff; return; }
+<a href="#l145" class="line" id="l145">    145</a> }
+<a href="#l146" class="line" id="l146">    146</a> int versionsort(const struct dirent **a, const struct dirent **b) { return strverscmp((*a)-&gt;d_name, (*b)-&gt;d_name); }
+<a href="#l147" class="line" id="l147">    147</a> int readdir_r(DIR *d, struct dirent *e, struct dirent **r)
+<a href="#l148" class="line" id="l148">    148</a> {
+<a href="#l149" class="line" id="l149">    149</a>     int o = errno;
+<a href="#l150" class="line" id="l150">    150</a>     struct dirent *p;
+<a href="#l151" class="line" id="l151">    151</a>     errno = 0;
+<a href="#l152" class="line" id="l152">    152</a>     p = readdir(d);
+<a href="#l153" class="line" id="l153">    153</a>     if (!p &amp;&amp; errno) return errno;
+<a href="#l154" class="line" id="l154">    154</a>     if (p) memcpy(e, p, p-&gt;d_reclen);
+<a href="#l155" class="line" id="l155">    155</a>     *r = p ? e : 0;
+<a href="#l156" class="line" id="l156">    156</a>     errno = o;
+<a href="#l157" class="line" id="l157">    157</a>     return 0;
+<a href="#l158" class="line" id="l158">    158</a> }
+<a href="#l159" class="line" id="l159">    159</a> int fpurge(FILE *f) { f-&gt;n = f-&gt;pos = f-&gt;ug = 0; return 0; }
+<a href="#l160" class="line" id="l160">    160</a> int fwide(FILE *f, int m) { (void)f; return m; }
+<a href="#l161" class="line" id="l161">    161</a> wint_t getwc(FILE *f) { return fgetwc(f); }
+<a href="#l162" class="line" id="l162">    162</a> wint_t putwc(wchar_t c, FILE *f) { return fputwc(c, f); }
+<a href="#l163" class="line" id="l163">    163</a> int fputws(const wchar_t *s, FILE *f) { while (*s) if (fputwc(*s++, f) == (wint_t)-1) return -1; return 0; }
+<a href="#l164" class="line" id="l164">    164</a> wchar_t *fgetws(wchar_t *s, int n, FILE *f)
+<a href="#l165" class="line" id="l165">    165</a> {
+<a href="#l166" class="line" id="l166">    166</a>     wchar_t *p = s;
+<a href="#l167" class="line" id="l167">    167</a>     while (n &gt; 1) { wint_t c = fgetwc(f); if (c == (wint_t)-1) break; *p++ = c; n--; if (c == &#39;\n&#39;) break; }
+<a href="#l168" class="line" id="l168">    168</a>     if (p == s) return 0;
+<a href="#l169" class="line" id="l169">    169</a>     *p = 0;
+<a href="#l170" class="line" id="l170">    170</a>     return s;
+<a href="#l171" class="line" id="l171">    171</a> }
+<a href="#l172" class="line" id="l172">    172</a> char *strnstr(const char *h, const char *n, size_t l)
+<a href="#l173" class="line" id="l173">    173</a> {
+<a href="#l174" class="line" id="l174">    174</a>     size_t k = strlen(n);
+<a href="#l175" class="line" id="l175">    175</a>     if (!k) return (char *)h;
+<a href="#l176" class="line" id="l176">    176</a>     for (; l &gt;= k &amp;&amp; *h; h++, l--) if (*h == *n &amp;&amp; !strncmp(h, n, k)) return (char *)h;
+<a href="#l177" class="line" id="l177">    177</a>     return 0;
+<a href="#l178" class="line" id="l178">    178</a> }
+<a href="#l179" class="line" id="l179">    179</a> char *strerror_l(int e, void *l) { (void)l; return strerror(e); }
+<a href="#l180" class="line" id="l180">    180</a> void *memset_explicit(void *p, int c, size_t n) { memset(p, c, n); __asm__ volatile(&quot;&quot; : : &quot;r&quot;(p) : &quot;memory&quot;); return p; }
+<a href="#l181" class="line" id="l181">    181</a> int timingsafe_bcmp(const void *a, const void *b, size_t n) { const unsigned char *x = a, *y = b; int r = 0; while (n--) r |= *x++ ^ *y++; return r != 0; }
+<a href="#l182" class="line" id="l182">    182</a> int timingsafe_memcmp(const void *a, const void *b, size_t n)
+<a href="#l183" class="line" id="l183">    183</a> {
+<a href="#l184" class="line" id="l184">    184</a>     const unsigned char *x = a, *y = b;
+<a href="#l185" class="line" id="l185">    185</a>     int r = 0, done = 0;
+<a href="#l186" class="line" id="l186">    186</a>     size_t i;
+<a href="#l187" class="line" id="l187">    187</a>     for (i = 0; i &lt; n; i++) { int d = x[i] - y[i], nz = (d | -d) &gt;&gt; 31; r |= d &amp; nz &amp; ~done; done |= nz; }
+<a href="#l188" class="line" id="l188">    188</a>     return r;
+<a href="#l189" class="line" id="l189">    189</a> }
+<a href="#l190" class="line" id="l190">    190</a> size_t __strlcat_chk(char *d, const char *s, size_t n, size_t dl) { (void)dl; return strlcat(d, s, n); }
+<a href="#l191" class="line" id="l191">    191</a> int getenv_r(const char *n, char *b, size_t l) { char *v = getenv(n); if (!v) { errno = ENOENT; return -1; } if (strlcpy(b, v, l) &gt;= l) { errno = ERANGE; return -1; } return 0; }
+<a href="#l192" class="line" id="l192">    192</a> char *ctermid_r(char *b) { return b ? strcpy(b, &quot;/dev/tty&quot;) : 0; }
+<a href="#l193" class="line" id="l193">    193</a> int setlogmask(int m) { static int k = 0xff; int o = k; if (m) k = m; return o; }
+<a href="#l194" class="line" id="l194">    194</a> int getsubopt(char **o, char *const *t, char **v)
+<a href="#l195" class="line" id="l195">    195</a> {
+<a href="#l196" class="line" id="l196">    196</a>     char *s = *o, *e = s + strcspn(s, &quot;,&quot;), *q;
+<a href="#l197" class="line" id="l197">    197</a>     int i;
+<a href="#l198" class="line" id="l198">    198</a>     if (*e) *e++ = 0;
+<a href="#l199" class="line" id="l199">    199</a>     *o = e; *v = 0;
+<a href="#l200" class="line" id="l200">    200</a>     if ((q = strchr(s, &#39;=&#39;))) { *q = 0; *v = q + 1; }
+<a href="#l201" class="line" id="l201">    201</a>     for (i = 0; t[i]; i++) if (!strcmp(s, t[i])) return i;
+<a href="#l202" class="line" id="l202">    202</a>     if (q) *q = &#39;=&#39;;
+<a href="#l203" class="line" id="l203">    203</a>     *v = s;
+<a href="#l204" class="line" id="l204">    204</a>     return -1;
+<a href="#l205" class="line" id="l205">    205</a> }
+<a href="#l206" class="line" id="l206">    206</a> const char *const sys_errlist[1] = { &quot;&quot; };
+<a href="#l207" class="line" id="l207">    207</a> const int sys_nerr = 0;
+<a href="#l208" class="line" id="l208">    208</a> typedef struct { long long quot, rem; } imaxdiv_t_;
+<a href="#l209" class="line" id="l209">    209</a> imaxdiv_t_ imaxdiv(long long a, long long b) { imaxdiv_t_ r = { a / b, a % b }; return r; }
+<a href="#l210" class="line" id="l210">    210</a> long jrand48(unsigned short x[3])
+<a href="#l211" class="line" id="l211">    211</a> {
+<a href="#l212" class="line" id="l212">    212</a>     unsigned long long v = (x[0] | (unsigned long long)x[1] &lt;&lt; 16 | (unsigned long long)x[2] &lt;&lt; 32) * 0x5deece66dULL + 0xb;
+<a href="#l213" class="line" id="l213">    213</a>     x[0] = v; x[1] = v &gt;&gt; 16; x[2] = v &gt;&gt; 32;
+<a href="#l214" class="line" id="l214">    214</a>     return (int)(v &gt;&gt; 16);
+<a href="#l215" class="line" id="l215">    215</a> }
+<a href="#l216" class="line" id="l216">    216</a> char *devname_r(unsigned long dev, mode_t m, char *b, int n)
+<a href="#l217" class="line" id="l217">    217</a> {
+<a href="#l218" class="line" id="l218">    218</a>     size_t l = n;
+<a href="#l219" class="line" id="l219">    219</a>     (void)m;
+<a href="#l220" class="line" id="l220">    220</a>     if (dev == ~0UL || sysctlbyname(&quot;kern.devname&quot;, b, &amp;l, &amp;dev, sizeof dev)) snprintf(b, n, &quot;#C%lu&quot;, dev);
+<a href="#l221" class="line" id="l221">    221</a>     return b;
+<a href="#l222" class="line" id="l222">    222</a> }
+<a href="#l223" class="line" id="l223">    223</a> char *devname(unsigned long d, mode_t m) { static char b[256]; return devname_r(d, m, b, sizeof b); }
+<a href="#l224" class="line" id="l224">    224</a> 
+<a href="#l225" class="line" id="l225">    225</a> /* chmod&#39;s mode strings, kept as the string */
+<a href="#l226" class="line" id="l226">    226</a> void *setmode(const char *s)
+<a href="#l227" class="line" id="l227">    227</a> {
+<a href="#l228" class="line" id="l228">    228</a>     const char *p;
+<a href="#l229" class="line" id="l229">    229</a>     char *e;
+<a href="#l230" class="line" id="l230">    230</a>     long v = strtol(s, &amp;e, 8);
+<a href="#l231" class="line" id="l231">    231</a>     if (*s &amp;&amp; !*e) { if (v &lt; 0 || v &gt; 07777) { errno = EINVAL; return 0; } return strdup(s); }
+<a href="#l232" class="line" id="l232">    232</a>     for (p = s; *p; p++) if (!strchr(&quot;ugoa+-=rwxXst,&quot;, *p)) { errno = EINVAL; return 0; }
+<a href="#l233" class="line" id="l233">    233</a>     return *s ? strdup(s) : 0;
+<a href="#l234" class="line" id="l234">    234</a> }
+<a href="#l235" class="line" id="l235">    235</a> mode_t getmode(const void *b, mode_t m)
+<a href="#l236" class="line" id="l236">    236</a> {
+<a href="#l237" class="line" id="l237">    237</a>     const char *s = b;
+<a href="#l238" class="line" id="l238">    238</a>     char *e;
+<a href="#l239" class="line" id="l239">    239</a>     long v = strtol(s, &amp;e, 8);
+<a href="#l240" class="line" id="l240">    240</a>     if (!*e) return (m &amp; ~07777) | v;
+<a href="#l241" class="line" id="l241">    241</a>     while (*s) {
+<a href="#l242" class="line" id="l242">    242</a>         unsigned who = 0, all;
+<a href="#l243" class="line" id="l243">    243</a>         for (; *s &amp;&amp; strchr(&quot;ugoa&quot;, *s); s++) who |= *s == &#39;u&#39; ? 04700 : *s == &#39;g&#39; ? 02070 : *s == &#39;o&#39; ? 01007 : 07777;
+<a href="#l244" class="line" id="l244">    244</a>         all = !who;
+<a href="#l245" class="line" id="l245">    245</a>         if (all) who = 07777;
+<a href="#l246" class="line" id="l246">    246</a>         while (*s &amp;&amp; *s != &#39;,&#39;) {
+<a href="#l247" class="line" id="l247">    247</a>             int op = *s++;
+<a href="#l248" class="line" id="l248">    248</a>             unsigned bits = 0;
+<a href="#l249" class="line" id="l249">    249</a>             for (; *s &amp;&amp; strchr(&quot;rwxXstugo&quot;, *s); s++) switch (*s) {
+<a href="#l250" class="line" id="l250">    250</a>                 case &#39;r&#39;: bits |= 0444; break; case &#39;w&#39;: bits |= 0222; break; case &#39;x&#39;: bits |= 0111; break;
+<a href="#l251" class="line" id="l251">    251</a>                 case &#39;X&#39;: if (S_ISDIR(m) || m &amp; 0111) bits |= 0111; break;
+<a href="#l252" class="line" id="l252">    252</a>                 case &#39;s&#39;: bits |= 06000; break; case &#39;t&#39;: bits |= 01000; break;
+<a href="#l253" class="line" id="l253">    253</a>                 case &#39;u&#39;: bits |= (m &gt;&gt; 6 &amp; 7) * 0111; break; case &#39;g&#39;: bits |= (m &gt;&gt; 3 &amp; 7) * 0111; break; case &#39;o&#39;: bits |= (m &amp; 7) * 0111; break;
+<a href="#l254" class="line" id="l254">    254</a>             }
+<a href="#l255" class="line" id="l255">    255</a>             bits &amp;= who;
+<a href="#l256" class="line" id="l256">    256</a>             if (all &amp;&amp; op != &#39;-&#39;) { mode_t u = umask(0); umask(u); bits &amp;= ~u; }
+<a href="#l257" class="line" id="l257">    257</a>             if (op == &#39;+&#39;) m |= bits; else if (op == &#39;-&#39;) m &amp;= ~bits; else m = (m &amp; ~(who &amp; 0777)) | bits;
+<a href="#l258" class="line" id="l258">    258</a>         }
+<a href="#l259" class="line" id="l259">    259</a>         if (*s == &#39;,&#39;) s++;
+<a href="#l260" class="line" id="l260">    260</a>     }
+<a href="#l261" class="line" id="l261">    261</a>     return m;
+<a href="#l262" class="line" id="l262">    262</a> }
+<a href="#l263" class="line" id="l263">    263</a> 
+<a href="#l264" class="line" id="l264">    264</a> /* wide strings */
+<a href="#l265" class="line" id="l265">    265</a> size_t wcsnlen(const wchar_t *s, size_t n) { size_t i = 0; while (i &lt; n &amp;&amp; s[i]) i++; return i; }
+<a href="#l266" class="line" id="l266">    266</a> wchar_t *wcsdup(const wchar_t *s) { size_t n = (wcslen(s) + 1) * sizeof *s; wchar_t *d = malloc(n); return d ? memcpy(d, s, n) : 0; }
+<a href="#l267" class="line" id="l267">    267</a> wchar_t *wcscat(wchar_t *d, const wchar_t *s) { wcscpy(d + wcslen(d), s); return d; }
+<a href="#l268" class="line" id="l268">    268</a> size_t wcslcpy(wchar_t *d, const wchar_t *s, size_t n) { size_t l = wcslen(s); if (n) { size_t k = l &lt; n ? l : n - 1; memcpy(d, s, k * sizeof *d); d[k] = 0; } return l; }
+<a href="#l269" class="line" id="l269">    269</a> size_t wcslcat(wchar_t *d, const wchar_t *s, size_t n) { size_t k = wcsnlen(d, n); return k == n ? n + wcslen(s) : k + wcslcpy(d + k, s, n - k); }
+<a href="#l270" class="line" id="l270">    270</a> size_t wcsspn(const wchar_t *s, const wchar_t *a) { size_t n = 0; while (s[n] &amp;&amp; wcschr(a, s[n])) n++; return n; }
+<a href="#l271" class="line" id="l271">    271</a> size_t wcscspn(const wchar_t *s, const wchar_t *a) { size_t n = 0; while (s[n] &amp;&amp; !wcschr(a, s[n])) n++; return n; }
+<a href="#l272" class="line" id="l272">    272</a> wchar_t *wcsstr(const wchar_t *h, const wchar_t *n)
+<a href="#l273" class="line" id="l273">    273</a> {
+<a href="#l274" class="line" id="l274">    274</a>     size_t k = wcslen(n), i;
+<a href="#l275" class="line" id="l275">    275</a>     if (!k) return (wchar_t *)h;
+<a href="#l276" class="line" id="l276">    276</a>     for (; *h; h++) { for (i = 0; i &lt; k &amp;&amp; h[i] == n[i]; i++) ; if (i == k) return (wchar_t *)h; }
+<a href="#l277" class="line" id="l277">    277</a>     return 0;
+<a href="#l278" class="line" id="l278">    278</a> }
+<a href="#l279" class="line" id="l279">    279</a> int wcsncasecmp(const wchar_t *a, const wchar_t *b, size_t n)
+<a href="#l280" class="line" id="l280">    280</a> {
+<a href="#l281" class="line" id="l281">    281</a>     for (; n; a++, b++, n--) { int x = towlower(*a), y = towlower(*b); if (x != y) return x - y; if (!x) break; }
+<a href="#l282" class="line" id="l282">    282</a>     return 0;
+<a href="#l283" class="line" id="l283">    283</a> }
+<a href="#l284" class="line" id="l284">    284</a> int wcscasecmp(const wchar_t *a, const wchar_t *b) { return wcsncasecmp(a, b, -1); }
+<a href="#l285" class="line" id="l285">    285</a> size_t mbstowcs_l(wchar_t *d, const char *s, size_t n, void *l) { (void)l; return mbstowcs(d, s, n); }
+<a href="#l286" class="line" id="l286">    286</a> size_t wcsftime_l(wchar_t *d, size_t n, const wchar_t *f, const struct tm *t, void *l) { (void)l; return wcsftime(d, n, f, t); }
+<a href="#l287" class="line" id="l287">    287</a> unsigned long wctype_l(const char *s, void *l) { (void)l; return wctype(s); }
+<a href="#l288" class="line" id="l288">    288</a> char *strptime_l(const char *s, const char *f, struct tm *t, void *l) { (void)l; return strptime(s, f, t); }
+<a href="#l289" class="line" id="l289">    289</a> 
+<a href="#l290" class="line" id="l290">    290</a> /* ---- the network ---- */
+<a href="#l291" class="line" id="l291">    291</a> 
+<a href="#l292" class="line" id="l292">    292</a> const unsigned char in6_any_[16] __asm__(&quot;in6addr_any&quot;) = { 0 };
+<a href="#l293" class="line" id="l293">    293</a> const unsigned char in6_loop_[16] __asm__(&quot;in6addr_loopback&quot;) = { [15] = 1 };
+<a href="#l294" class="line" id="l294">    294</a> int __inet_aton(const char *s, void *a) { return inet_aton(s, a); }
+<a href="#l295" class="line" id="l295">    295</a> unsigned __inet_addr(const char *s) { return inet_addr(s); }
+<a href="#l296" class="line" id="l296">    296</a> int *__h_errno(void) { return &amp;h_errno; }
+<a href="#l297" class="line" id="l297">    297</a> struct hostent *gethostbyname2(const char *n, int af) { return af == AF_INET ? gethostbyname(n) : 0; }
+<a href="#l298" class="line" id="l298">    298</a> 
+<a href="#l299" class="line" id="l299">    299</a> /* the thread&#39;s segment bases, for Wine */
+<a href="#l300" class="line" id="l300">    300</a> int amd64_get_fsbase(void **p) { return fail(sys2(165, 128, (long)p)); }
+<a href="#l301" class="line" id="l301">    301</a> int amd64_set_fsbase(void *b) { return fail(sys2(165, 129, (long)&amp;b)); }
+<a href="#l302" class="line" id="l302">    302</a> int amd64_get_gsbase(void **p) { return fail(sys2(165, 130, (long)p)); }
+<a href="#l303" class="line" id="l303">    303</a> 
+<a href="#l304" class="line" id="l304">    304</a> /* the name servers of resolv.conf, 128 bytes for each */
+<a href="#l305" class="line" id="l305">    305</a> int __res_getservers(void *st, char (*set)[128], int cnt)
+<a href="#l306" class="line" id="l306">    306</a> {
+<a href="#l307" class="line" id="l307">    307</a>     char b[4096], *l, *e;
+<a href="#l308" class="line" id="l308">    308</a>     int fd = open(&quot;/etc/resolv.conf&quot;, O_RDONLY | O_CLOEXEC), n = 0;
+<a href="#l309" class="line" id="l309">    309</a>     ssize_t r;
+<a href="#l310" class="line" id="l310">    310</a>     (void)st;
+<a href="#l311" class="line" id="l311">    311</a>     if (fd &lt; 0) return 0;
+<a href="#l312" class="line" id="l312">    312</a>     r = read(fd, b, sizeof b - 1);
+<a href="#l313" class="line" id="l313">    313</a>     close(fd);
+<a href="#l314" class="line" id="l314">    314</a>     b[r &gt; 0 ? r : 0] = 0;
+<a href="#l315" class="line" id="l315">    315</a>     for (l = b; l &amp;&amp; *l &amp;&amp; n &lt; cnt; l = e) {
+<a href="#l316" class="line" id="l316">    316</a>         struct sockaddr_in *s4 = (struct sockaddr_in *)set[n];
+<a href="#l317" class="line" id="l317">    317</a>         struct sockaddr_in6 *s6 = (struct sockaddr_in6 *)set[n];
+<a href="#l318" class="line" id="l318">    318</a>         if ((e = strchr(l, &#39;\n&#39;))) *e++ = 0;
+<a href="#l319" class="line" id="l319">    319</a>         if (strncmp(l, &quot;nameserver&quot;, 10) || (l[10] != &#39; &#39; &amp;&amp; l[10] != &#39;\t&#39;)) continue;
+<a href="#l320" class="line" id="l320">    320</a>         l += 11 + strspn(l + 11, &quot; \t&quot;);
+<a href="#l321" class="line" id="l321">    321</a>         l[strcspn(l, &quot; \t%#;&quot;)] = 0;
+<a href="#l322" class="line" id="l322">    322</a>         memset(set[n], 0, 128);
+<a href="#l323" class="line" id="l323">    323</a>         if (inet_pton(AF_INET, l, &amp;s4-&gt;sin_addr) == 1) { set[n][0] = 16; set[n][1] = 2; s4-&gt;sin_port = htons(53); n++; }
+<a href="#l324" class="line" id="l324">    324</a>         else if (inet_pton(AF_INET6, l, &amp;s6-&gt;sin6_addr) == 1) { set[n][0] = 28; set[n][1] = 28; s6-&gt;sin6_port = htons(53); n++; }
+<a href="#l325" class="line" id="l325">    325</a>     }
+<a href="#l326" class="line" id="l326">    326</a>     return n;
+<a href="#l327" class="line" id="l327">    327</a> }
+<a href="#l328" class="line" id="l328">    328</a> 
+<a href="#l329" class="line" id="l329">    329</a> /* hash tables of search.h */
+<a href="#l330" class="line" id="l330">    330</a> static struct { char *key; void *data; } *hs_t;
+<a href="#l331" class="line" id="l331">    331</a> static size_t hs_n;
+<a href="#l332" class="line" id="l332">    332</a> int hcreate(size_t n) { hs_n = n * 2 + 7; return (hs_t = calloc(hs_n, sizeof *hs_t)) != 0; }
+<a href="#l333" class="line" id="l333">    333</a> void hdestroy(void) { free(hs_t); hs_t = 0; hs_n = 0; }
+<a href="#l334" class="line" id="l334">    334</a> struct hent { char *key; void *data; };
+<a href="#l335" class="line" id="l335">    335</a> struct hent *hsearch(struct hent it, int act)
+<a href="#l336" class="line" id="l336">    336</a> {
+<a href="#l337" class="line" id="l337">    337</a>     size_t h = 5381, k;
+<a href="#l338" class="line" id="l338">    338</a>     const char *p;
+<a href="#l339" class="line" id="l339">    339</a>     for (p = it.key; *p; p++) h = h * 33 + (unsigned char)*p;
+<a href="#l340" class="line" id="l340">    340</a>     for (k = 0; k &lt; hs_n; k++) {
+<a href="#l341" class="line" id="l341">    341</a>         size_t i = (h + k) % hs_n;
+<a href="#l342" class="line" id="l342">    342</a>         if (!hs_t[i].key) { if (!act) break; hs_t[i].key = it.key; hs_t[i].data = it.data; return (struct hent *)&amp;hs_t[i]; }
+<a href="#l343" class="line" id="l343">    343</a>         if (!strcmp(hs_t[i].key, it.key)) return (struct hent *)&amp;hs_t[i];
+<a href="#l344" class="line" id="l344">    344</a>     }
+<a href="#l345" class="line" id="l345">    345</a>     errno = act ? ENOMEM : ESRCH;
+<a href="#l346" class="line" id="l346">    346</a>     return 0;
+<a href="#l347" class="line" id="l347">    347</a> }
+<a href="#l348" class="line" id="l348">    348</a> /* the same with a table of the caller&#39;s, which grows: struct hsearch_data is one pointer. the keys stay the caller&#39;s */
+<a href="#l349" class="line" id="l349">    349</a> struct htab { size_t n, cap; struct hent **e; };
+<a href="#l350" class="line" id="l350">    350</a> static size_t htab_slot(struct hent **e, size_t cap, const char *k)
+<a href="#l351" class="line" id="l351">    351</a> {
+<a href="#l352" class="line" id="l352">    352</a>     size_t h = 5381;
+<a href="#l353" class="line" id="l353">    353</a>     const unsigned char *s = (const unsigned char *)k;
+<a href="#l354" class="line" id="l354">    354</a>     while (*s) h = h * 33 + *s++;
+<a href="#l355" class="line" id="l355">    355</a>     for (h &amp;= cap - 1; e[h] &amp;&amp; strcmp(e[h]-&gt;key, k); h = (h + 1) &amp; (cap - 1)) {}
+<a href="#l356" class="line" id="l356">    356</a>     return h;
+<a href="#l357" class="line" id="l357">    357</a> }
+<a href="#l358" class="line" id="l358">    358</a> int hcreate_r(size_t n, struct htab **h)
+<a href="#l359" class="line" id="l359">    359</a> {
+<a href="#l360" class="line" id="l360">    360</a>     struct htab *t = malloc(sizeof *t);
+<a href="#l361" class="line" id="l361">    361</a>     (void)n;
+<a href="#l362" class="line" id="l362">    362</a>     if (!t) return 0;
+<a href="#l363" class="line" id="l363">    363</a>     t-&gt;n = 0; t-&gt;cap = 64;
+<a href="#l364" class="line" id="l364">    364</a>     if (!(t-&gt;e = calloc(t-&gt;cap, sizeof *t-&gt;e))) { free(t); return 0; }
+<a href="#l365" class="line" id="l365">    365</a>     *h = t;
+<a href="#l366" class="line" id="l366">    366</a>     return 1;
+<a href="#l367" class="line" id="l367">    367</a> }
+<a href="#l368" class="line" id="l368">    368</a> void hdestroy_r(struct htab **h)
+<a href="#l369" class="line" id="l369">    369</a> {
+<a href="#l370" class="line" id="l370">    370</a>     size_t i;
+<a href="#l371" class="line" id="l371">    371</a>     if (!*h) return;
+<a href="#l372" class="line" id="l372">    372</a>     for (i = 0; i &lt; (*h)-&gt;cap; i++) free((*h)-&gt;e[i]);
+<a href="#l373" class="line" id="l373">    373</a>     free((*h)-&gt;e); free(*h);
+<a href="#l374" class="line" id="l374">    374</a>     *h = 0;
+<a href="#l375" class="line" id="l375">    375</a> }
+<a href="#l376" class="line" id="l376">    376</a> int hsearch_r(struct hent it, int act, struct hent **ret, struct htab **h)
+<a href="#l377" class="line" id="l377">    377</a> {
+<a href="#l378" class="line" id="l378">    378</a>     struct htab *t = *h;
+<a href="#l379" class="line" id="l379">    379</a>     size_t i = htab_slot(t-&gt;e, t-&gt;cap, it.key), j;
+<a href="#l380" class="line" id="l380">    380</a>     struct hent **e;
+<a href="#l381" class="line" id="l381">    381</a>     if (t-&gt;e[i]) { *ret = t-&gt;e[i]; return 1; }
+<a href="#l382" class="line" id="l382">    382</a>     *ret = 0;
+<a href="#l383" class="line" id="l383">    383</a>     if (!act) { errno = ESRCH; return 0; }
+<a href="#l384" class="line" id="l384">    384</a>     if (t-&gt;n * 4 &gt;= t-&gt;cap * 3) {
+<a href="#l385" class="line" id="l385">    385</a>         if (!(e = calloc(t-&gt;cap * 2, sizeof *e))) return 0;
+<a href="#l386" class="line" id="l386">    386</a>         for (j = 0; j &lt; t-&gt;cap; j++) if (t-&gt;e[j]) e[htab_slot(e, t-&gt;cap * 2, t-&gt;e[j]-&gt;key)] = t-&gt;e[j];
+<a href="#l387" class="line" id="l387">    387</a>         free(t-&gt;e); t-&gt;e = e; t-&gt;cap *= 2;
+<a href="#l388" class="line" id="l388">    388</a>         i = htab_slot(e, t-&gt;cap, it.key);
+<a href="#l389" class="line" id="l389">    389</a>     }
+<a href="#l390" class="line" id="l390">    390</a>     if (!(t-&gt;e[i] = malloc(sizeof it))) return 0;
+<a href="#l391" class="line" id="l391">    391</a>     *t-&gt;e[i] = it;
+<a href="#l392" class="line" id="l392">    392</a>     t-&gt;n++;
+<a href="#l393" class="line" id="l393">    393</a>     *ret = t-&gt;e[i];
+<a href="#l394" class="line" id="l394">    394</a>     return 1;
+<a href="#l395" class="line" id="l395">    395</a> }
+<a href="#l396" class="line" id="l396">    396</a> 
+<a href="#l397" class="line" id="l397">    397</a> /* ---- math ---- */
+<a href="#l398" class="line" id="l398">    398</a> 
+<a href="#l399" class="line" id="l399">    399</a> int signgam;
+<a href="#l400" class="line" id="l400">    400</a> #define F1(n) float n##f(float x) { return n(x); }
+<a href="#l401" class="line" id="l401">    401</a> #define L1(n) long double n##l(long double x) { return n((double)x); }
+<a href="#l402" class="line" id="l402">    402</a> int __isfinitef(float x) { return __builtin_isfinite(x); }
+<a href="#l403" class="line" id="l403">    403</a> int __signbitf(float x) { return __builtin_signbit(x); }
+<a href="#l404" class="line" id="l404">    404</a> int __fpclassifyf(float x) { return __builtin_fpclassify(1, 2, 4, 8, 16, x); }
+<a href="#l405" class="line" id="l405">    405</a> int isnanf(float x) { return x != x; }
+<a href="#l406" class="line" id="l406">    406</a> float nanf(const char *s) { (void)s; return __builtin_nanf(&quot;&quot;); }
+<a href="#l407" class="line" id="l407">    407</a> float fmaf(float a, float b, float c) { return (double)a * b + c; }
+<a href="#l408" class="line" id="l408">    408</a> long lroundf(float x) { return lround(x); }
+<a href="#l409" class="line" id="l409">    409</a> long long llroundf(float x) { return llround(x); }
+<a href="#l410" class="line" id="l410">    410</a> long lroundl(long double x) { return (long)(x &lt; 0 ? x - 0.5L : x + 0.5L); }
+<a href="#l411" class="line" id="l411">    411</a> long double roundl(long double x) { long double t = __builtin_fabsl(x); t = floorl(t + 0.5L); return x &lt; 0 ? -t : t; }
+<a href="#l412" class="line" id="l412">    412</a> float modff(float x, float *i) { double d, r = modf(x, &amp;d); *i = d; return r; }
+<a href="#l413" class="line" id="l413">    413</a> float scalbnf(float x, int n) { return scalbn(x, n); }
+<a href="#l414" class="line" id="l414">    414</a> float remainderf(float x, float y) { return remainder(x, y); }
+<a href="#l415" class="line" id="l415">    415</a> int ilogbf(float x) { return ilogb(x); }
+<a href="#l416" class="line" id="l416">    416</a> float nextafterf(float x, float y)
+<a href="#l417" class="line" id="l417">    417</a> {
+<a href="#l418" class="line" id="l418">    418</a>     union { float f; int i; } u = { x };
+<a href="#l419" class="line" id="l419">    419</a>     if (x != x || y != y) return x + y;
+<a href="#l420" class="line" id="l420">    420</a>     if (x == y) return y;
+<a href="#l421" class="line" id="l421">    421</a>     if (x == 0) { u.i = 1; return y &lt; 0 ? -u.f : u.f; }
+<a href="#l422" class="line" id="l422">    422</a>     if ((x &lt; y) == (x &gt; 0)) u.i++; else u.i--;
+<a href="#l423" class="line" id="l423">    423</a>     return u.f;
+<a href="#l424" class="line" id="l424">    424</a> }
+<a href="#l425" class="line" id="l425">    425</a> float nearbyintf(float x) { return rintf(x); }
+<a href="#l426" class="line" id="l426">    426</a> F1(asinh) F1(acosh) F1(atanh) F1(erf)
+<a href="#l427" class="line" id="l427">    427</a> long double fmodl(long double x, long double y)
+<a href="#l428" class="line" id="l428">    428</a> {
+<a href="#l429" class="line" id="l429">    429</a>     unsigned short sw;
+<a href="#l430" class="line" id="l430">    430</a>     do __asm__(&quot;fprem; fnstsw %1&quot; : &quot;+t&quot;(x), &quot;=a&quot;(sw) : &quot;u&quot;(y) : &quot;cc&quot;); while (sw &amp; 0x400);
+<a href="#l431" class="line" id="l431">    431</a>     return x;
+<a href="#l432" class="line" id="l432">    432</a> }
+<a href="#l433" class="line" id="l433">    433</a> static long double ylog2x(long double y, long double x) { __asm__(&quot;fyl2x&quot; : &quot;=t&quot;(x) : &quot;0&quot;(x), &quot;u&quot;(y) : &quot;st(1)&quot;); return x; }
+<a href="#l434" class="line" id="l434">    434</a> #define LN2L 0.693147180559945309417232121458176568L
+<a href="#l435" class="line" id="l435">    435</a> long double log10l(long double x) { return ylog2x(0.301029995663981195213738894724493027L, x); }
+<a href="#l436" class="line" id="l436">    436</a> long double log1pl(long double x) { return __builtin_fabsl(x) &lt; 0.29L ? ({ long double r = x; __asm__(&quot;fyl2xp1&quot; : &quot;=t&quot;(r) : &quot;0&quot;(r), &quot;u&quot;(LN2L) : &quot;st(1)&quot;); r; }) : ylog2x(LN2L, 1 + x); }
+<a href="#l437" class="line" id="l437">    437</a> long double exp2l(long double x)
+<a href="#l438" class="line" id="l438">    438</a> {
+<a href="#l439" class="line" id="l439">    439</a>     long double n = __builtin_fabsl(x) &lt; 16500 ? floorl(x + 0.5L) : x &lt; 0 ? -16500 : 16500, f = x - n;
+<a href="#l440" class="line" id="l440">    440</a>     if (x != x) return x;
+<a href="#l441" class="line" id="l441">    441</a>     if (n &gt;= 16500 || n &lt;= -16500) f = 0;
+<a href="#l442" class="line" id="l442">    442</a>     __asm__(&quot;f2xm1&quot; : &quot;+t&quot;(f));
+<a href="#l443" class="line" id="l443">    443</a>     f += 1;
+<a href="#l444" class="line" id="l444">    444</a>     __asm__(&quot;fscale&quot; : &quot;+t&quot;(f) : &quot;u&quot;(n));
+<a href="#l445" class="line" id="l445">    445</a>     return f;
+<a href="#l446" class="line" id="l446">    446</a> }
+<a href="#l447" class="line" id="l447">    447</a> long double expm1l(long double x)
+<a href="#l448" class="line" id="l448">    448</a> {
+<a href="#l449" class="line" id="l449">    449</a>     if (__builtin_fabsl(x) &lt; 0.3L) { long double f = x / LN2L; __asm__(&quot;f2xm1&quot; : &quot;+t&quot;(f)); return f; }
+<a href="#l450" class="line" id="l450">    450</a>     return exp2l(x / LN2L) - 1;
+<a href="#l451" class="line" id="l451">    451</a> }
+<a href="#l452" class="line" id="l452">    452</a> long double atan2l(long double y, long double x) { __asm__(&quot;fpatan&quot; : &quot;=t&quot;(x) : &quot;0&quot;(x), &quot;u&quot;(y) : &quot;st(1)&quot;); return x; }
+<a href="#l453" class="line" id="l453">    453</a> long double atanl(long double x) { return atan2l(x, 1); }
+<a href="#l454" class="line" id="l454">    454</a> long double asinl(long double x) { return atan2l(x, sqrtl((1 - x) * (1 + x))); }
+<a href="#l455" class="line" id="l455">    455</a> long double acosl(long double x) { return atan2l(sqrtl((1 - x) * (1 + x)), x); }
+<a href="#l456" class="line" id="l456">    456</a> long double sinhl(long double x) { long double t = expm1l(__builtin_fabsl(x)); t = (t + t / (t + 1)) / 2; return x &lt; 0 ? -t : t; }
+<a href="#l457" class="line" id="l457">    457</a> long double coshl(long double x) { long double t = expm1l(__builtin_fabsl(x)) + 1; return (t + 1 / t) / 2; }
+<a href="#l458" class="line" id="l458">    458</a> long double tanhl(long double x) { long double t; if (__builtin_fabsl(x) &gt; 25) return x &lt; 0 ? -1 : 1; t = expm1l(2 * __builtin_fabsl(x)); t = t / (t + 2); return x &lt; 0 ? -t : t; }
+<a href="#l459" class="line" id="l459">    459</a> long double asinhl(long double x) { long double a = __builtin_fabsl(x), t = log1pl(a + a * a / (1 + sqrtl(a * a + 1))); return x &lt; 0 ? -t : t; }
+<a href="#l460" class="line" id="l460">    460</a> long double acoshl(long double x) { return ylog2x(LN2L, x + sqrtl((x - 1) * (x + 1))); }
+<a href="#l461" class="line" id="l461">    461</a> long double atanhl(long double x) { return log1pl(2 * x / (1 - x)) / 2; }
+<a href="#l462" class="line" id="l462">    462</a> long double tanl(long double x) { long double o; if (__builtin_fabsl(x) &gt;= 0x1p63L) return tan(x); __asm__(&quot;fptan&quot; : &quot;=t&quot;(o), &quot;=u&quot;(x) : &quot;0&quot;(x)); return x / o; }
+<a href="#l463" class="line" id="l463">    463</a> void sincosl(long double x, long double *s, long double *c) { if (__builtin_fabsl(x) &gt;= 0x1p63L) { *s = sin(x); *c = cos(x); return; } __asm__(&quot;fsincos&quot; : &quot;=t&quot;(*c), &quot;=u&quot;(*s) : &quot;0&quot;(x)); }
+<a href="#l464" class="line" id="l464">    464</a> long double fmal(long double a, long double b, long double c) { return a * b + c; }
+<a href="#l465" class="line" id="l465">    465</a> 
+<a href="#l466" class="line" id="l466">    466</a> /* the rounding mode and exception flags, x87&#39;s and sse&#39;s */
+<a href="#l467" class="line" id="l467">    467</a> #define MXGET(m) __asm__ volatile(&quot;stmxcsr %0&quot; : &quot;=m&quot;(m))
+<a href="#l468" class="line" id="l468">    468</a> #define MXSET(m) __asm__ volatile(&quot;ldmxcsr %0&quot; : : &quot;m&quot;(m))
+<a href="#l469" class="line" id="l469">    469</a> int fegetround(void) { unsigned short c; __asm__ volatile(&quot;fnstcw %0&quot; : &quot;=m&quot;(c)); return c &amp; 0xc00; }
+<a href="#l470" class="line" id="l470">    470</a> int fesetround(int r)
+<a href="#l471" class="line" id="l471">    471</a> {
+<a href="#l472" class="line" id="l472">    472</a>     unsigned short c;
+<a href="#l473" class="line" id="l473">    473</a>     unsigned m;
+<a href="#l474" class="line" id="l474">    474</a>     if (r &amp; ~0xc00) return -1;
+<a href="#l475" class="line" id="l475">    475</a>     __asm__ volatile(&quot;fnstcw %0&quot; : &quot;=m&quot;(c)); c = (c &amp; ~0xc00) | r; __asm__ volatile(&quot;fldcw %0&quot; : : &quot;m&quot;(c));
+<a href="#l476" class="line" id="l476">    476</a>     MXGET(m); m = (m &amp; ~0x6000) | r &lt;&lt; 3; MXSET(m);
+<a href="#l477" class="line" id="l477">    477</a>     return 0;
+<a href="#l478" class="line" id="l478">    478</a> }
+<a href="#l479" class="line" id="l479">    479</a> typedef struct { unsigned x87[7], mx; } fenv_;
+<a href="#l480" class="line" id="l480">    480</a> int fegetenv(fenv_ *e) { __asm__ volatile(&quot;fnstenv %0; fldenv %0&quot; : &quot;=m&quot;(e-&gt;x87)); MXGET(e-&gt;mx); return 0; }
+<a href="#l481" class="line" id="l481">    481</a> int fesetenv(const fenv_ *e) { __asm__ volatile(&quot;fldenv %0&quot; : : &quot;m&quot;(e-&gt;x87)); MXSET(e-&gt;mx); return 0; }
+<a href="#l482" class="line" id="l482">    482</a> int fetestexcept(int x) { unsigned m; unsigned short s; MXGET(m); __asm__ volatile(&quot;fnstsw %0&quot; : &quot;=am&quot;(s)); return (m | s) &amp; x &amp; 0x3f; }
+<a href="#l483" class="line" id="l483">    483</a> int feclearexcept(int x) { fenv_ e; fegetenv(&amp;e); e.x87[1] &amp;= ~(x &amp; 0x3f); e.mx &amp;= ~(x &amp; 0x3f); return fesetenv(&amp;e); }
+<a href="#l484" class="line" id="l484">    484</a> int feraiseexcept(int x) { unsigned m; MXGET(m); m |= x &amp; 0x3f; MXSET(m); return 0; }
+<a href="#l485" class="line" id="l485">    485</a> int feholdexcept(fenv_ *e) { fenv_ n; fegetenv(e); n = *e; n.x87[0] |= 0x3f; n.x87[1] &amp;= ~0x3f; n.mx = (n.mx &amp; ~0x3f) | 0x1f80; return fesetenv(&amp;n); }
+<a href="#l486" class="line" id="l486">    486</a> int feupdateenv(const fenv_ *e) { int x = fetestexcept(0x3f); fesetenv(e); return feraiseexcept(x); }
+<a href="#l487" class="line" id="l487">    487</a> 
+<a href="#l488" class="line" id="l488">    488</a> /* Bessel functions by their integrals: n even spacing over a period converges to the last digit for |x| &lt; 25, and the
+<a href="#l489" class="line" id="l489">    489</a>  * asymptotic series does from there on */
+<a href="#l490" class="line" id="l490">    490</a> static double bes_as(int n, double x, int y)
+<a href="#l491" class="line" id="l491">    491</a> {
+<a href="#l492" class="line" id="l492">    492</a>     double mu = 4.0 * n * n, t = 1, p = 1, q = 0, c = x - (n / 2.0 + 0.25) * 3.14159265358979323846;
+<a href="#l493" class="line" id="l493">    493</a>     int k;
+<a href="#l494" class="line" id="l494">    494</a>     for (k = 1; k &lt; 30; k++) {
+<a href="#l495" class="line" id="l495">    495</a>         double u = t * (mu - (2 * k - 1) * (2 * k - 1)) / (k * 8 * x);
+<a href="#l496" class="line" id="l496">    496</a>         if (fabs(u) &gt; fabs(t) || fabs(u) &lt; 1e-18) break;
+<a href="#l497" class="line" id="l497">    497</a>         t = u;
+<a href="#l498" class="line" id="l498">    498</a>         switch (k &amp; 3) { case 1: q += t; break; case 2: p -= t; break; case 3: q -= t; break; default: p += t; }
+<a href="#l499" class="line" id="l499">    499</a>     }
+<a href="#l500" class="line" id="l500">    500</a>     return sqrt(0.63661977236758134308 / x) * (y ? p * sin(c) + q * cos(c) : p * cos(c) - q * sin(c));
+<a href="#l501" class="line" id="l501">    501</a> }
+<a href="#l502" class="line" id="l502">    502</a> double jn(int n, double x)
+<a href="#l503" class="line" id="l503">    503</a> {
+<a href="#l504" class="line" id="l504">    504</a>     double s = 0;
+<a href="#l505" class="line" id="l505">    505</a>     int k, m;
+<a href="#l506" class="line" id="l506">    506</a>     if (n &lt; 0) { n = -n; x = -x; }
+<a href="#l507" class="line" id="l507">    507</a>     if (x &lt; 0) return n &amp; 1 ? -jn(n, -x) : jn(n, -x);
+<a href="#l508" class="line" id="l508">    508</a>     if (x &gt; 25 &amp;&amp; x &gt; n * n) return bes_as(n, x, 0);
+<a href="#l509" class="line" id="l509">    509</a>     m = 64 + 2 * (int)(x + n);
+<a href="#l510" class="line" id="l510">    510</a>     for (k = 0; k &lt; m; k++) { double t = 6.28318530717958647693 * k / m; s += cos(n * t - x * sin(t)); }
+<a href="#l511" class="line" id="l511">    511</a>     return s / m;
+<a href="#l512" class="line" id="l512">    512</a> }
+<a href="#l513" class="line" id="l513">    513</a> double j0(double x) { return jn(0, x); }
+<a href="#l514" class="line" id="l514">    514</a> double j1(double x) { return jn(1, x); }
+<a href="#l515" class="line" id="l515">    515</a> double y0(double x)
+<a href="#l516" class="line" id="l516">    516</a> {
+<a href="#l517" class="line" id="l517">    517</a>     double h, t = 1, s = 0, q;
+<a href="#l518" class="line" id="l518">    518</a>     int k;
+<a href="#l519" class="line" id="l519">    519</a>     if (x &lt;= 0) return x == 0 ? -__builtin_inf() : __builtin_nan(&quot;&quot;);
+<a href="#l520" class="line" id="l520">    520</a>     if (x &gt; 25) return bes_as(0, x, 1);
+<a href="#l521" class="line" id="l521">    521</a>     for (h = 0, q = -x * x / 4, k = 1; k &lt; 90; k++) { t *= q / ((double)k * k); h += 1.0 / k; s -= h * t; }
+<a href="#l522" class="line" id="l522">    522</a>     return 0.63661977236758134308 * ((log(x / 2) + 0.57721566490153286061) * j0(x) + s);
+<a href="#l523" class="line" id="l523">    523</a> }
+<a href="#l524" class="line" id="l524">    524</a> double y1(double x) { return x &lt;= 0 ? y0(x) : x &gt; 25 ? bes_as(1, x, 1) : (j1(x) * y0(x) - 0.63661977236758134308 / x) / j0(x); }
+<a href="#l525" class="line" id="l525">    525</a> double yn(int n, double x)
+<a href="#l526" class="line" id="l526">    526</a> {
+<a href="#l527" class="line" id="l527">    527</a>     double a, b;
+<a href="#l528" class="line" id="l528">    528</a>     int k, s = 1;
+<a href="#l529" class="line" id="l529">    529</a>     if (n &lt; 0) { n = -n; if (n &amp; 1) s = -1; }
+<a href="#l530" class="line" id="l530">    530</a>     if (!n) return y0(x);
+<a href="#l531" class="line" id="l531">    531</a>     a = y0(x); b = y1(x);
+<a href="#l532" class="line" id="l532">    532</a>     for (k = 1; k &lt; n &amp;&amp; b &gt; -__builtin_inf(); k++) { double c = 2.0 * k / x * b - a; a = b; b = c; }
+<a href="#l533" class="line" id="l533">    533</a>     return s * b;
+<a href="#l534" class="line" id="l534">    534</a> }
+<a href="#l535" class="line" id="l535">    535</a> float jnf(int n, float x) { return jn(n, x); }
+<a href="#l536" class="line" id="l536">    536</a> float ynf(int n, float x) { return yn(n, x); }
+<a href="#l537" class="line" id="l537">    537</a> 
+<a href="#l538" class="line" id="l538">    538</a> /* complex */
+<a href="#l539" class="line" id="l539">    539</a> typedef double _Complex zd;
+<a href="#l540" class="line" id="l540">    540</a> typedef float _Complex zf;
+<a href="#l541" class="line" id="l541">    541</a> typedef long double _Complex zl;
+<a href="#l542" class="line" id="l542">    542</a> #define RE __real__
+<a href="#l543" class="line" id="l543">    543</a> #define IM __imag__
+<a href="#l544" class="line" id="l544">    544</a> static zd zmk(double a, double b) { zd z; RE z = a; IM z = b; return z; }
+<a href="#l545" class="line" id="l545">    545</a> double cabs(zd z) { return hypot(RE z, IM z); }
+<a href="#l546" class="line" id="l546">    546</a> double carg_(zd z) { return atan2(IM z, RE z); }
+<a href="#l547" class="line" id="l547">    547</a> zd cexp(zd z) { double e = exp(RE z); return IM z == 0 ? zmk(e, IM z) : zmk(e * cos(IM z), e * sin(IM z)); }
+<a href="#l548" class="line" id="l548">    548</a> zd clog(zd z) { return zmk(log(cabs(z)), carg_(z)); }
+<a href="#l549" class="line" id="l549">    549</a> zd csqrt(zd z)
+<a href="#l550" class="line" id="l550">    550</a> {
+<a href="#l551" class="line" id="l551">    551</a>     double a = RE z, b = IM z, t;
+<a href="#l552" class="line" id="l552">    552</a>     if (a == 0 &amp;&amp; b == 0) return zmk(0, b);
+<a href="#l553" class="line" id="l553">    553</a>     t = sqrt((fabs(a) + cabs(z)) / 2);
+<a href="#l554" class="line" id="l554">    554</a>     return a &gt;= 0 ? zmk(t, b / (2 * t)) : zmk(fabs(b) / (2 * t), b &lt; 0 || (b == 0 &amp;&amp; __builtin_signbit(b)) ? -t : t);
+<a href="#l555" class="line" id="l555">    555</a> }
+<a href="#l556" class="line" id="l556">    556</a> zd csin(zd z) { return zmk(sin(RE z) * cosh(IM z), cos(RE z) * sinh(IM z)); }
+<a href="#l557" class="line" id="l557">    557</a> zd ccos(zd z) { return zmk(cos(RE z) * cosh(IM z), -sin(RE z) * sinh(IM z)); }
+<a href="#l558" class="line" id="l558">    558</a> float cabsf(zf z) { return hypot(RE z, IM z); }
+<a href="#l559" class="line" id="l559">    559</a> zf cexpf(zf z) { return cexp(z); }
+<a href="#l560" class="line" id="l560">    560</a> zf clogf(zf z) { return clog(z); }
+<a href="#l561" class="line" id="l561">    561</a> zf csqrtf(zf z) { return csqrt(z); }
+<a href="#l562" class="line" id="l562">    562</a> zf csinf(zf z) { return csin(z); }
+<a href="#l563" class="line" id="l563">    563</a> zf ccosf(zf z) { return ccos(z); }
+<a href="#l564" class="line" id="l564">    564</a> long double cabsl(zl z) { return sqrtl(RE z * RE z + IM z * IM z); }
+<a href="#l565" class="line" id="l565">    565</a> zl cexpl(zl z) { return cexp(z); }
+<a href="#l566" class="line" id="l566">    566</a> zl clogl(zl z) { return clog(z); }
+<a href="#l567" class="line" id="l567">    567</a> zl csqrtl(zl z) { return csqrt(z); }
+<a href="#l568" class="line" id="l568">    568</a> 
+<a href="#l569" class="line" id="l569">    569</a> /* one generator whatever state it is given: the caller&#39;s array only remembers which seed */
+<a href="#l570" class="line" id="l570">    570</a> static char *rnd_st;
+<a href="#l571" class="line" id="l571">    571</a> char *initstate(unsigned seed, char *st, size_t n) { char *o = rnd_st; (void)n; srandom(seed); rnd_st = st; return o; }
+<a href="#l572" class="line" id="l572">    572</a> char *setstate(char *st) { char *o = rnd_st; rnd_st = st; return o; }
+</pre>
+</div>
+</body>
+</html>

@@ -1,0 +1,721 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>kit, Barrel: what is selected is pasted by the middle button; long pastes no longer wait - carbine - The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>carbine</h1><span class="desc">The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/carbine">https://github.com/tortr-rs/carbine</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<pre><b>commit</b> <a href="../commit/c733dab3c9f84efe6dac06c1e9b40610d08673f2.html">c733dab3c9f84efe6dac06c1e9b40610d08673f2</a>
+<b>parent</b> <a href="../commit/4f8034caabcae301ef2854fb8f332265609ce9f5.html">4f8034caabcae301ef2854fb8f332265609ce9f5</a>
+<b>Author:</b> torter &lt;<a href="mailto:koubbamohamedrayan@gmail.com">koubbamohamedrayan@gmail.com</a>&gt;
+<b>Date:</b>   Sun, 27 Dec 2026 04:05:59 +0000
+
+kit, Barrel: what is selected is pasted by the middle button; long pastes no longer wait
+
+<b>Diffstat:</b>
+<table><tr><td class="M">M</td><td><a href="#h0">kit/Makefile</a></td><td> | </td><td class="num">1</td><td><span class="i">+</span><span class="d"></span></td></tr>
+<tr><td class="M">M</td><td><a href="#h1">kit/clip.c</a></td><td> | </td><td class="num">206</td><td><span class="i">+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++</span><span class="d">--------------</span></td></tr>
+<tr><td class="M">M</td><td><a href="#h2">kit/field.c</a></td><td> | </td><td class="num">29</td><td><span class="i">++++++++++++++++++++++++++++</span><span class="d">-</span></td></tr>
+<tr><td class="M">M</td><td><a href="#h3">kit/impl.h</a></td><td> | </td><td class="num">5</td><td><span class="i">++++</span><span class="d">-</span></td></tr>
+<tr><td class="M">M</td><td><a href="#h4">kit/kit.h</a></td><td> | </td><td class="num">2</td><td><span class="i">++</span><span class="d"></span></td></tr>
+<tr><td class="M">M</td><td><a href="#h5">kit/widget.c</a></td><td> | </td><td class="num">1</td><td><span class="i">+</span><span class="d"></span></td></tr>
+<tr><td class="M">M</td><td><a href="#h6">kit/wl.c</a></td><td> | </td><td class="num">19</td><td><span class="i">++++++++++++</span><span class="d">-------</span></td></tr>
+<tr><td class="M">M</td><td><a href="#h7">term/view.c</a></td><td> | </td><td class="num">90</td><td><span class="i">++++++++++++++++++++++++++++++++++++++++++</span><span class="d">-------------------------------------</span></td></tr>
+<tr><td class="M">M</td><td><a href="#h8">wm/test</a></td><td> | </td><td class="num">17</td><td><span class="i">+++++++++++++++++</span><span class="d"></span></td></tr>
+</table></pre><pre>9 files changed, 283 insertions(+), 87 deletions(-)
+<hr/><b>diff --git a/<a id="h0" href="../file/kit/Makefile.html">kit/Makefile</a> b/<a href="../file/kit/Makefile.html">kit/Makefile</a></b>
+<a href="#h0-0" id="h0-0" class="h">@@ -6,6 +6,7 @@ XML=	../proto/desk.xml:desk \
+</a> 	wlr-layer-shell-unstable-v1.xml:wlr-layer-shell \
+ 	${WP}/stable/xdg-shell/xdg-shell.xml:xdg-shell \
+ 	${WP}/unstable/xdg-decoration/xdg-decoration-unstable-v1.xml:xdg-decoration \
+<a href="#h0-0-3" id="h0-0-3" class="i">+	${WP}/unstable/primary-selection/primary-selection-unstable-v1.xml:primary-selection \
+</a> 	${WP}/staging/cursor-shape/cursor-shape-v1.xml:cursor-shape \
+ 	${WP}/stable/tablet/tablet-v2.xml:tablet
+ 
+<b>diff --git a/<a id="h1" href="../file/kit/clip.c.html">kit/clip.c</a> b/<a href="../file/kit/clip.c.html">kit/clip.c</a></b>
+<a href="#h1-0" id="h1-0" class="h">@@ -3,32 +3,43 @@
+</a>  */
+ 
+ #include &lt;ctype.h&gt;
+<a href="#h1-0-3" id="h1-0-3" class="i">+#include &lt;errno.h&gt;
+</a> #include &lt;fcntl.h&gt;
+<a href="#h1-0-5" id="h1-0-5" class="d">-#include &lt;poll.h&gt;
+</a> #include &lt;stdio.h&gt;
+ #include &lt;stdlib.h&gt;
+ #include &lt;string.h&gt;
+ #include &lt;unistd.h&gt;
+ 
+ #include &quot;impl.h&quot;
+<a href="#h1-0-12" id="h1-0-12" class="i">+#include &quot;primary-selection-client.h&quot;
+</a> 
+ #define TEXT	&quot;text/plain;charset=utf-8&quot;
+ #define URIS	&quot;text/uri-list&quot;
+ 
+<a href="#h1-0-17" id="h1-0-17" class="d">-struct src { struct wl_data_source *wl; char *text, *uris; };
+</a><a href="#h1-0-18" id="h1-0-18" class="d">-struct offer { struct wl_data_offer *wl; int text, uris; uint32_t actions; };
+</a><a href="#h1-0-19" id="h1-0-19" class="i">+typedef struct zwp_primary_selection_source_v1 psource;
+</a><a href="#h1-0-20" id="h1-0-20" class="i">+typedef struct zwp_primary_selection_offer_v1 poffer;
+</a><a href="#h1-0-21" id="h1-0-21" class="i">+
+</a><a href="#h1-0-22" id="h1-0-22" class="i">+/* either wl or p; p: what is only selected, for the middle button */
+</a><a href="#h1-0-23" id="h1-0-23" class="i">+struct src { struct wl_data_source *wl; psource *p; char *text, *uris; };
+</a><a href="#h1-0-24" id="h1-0-24" class="i">+struct offer { struct wl_data_offer *wl; poffer *p; int text, uris; uint32_t actions; };
+</a><a href="#h1-0-25" id="h1-0-25" class="i">+struct writer { char *buf; size_t n, at; };
+</a> struct reader {
+ 	char	*buf;
+ 	size_t	n;
+ 	void	(*text)(const char *, void *);
+ 	void	(*files)(char **, void *);
+ 	void	*u;
+<a href="#h1-0-32" id="h1-0-32" class="i">+	int	fd;
+</a><a href="#h1-0-33" id="h1-0-33" class="i">+	struct reader *next;
+</a> };
+ 
+ static struct wl_data_device_manager *man;
+ static struct wl_data_device *dev;
+<a href="#h1-0-38" id="h1-0-38" class="d">-static struct src *own;			/* what this process copied */
+</a><a href="#h1-0-39" id="h1-0-39" class="d">-static struct offer *sel, *drag;
+</a><a href="#h1-0-40" id="h1-0-40" class="i">+static struct zwp_primary_selection_device_manager_v1 *pman;
+</a><a href="#h1-0-41" id="h1-0-41" class="i">+static struct zwp_primary_selection_device_v1 *pdev;
+</a><a href="#h1-0-42" id="h1-0-42" class="i">+static struct src *own, *picked;	/* what this process copied, and selected */
+</a><a href="#h1-0-43" id="h1-0-43" class="i">+static struct reader *readers;
+</a><a href="#h1-0-44" id="h1-0-44" class="i">+static struct offer *sel, *psel, *drag;
+</a> static struct ksurf *over, *icon;
+ static struct kev at;			/* where the drag is */
+ static uint32_t action;
+<a href="#h1-1" id="h1-1" class="h">@@ -97,30 +108,47 @@ uri_parse(const char *s)
+</a> 
+ /* sources */
+ 
+<a href="#h1-1-3" id="h1-1-3" class="d">-/* shortcut: a reader slower than a second is cut off; k_watch() for writing if that hurts */
+</a> static void
+<a href="#h1-1-5" id="h1-1-5" class="d">-src_send(void *u, struct wl_data_source *wl, const char *mime, int fd)
+</a><a href="#h1-1-6" id="h1-1-6" class="i">+write_some(int fd, void *u)
+</a> {
+<a href="#h1-1-8" id="h1-1-8" class="d">-	struct src *s = u;
+</a><a href="#h1-1-9" id="h1-1-9" class="d">-	const char *p = strcmp(mime, URIS) == 0 ? s-&gt;uris : s-&gt;text ? s-&gt;text : s-&gt;uris;
+</a><a href="#h1-1-10" id="h1-1-10" class="d">-	size_t n = p ? strlen(p) : 0;
+</a><a href="#h1-1-11" id="h1-1-11" class="d">-	ssize_t r;
+</a><a href="#h1-1-12" id="h1-1-12" class="i">+	struct writer *w = u;
+</a><a href="#h1-1-13" id="h1-1-13" class="i">+	ssize_t r = 0;
+</a> 
+<a href="#h1-1-15" id="h1-1-15" class="d">-	fcntl(fd, F_SETFL, O_NONBLOCK);
+</a><a href="#h1-1-16" id="h1-1-16" class="d">-	while (n &gt; 0) {
+</a><a href="#h1-1-17" id="h1-1-17" class="d">-		if ((r = write(fd, p, n)) &gt; 0) {
+</a><a href="#h1-1-18" id="h1-1-18" class="d">-			p += r;
+</a><a href="#h1-1-19" id="h1-1-19" class="d">-			n -= r;
+</a><a href="#h1-1-20" id="h1-1-20" class="d">-		} else if (poll(&amp;(struct pollfd){ fd, POLLOUT, 0 }, 1, 1000) &lt;= 0)
+</a><a href="#h1-1-21" id="h1-1-21" class="d">-			break;
+</a><a href="#h1-1-22" id="h1-1-22" class="d">-	}
+</a><a href="#h1-1-23" id="h1-1-23" class="i">+	while (w-&gt;at &lt; w-&gt;n &amp;&amp; (r = write(fd, w-&gt;buf + w-&gt;at, w-&gt;n - w-&gt;at)) &gt; 0)
+</a><a href="#h1-1-24" id="h1-1-24" class="i">+		w-&gt;at += r;
+</a><a href="#h1-1-25" id="h1-1-25" class="i">+	if (w-&gt;at &lt; w-&gt;n &amp;&amp; r &lt; 0 &amp;&amp; (errno == EAGAIN || errno == EINTR))
+</a><a href="#h1-1-26" id="h1-1-26" class="i">+		return;
+</a><a href="#h1-1-27" id="h1-1-27" class="i">+	k_unwatch(fd);
+</a> 	close(fd);
+<a href="#h1-1-29" id="h1-1-29" class="i">+	free(w-&gt;buf);
+</a><a href="#h1-1-30" id="h1-1-30" class="i">+	free(w);
+</a><a href="#h1-1-31" id="h1-1-31" class="i">+}
+</a><a href="#h1-1-32" id="h1-1-32" class="i">+
+</a><a href="#h1-1-33" id="h1-1-33" class="i">+static void
+</a><a href="#h1-1-34" id="h1-1-34" class="i">+src_write(struct src *s, const char *mime, int fd)
+</a><a href="#h1-1-35" id="h1-1-35" class="i">+{
+</a><a href="#h1-1-36" id="h1-1-36" class="i">+	struct writer *w = xmalloc(sizeof *w);
+</a><a href="#h1-1-37" id="h1-1-37" class="i">+
+</a><a href="#h1-1-38" id="h1-1-38" class="i">+	w-&gt;buf = xstrdup(strcmp(mime, URIS) == 0 ? s-&gt;uris : s-&gt;text ? s-&gt;text : s-&gt;uris);
+</a><a href="#h1-1-39" id="h1-1-39" class="i">+	w-&gt;n = strlen(w-&gt;buf);
+</a><a href="#h1-1-40" id="h1-1-40" class="i">+	fcntl(fd, F_SETFL, O_NONBLOCK);
+</a><a href="#h1-1-41" id="h1-1-41" class="i">+	watch_out(fd, write_some, w);
+</a><a href="#h1-1-42" id="h1-1-42" class="i">+	write_some(fd, w);
+</a><a href="#h1-1-43" id="h1-1-43" class="i">+}
+</a><a href="#h1-1-44" id="h1-1-44" class="i">+
+</a><a href="#h1-1-45" id="h1-1-45" class="i">+static void
+</a><a href="#h1-1-46" id="h1-1-46" class="i">+src_send(void *u, struct wl_data_source *wl, const char *mime, int fd)
+</a><a href="#h1-1-47" id="h1-1-47" class="i">+{
+</a><a href="#h1-1-48" id="h1-1-48" class="i">+	src_write(u, mime, fd);
+</a> }
+ 
+ static void
+ src_free(struct src *s)
+ {
+<a href="#h1-1-54" id="h1-1-54" class="d">-	wl_data_source_destroy(s-&gt;wl);
+</a><a href="#h1-1-55" id="h1-1-55" class="i">+	if (s-&gt;wl)
+</a><a href="#h1-1-56" id="h1-1-56" class="i">+		wl_data_source_destroy(s-&gt;wl);
+</a><a href="#h1-1-57" id="h1-1-57" class="i">+	if (s-&gt;p)
+</a><a href="#h1-1-58" id="h1-1-58" class="i">+		zwp_primary_selection_source_v1_destroy(s-&gt;p);
+</a> 	free(s-&gt;text);
+ 	free(s-&gt;uris);
+ 	free(s);
+<a href="#h1-2" id="h1-2" class="h">@@ -184,6 +212,37 @@ k_copy(const char *text, char **paths)
+</a> 		src_free(old);
+ }
+ 
+<a href="#h1-2-3" id="h1-2-3" class="i">+static void psrc_send(void *u, psource *p, const char *mime, int fd) { src_write(u, mime, fd); }
+</a><a href="#h1-2-4" id="h1-2-4" class="i">+
+</a><a href="#h1-2-5" id="h1-2-5" class="i">+static void
+</a><a href="#h1-2-6" id="h1-2-6" class="i">+psrc_cancelled(void *u, psource *p)
+</a><a href="#h1-2-7" id="h1-2-7" class="i">+{
+</a><a href="#h1-2-8" id="h1-2-8" class="i">+	if (u == picked)
+</a><a href="#h1-2-9" id="h1-2-9" class="i">+		picked = NULL;
+</a><a href="#h1-2-10" id="h1-2-10" class="i">+	src_free(u);
+</a><a href="#h1-2-11" id="h1-2-11" class="i">+}
+</a><a href="#h1-2-12" id="h1-2-12" class="i">+
+</a><a href="#h1-2-13" id="h1-2-13" class="i">+static const struct zwp_primary_selection_source_v1_listener psrc_listener = { psrc_send, psrc_cancelled };
+</a><a href="#h1-2-14" id="h1-2-14" class="i">+
+</a><a href="#h1-2-15" id="h1-2-15" class="i">+void
+</a><a href="#h1-2-16" id="h1-2-16" class="i">+k_select(const char *text)
+</a><a href="#h1-2-17" id="h1-2-17" class="i">+{
+</a><a href="#h1-2-18" id="h1-2-18" class="i">+	struct src *old = picked;
+</a><a href="#h1-2-19" id="h1-2-19" class="i">+
+</a><a href="#h1-2-20" id="h1-2-20" class="i">+	if (pdev == NULL)
+</a><a href="#h1-2-21" id="h1-2-21" class="i">+		return;
+</a><a href="#h1-2-22" id="h1-2-22" class="i">+	picked = xmalloc(sizeof *picked);
+</a><a href="#h1-2-23" id="h1-2-23" class="i">+	picked-&gt;text = xstrdup(text);
+</a><a href="#h1-2-24" id="h1-2-24" class="i">+	picked-&gt;p = zwp_primary_selection_device_manager_v1_create_source(pman);
+</a><a href="#h1-2-25" id="h1-2-25" class="i">+	zwp_primary_selection_source_v1_add_listener(picked-&gt;p, &amp;psrc_listener, picked);
+</a><a href="#h1-2-26" id="h1-2-26" class="i">+	zwp_primary_selection_source_v1_offer(picked-&gt;p, TEXT);
+</a><a href="#h1-2-27" id="h1-2-27" class="i">+	zwp_primary_selection_source_v1_offer(picked-&gt;p, &quot;UTF8_STRING&quot;);
+</a><a href="#h1-2-28" id="h1-2-28" class="i">+	zwp_primary_selection_source_v1_offer(picked-&gt;p, &quot;text/plain&quot;);
+</a><a href="#h1-2-29" id="h1-2-29" class="i">+	zwp_primary_selection_device_v1_set_selection(pdev, picked-&gt;p, seat.serial);
+</a><a href="#h1-2-30" id="h1-2-30" class="i">+	if (old)
+</a><a href="#h1-2-31" id="h1-2-31" class="i">+		src_free(old);
+</a><a href="#h1-2-32" id="h1-2-32" class="i">+}
+</a><a href="#h1-2-33" id="h1-2-33" class="i">+
+</a> static void
+ draw_icon(struct ksurf *s, cairo_t *cr)
+ {
+<a href="#h1-3" id="h1-3" class="h">@@ -212,6 +271,34 @@ k_drag(struct kw *w, char **paths, const char *name)
+</a> /* offers */
+ 
+ static void
+<a href="#h1-3-3" id="h1-3-3" class="i">+reader_end(struct reader *r)
+</a><a href="#h1-3-4" id="h1-3-4" class="i">+{
+</a><a href="#h1-3-5" id="h1-3-5" class="i">+	struct reader **p;
+</a><a href="#h1-3-6" id="h1-3-6" class="i">+
+</a><a href="#h1-3-7" id="h1-3-7" class="i">+	for (p = &amp;readers; *p != r; p = &amp;(*p)-&gt;next)
+</a><a href="#h1-3-8" id="h1-3-8" class="i">+		;
+</a><a href="#h1-3-9" id="h1-3-9" class="i">+	*p = r-&gt;next;
+</a><a href="#h1-3-10" id="h1-3-10" class="i">+	k_unwatch(r-&gt;fd);
+</a><a href="#h1-3-11" id="h1-3-11" class="i">+	close(r-&gt;fd);
+</a><a href="#h1-3-12" id="h1-3-12" class="i">+}
+</a><a href="#h1-3-13" id="h1-3-13" class="i">+
+</a><a href="#h1-3-14" id="h1-3-14" class="i">+/* u is going away, and would have got something */
+</a><a href="#h1-3-15" id="h1-3-15" class="i">+void
+</a><a href="#h1-3-16" id="h1-3-16" class="i">+clip_forget(void *u)
+</a><a href="#h1-3-17" id="h1-3-17" class="i">+{
+</a><a href="#h1-3-18" id="h1-3-18" class="i">+	struct reader *r, *next;
+</a><a href="#h1-3-19" id="h1-3-19" class="i">+
+</a><a href="#h1-3-20" id="h1-3-20" class="i">+	for (r = readers; r; r = next) {
+</a><a href="#h1-3-21" id="h1-3-21" class="i">+		next = r-&gt;next;
+</a><a href="#h1-3-22" id="h1-3-22" class="i">+		if (r-&gt;u == u) {
+</a><a href="#h1-3-23" id="h1-3-23" class="i">+			reader_end(r);
+</a><a href="#h1-3-24" id="h1-3-24" class="i">+			free(r-&gt;buf);
+</a><a href="#h1-3-25" id="h1-3-25" class="i">+			free(r);
+</a><a href="#h1-3-26" id="h1-3-26" class="i">+		}
+</a><a href="#h1-3-27" id="h1-3-27" class="i">+	}
+</a><a href="#h1-3-28" id="h1-3-28" class="i">+}
+</a><a href="#h1-3-29" id="h1-3-29" class="i">+
+</a><a href="#h1-3-30" id="h1-3-30" class="i">+static void
+</a> read_some(int fd, void *u)
+ {
+ 	struct reader *r = u;
+<a href="#h1-4" id="h1-4" class="h">@@ -226,8 +313,7 @@ read_some(int fd, void *u)
+</a> 		r-&gt;buf[r-&gt;n] = 0;
+ 		return;
+ 	}
+<a href="#h1-4-3" id="h1-4-3" class="d">-	k_unwatch(fd);
+</a><a href="#h1-4-4" id="h1-4-4" class="d">-	close(fd);
+</a><a href="#h1-4-5" id="h1-4-5" class="i">+	reader_end(r);
+</a> 	if (r-&gt;text)
+ 		r-&gt;text(r-&gt;buf ? r-&gt;buf : &quot;&quot;, r-&gt;u);
+ 	else {
+<a href="#h1-5" id="h1-5" class="h">@@ -242,29 +328,48 @@ read_some(int fd, void *u)
+</a> static void
+ receive(struct offer *o, const char *mime, struct reader r)
+ {
+<a href="#h1-5-3" id="h1-5-3" class="d">-	struct reader *p = xmalloc(sizeof *p);
+</a><a href="#h1-5-4" id="h1-5-4" class="i">+	struct reader *p;
+</a> 	int fd[2];
+ 
+<a href="#h1-5-7" id="h1-5-7" class="d">-	*p = r;
+</a> 	if (pipe2(fd, O_CLOEXEC) &lt; 0)
+ 		return;
+<a href="#h1-5-10" id="h1-5-10" class="d">-	wl_data_offer_receive(o-&gt;wl, mime, fd[1]);
+</a><a href="#h1-5-11" id="h1-5-11" class="i">+	p = xmalloc(sizeof *p);
+</a><a href="#h1-5-12" id="h1-5-12" class="i">+	*p = r;
+</a><a href="#h1-5-13" id="h1-5-13" class="i">+	p-&gt;fd = fd[0];
+</a><a href="#h1-5-14" id="h1-5-14" class="i">+	p-&gt;next = readers;
+</a><a href="#h1-5-15" id="h1-5-15" class="i">+	readers = p;
+</a><a href="#h1-5-16" id="h1-5-16" class="i">+	if (o-&gt;p)
+</a><a href="#h1-5-17" id="h1-5-17" class="i">+		zwp_primary_selection_offer_v1_receive(o-&gt;p, mime, fd[1]);
+</a><a href="#h1-5-18" id="h1-5-18" class="i">+	else
+</a><a href="#h1-5-19" id="h1-5-19" class="i">+		wl_data_offer_receive(o-&gt;wl, mime, fd[1]);
+</a> 	close(fd[1]);
+ 	k_watch(fd[0], read_some, p);
+ }
+ 
+<a href="#h1-5-24" id="h1-5-24" class="d">-void
+</a><a href="#h1-5-25" id="h1-5-25" class="d">-k_paste(void (*f)(const char *, void *), void *u)
+</a><a href="#h1-5-26" id="h1-5-26" class="i">+static void
+</a><a href="#h1-5-27" id="h1-5-27" class="i">+paste(struct src *mine, struct offer *o, void (*f)(const char *, void *), void *u)
+</a> {
+<a href="#h1-5-29" id="h1-5-29" class="d">-	if (own)
+</a><a href="#h1-5-30" id="h1-5-30" class="d">-		f(own-&gt;text ? own-&gt;text : own-&gt;uris, u);
+</a><a href="#h1-5-31" id="h1-5-31" class="d">-	else if (sel &amp;&amp; sel-&gt;text)
+</a><a href="#h1-5-32" id="h1-5-32" class="d">-		receive(sel, sel-&gt;text == 1 ? TEXT : &quot;text/plain&quot;, (struct reader){ .text = f, .u = u });
+</a><a href="#h1-5-33" id="h1-5-33" class="i">+	if (mine)
+</a><a href="#h1-5-34" id="h1-5-34" class="i">+		f(mine-&gt;text ? mine-&gt;text : mine-&gt;uris, u);
+</a><a href="#h1-5-35" id="h1-5-35" class="i">+	else if (o &amp;&amp; o-&gt;text)
+</a><a href="#h1-5-36" id="h1-5-36" class="i">+		receive(o, o-&gt;text == 1 ? TEXT : &quot;text/plain&quot;, (struct reader){ .text = f, .u = u });
+</a> 	else
+ 		f(NULL, u);
+ }
+ 
+ void
+<a href="#h1-5-42" id="h1-5-42" class="i">+k_paste(void (*f)(const char *, void *), void *u)
+</a><a href="#h1-5-43" id="h1-5-43" class="i">+{
+</a><a href="#h1-5-44" id="h1-5-44" class="i">+	paste(own, sel, f, u);
+</a><a href="#h1-5-45" id="h1-5-45" class="i">+}
+</a><a href="#h1-5-46" id="h1-5-46" class="i">+
+</a><a href="#h1-5-47" id="h1-5-47" class="i">+void
+</a><a href="#h1-5-48" id="h1-5-48" class="i">+k_pasteselected(void (*f)(const char *, void *), void *u)
+</a><a href="#h1-5-49" id="h1-5-49" class="i">+{
+</a><a href="#h1-5-50" id="h1-5-50" class="i">+	paste(picked, psel, f, u);
+</a><a href="#h1-5-51" id="h1-5-51" class="i">+}
+</a><a href="#h1-5-52" id="h1-5-52" class="i">+
+</a><a href="#h1-5-53" id="h1-5-53" class="i">+void
+</a> k_pastefiles(void (*f)(char **, void *), void *u)
+ {
+ 	char **v;
+<a href="#h1-6" id="h1-6" class="h">@@ -280,10 +385,8 @@ k_pastefiles(void (*f)(char **, void *), void *u)
+</a> }
+ 
+ static void
+<a href="#h1-6-3" id="h1-6-3" class="d">-offer_mime(void *u, struct wl_data_offer *wl, const char *mime)
+</a><a href="#h1-6-4" id="h1-6-4" class="i">+add_mime(struct offer *o, const char *mime)
+</a> {
+<a href="#h1-6-6" id="h1-6-6" class="d">-	struct offer *o = u;
+</a><a href="#h1-6-7" id="h1-6-7" class="d">-
+</a> 	if (strcmp(mime, TEXT) == 0)
+ 		o-&gt;text = 1;
+ 	else if (strcmp(mime, &quot;text/plain&quot;) == 0 &amp;&amp; !o-&gt;text)
+<a href="#h1-7" id="h1-7" class="h">@@ -292,17 +395,24 @@ offer_mime(void *u, struct wl_data_offer *wl, const char *mime)
+</a> 		o-&gt;uris = 1;
+ }
+ 
+<a href="#h1-7-3" id="h1-7-3" class="i">+static void offer_mime(void *u, struct wl_data_offer *wl, const char *mime) { add_mime(u, mime); }
+</a><a href="#h1-7-4" id="h1-7-4" class="i">+static void poffer_mime(void *u, poffer *p, const char *mime) { add_mime(u, mime); }
+</a><a href="#h1-7-5" id="h1-7-5" class="i">+
+</a> static void offer_src(void *u, struct wl_data_offer *wl, uint32_t a) { ((struct offer *)u)-&gt;actions = a; }
+ static void offer_action(void *u, struct wl_data_offer *wl, uint32_t a) { action = a; }
+ 
+ static const struct wl_data_offer_listener offer_listener = { offer_mime, offer_src, offer_action };
+<a href="#h1-7-10" id="h1-7-10" class="i">+static const struct zwp_primary_selection_offer_v1_listener poffer_listener = { poffer_mime };
+</a> 
+ static void
+ offer_free(struct offer *o)
+ {
+ 	if (o == NULL)
+ 		return;
+<a href="#h1-7-17" id="h1-7-17" class="d">-	wl_data_offer_destroy(o-&gt;wl);
+</a><a href="#h1-7-18" id="h1-7-18" class="i">+	if (o-&gt;wl)
+</a><a href="#h1-7-19" id="h1-7-19" class="i">+		wl_data_offer_destroy(o-&gt;wl);
+</a><a href="#h1-7-20" id="h1-7-20" class="i">+	if (o-&gt;p)
+</a><a href="#h1-7-21" id="h1-7-21" class="i">+		zwp_primary_selection_offer_v1_destroy(o-&gt;p);
+</a> 	free(o);
+ }
+ 
+<a href="#h1-8" id="h1-8" class="h">@@ -323,6 +433,24 @@ dev_selection(void *u, struct wl_data_device *d, struct wl_data_offer *wl)
+</a> }
+ 
+ static void
+<a href="#h1-8-3" id="h1-8-3" class="i">+pdev_offer(void *u, struct zwp_primary_selection_device_v1 *d, poffer *p)
+</a><a href="#h1-8-4" id="h1-8-4" class="i">+{
+</a><a href="#h1-8-5" id="h1-8-5" class="i">+	struct offer *o = xmalloc(sizeof *o);
+</a><a href="#h1-8-6" id="h1-8-6" class="i">+
+</a><a href="#h1-8-7" id="h1-8-7" class="i">+	o-&gt;p = p;
+</a><a href="#h1-8-8" id="h1-8-8" class="i">+	zwp_primary_selection_offer_v1_add_listener(p, &amp;poffer_listener, o);
+</a><a href="#h1-8-9" id="h1-8-9" class="i">+}
+</a><a href="#h1-8-10" id="h1-8-10" class="i">+
+</a><a href="#h1-8-11" id="h1-8-11" class="i">+static void
+</a><a href="#h1-8-12" id="h1-8-12" class="i">+pdev_selection(void *u, struct zwp_primary_selection_device_v1 *d, poffer *p)
+</a><a href="#h1-8-13" id="h1-8-13" class="i">+{
+</a><a href="#h1-8-14" id="h1-8-14" class="i">+	offer_free(psel);
+</a><a href="#h1-8-15" id="h1-8-15" class="i">+	psel = p ? zwp_primary_selection_offer_v1_get_user_data(p) : NULL;
+</a><a href="#h1-8-16" id="h1-8-16" class="i">+}
+</a><a href="#h1-8-17" id="h1-8-17" class="i">+
+</a><a href="#h1-8-18" id="h1-8-18" class="i">+static const struct zwp_primary_selection_device_v1_listener pdev_listener = { pdev_offer, pdev_selection };
+</a><a href="#h1-8-19" id="h1-8-19" class="i">+
+</a><a href="#h1-8-20" id="h1-8-20" class="i">+static void
+</a> drag_at(wl_fixed_t x, wl_fixed_t y)
+ {
+ 	int ok, act;
+<a href="#h1-9" id="h1-9" class="h">@@ -406,8 +534,14 @@ static const struct wl_data_device_listener dev_listener = {
+</a> };
+ 
+ void
+<a href="#h1-9-3" id="h1-9-3" class="d">-clip_init(struct wl_data_device_manager *m, struct wl_seat *s)
+</a><a href="#h1-9-4" id="h1-9-4" class="i">+clip_init(struct wl_data_device_manager *m, struct zwp_primary_selection_device_manager_v1 *pm, struct wl_seat *s)
+</a> {
+<a href="#h1-9-6" id="h1-9-6" class="i">+	if ((pman = pm)) {
+</a><a href="#h1-9-7" id="h1-9-7" class="i">+		pdev = zwp_primary_selection_device_manager_v1_get_device(pman, s);
+</a><a href="#h1-9-8" id="h1-9-8" class="i">+		zwp_primary_selection_device_v1_add_listener(pdev, &amp;pdev_listener, NULL);
+</a><a href="#h1-9-9" id="h1-9-9" class="i">+	}
+</a><a href="#h1-9-10" id="h1-9-10" class="i">+	if (m == NULL)
+</a><a href="#h1-9-11" id="h1-9-11" class="i">+		return;
+</a> 	man = m;
+ 	dev = wl_data_device_manager_get_data_device(man, s);
+ 	wl_data_device_add_listener(dev, &amp;dev_listener, NULL);
+<b>diff --git a/<a id="h2" href="../file/kit/field.c.html">kit/field.c</a> b/<a href="../file/kit/field.c.html">kit/field.c</a></b>
+<a href="#h2-0" id="h2-0" class="h">@@ -233,6 +233,20 @@ paste(const char *s, void *u)
+</a> 		replace(f, MIN(f-&gt;cur, f-&gt;mark), MAX(f-&gt;cur, f-&gt;mark), s, 0);
+ }
+ 
+<a href="#h2-0-3" id="h2-0-3" class="i">+/* for the middle button, here or elsewhere */
+</a><a href="#h2-0-4" id="h2-0-4" class="i">+static void
+</a><a href="#h2-0-5" id="h2-0-5" class="i">+picked(struct field *f)
+</a><a href="#h2-0-6" id="h2-0-6" class="i">+{
+</a><a href="#h2-0-7" id="h2-0-7" class="i">+	int a = MIN(f-&gt;cur, f-&gt;mark), b = MAX(f-&gt;cur, f-&gt;mark);
+</a><a href="#h2-0-8" id="h2-0-8" class="i">+	char *s;
+</a><a href="#h2-0-9" id="h2-0-9" class="i">+
+</a><a href="#h2-0-10" id="h2-0-10" class="i">+	if (a == b)
+</a><a href="#h2-0-11" id="h2-0-11" class="i">+		return;
+</a><a href="#h2-0-12" id="h2-0-12" class="i">+	s = strndup(f-&gt;text + a, b - a);
+</a><a href="#h2-0-13" id="h2-0-13" class="i">+	k_select(s);
+</a><a href="#h2-0-14" id="h2-0-14" class="i">+	free(s);
+</a><a href="#h2-0-15" id="h2-0-15" class="i">+}
+</a><a href="#h2-0-16" id="h2-0-16" class="i">+
+</a> static int
+ command(struct field *f, int cmd)
+ {
+<a href="#h2-1" id="h2-1" class="h">@@ -330,6 +344,7 @@ key(struct field *f, struct kev *e)
+</a> 	f-&gt;typing = 0;
+ 	if (!(e-&gt;mods &amp; KSHIFT))
+ 		f-&gt;mark = to;
+<a href="#h2-1-3" id="h2-1-3" class="i">+	picked(f);
+</a> 	show(f);
+ 	return 1;
+ }
+<a href="#h2-2" id="h2-2" class="h">@@ -417,6 +432,11 @@ field_event(struct kw *w, struct kev *e)
+</a> 			f-&gt;blur(w);
+ 		return 1;
+ 	case KDOWN:
+<a href="#h2-2-3" id="h2-2-3" class="i">+		if (e-&gt;button == 2) {
+</a><a href="#h2-2-4" id="h2-2-4" class="i">+			k_focus(w);
+</a><a href="#h2-2-5" id="h2-2-5" class="i">+			f-&gt;cur = f-&gt;mark = indexof(f, e-&gt;x);
+</a><a href="#h2-2-6" id="h2-2-6" class="i">+			k_pasteselected(paste, f);
+</a><a href="#h2-2-7" id="h2-2-7" class="i">+		}
+</a> 		if (e-&gt;button != 1)
+ 			return 1;
+ 		if (f-&gt;kind == SEARCH &amp;&amp; f-&gt;text[0] &amp;&amp; e-&gt;x &gt; w-&gt;w - 24) {
+<a href="#h2-3" id="h2-3" class="h">@@ -442,8 +462,15 @@ field_event(struct kw *w, struct kev *e)
+</a> 			show(f);
+ 		}
+ 		return 1;
+<a href="#h2-3-3" id="h2-3-3" class="i">+	case KUP:
+</a><a href="#h2-3-4" id="h2-3-4" class="i">+		picked(f);
+</a><a href="#h2-3-5" id="h2-3-5" class="i">+		return 1;
+</a> 	case KCMD:
+<a href="#h2-3-7" id="h2-3-7" class="d">-		return command(f, e-&gt;cmd);
+</a><a href="#h2-3-8" id="h2-3-8" class="i">+		if (command(f, e-&gt;cmd) == 0)
+</a><a href="#h2-3-9" id="h2-3-9" class="i">+			return 0;
+</a><a href="#h2-3-10" id="h2-3-10" class="i">+		if (e-&gt;cmd == KSELALL)
+</a><a href="#h2-3-11" id="h2-3-11" class="i">+			picked(f);
+</a><a href="#h2-3-12" id="h2-3-12" class="i">+		return 1;
+</a> 	case KKEY:
+ 		return key(f, e);
+ 	}
+<b>diff --git a/<a id="h3" href="../file/kit/impl.h.html">kit/impl.h</a> b/<a href="../file/kit/impl.h.html">kit/impl.h</a></b>
+<a href="#h3-0" id="h3-0" class="h">@@ -100,7 +100,10 @@ void	app_front(struct kwin *, int gone);
+</a> void	drag_gone(struct ksurf *);
+ const char *app_icon(void);
+ 
+<a href="#h3-0-3" id="h3-0-3" class="d">-void	clip_init(struct wl_data_device_manager *, struct wl_seat *);
+</a><a href="#h3-0-4" id="h3-0-4" class="i">+struct zwp_primary_selection_device_manager_v1;
+</a><a href="#h3-0-5" id="h3-0-5" class="i">+void	watch_out(int fd, void (*f)(int, void *), void *u);	/* k_watch() for writing */
+</a><a href="#h3-0-6" id="h3-0-6" class="i">+void	clip_init(struct wl_data_device_manager *, struct zwp_primary_selection_device_manager_v1 *, struct wl_seat *);
+</a><a href="#h3-0-7" id="h3-0-7" class="i">+void	clip_forget(void *);
+</a> char	**uri_parse(const char *);
+ void	*xmalloc(size_t);
+ char	*xstrdup(const char *);
+<b>diff --git a/<a id="h4" href="../file/kit/kit.h.html">kit/kit.h</a> b/<a href="../file/kit/kit.h.html">kit/kit.h</a></b>
+<a href="#h4-0" id="h4-0" class="h">@@ -258,6 +258,8 @@ void	k_askfile(struct kwin *, int save, const char *path,	/* where to start, or 
+</a> /* clipboard and drags; paths may be NULL.  k_drag() only from KMOVE */
+ void	k_copy(const char *text, char **paths);
+ void	k_paste(void (*f)(const char *text, void *u), void *u);
+<a href="#h4-0-3" id="h4-0-3" class="i">+void	k_select(const char *text);			/* what the middle button pastes */
+</a><a href="#h4-0-4" id="h4-0-4" class="i">+void	k_pasteselected(void (*f)(const char *text, void *u), void *u);
+</a> void	k_pastefiles(void (*f)(char **paths, void *u), void *u);	/* NULL: none */
+ int	k_drag(struct kw *, char **paths, const char *icon);
+ void	k_freepaths(char **);
+<b>diff --git a/<a id="h5" href="../file/kit/widget.c.html">kit/widget.c</a> b/<a href="../file/kit/widget.c.html">kit/widget.c</a></b>
+<a href="#h5-0" id="h5-0" class="h">@@ -70,6 +70,7 @@ reap_kids(struct kw *w)
+</a> 		seat.down = NULL;
+ 	if (seat.over == w)
+ 		seat.over = NULL;
+<a href="#h5-0-3" id="h5-0-3" class="i">+	clip_forget(w);
+</a> 	if (w-&gt;win &amp;&amp; w-&gt;win-&gt;focus == w)
+ 		w-&gt;win-&gt;focus = NULL;
+ 	if (w-&gt;free)
+<b>diff --git a/<a id="h6" href="../file/kit/wl.c.html">kit/wl.c</a> b/<a href="../file/kit/wl.c.html">kit/wl.c</a></b>
+<a href="#h6-0" id="h6-0" class="h">@@ -20,6 +20,7 @@
+</a> 
+ #include &quot;impl.h&quot;
+ #include &quot;cursor-shape-client.h&quot;
+<a href="#h6-0-3" id="h6-0-3" class="i">+#include &quot;primary-selection-client.h&quot;
+</a> #include &quot;xdg-decoration-client.h&quot;
+ 
+ struct ktimer {
+<a href="#h6-1" id="h6-1" class="h">@@ -29,7 +30,7 @@ struct ktimer {
+</a> 	void	*u;
+ 	struct ktimer *next;
+ };
+<a href="#h6-1-3" id="h6-1-3" class="d">-struct watch { int fd; void (*f)(int, void *); void *u; };
+</a><a href="#h6-1-4" id="h6-1-4" class="i">+struct watch { int fd, events; void (*f)(int, void *); void *u; };
+</a> struct output { struct wl_output *wl; uint32_t name; int scale, w, h; char id[32]; struct output *next; };
+ 
+ struct wl_display *dpy;
+<a href="#h6-2" id="h6-2" class="h">@@ -44,6 +45,7 @@ static struct zxdg_decoration_manager_v1 *decoman;
+</a> static struct wp_cursor_shape_manager_v1 *shapes;
+ static struct wp_cursor_shape_device_v1 *shape;
+ static struct wl_data_device_manager *dataman;
+<a href="#h6-2-3" id="h6-2-3" class="i">+static struct zwp_primary_selection_device_manager_v1 *primary;
+</a> static struct output *outputs;
+ static struct ksurf *surfs;
+ static struct ktimer *timers;
+<a href="#h6-3" id="h6-3" class="h">@@ -140,14 +142,17 @@ run_timers(void)
+</a> 	return wait;
+ }
+ 
+<a href="#h6-3-3" id="h6-3-3" class="d">-void
+</a><a href="#h6-3-4" id="h6-3-4" class="d">-k_watch(int fd, void (*f)(int, void *), void *u)
+</a><a href="#h6-3-5" id="h6-3-5" class="i">+static void
+</a><a href="#h6-3-6" id="h6-3-6" class="i">+watch(int fd, int events, void (*f)(int, void *), void *u)
+</a> {
+ 	if ((watches = reallocarray(watches, nwatch + 1, sizeof *watches)) == NULL)
+ 		err(1, NULL);
+<a href="#h6-3-10" id="h6-3-10" class="d">-	watches[nwatch++] = (struct watch){ fd, f, u };
+</a><a href="#h6-3-11" id="h6-3-11" class="i">+	watches[nwatch++] = (struct watch){ fd, events, f, u };
+</a> }
+ 
+<a href="#h6-3-14" id="h6-3-14" class="i">+void k_watch(int fd, void (*f)(int, void *), void *u) { watch(fd, POLLIN, f, u); }
+</a><a href="#h6-3-15" id="h6-3-15" class="i">+void watch_out(int fd, void (*f)(int, void *), void *u) { watch(fd, POLLOUT, f, u); }
+</a><a href="#h6-3-16" id="h6-3-16" class="i">+
+</a> void
+ k_unwatch(int fd)
+ {
+<a href="#h6-4" id="h6-4" class="h">@@ -1138,6 +1143,7 @@ reg_global(void *u, struct wl_registry *r, uint32_t name, const char *iface, uin
+</a> 		{ &amp;wl_shm_interface, (void **)&amp;shm, 1 },
+ 		{ &amp;wl_seat_interface, (void **)&amp;seat.wl, 8 },
+ 		{ &amp;wl_data_device_manager_interface, (void **)&amp;dataman, 3 },
+<a href="#h6-4-3" id="h6-4-3" class="i">+		{ &amp;zwp_primary_selection_device_manager_v1_interface, (void **)&amp;primary, 1 },
+</a> 		{ &amp;xdg_wm_base_interface, (void **)&amp;wmbase, 3 },
+ 		{ &amp;zwlr_layer_shell_v1_interface, (void **)&amp;layershell, 4 },
+ 		{ &amp;zxdg_decoration_manager_v1_interface, (void **)&amp;decoman, 1 },
+<a href="#h6-5" id="h6-5" class="h">@@ -1197,8 +1203,7 @@ start(const char *id, int app)
+</a> 		errx(1, &quot;the compositor lacks something basic&quot;);
+ 	xdg_wm_base_add_listener(wmbase, &amp;wm_listener, NULL);
+ 	wl_seat_add_listener(seat.wl, &amp;seat_listener, NULL);
+<a href="#h6-5-3" id="h6-5-3" class="d">-	if (dataman)
+</a><a href="#h6-5-4" id="h6-5-4" class="d">-		clip_init(dataman, seat.wl);
+</a><a href="#h6-5-5" id="h6-5-5" class="i">+	clip_init(dataman, primary, seat.wl);
+</a> 	wl_display_roundtrip(dpy);
+ }
+ 
+<a href="#h6-6" id="h6-6" class="h">@@ -1238,7 +1243,7 @@ k_loop(void)
+</a> 		}
+ 		for (i = 0; i &lt; n; i++) {
+ 			w[i] = watches[i];
+<a href="#h6-6-3" id="h6-6-3" class="d">-			p[i + 1] = (struct pollfd){ w[i].fd, POLLIN, 0 };
+</a><a href="#h6-6-4" id="h6-6-4" class="i">+			p[i + 1] = (struct pollfd){ w[i].fd, w[i].events, 0 };
+</a> 		}
+ 		if (poll(p, n + 1, wait) &lt; 0) {
+ 			if (errno != EINTR)
+<b>diff --git a/<a id="h7" href="../file/term/view.c.html">term/view.c</a> b/<a href="../file/term/view.c.html">term/view.c</a></b>
+<a href="#h7-0" id="h7-0" class="h">@@ -59,7 +59,6 @@ static const uint32_t colors[NLOOK][21] = {
+</a> static const char *const family[NLOOK] = { NULL, NULL, &quot;ComicShannsMono Nerd Font Mono&quot; };
+ static uint32_t palette[NCOLOR];
+ static struct font *fonts;
+<a href="#h7-0-3" id="h7-0-3" class="d">-static struct view *pasteto;
+</a> 
+ static void
+ load_palette(void)
+<a href="#h7-1" id="h7-1" class="h">@@ -736,12 +735,53 @@ open_url(const char *url)
+</a> 			return;
+ }
+ 
+<a href="#h7-1-3" id="h7-1-3" class="i">+/* what is pasted is data: no control characters, and so no end of the brackets */
+</a><a href="#h7-1-4" id="h7-1-4" class="i">+static void
+</a><a href="#h7-1-5" id="h7-1-5" class="i">+pasted(const char *s, void *u)
+</a><a href="#h7-1-6" id="h7-1-6" class="i">+{
+</a><a href="#h7-1-7" id="h7-1-7" class="i">+	struct view *v = u;
+</a><a href="#h7-1-8" id="h7-1-8" class="i">+	char *b, *p;
+</a><a href="#h7-1-9" id="h7-1-9" class="i">+
+</a><a href="#h7-1-10" id="h7-1-10" class="i">+	if (s == NULL)
+</a><a href="#h7-1-11" id="h7-1-11" class="i">+		return;
+</a><a href="#h7-1-12" id="h7-1-12" class="i">+	if ((b = malloc(strlen(s) + 13)) == NULL)
+</a><a href="#h7-1-13" id="h7-1-13" class="i">+		return;
+</a><a href="#h7-1-14" id="h7-1-14" class="i">+	p = b;
+</a><a href="#h7-1-15" id="h7-1-15" class="i">+	if (v-&gt;t-&gt;win &amp; MODE_BRCKTPASTE)
+</a><a href="#h7-1-16" id="h7-1-16" class="i">+		p = stpcpy(p, &quot;\033[200~&quot;);
+</a><a href="#h7-1-17" id="h7-1-17" class="i">+	for (; *s; s++)
+</a><a href="#h7-1-18" id="h7-1-18" class="i">+		if (*s == &#39;\n&#39;)
+</a><a href="#h7-1-19" id="h7-1-19" class="i">+			*p++ = &#39;\r&#39;;
+</a><a href="#h7-1-20" id="h7-1-20" class="i">+		else if (*s == &#39;\r&#39; &amp;&amp; s[1] == &#39;\n&#39;)
+</a><a href="#h7-1-21" id="h7-1-21" class="i">+			;
+</a><a href="#h7-1-22" id="h7-1-22" class="i">+		else if ((unsigned char)*s == 0xc2 &amp;&amp; (unsigned char)s[1] &gt;= 0x80 &amp;&amp; (unsigned char)s[1] &lt; 0xa0)
+</a><a href="#h7-1-23" id="h7-1-23" class="i">+			s++;
+</a><a href="#h7-1-24" id="h7-1-24" class="i">+		else if ((unsigned char)*s &gt;= &#39; &#39; || *s == &#39;\t&#39; || *s == &#39;\r&#39;)
+</a><a href="#h7-1-25" id="h7-1-25" class="i">+			if (*s != 0x7f)
+</a><a href="#h7-1-26" id="h7-1-26" class="i">+				*p++ = *s;
+</a><a href="#h7-1-27" id="h7-1-27" class="i">+	if (v-&gt;t-&gt;win &amp; MODE_BRCKTPASTE)
+</a><a href="#h7-1-28" id="h7-1-28" class="i">+		p = stpcpy(p, &quot;\033[201~&quot;);
+</a><a href="#h7-1-29" id="h7-1-29" class="i">+	type(v, b, p - b);
+</a><a href="#h7-1-30" id="h7-1-30" class="i">+	free(b);
+</a><a href="#h7-1-31" id="h7-1-31" class="i">+}
+</a><a href="#h7-1-32" id="h7-1-32" class="i">+
+</a><a href="#h7-1-33" id="h7-1-33" class="i">+/* for the middle button, here or elsewhere */
+</a><a href="#h7-1-34" id="h7-1-34" class="i">+static void
+</a><a href="#h7-1-35" id="h7-1-35" class="i">+picked(struct view *v)
+</a><a href="#h7-1-36" id="h7-1-36" class="i">+{
+</a><a href="#h7-1-37" id="h7-1-37" class="i">+	char *s = getsel(v-&gt;t);
+</a><a href="#h7-1-38" id="h7-1-38" class="i">+
+</a><a href="#h7-1-39" id="h7-1-39" class="i">+	if (s &amp;&amp; *s)
+</a><a href="#h7-1-40" id="h7-1-40" class="i">+		k_select(s);
+</a><a href="#h7-1-41" id="h7-1-41" class="i">+	free(s);
+</a><a href="#h7-1-42" id="h7-1-42" class="i">+}
+</a><a href="#h7-1-43" id="h7-1-43" class="i">+
+</a> static int
+ pointer(struct view *v, struct kev *e)
+ {
+ 	Term *t = v-&gt;t;
+ 	int x, y, theirs = t-&gt;win &amp; MODE_MOUSE &amp;&amp; !(e-&gt;mods &amp; (KSHIFT | KALT | KSUPER));
+<a href="#h7-1-49" id="h7-1-49" class="d">-	char url[4096], *s;
+</a><a href="#h7-1-50" id="h7-1-50" class="i">+	char url[4096];
+</a> 
+ 	cell(v, e, &amp;x, &amp;y);
+ 	switch (e-&gt;type) {
+<a href="#h7-2" id="h7-2" class="h">@@ -753,11 +793,8 @@ pointer(struct view *v, struct kev *e)
+</a> 			report(v, e, e-&gt;button - 1, 0, 0);
+ 			return 1;
+ 		}
+<a href="#h7-2-3" id="h7-2-3" class="d">-		if (e-&gt;button == 2 &amp;&amp; (s = getsel(t))) {
+</a><a href="#h7-2-4" id="h7-2-4" class="d">-			g_strdelimit(s, &quot;\n&quot;, &#39;\r&#39;);
+</a><a href="#h7-2-5" id="h7-2-5" class="d">-			type(v, s, strlen(s));
+</a><a href="#h7-2-6" id="h7-2-6" class="d">-			free(s);
+</a><a href="#h7-2-7" id="h7-2-7" class="d">-		}
+</a><a href="#h7-2-8" id="h7-2-8" class="i">+		if (e-&gt;button == 2)
+</a><a href="#h7-2-9" id="h7-2-9" class="i">+			k_pasteselected(pasted, v);
+</a> 		if (e-&gt;button != 1)
+ 			return 1;
+ 		if (e-&gt;mods &amp; KSUPER) {
+<a href="#h7-3" id="h7-3" class="h">@@ -801,8 +838,10 @@ pointer(struct view *v, struct kev *e)
+</a> 			v-&gt;selecting = 0;
+ 			if (t-&gt;sel.mode == SEL_EMPTY)
+ 				selclear(t);
+<a href="#h7-3-3" id="h7-3-3" class="d">-			else
+</a><a href="#h7-3-4" id="h7-3-4" class="i">+			else {
+</a> 				t-&gt;sel.mode = SEL_IDLE;
+<a href="#h7-3-6" id="h7-3-6" class="i">+				picked(v);
+</a><a href="#h7-3-7" id="h7-3-7" class="i">+			}
+</a> 			k_animate(&amp;v-&gt;w);
+ 		} else if (v-&gt;button &amp;&amp; t-&gt;win &amp; MODE_MOUSE &amp;&amp; e-&gt;x &gt;= 0)
+ 			report(v, e, v-&gt;button - 1, 0, 1);
+<a href="#h7-4" id="h7-4" class="h">@@ -870,41 +909,9 @@ view_copy(struct view *v)
+</a> 	free(s);
+ }
+ 
+<a href="#h7-4-3" id="h7-4-3" class="d">-/* what is pasted is data: no control characters, and so no end of the brackets */
+</a><a href="#h7-4-4" id="h7-4-4" class="d">-static void
+</a><a href="#h7-4-5" id="h7-4-5" class="d">-pasted(const char *s, void *u)
+</a><a href="#h7-4-6" id="h7-4-6" class="d">-{
+</a><a href="#h7-4-7" id="h7-4-7" class="d">-	struct view *v = u;
+</a><a href="#h7-4-8" id="h7-4-8" class="d">-	char *b, *p;
+</a><a href="#h7-4-9" id="h7-4-9" class="d">-
+</a><a href="#h7-4-10" id="h7-4-10" class="d">-	if (s == NULL || pasteto != v)
+</a><a href="#h7-4-11" id="h7-4-11" class="d">-		return;
+</a><a href="#h7-4-12" id="h7-4-12" class="d">-	pasteto = NULL;
+</a><a href="#h7-4-13" id="h7-4-13" class="d">-	if ((b = malloc(strlen(s) + 13)) == NULL)
+</a><a href="#h7-4-14" id="h7-4-14" class="d">-		return;
+</a><a href="#h7-4-15" id="h7-4-15" class="d">-	p = b;
+</a><a href="#h7-4-16" id="h7-4-16" class="d">-	if (v-&gt;t-&gt;win &amp; MODE_BRCKTPASTE)
+</a><a href="#h7-4-17" id="h7-4-17" class="d">-		p = stpcpy(p, &quot;\033[200~&quot;);
+</a><a href="#h7-4-18" id="h7-4-18" class="d">-	for (; *s; s++)
+</a><a href="#h7-4-19" id="h7-4-19" class="d">-		if (*s == &#39;\n&#39;)
+</a><a href="#h7-4-20" id="h7-4-20" class="d">-			*p++ = &#39;\r&#39;;
+</a><a href="#h7-4-21" id="h7-4-21" class="d">-		else if (*s == &#39;\r&#39; &amp;&amp; s[1] == &#39;\n&#39;)
+</a><a href="#h7-4-22" id="h7-4-22" class="d">-			;
+</a><a href="#h7-4-23" id="h7-4-23" class="d">-		else if ((unsigned char)*s == 0xc2 &amp;&amp; (unsigned char)s[1] &gt;= 0x80 &amp;&amp; (unsigned char)s[1] &lt; 0xa0)
+</a><a href="#h7-4-24" id="h7-4-24" class="d">-			s++;
+</a><a href="#h7-4-25" id="h7-4-25" class="d">-		else if ((unsigned char)*s &gt;= &#39; &#39; || *s == &#39;\t&#39; || *s == &#39;\r&#39;)
+</a><a href="#h7-4-26" id="h7-4-26" class="d">-			if (*s != 0x7f)
+</a><a href="#h7-4-27" id="h7-4-27" class="d">-				*p++ = *s;
+</a><a href="#h7-4-28" id="h7-4-28" class="d">-	if (v-&gt;t-&gt;win &amp; MODE_BRCKTPASTE)
+</a><a href="#h7-4-29" id="h7-4-29" class="d">-		p = stpcpy(p, &quot;\033[201~&quot;);
+</a><a href="#h7-4-30" id="h7-4-30" class="d">-	type(v, b, p - b);
+</a><a href="#h7-4-31" id="h7-4-31" class="d">-	free(b);
+</a><a href="#h7-4-32" id="h7-4-32" class="d">-}
+</a><a href="#h7-4-33" id="h7-4-33" class="d">-
+</a> void
+ view_paste(struct view *v)
+ {
+<a href="#h7-4-37" id="h7-4-37" class="d">-	pasteto = v;
+</a> 	k_paste(pasted, v);
+ }
+ 
+<a href="#h7-5" id="h7-5" class="h">@@ -916,6 +923,7 @@ view_all(struct view *v)
+</a> 	selstart(t, 0, t-&gt;mode &amp; MODE_ALTSCREEN ? 0 : -t-&gt;histn, 0);
+ 	selextend(t, t-&gt;col - 1, t-&gt;row - 1, SEL_REGULAR, 0);
+ 	t-&gt;sel.mode = SEL_IDLE;
+<a href="#h7-5-3" id="h7-5-3" class="i">+	picked(v);
+</a> 	k_dirty(&amp;v-&gt;w);
+ }
+ 
+<a href="#h7-6" id="h7-6" class="h">@@ -995,8 +1003,6 @@ view_free(struct kw *w)
+</a> 	k_untimer(v-&gt;flash);
+ 	k_untimer(v-&gt;drag);
+ 	k_untimer(v-&gt;out);
+<a href="#h7-6-3" id="h7-6-3" class="d">-	if (pasteto == v)
+</a><a href="#h7-6-4" id="h7-6-4" class="d">-		pasteto = NULL;
+</a> 	tfree(v-&gt;t);
+ 	for (i = 0; v-&gt;args &amp;&amp; v-&gt;args[i]; i++)
+ 		free(v-&gt;args[i]);
+<b>diff --git a/<a id="h8" href="../file/wm/test.html">wm/test</a> b/<a href="../file/wm/test.html">wm/test</a></b>
+<a href="#h8-0" id="h8-0" class="h">@@ -133,6 +133,23 @@ if [ -x &quot;$out/clip&quot; ]; then	# copy and paste, X11 (x) and Wayland (w)
+</a> 	copy w primary own $png $dir/big -1
+ 	&quot;$clip&quot; x primary get $png &gt;/dev/null 2&gt;&amp;1; r=$?; wait $reader
+ 	if [ $r = 2 ]; then echo &#39;ok	a program that never answers is given up&#39;; else echo &quot;NOT	a program that never answers: $r&quot;; bad=1; fi
+<a href="#h8-0-3" id="h8-0-3" class="i">+	copy x primary own UTF8_STRING $dir/utf8
+</a><a href="#h8-0-4" id="h8-0-4" class="i">+	&quot;$out/kit/demo&quot; &gt;$dir/demo &amp; demo=$!
+</a><a href="#h8-0-5" id="h8-0-5" class="i">+	sleep 1.5; set -- $(top)
+</a><a href="#h8-0-6" id="h8-0-6" class="i">+	say &quot;move $(($1 + $3 - 100)) $(($2 + 15))&quot; &#39;button click middle&#39; &gt;/dev/null; sleep .5
+</a><a href="#h8-0-7" id="h8-0-7" class="i">+	if grep -q &quot;^search $(cat $dir/utf8)$&quot; $dir/demo; then echo &#39;ok	the middle button pastes from X11 into a field&#39;; else echo &#39;NOT	the middle button in a field&#39;; bad=1; fi
+</a><a href="#h8-0-8" id="h8-0-8" class="i">+	kill $owner
+</a><a href="#h8-0-9" id="h8-0-9" class="i">+	say &quot;move $(($1 + $3 - 125)) $(($2 + 15))&quot; &#39;button click&#39; &#39;button click&#39; &gt;/dev/null; sleep .5
+</a><a href="#h8-0-10" id="h8-0-10" class="i">+	pastes &#39;what is selected in a field goes to X11&#39; $dir/utf8 x primary get UTF8_STRING
+</a><a href="#h8-0-11" id="h8-0-11" class="i">+	kill $demo
+</a><a href="#h8-0-12" id="h8-0-12" class="i">+	printf %s sesame &gt;$dir/word
+</a><a href="#h8-0-13" id="h8-0-13" class="i">+	&quot;$out/term/barrel&quot; -e sh -c &quot;echo sesame; read x; printf %s \&quot;\$x\&quot; &gt;$dir/typed&quot; &amp; barrel=$!
+</a><a href="#h8-0-14" id="h8-0-14" class="i">+	sleep 1.5; set -- $(top)
+</a><a href="#h8-0-15" id="h8-0-15" class="i">+	say &quot;move $(($1 + 20)) $(($2 + 10))&quot; &#39;button click&#39; &#39;button click&#39; &gt;/dev/null; sleep .3
+</a><a href="#h8-0-16" id="h8-0-16" class="i">+	pastes &#39;what is selected in Barrel goes to X11&#39; $dir/word x primary get UTF8_STRING
+</a><a href="#h8-0-17" id="h8-0-17" class="i">+	say &#39;button click middle&#39; &#39;key tap Return&#39; &gt;/dev/null; sleep .5
+</a><a href="#h8-0-18" id="h8-0-18" class="i">+	if cmp -s $dir/typed $dir/word; then echo &#39;ok	the middle button in Barrel&#39;; else echo &quot;NOT	the middle button in Barrel&quot;; bad=1; fi
+</a><a href="#h8-0-19" id="h8-0-19" class="i">+	kill $barrel 2&gt;/dev/null; rm -f $dir/typed
+</a> 	kill $(jobs -p | grep -v &quot;^$pid\$&quot;) 2&gt;/dev/null
+ 	unset WAYLAND_DISPLAY DISPLAY
+ fi
+</pre>
+</div>
+</body>
+</html>

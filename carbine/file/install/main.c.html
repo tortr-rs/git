@@ -1,0 +1,1788 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>main.c - carbine - The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</title>
+<link rel="icon" type="image/png" href="../../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed" href="../../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed (tags)" href="../../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../../"><img src="../../logo.png" alt="" width="32" height="32" /></a></td><td><h1>carbine</h1><span class="desc">The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/carbine">https://github.com/tortr-rs/carbine</a></td></tr><tr><td></td><td>
+<a href="../../log.html">Log</a> | <a href="../../files.html">Files</a> | <a href="../../refs.html">Refs</a> | <a href="../../file/README.md.html">README</a> | <a href="../../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> main.c (41587B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> /*-
+<a href="#l2" class="line" id="l2">      2</a>  * SPDX-License-Identifier: BSD-2-Clause
+<a href="#l3" class="line" id="l3">      3</a>  *
+<a href="#l4" class="line" id="l4">      4</a>  * Copyright (c) 2026 The Chamesle Project
+<a href="#l5" class="line" id="l5">      5</a>  *
+<a href="#l6" class="line" id="l6">      6</a>  * carbine-install: the questions, one page each, and then the installing, which
+<a href="#l7" class="line" id="l7">      7</a>  * chamesle-install does.  `carbine -i` starts it, alone on the screen, again if it dies.
+<a href="#l8" class="line" id="l8">      8</a>  * CARBINE_INSTALLER, CARBINE_WIFICTL, CARBINE_NETSTATUS and CARBINE_INSTALL_LOG are for tests.
+<a href="#l9" class="line" id="l9">      9</a>  */
+<a href="#l10" class="line" id="l10">     10</a> 
+<a href="#l11" class="line" id="l11">     11</a> #include &lt;fcntl.h&gt;
+<a href="#l12" class="line" id="l12">     12</a> #include &lt;inttypes.h&gt;
+<a href="#l13" class="line" id="l13">     13</a> #include &lt;math.h&gt;
+<a href="#l14" class="line" id="l14">     14</a> #include &lt;stdarg.h&gt;
+<a href="#l15" class="line" id="l15">     15</a> #include &lt;stdio.h&gt;
+<a href="#l16" class="line" id="l16">     16</a> #include &lt;stdlib.h&gt;
+<a href="#l17" class="line" id="l17">     17</a> #include &lt;string.h&gt;
+<a href="#l18" class="line" id="l18">     18</a> #include &lt;unistd.h&gt;
+<a href="#l19" class="line" id="l19">     19</a> #include &lt;xkbcommon/xkbcommon-keysyms.h&gt;
+<a href="#l20" class="line" id="l20">     20</a> 
+<a href="#l21" class="line" id="l21">     21</a> #include &quot;shell.h&quot;
+<a href="#l22" class="line" id="l22">     22</a> #include &quot;../bar/netrun.h&quot;
+<a href="#l23" class="line" id="l23">     23</a> #include &quot;../bar/wpa.h&quot;
+<a href="#l24" class="line" id="l24">     24</a> #include &quot;engine.h&quot;
+<a href="#l25" class="line" id="l25">     25</a> #include &quot;rules.h&quot;
+<a href="#l26" class="line" id="l26">     26</a> 
+<a href="#l27" class="line" id="l27">     27</a> #define nitems(a)	(int)(sizeof(a) / sizeof((a)[0]))
+<a href="#l28" class="line" id="l28">     28</a> #undef MIN
+<a href="#l29" class="line" id="l29">     29</a> #define MIN(a, b)	((a) &lt; (b) ? (a) : (b))
+<a href="#l30" class="line" id="l30">     30</a> 
+<a href="#l31" class="line" id="l31">     31</a> enum { WIDTH = 780, HEIGHT = 510, SIDE = 184, LABEL = 118, MAXNETS = 20 };
+<a href="#l32" class="line" id="l32">     32</a> enum { HELLO, NET, DISK, YOU, DESK, READY, WORK, DONE, FAILED };
+<a href="#l33" class="line" id="l33">     33</a> enum { TEXT = 10, CONSOLE };		/* how we end: carbine -i ends with the same */
+<a href="#l34" class="line" id="l34">     34</a> enum { LEAVE_NOT, LEAVE_RESTART, LEAVE_TEXT, LEAVE_CONSOLE };
+<a href="#l35" class="line" id="l35">     35</a> 
+<a href="#l36" class="line" id="l36">     36</a> static const char *const steps[] = { &quot;Welcome&quot;, &quot;Internet&quot;, &quot;Disk&quot;, &quot;You&quot;, &quot;Desktop&quot;,
+<a href="#l37" class="line" id="l37">     37</a>     &quot;Ready&quot;, &quot;Install&quot;, &quot;Done&quot; };
+<a href="#l38" class="line" id="l38">     38</a> 
+<a href="#l39" class="line" id="l39">     39</a> /* the columns of the tables */
+<a href="#l40" class="line" id="l40">     40</a> enum { ID, NAME, KLAYOUT, KVARIANT };		/* keyboards */
+<a href="#l41" class="line" id="l41">     41</a> enum { BYTES = 1, MODEL, WHAT };		/* disks */
+<a href="#l42" class="line" id="l42">     42</a> enum { SENTENCE = 2, LOAD, ROOM };		/* filesystems, desktops */
+<a href="#l43" class="line" id="l43">     43</a> static struct table kbds, disks, fss, zones, desks;
+<a href="#l44" class="line" id="l44">     44</a> 
+<a href="#l45" class="line" id="l45">     45</a> static struct kwin *win;
+<a href="#l46" class="line" id="l46">     46</a> static struct kw *body, *foot, *side, *back, *next;
+<a href="#l47" class="line" id="l47">     47</a> static int page = HELLO, sheet;
+<a href="#l48" class="line" id="l48">     48</a> static struct answers a;
+<a href="#l49" class="line" id="l49">     49</a> static int kbd = -1, fs, desk = -1;
+<a href="#l50" class="line" id="l50">     50</a> 
+<a href="#l51" class="line" id="l51">     51</a> static int online, skip, offline;		/* offline: chosen by the user */
+<a href="#l52" class="line" id="l52">     52</a> static int nosource;			/* the engine does not know its own stick */
+<a href="#l53" class="line" id="l53">     53</a> static char netname[128];
+<a href="#l54" class="line" id="l54">     54</a> 
+<a href="#l55" class="line" id="l55">     55</a> static struct kw *list, *letters, *progress, *said, *lines, *logview, *loglist, *note, *join, *pass, *without;
+<a href="#l56" class="line" id="l56">     56</a> static int percent = -1, erasing, leaving, over;
+<a href="#l57" class="line" id="l57">     57</a> static char now[256], trouble[1024], warned[1024];
+<a href="#l58" class="line" id="l58">     58</a> 
+<a href="#l59" class="line" id="l59">     59</a> static void show(int);
+<a href="#l60" class="line" id="l60">     60</a> static void state(void);
+<a href="#l61" class="line" id="l61">     61</a> static void ask_desks(void);
+<a href="#l62" class="line" id="l62">     62</a> 
+<a href="#l63" class="line" id="l63">     63</a> /* small things */
+<a href="#l64" class="line" id="l64">     64</a> 
+<a href="#l65" class="line" id="l65">     65</a> static uint64_t num(const char *s) { return strtoumax(s, NULL, 10); }
+<a href="#l66" class="line" id="l66">     66</a> 
+<a href="#l67" class="line" id="l67">     67</a> /* the tests follow us by this */
+<a href="#l68" class="line" id="l68">     68</a> static void __printflike(1, 2)
+<a href="#l69" class="line" id="l69">     69</a> trace(const char *fmt, ...)
+<a href="#l70" class="line" id="l70">     70</a> {
+<a href="#l71" class="line" id="l71">     71</a> 	va_list ap;
+<a href="#l72" class="line" id="l72">     72</a> 
+<a href="#l73" class="line" id="l73">     73</a> 	if (!getenv(&quot;SWC_HEADLESS&quot;))
+<a href="#l74" class="line" id="l74">     74</a> 		return;
+<a href="#l75" class="line" id="l75">     75</a> 	va_start(ap, fmt);
+<a href="#l76" class="line" id="l76">     76</a> 	fprintf(stderr, &quot;install: &quot;);
+<a href="#l77" class="line" id="l77">     77</a> 	vfprintf(stderr, fmt, ap);
+<a href="#l78" class="line" id="l78">     78</a> 	fputc(&#39;\n&#39;, stderr);
+<a href="#l79" class="line" id="l79">     79</a> 	va_end(ap);
+<a href="#l80" class="line" id="l80">     80</a> }
+<a href="#l81" class="line" id="l81">     81</a> 
+<a href="#l82" class="line" id="l82">     82</a> static struct kw *
+<a href="#l83" class="line" id="l83">     83</a> button(const char *text, void (*f)(struct kw *))
+<a href="#l84" class="line" id="l84">     84</a> {
+<a href="#l85" class="line" id="l85">     85</a> 	struct kw *w = k_button(text, f, NULL);
+<a href="#l86" class="line" id="l86">     86</a> 
+<a href="#l87" class="line" id="l87">     87</a> 	w-&gt;canfocus = 1;
+<a href="#l88" class="line" id="l88">     88</a> 	return w;
+<a href="#l89" class="line" id="l89">     89</a> }
+<a href="#l90" class="line" id="l90">     90</a> 
+<a href="#l91" class="line" id="l91">     91</a> static struct kw *
+<a href="#l92" class="line" id="l92">     92</a> text(const char *s, int style)
+<a href="#l93" class="line" id="l93">     93</a> {
+<a href="#l94" class="line" id="l94">     94</a> 	return k_add(body, k_label(s, style | KWRAP), 0);
+<a href="#l95" class="line" id="l95">     95</a> }
+<a href="#l96" class="line" id="l96">     96</a> 
+<a href="#l97" class="line" id="l97">     97</a> static struct kw *
+<a href="#l98" class="line" id="l98">     98</a> row(const char *label, struct kw *w, int flex)
+<a href="#l99" class="line" id="l99">     99</a> {
+<a href="#l100" class="line" id="l100">    100</a> 	struct kw *r = k_row(8, 0), *l = k_label(label, KRIGHT);
+<a href="#l101" class="line" id="l101">    101</a> 
+<a href="#l102" class="line" id="l102">    102</a> 	l-&gt;minw = LABEL;
+<a href="#l103" class="line" id="l103">    103</a> 	k_add(r, l, 0);
+<a href="#l104" class="line" id="l104">    104</a> 	k_add(r, w, flex);
+<a href="#l105" class="line" id="l105">    105</a> 	k_add(body, r, 0);
+<a href="#l106" class="line" id="l106">    106</a> 	return r;
+<a href="#l107" class="line" id="l107">    107</a> }
+<a href="#l108" class="line" id="l108">    108</a> 
+<a href="#l109" class="line" id="l109">    109</a> /* small print beside something else: two lines, in the middle of its height */
+<a href="#l110" class="line" id="l110">    110</a> struct words { struct kw w; char text[320]; int wrong; };
+<a href="#l111" class="line" id="l111">    111</a> 
+<a href="#l112" class="line" id="l112">    112</a> static void
+<a href="#l113" class="line" id="l113">    113</a> words_draw(struct kw *w, cairo_t *cr)
+<a href="#l114" class="line" id="l114">    114</a> {
+<a href="#l115" class="line" id="l115">    115</a> 	struct words *s = (struct words *)w;
+<a href="#l116" class="line" id="l116">    116</a> 	int h, x = s-&gt;wrong ? 20 : 0;
+<a href="#l117" class="line" id="l117">    117</a> 
+<a href="#l118" class="line" id="l118">    118</a> 	if (!*s-&gt;text)
+<a href="#l119" class="line" id="l119">    119</a> 		return;
+<a href="#l120" class="line" id="l120">    120</a> 	if (s-&gt;wrong)
+<a href="#l121" class="line" id="l121">    121</a> 		k_icon(cr, &quot;dialog-warning&quot;, 0, (w-&gt;h - 16) / 2, 16);
+<a href="#l122" class="line" id="l122">    122</a> 	k_textsize(s-&gt;text, KSMALL | KWRAP, w-&gt;w - x, NULL, &amp;h);
+<a href="#l123" class="line" id="l123">    123</a> 	k_color(cr, s-&gt;wrong ? KC_TEXT : KC_DIM);
+<a href="#l124" class="line" id="l124">    124</a> 	k_text(cr, s-&gt;text, x, (w-&gt;h - h) / 2, w-&gt;w - x, KSMALL | KWRAP);
+<a href="#l125" class="line" id="l125">    125</a> }
+<a href="#l126" class="line" id="l126">    126</a> 
+<a href="#l127" class="line" id="l127">    127</a> static void
+<a href="#l128" class="line" id="l128">    128</a> words_set(struct kw *w, const char *s)
+<a href="#l129" class="line" id="l129">    129</a> {
+<a href="#l130" class="line" id="l130">    130</a> 	snprintf(((struct words *)w)-&gt;text, 320, &quot;%s&quot;, s);
+<a href="#l131" class="line" id="l131">    131</a> 	k_dirty(w);
+<a href="#l132" class="line" id="l132">    132</a> }
+<a href="#l133" class="line" id="l133">    133</a> 
+<a href="#l134" class="line" id="l134">    134</a> static struct kw *
+<a href="#l135" class="line" id="l135">    135</a> words(const char *s, int wrong)
+<a href="#l136" class="line" id="l136">    136</a> {
+<a href="#l137" class="line" id="l137">    137</a> 	struct words *w = k_new(sizeof *w);
+<a href="#l138" class="line" id="l138">    138</a> 
+<a href="#l139" class="line" id="l139">    139</a> 	w-&gt;w.minh = 28;
+<a href="#l140" class="line" id="l140">    140</a> 	w-&gt;w.draw = words_draw;
+<a href="#l141" class="line" id="l141">    141</a> 	w-&gt;wrong = wrong;
+<a href="#l142" class="line" id="l142">    142</a> 	snprintf(w-&gt;text, sizeof w-&gt;text, &quot;%s&quot;, s);
+<a href="#l143" class="line" id="l143">    143</a> 	return &amp;w-&gt;w;
+<a href="#l144" class="line" id="l144">    144</a> }
+<a href="#l145" class="line" id="l145">    145</a> 
+<a href="#l146" class="line" id="l146">    146</a> /* good until the next call */
+<a href="#l147" class="line" id="l147">    147</a> static const char *
+<a href="#l148" class="line" id="l148">    148</a> diskname(int i)
+<a href="#l149" class="line" id="l149">    149</a> {
+<a href="#l150" class="line" id="l150">    150</a> 	static char s[200];
+<a href="#l151" class="line" id="l151">    151</a> 	const char *model = disks.v[i][MODEL];
+<a href="#l152" class="line" id="l152">    152</a> 	int j;
+<a href="#l153" class="line" id="l153">    153</a> 
+<a href="#l154" class="line" id="l154">    154</a> 	clean(s, 120, *model ? model : disks.v[i][ID]);
+<a href="#l155" class="line" id="l155">    155</a> 	for (j = 0; j &lt; disks.n; j++)	/* two of a kind: only this tells them apart */
+<a href="#l156" class="line" id="l156">    156</a> 		if (j != i &amp;&amp; *model &amp;&amp; strcmp(model, disks.v[j][MODEL]) == 0) {
+<a href="#l157" class="line" id="l157">    157</a> 			shorten(s, 20);
+<a href="#l158" class="line" id="l158">    158</a> 			strlcat(s, &quot; (&quot;, sizeof s);
+<a href="#l159" class="line" id="l159">    159</a> 			strlcat(s, disks.v[i][ID], sizeof s);
+<a href="#l160" class="line" id="l160">    160</a> 			strlcat(s, &quot;)&quot;, sizeof s);
+<a href="#l161" class="line" id="l161">    161</a> 			break;
+<a href="#l162" class="line" id="l162">    162</a> 		}
+<a href="#l163" class="line" id="l163">    163</a> 	return s;
+<a href="#l164" class="line" id="l164">    164</a> }
+<a href="#l165" class="line" id="l165">    165</a> 
+<a href="#l166" class="line" id="l166">    166</a> /* the one chosen, or -1 if it is gone */
+<a href="#l167" class="line" id="l167">    167</a> static int disk(void) { return *a.disk ? table_find(&amp;disks, a.disk) : -1; }
+<a href="#l168" class="line" id="l168">    168</a> 
+<a href="#l169" class="line" id="l169">    169</a> /* cards: a list with big icons and room for a sentence */
+<a href="#l170" class="line" id="l170">    170</a> 
+<a href="#l171" class="line" id="l171">    171</a> enum { CARD = 76 };
+<a href="#l172" class="line" id="l172">    172</a> struct card { char title[160], text[320], right[32]; const char *icon; int off; };
+<a href="#l173" class="line" id="l173">    173</a> struct cards {
+<a href="#l174" class="line" id="l174">    174</a> 	struct kw w;
+<a href="#l175" class="line" id="l175">    175</a> 	int	n, sel;
+<a href="#l176" class="line" id="l176">    176</a> 	void	(*get)(int, struct card *);
+<a href="#l177" class="line" id="l177">    177</a> 	void	(*pick)(int);
+<a href="#l178" class="line" id="l178">    178</a> };
+<a href="#l179" class="line" id="l179">    179</a> 
+<a href="#l180" class="line" id="l180">    180</a> static void
+<a href="#l181" class="line" id="l181">    181</a> cards_draw(struct kw *w, cairo_t *cr)
+<a href="#l182" class="line" id="l182">    182</a> {
+<a href="#l183" class="line" id="l183">    183</a> 	struct cards *l = (struct cards *)w;
+<a href="#l184" class="line" id="l184">    184</a> 	struct card c;
+<a href="#l185" class="line" id="l185">    185</a> 	int i, y, tw, on;
+<a href="#l186" class="line" id="l186">    186</a> 
+<a href="#l187" class="line" id="l187">    187</a> 	k_color(cr, KC_BASE);
+<a href="#l188" class="line" id="l188">    188</a> 	cairo_paint(cr);
+<a href="#l189" class="line" id="l189">    189</a> 	for (i = 0; i &lt; l-&gt;n; i++) {
+<a href="#l190" class="line" id="l190">    190</a> 		c = (struct card){0};
+<a href="#l191" class="line" id="l191">    191</a> 		l-&gt;get(i, &amp;c);
+<a href="#l192" class="line" id="l192">    192</a> 		y = i * CARD;
+<a href="#l193" class="line" id="l193">    193</a> 		if ((on = i == l-&gt;sel)) {
+<a href="#l194" class="line" id="l194">    194</a> 			k_color(cr, w-&gt;focus ? KC_SEL : KC_SELOFF);
+<a href="#l195" class="line" id="l195">    195</a> 			cairo_rectangle(cr, 0, y, w-&gt;w, CARD - 1);
+<a href="#l196" class="line" id="l196">    196</a> 			cairo_fill(cr);
+<a href="#l197" class="line" id="l197">    197</a> 		}
+<a href="#l198" class="line" id="l198">    198</a> 		on = on &amp;&amp; w-&gt;focus;
+<a href="#l199" class="line" id="l199">    199</a> 		k_color(cr, KC_LINE);
+<a href="#l200" class="line" id="l200">    200</a> 		cairo_rectangle(cr, 0, y + CARD - 1, w-&gt;w, 1);
+<a href="#l201" class="line" id="l201">    201</a> 		cairo_fill(cr);
+<a href="#l202" class="line" id="l202">    202</a> 		cairo_push_group(cr);
+<a href="#l203" class="line" id="l203">    203</a> 		k_icon(cr, c.icon, 14, y + 6, 64);
+<a href="#l204" class="line" id="l204">    204</a> 		cairo_pop_group_to_source(cr);
+<a href="#l205" class="line" id="l205">    205</a> 		cairo_paint_with_alpha(cr, c.off ? .4 : 1);
+<a href="#l206" class="line" id="l206">    206</a> 		k_textsize(c.right, KSMALL, 0, &amp;tw, NULL);
+<a href="#l207" class="line" id="l207">    207</a> 		tw = *c.right ? tw + 12 : 0;
+<a href="#l208" class="line" id="l208">    208</a> 		k_color(cr, on ? KC_SELTEXT : c.off ? KC_DIM : KC_TEXT);
+<a href="#l209" class="line" id="l209">    209</a> 		k_text(cr, c.title, 92, y + 14, w-&gt;w - 92 - 16 - tw, KBOLD);
+<a href="#l210" class="line" id="l210">    210</a> 		if (*c.right)
+<a href="#l211" class="line" id="l211">    211</a> 			k_text(cr, c.right, w-&gt;w - tw - 4, y + 16, 0, KSMALL);
+<a href="#l212" class="line" id="l212">    212</a> 		if (!on)
+<a href="#l213" class="line" id="l213">    213</a> 			k_color(cr, KC_DIM);
+<a href="#l214" class="line" id="l214">    214</a> 		k_text(cr, c.text, 92, y + 35, w-&gt;w - 92 - 16, KSMALL | KWRAP);
+<a href="#l215" class="line" id="l215">    215</a> 	}
+<a href="#l216" class="line" id="l216">    216</a> }
+<a href="#l217" class="line" id="l217">    217</a> 
+<a href="#l218" class="line" id="l218">    218</a> static void
+<a href="#l219" class="line" id="l219">    219</a> cards_go(struct cards *l, int i)
+<a href="#l220" class="line" id="l220">    220</a> {
+<a href="#l221" class="line" id="l221">    221</a> 	struct card c = {0};
+<a href="#l222" class="line" id="l222">    222</a> 
+<a href="#l223" class="line" id="l223">    223</a> 	if (i &lt; 0 || i &gt;= l-&gt;n || i == l-&gt;sel)
+<a href="#l224" class="line" id="l224">    224</a> 		return;
+<a href="#l225" class="line" id="l225">    225</a> 	l-&gt;get(i, &amp;c);
+<a href="#l226" class="line" id="l226">    226</a> 	if (c.off)
+<a href="#l227" class="line" id="l227">    227</a> 		return;
+<a href="#l228" class="line" id="l228">    228</a> 	l-&gt;sel = i;
+<a href="#l229" class="line" id="l229">    229</a> 	k_reveal(&amp;l-&gt;w, 0, i * CARD, 1, CARD);
+<a href="#l230" class="line" id="l230">    230</a> 	k_dirty(&amp;l-&gt;w);
+<a href="#l231" class="line" id="l231">    231</a> 	l-&gt;pick(i);
+<a href="#l232" class="line" id="l232">    232</a> }
+<a href="#l233" class="line" id="l233">    233</a> 
+<a href="#l234" class="line" id="l234">    234</a> static int
+<a href="#l235" class="line" id="l235">    235</a> cards_event(struct kw *w, struct kev *e)
+<a href="#l236" class="line" id="l236">    236</a> {
+<a href="#l237" class="line" id="l237">    237</a> 	struct cards *l = (struct cards *)w;
+<a href="#l238" class="line" id="l238">    238</a> 	int i, d;
+<a href="#l239" class="line" id="l239">    239</a> 
+<a href="#l240" class="line" id="l240">    240</a> 	switch (e-&gt;type) {
+<a href="#l241" class="line" id="l241">    241</a> 	case KFOCUS:
+<a href="#l242" class="line" id="l242">    242</a> 	case KBLUR:
+<a href="#l243" class="line" id="l243">    243</a> 		k_dirty(w);
+<a href="#l244" class="line" id="l244">    244</a> 		return 0;
+<a href="#l245" class="line" id="l245">    245</a> 	case KDOWN:
+<a href="#l246" class="line" id="l246">    246</a> 		if (e-&gt;button == 1)
+<a href="#l247" class="line" id="l247">    247</a> 			cards_go(l, (int)e-&gt;y / CARD);
+<a href="#l248" class="line" id="l248">    248</a> 		return e-&gt;button == 1;
+<a href="#l249" class="line" id="l249">    249</a> 	case KKEY:
+<a href="#l250" class="line" id="l250">    250</a> 		if (e-&gt;sym != XKB_KEY_Up &amp;&amp; e-&gt;sym != XKB_KEY_Down)
+<a href="#l251" class="line" id="l251">    251</a> 			return 0;
+<a href="#l252" class="line" id="l252">    252</a> 		d = e-&gt;sym == XKB_KEY_Up ? -1 : 1;
+<a href="#l253" class="line" id="l253">    253</a> 		for (i = l-&gt;sel &lt; 0 &amp;&amp; d &lt; 0 ? l-&gt;n - 1 : l-&gt;sel + d; i &gt;= 0 &amp;&amp; i &lt; l-&gt;n; i += d) {
+<a href="#l254" class="line" id="l254">    254</a> 			struct card c = {0};
+<a href="#l255" class="line" id="l255">    255</a> 
+<a href="#l256" class="line" id="l256">    256</a> 			l-&gt;get(i, &amp;c);
+<a href="#l257" class="line" id="l257">    257</a> 			if (!c.off) {
+<a href="#l258" class="line" id="l258">    258</a> 				cards_go(l, i);
+<a href="#l259" class="line" id="l259">    259</a> 				break;
+<a href="#l260" class="line" id="l260">    260</a> 			}
+<a href="#l261" class="line" id="l261">    261</a> 		}
+<a href="#l262" class="line" id="l262">    262</a> 		return 1;
+<a href="#l263" class="line" id="l263">    263</a> 	}
+<a href="#l264" class="line" id="l264">    264</a> 	return 0;
+<a href="#l265" class="line" id="l265">    265</a> }
+<a href="#l266" class="line" id="l266">    266</a> 
+<a href="#l267" class="line" id="l267">    267</a> static void
+<a href="#l268" class="line" id="l268">    268</a> frame_draw(struct kw *w, cairo_t *cr)
+<a href="#l269" class="line" id="l269">    269</a> {
+<a href="#l270" class="line" id="l270">    270</a> 	k_color(cr, KC_LINE);
+<a href="#l271" class="line" id="l271">    271</a> 	cairo_paint(cr);
+<a href="#l272" class="line" id="l272">    272</a> }
+<a href="#l273" class="line" id="l273">    273</a> 
+<a href="#l274" class="line" id="l274">    274</a> /* w in a box that scrolls, with a line around it */
+<a href="#l275" class="line" id="l275">    275</a> static struct kw *
+<a href="#l276" class="line" id="l276">    276</a> framed(struct kw *w)
+<a href="#l277" class="line" id="l277">    277</a> {
+<a href="#l278" class="line" id="l278">    278</a> 	struct kw *f = k_col(0, 1), *s = k_scroll(w);
+<a href="#l279" class="line" id="l279">    279</a> 
+<a href="#l280" class="line" id="l280">    280</a> 	f-&gt;draw = frame_draw;
+<a href="#l281" class="line" id="l281">    281</a> 	k_add(f, s, 1);
+<a href="#l282" class="line" id="l282">    282</a> 	k_add(body, f, 1);
+<a href="#l283" class="line" id="l283">    283</a> 	return s;
+<a href="#l284" class="line" id="l284">    284</a> }
+<a href="#l285" class="line" id="l285">    285</a> 
+<a href="#l286" class="line" id="l286">    286</a> static struct kw *
+<a href="#l287" class="line" id="l287">    287</a> cards(int n, int sel, void (*get)(int, struct card *), void (*pick)(int))
+<a href="#l288" class="line" id="l288">    288</a> {
+<a href="#l289" class="line" id="l289">    289</a> 	struct cards *l = k_new(sizeof *l);
+<a href="#l290" class="line" id="l290">    290</a> 
+<a href="#l291" class="line" id="l291">    291</a> 	l-&gt;n = n;
+<a href="#l292" class="line" id="l292">    292</a> 	l-&gt;sel = sel;
+<a href="#l293" class="line" id="l293">    293</a> 	l-&gt;get = get;
+<a href="#l294" class="line" id="l294">    294</a> 	l-&gt;pick = pick;
+<a href="#l295" class="line" id="l295">    295</a> 	l-&gt;w.canfocus = 1;
+<a href="#l296" class="line" id="l296">    296</a> 	l-&gt;w.minh = n * CARD;
+<a href="#l297" class="line" id="l297">    297</a> 	l-&gt;w.draw = cards_draw;
+<a href="#l298" class="line" id="l298">    298</a> 	l-&gt;w.event = cards_event;
+<a href="#l299" class="line" id="l299">    299</a> 	framed(&amp;l-&gt;w);
+<a href="#l300" class="line" id="l300">    300</a> 	return &amp;l-&gt;w;
+<a href="#l301" class="line" id="l301">    301</a> }
+<a href="#l302" class="line" id="l302">    302</a> 
+<a href="#l303" class="line" id="l303">    303</a> /* leaving */
+<a href="#l304" class="line" id="l304">    304</a> 
+<a href="#l305" class="line" id="l305">    305</a> static void
+<a href="#l306" class="line" id="l306">    306</a> unsheet(struct kw *w)
+<a href="#l307" class="line" id="l307">    307</a> {
+<a href="#l308" class="line" id="l308">    308</a> 	sheet = 0;
+<a href="#l309" class="line" id="l309">    309</a> 	k_unsheet(win);
+<a href="#l310" class="line" id="l310">    310</a> }
+<a href="#l311" class="line" id="l311">    311</a> 
+<a href="#l312" class="line" id="l312">    312</a> static int
+<a href="#l313" class="line" id="l313">    313</a> unsheet_later(void *u)		/* not under the feet of the widget that asks */
+<a href="#l314" class="line" id="l314">    314</a> {
+<a href="#l315" class="line" id="l315">    315</a> 	if (sheet)
+<a href="#l316" class="line" id="l316">    316</a> 		unsheet(NULL);
+<a href="#l317" class="line" id="l317">    317</a> 	return 0;
+<a href="#l318" class="line" id="l318">    318</a> }
+<a href="#l319" class="line" id="l319">    319</a> static void close_sheet(struct kw *w) { k_timer(0, unsheet_later, NULL); }
+<a href="#l320" class="line" id="l320">    320</a> 
+<a href="#l321" class="line" id="l321">    321</a> static void
+<a href="#l322" class="line" id="l322">    322</a> tell(const char *title, const char *s)
+<a href="#l323" class="line" id="l323">    323</a> {
+<a href="#l324" class="line" id="l324">    324</a> 	static const char *const ok[] = { &quot;OK&quot;, NULL };
+<a href="#l325" class="line" id="l325">    325</a> 
+<a href="#l326" class="line" id="l326">    326</a> 	trace(&quot;says %s&quot;, title);
+<a href="#l327" class="line" id="l327">    327</a> 	sheet = 0;
+<a href="#l328" class="line" id="l328">    328</a> 	k_alert(win, title, s, ok, NULL, NULL);
+<a href="#l329" class="line" id="l329">    329</a> }
+<a href="#l330" class="line" id="l330">    330</a> 
+<a href="#l331" class="line" id="l331">    331</a> static void
+<a href="#l332" class="line" id="l332">    332</a> restarted(char *out, int ok)
+<a href="#l333" class="line" id="l333">    333</a> {
+<a href="#l334" class="line" id="l334">    334</a> 	k_off(next, ok);
+<a href="#l335" class="line" id="l335">    335</a> 	if (!ok)
+<a href="#l336" class="line" id="l336">    336</a> 		tell(&quot;It did not restart&quot;, &quot;Hold the power button until the computer is off, take the &quot;
+<a href="#l337" class="line" id="l337">    337</a> 		    &quot;stick out and turn it on again.&quot;);
+<a href="#l338" class="line" id="l338">    338</a> }
+<a href="#l339" class="line" id="l339">    339</a> 
+<a href="#l340" class="line" id="l340">    340</a> static void
+<a href="#l341" class="line" id="l341">    341</a> leave(int how)
+<a href="#l342" class="line" id="l342">    342</a> {
+<a href="#l343" class="line" id="l343">    343</a> 	explicit_bzero(a.pass, sizeof a.pass);
+<a href="#l344" class="line" id="l344">    344</a> 	if (how == LEAVE_RESTART) {
+<a href="#l345" class="line" id="l345">    345</a> 		trace(&quot;restart&quot;);
+<a href="#l346" class="line" id="l346">    346</a> 		k_off(next, 1);
+<a href="#l347" class="line" id="l347">    347</a> 		job((char *[]){ (char *)engine(), &quot;restart&quot;, NULL }, NULL, restarted);
+<a href="#l348" class="line" id="l348">    348</a> 		return;
+<a href="#l349" class="line" id="l349">    349</a> 	}
+<a href="#l350" class="line" id="l350">    350</a> 	run_forget();
+<a href="#l351" class="line" id="l351">    351</a> 	exit(how == LEAVE_TEXT ? TEXT : CONSOLE);
+<a href="#l352" class="line" id="l352">    352</a> }
+<a href="#l353" class="line" id="l353">    353</a> 
+<a href="#l354" class="line" id="l354">    354</a> static int
+<a href="#l355" class="line" id="l355">    355</a> leave_later(void *u)
+<a href="#l356" class="line" id="l356">    356</a> {
+<a href="#l357" class="line" id="l357">    357</a> 	int how = (intptr_t)u;
+<a href="#l358" class="line" id="l358">    358</a> 
+<a href="#l359" class="line" id="l359">    359</a> 	if (sheet)
+<a href="#l360" class="line" id="l360">    360</a> 		unsheet(NULL);
+<a href="#l361" class="line" id="l361">    361</a> 	if (page == WORK &amp;&amp; erasing)	/* it began while the question was up */
+<a href="#l362" class="line" id="l362">    362</a> 		return 0;
+<a href="#l363" class="line" id="l363">    363</a> 	if (page != WORK) {
+<a href="#l364" class="line" id="l364">    364</a> 		leave(how);
+<a href="#l365" class="line" id="l365">    365</a> 		return 0;
+<a href="#l366" class="line" id="l366">    366</a> 	}
+<a href="#l367" class="line" id="l367">    367</a> 	/* it goes on until it has ended, or has said `erasing` after all */
+<a href="#l368" class="line" id="l368">    368</a> 	leaving = how;
+<a href="#l369" class="line" id="l369">    369</a> 	k_label_set(said, &quot;Stopping…&quot;);
+<a href="#l370" class="line" id="l370">    370</a> 	k_off(back, 1);
+<a href="#l371" class="line" id="l371">    371</a> 	run_stop();
+<a href="#l372" class="line" id="l372">    372</a> 	return 0;
+<a href="#l373" class="line" id="l373">    373</a> }
+<a href="#l374" class="line" id="l374">    374</a> 
+<a href="#l375" class="line" id="l375">    375</a> static void leave_restart(struct kw *w) { k_timer(0, leave_later, (void *)(intptr_t)LEAVE_RESTART); }
+<a href="#l376" class="line" id="l376">    376</a> static void leave_text(struct kw *w) { k_timer(0, leave_later, (void *)(intptr_t)LEAVE_TEXT); }
+<a href="#l377" class="line" id="l377">    377</a> static void leave_console(struct kw *w) { k_timer(0, leave_later, (void *)(intptr_t)LEAVE_CONSOLE); }
+<a href="#l378" class="line" id="l378">    378</a> 
+<a href="#l379" class="line" id="l379">    379</a> static void
+<a href="#l380" class="line" id="l380">    380</a> ask_leave(void)
+<a href="#l381" class="line" id="l381">    381</a> {
+<a href="#l382" class="line" id="l382">    382</a> 	struct kw *col = k_col(10, 20), *r = k_row(8, 0), *w;
+<a href="#l383" class="line" id="l383">    383</a> 
+<a href="#l384" class="line" id="l384">    384</a> 	if (sheet) {
+<a href="#l385" class="line" id="l385">    385</a> 		close_sheet(NULL);
+<a href="#l386" class="line" id="l386">    386</a> 		return;
+<a href="#l387" class="line" id="l387">    387</a> 	}
+<a href="#l388" class="line" id="l388">    388</a> 	if (page == WORK &amp;&amp; erasing) {
+<a href="#l389" class="line" id="l389">    389</a> 		tell(&quot;Chamesle is being installed&quot;, &quot;The disk is half written now. Please wait until it is done.&quot;);
+<a href="#l390" class="line" id="l390">    390</a> 		return;
+<a href="#l391" class="line" id="l391">    391</a> 	}
+<a href="#l392" class="line" id="l392">    392</a> 	if (page == DONE) {
+<a href="#l393" class="line" id="l393">    393</a> 		leave(LEAVE_RESTART);
+<a href="#l394" class="line" id="l394">    394</a> 		return;
+<a href="#l395" class="line" id="l395">    395</a> 	}
+<a href="#l396" class="line" id="l396">    396</a> 	trace(&quot;asks to leave&quot;);
+<a href="#l397" class="line" id="l397">    397</a> 	k_add(col, k_label(&quot;Stop installing Chamesle?&quot;, KBOLD), 0);
+<a href="#l398" class="line" id="l398">    398</a> 	k_add(col, k_label(page == FAILED &amp;&amp; erasing ? &quot;The disk is erased and has no system on it now.&quot; :
+<a href="#l399" class="line" id="l399">    399</a> 	    &quot;Nothing on this computer has been changed.&quot;, KWRAP), 0);
+<a href="#l400" class="line" id="l400">    400</a> 	k_add(col, k_space(0), 1);
+<a href="#l401" class="line" id="l401">    401</a> 	k_add(r, button(&quot;Restart&quot;, leave_restart), 0);
+<a href="#l402" class="line" id="l402">    402</a> 	k_add(r, button(&quot;Text Installer&quot;, leave_text), 0);
+<a href="#l403" class="line" id="l403">    403</a> 	k_add(r, button(&quot;Console&quot;, leave_console), 0);
+<a href="#l404" class="line" id="l404">    404</a> 	k_add(r, k_space(0), 1);
+<a href="#l405" class="line" id="l405">    405</a> 	w = k_add(r, button(&quot;Go Back&quot;, close_sheet), 0);
+<a href="#l406" class="line" id="l406">    406</a> 	k_button_key(w, 1);
+<a href="#l407" class="line" id="l407">    407</a> 	k_add(col, r, 0);
+<a href="#l408" class="line" id="l408">    408</a> 	k_sheet(win, col, 500, 140);
+<a href="#l409" class="line" id="l409">    409</a> 	sheet = 1;
+<a href="#l410" class="line" id="l410">    410</a> 	k_focus(w);
+<a href="#l411" class="line" id="l411">    411</a> }
+<a href="#l412" class="line" id="l412">    412</a> 
+<a href="#l413" class="line" id="l413">    413</a> static void closed(struct kwin *w) { ask_leave(); }
+<a href="#l414" class="line" id="l414">    414</a> 
+<a href="#l415" class="line" id="l415">    415</a> static void told(int n, void *u) { ask_leave(); }
+<a href="#l416" class="line" id="l416">    416</a> 
+<a href="#l417" class="line" id="l417">    417</a> /* the engine or its lists are not there: nothing here can work */
+<a href="#l418" class="line" id="l418">    418</a> static void
+<a href="#l419" class="line" id="l419">    419</a> broken(void)
+<a href="#l420" class="line" id="l420">    420</a> {
+<a href="#l421" class="line" id="l421">    421</a> 	static const char *const ok[] = { &quot;OK&quot;, NULL };
+<a href="#l422" class="line" id="l422">    422</a> 
+<a href="#l423" class="line" id="l423">    423</a> 	trace(&quot;broken&quot;);
+<a href="#l424" class="line" id="l424">    424</a> 	k_alert(win, &quot;The installer is damaged&quot;, &quot;This stick can not install Chamesle: a part of it does not &quot;
+<a href="#l425" class="line" id="l425">    425</a> 	    &quot;answer. Write the image to the stick again.&quot;, ok, told, NULL);
+<a href="#l426" class="line" id="l426">    426</a> }
+<a href="#l427" class="line" id="l427">    427</a> 
+<a href="#l428" class="line" id="l428">    428</a> /* the frame: the steps at the left, the page, the two buttons at the foot */
+<a href="#l429" class="line" id="l429">    429</a> 
+<a href="#l430" class="line" id="l430">    430</a> static void
+<a href="#l431" class="line" id="l431">    431</a> side_draw(struct kw *w, cairo_t *cr)
+<a href="#l432" class="line" id="l432">    432</a> {
+<a href="#l433" class="line" id="l433">    433</a> 	int i, y = 128, at = page == FAILED ? WORK : page;
+<a href="#l434" class="line" id="l434">    434</a> 
+<a href="#l435" class="line" id="l435">    435</a> 	k_color(cr, KC_SIDE);
+<a href="#l436" class="line" id="l436">    436</a> 	cairo_paint(cr);
+<a href="#l437" class="line" id="l437">    437</a> 	k_color(cr, KC_LINE);
+<a href="#l438" class="line" id="l438">    438</a> 	cairo_rectangle(cr, w-&gt;w - 1, 0, 1, w-&gt;h);
+<a href="#l439" class="line" id="l439">    439</a> 	cairo_fill(cr);
+<a href="#l440" class="line" id="l440">    440</a> 	k_icon(cr, &quot;chamesle&quot;, (w-&gt;w - 64) / 2, 32, 64);
+<a href="#l441" class="line" id="l441">    441</a> 	for (i = 0; i &lt; nitems(steps); i++, y += 32) {
+<a href="#l442" class="line" id="l442">    442</a> 		if (i &lt; at) {
+<a href="#l443" class="line" id="l443">    443</a> 			k_color(cr, KC_DIM);
+<a href="#l444" class="line" id="l444">    444</a> 			k_symbol(cr, &quot;tick&quot;, 27, y + 2, 14);
+<a href="#l445" class="line" id="l445">    445</a> 		} else {
+<a href="#l446" class="line" id="l446">    446</a> 			k_color(cr, i == at ? KC_ACCENT : KC_LINE);
+<a href="#l447" class="line" id="l447">    447</a> 			cairo_arc(cr, 34, y + 8.5, i == at ? 5 : 3.5, 0, 2 * M_PI);
+<a href="#l448" class="line" id="l448">    448</a> 			cairo_fill(cr);
+<a href="#l449" class="line" id="l449">    449</a> 		}
+<a href="#l450" class="line" id="l450">    450</a> 		k_color(cr, i &lt;= at ? KC_TEXT : KC_DIM);
+<a href="#l451" class="line" id="l451">    451</a> 		k_text(cr, steps[i], 52, y, 0, i == at ? KBOLD : 0);
+<a href="#l452" class="line" id="l452">    452</a> 	}
+<a href="#l453" class="line" id="l453">    453</a> }
+<a href="#l454" class="line" id="l454">    454</a> 
+<a href="#l455" class="line" id="l455">    455</a> /* a held Return, or a double click, answers one page and not the next ones too */
+<a href="#l456" class="line" id="l456">    456</a> static int
+<a href="#l457" class="line" id="l457">    457</a> again(void)
+<a href="#l458" class="line" id="l458">    458</a> {
+<a href="#l459" class="line" id="l459">    459</a> 	static uint32_t last;
+<a href="#l460" class="line" id="l460">    460</a> 	uint32_t t = k_now();
+<a href="#l461" class="line" id="l461">    461</a> 	int soon = last &amp;&amp; t - last &lt; 600;
+<a href="#l462" class="line" id="l462">    462</a> 
+<a href="#l463" class="line" id="l463">    463</a> 	last = t;
+<a href="#l464" class="line" id="l464">    464</a> 	return soon;
+<a href="#l465" class="line" id="l465">    465</a> }
+<a href="#l466" class="line" id="l466">    466</a> 
+<a href="#l467" class="line" id="l467">    467</a> static void go_next(struct kw *);
+<a href="#l468" class="line" id="l468">    468</a> static void go_back(struct kw *);
+<a href="#l469" class="line" id="l469">    469</a> static void disk_enter(void);
+<a href="#l470" class="line" id="l470">    470</a> 
+<a href="#l471" class="line" id="l471">    471</a> static void heading(const char *s) { k_add(body, k_label(s, KLARGE | KBOLD), 0); }
+<a href="#l472" class="line" id="l472">    472</a> 
+<a href="#l473" class="line" id="l473">    473</a> static void
+<a href="#l474" class="line" id="l474">    474</a> buttons(const char *left, void (*l)(struct kw *), const char *right, void (*r)(struct kw *))
+<a href="#l475" class="line" id="l475">    475</a> {
+<a href="#l476" class="line" id="l476">    476</a> 	if (foot-&gt;kids)
+<a href="#l477" class="line" id="l477">    477</a> 		k_remove(foot-&gt;kids);
+<a href="#l478" class="line" id="l478">    478</a> 	k_add(foot, k_row(12, 0), 1);
+<a href="#l479" class="line" id="l479">    479</a> 	back = next = NULL;
+<a href="#l480" class="line" id="l480">    480</a> 	if (left)
+<a href="#l481" class="line" id="l481">    481</a> 		back = k_add(foot-&gt;kids, button(left, l), 0);
+<a href="#l482" class="line" id="l482">    482</a> 	k_add(foot-&gt;kids, k_space(0), 1);
+<a href="#l483" class="line" id="l483">    483</a> 	if (right) {
+<a href="#l484" class="line" id="l484">    484</a> 		next = button(right, r);
+<a href="#l485" class="line" id="l485">    485</a> 		if (next-&gt;minw &lt; 110)
+<a href="#l486" class="line" id="l486">    486</a> 			next-&gt;minw = 110;
+<a href="#l487" class="line" id="l487">    487</a> 		k_add(foot-&gt;kids, next, 0);
+<a href="#l488" class="line" id="l488">    488</a> 		k_button_key(next, 1);
+<a href="#l489" class="line" id="l489">    489</a> 	}
+<a href="#l490" class="line" id="l490">    490</a> }
+<a href="#l491" class="line" id="l491">    491</a> 
+<a href="#l492" class="line" id="l492">    492</a> /* 1: welcome */
+<a href="#l493" class="line" id="l493">    493</a> 
+<a href="#l494" class="line" id="l494">    494</a> static void
+<a href="#l495" class="line" id="l495">    495</a> kbd_cell(struct kw *w, int i, int col, struct kcell *c)
+<a href="#l496" class="line" id="l496">    496</a> {
+<a href="#l497" class="line" id="l497">    497</a> 	clean(c-&gt;text, sizeof c-&gt;text, kbds.v[i][NAME]);
+<a href="#l498" class="line" id="l498">    498</a> }
+<a href="#l499" class="line" id="l499">    499</a> 
+<a href="#l500" class="line" id="l500">    500</a> static void
+<a href="#l501" class="line" id="l501">    501</a> kbd_pick(struct kw *w)
+<a href="#l502" class="line" id="l502">    502</a> {
+<a href="#l503" class="line" id="l503">    503</a> 	int i = k_list_next(w, -1);
+<a href="#l504" class="line" id="l504">    504</a> 
+<a href="#l505" class="line" id="l505">    505</a> 	if (i &lt; 0)
+<a href="#l506" class="line" id="l506">    506</a> 		return;
+<a href="#l507" class="line" id="l507">    507</a> 	kbd = i;
+<a href="#l508" class="line" id="l508">    508</a> 	k_confset(&quot;kbd.variant&quot;, *kbds.v[i][KVARIANT] ? kbds.v[i][KVARIANT] : NULL);
+<a href="#l509" class="line" id="l509">    509</a> 	k_confset(&quot;kbd.layout&quot;, kbds.v[i][KLAYOUT]);
+<a href="#l510" class="line" id="l510">    510</a> 	sh_reload();
+<a href="#l511" class="line" id="l511">    511</a> 	k_label_set(letters, strchr(kbds.v[i][KLAYOUT], &#39;,&#39;) ?
+<a href="#l512" class="line" id="l512">    512</a> 	    &quot;Type here to see that every letter is right. Alt and Shift together switch the alphabet.&quot; :
+<a href="#l513" class="line" id="l513">    513</a> 	    &quot;Type here to see that every letter is right.&quot;);
+<a href="#l514" class="line" id="l514">    514</a> 	state();
+<a href="#l515" class="line" id="l515">    515</a> }
+<a href="#l516" class="line" id="l516">    516</a> 
+<a href="#l517" class="line" id="l517">    517</a> static void row_open(struct kw *w, int i) { go_next(w); }
+<a href="#l518" class="line" id="l518">    518</a> 
+<a href="#l519" class="line" id="l519">    519</a> static const struct klist kbd_ops = { .cell = kbd_cell, .select = kbd_pick, .open = row_open };
+<a href="#l520" class="line" id="l520">    520</a> 
+<a href="#l521" class="line" id="l521">    521</a> static void
+<a href="#l522" class="line" id="l522">    522</a> got_kbds(char *out, int ok)
+<a href="#l523" class="line" id="l523">    523</a> {
+<a href="#l524" class="line" id="l524">    524</a> 	table_read(&amp;kbds, out);
+<a href="#l525" class="line" id="l525">    525</a> 	if (!ok || kbds.n == 0)
+<a href="#l526" class="line" id="l526">    526</a> 		broken();
+<a href="#l527" class="line" id="l527">    527</a> 	else if (page == HELLO)
+<a href="#l528" class="line" id="l528">    528</a> 		show(HELLO);
+<a href="#l529" class="line" id="l529">    529</a> }
+<a href="#l530" class="line" id="l530">    530</a> 
+<a href="#l531" class="line" id="l531">    531</a> /* a window before this one may have set it */
+<a href="#l532" class="line" id="l532">    532</a> static int
+<a href="#l533" class="line" id="l533">    533</a> kbd_first(void)
+<a href="#l534" class="line" id="l534">    534</a> {
+<a href="#l535" class="line" id="l535">    535</a> 	const char *l = k_conf(&quot;kbd.layout&quot;), *v = k_conf(&quot;kbd.variant&quot;);
+<a href="#l536" class="line" id="l536">    536</a> 	int i;
+<a href="#l537" class="line" id="l537">    537</a> 
+<a href="#l538" class="line" id="l538">    538</a> 	for (i = 0; l &amp;&amp; i &lt; kbds.n; i++)
+<a href="#l539" class="line" id="l539">    539</a> 		if (strcmp(kbds.v[i][KLAYOUT], l) == 0 &amp;&amp; strcmp(kbds.v[i][KVARIANT], v ? v : &quot;&quot;) == 0)
+<a href="#l540" class="line" id="l540">    540</a> 			return i;
+<a href="#l541" class="line" id="l541">    541</a> 	return 0;
+<a href="#l542" class="line" id="l542">    542</a> }
+<a href="#l543" class="line" id="l543">    543</a> 
+<a href="#l544" class="line" id="l544">    544</a> static void
+<a href="#l545" class="line" id="l545">    545</a> hello(void)
+<a href="#l546" class="line" id="l546">    546</a> {
+<a href="#l547" class="line" id="l547">    547</a> 	heading(&quot;Welcome to Chamesle&quot;);
+<a href="#l548" class="line" id="l548">    548</a> 	text(&quot;A few questions, and Chamesle is on this computer. First: which keyboard is this?&quot;, 0);
+<a href="#l549" class="line" id="l549">    549</a> 	list = k_list(&amp;kbd_ops, KLIST, NULL);
+<a href="#l550" class="line" id="l550">    550</a> 	framed(list);
+<a href="#l551" class="line" id="l551">    551</a> 	letters = text(&quot;Type here to see that every letter is right.&quot;, 0);
+<a href="#l552" class="line" id="l552">    552</a> 	k_add(body, k_field(&quot;Try it&quot;, NULL, go_next, NULL), 0);
+<a href="#l553" class="line" id="l553">    553</a> 	k_list_rows(list, kbds.n);
+<a href="#l554" class="line" id="l554">    554</a> 	if (kbds.n)
+<a href="#l555" class="line" id="l555">    555</a> 		k_list_go(list, kbd &gt;= 0 ? kbd : kbd_first());
+<a href="#l556" class="line" id="l556">    556</a> 	buttons(NULL, NULL, &quot;Continue&quot;, go_next);
+<a href="#l557" class="line" id="l557">    557</a> 	k_focus(list);
+<a href="#l558" class="line" id="l558">    558</a> }
+<a href="#l559" class="line" id="l559">    559</a> 
+<a href="#l560" class="line" id="l560">    560</a> /* 2: the internet */
+<a href="#l561" class="line" id="l561">    561</a> 
+<a href="#l562" class="line" id="l562">    562</a> static struct nrstat wlan;
+<a href="#l563" class="line" id="l563">    563</a> static struct wnet nets[MAXNETS], want;
+<a href="#l564" class="line" id="l564">    564</a> static int nnets, scanning, asking, mine, trying;	/* trying: half seconds left */
+<a href="#l565" class="line" id="l565">    565</a> 
+<a href="#l566" class="line" id="l566">    566</a> static void
+<a href="#l567" class="line" id="l567">    567</a> net_read(void)
+<a href="#l568" class="line" id="l568">    568</a> {
+<a href="#l569" class="line" id="l569">    569</a> 	const char *path = tool(&quot;CARBINE_NETSTATUS&quot;,
+<a href="#l570" class="line" id="l570">    570</a> 	    getenv(&quot;SWC_HEADLESS&quot;) ? &quot;/dev/null&quot; : &quot;/var/run/net.status&quot;);
+<a href="#l571" class="line" id="l571">    571</a> 	char s[1024];
+<a href="#l572" class="line" id="l572">    572</a> 	ssize_t n = -1;
+<a href="#l573" class="line" id="l573">    573</a> 	int fd;
+<a href="#l574" class="line" id="l574">    574</a> 
+<a href="#l575" class="line" id="l575">    575</a> 	if ((fd = open(path, O_RDONLY | O_CLOEXEC)) &gt;= 0) {
+<a href="#l576" class="line" id="l576">    576</a> 		n = read(fd, s, sizeof s - 1);
+<a href="#l577" class="line" id="l577">    577</a> 		close(fd);
+<a href="#l578" class="line" id="l578">    578</a> 	}
+<a href="#l579" class="line" id="l579">    579</a> 	s[n &gt; 0 ? n : 0] = 0;
+<a href="#l580" class="line" id="l580">    580</a> 	nr_status(s, &amp;wlan);
+<a href="#l581" class="line" id="l581">    581</a> }
+<a href="#l582" class="line" id="l582">    582</a> 
+<a href="#l583" class="line" id="l583">    583</a> static void
+<a href="#l584" class="line" id="l584">    584</a> net_note(const char *fmt, const char *ssid)
+<a href="#l585" class="line" id="l585">    585</a> {
+<a href="#l586" class="line" id="l586">    586</a> 	char name[136], s[256];
+<a href="#l587" class="line" id="l587">    587</a> 
+<a href="#l588" class="line" id="l588">    588</a> 	clean(name, sizeof name, ssid);
+<a href="#l589" class="line" id="l589">    589</a> 	snprintf(s, sizeof s, fmt, name);
+<a href="#l590" class="line" id="l590">    590</a> 	if (page != NET)
+<a href="#l591" class="line" id="l591">    591</a> 		return;
+<a href="#l592" class="line" id="l592">    592</a> 	trace(&quot;net %s&quot;, s);
+<a href="#l593" class="line" id="l593">    593</a> 	k_label_set(note, s);
+<a href="#l594" class="line" id="l594">    594</a> }
+<a href="#l595" class="line" id="l595">    595</a> 
+<a href="#l596" class="line" id="l596">    596</a> static void
+<a href="#l597" class="line" id="l597">    597</a> got_network(char *out, int ok)
+<a href="#l598" class="line" id="l598">    598</a> {
+<a href="#l599" class="line" id="l599">    599</a> 	struct table t = {0};
+<a href="#l600" class="line" id="l600">    600</a> 	static int was = -1;
+<a href="#l601" class="line" id="l601">    601</a> 
+<a href="#l602" class="line" id="l602">    602</a> 	asking = 0;
+<a href="#l603" class="line" id="l603">    603</a> 	table_read(&amp;t, out);
+<a href="#l604" class="line" id="l604">    604</a> 	online = ok &amp;&amp; t.n &amp;&amp; strcmp(t.v[0][0], &quot;online&quot;) == 0;
+<a href="#l605" class="line" id="l605">    605</a> 	clean(netname, sizeof netname, online ? t.v[0][2] : &quot;&quot;);
+<a href="#l606" class="line" id="l606">    606</a> 	if (online)
+<a href="#l607" class="line" id="l607">    607</a> 		offline = 0;
+<a href="#l608" class="line" id="l608">    608</a> 	if (was &lt; online)	/* with the internet it knows the real sizes */
+<a href="#l609" class="line" id="l609">    609</a> 		ask_desks();
+<a href="#l610" class="line" id="l610">    610</a> 	was = online;
+<a href="#l611" class="line" id="l611">    611</a> 	table_read(&amp;t, &quot;&quot;);
+<a href="#l612" class="line" id="l612">    612</a> 	if (page == NET &amp;&amp; online &amp;&amp; skip)
+<a href="#l613" class="line" id="l613">    613</a> 		disk_enter();
+<a href="#l614" class="line" id="l614">    614</a> 	else if (page == NET &amp;&amp; online) {
+<a href="#l615" class="line" id="l615">    615</a> 		trying = 0;
+<a href="#l616" class="line" id="l616">    616</a> 		net_note(*netname ? &quot;This computer is online, through “%s”.&quot; : &quot;This computer is online.&quot;, netname);
+<a href="#l617" class="line" id="l617">    617</a> 	}
+<a href="#l618" class="line" id="l618">    618</a> 	skip = 0;
+<a href="#l619" class="line" id="l619">    619</a> 	if (page == NET)
+<a href="#l620" class="line" id="l620">    620</a> 		state();
+<a href="#l621" class="line" id="l621">    621</a> }
+<a href="#l622" class="line" id="l622">    622</a> 
+<a href="#l623" class="line" id="l623">    623</a> static void
+<a href="#l624" class="line" id="l624">    624</a> ask_network(void)
+<a href="#l625" class="line" id="l625">    625</a> {
+<a href="#l626" class="line" id="l626">    626</a> 	if (asking++)
+<a href="#l627" class="line" id="l627">    627</a> 		return;
+<a href="#l628" class="line" id="l628">    628</a> 	job((char *[]){ (char *)engine(), &quot;list&quot;, &quot;network&quot;, NULL }, NULL, got_network);
+<a href="#l629" class="line" id="l629">    629</a> }
+<a href="#l630" class="line" id="l630">    630</a> 
+<a href="#l631" class="line" id="l631">    631</a> static int wifi_row(void) { return list ? k_list_next(list, -1) : -1; }
+<a href="#l632" class="line" id="l632">    632</a> 
+<a href="#l633" class="line" id="l633">    633</a> /* a password is wanted for the one that is chosen */
+<a href="#l634" class="line" id="l634">    634</a> static int
+<a href="#l635" class="line" id="l635">    635</a> wifi_locked(void)
+<a href="#l636" class="line" id="l636">    636</a> {
+<a href="#l637" class="line" id="l637">    637</a> 	int i = wifi_row();
+<a href="#l638" class="line" id="l638">    638</a> 
+<a href="#l639" class="line" id="l639">    639</a> 	return i &gt;= 0 &amp;&amp; nets[i].kind == W_PSK &amp;&amp; nets[i].id &lt; 0;
+<a href="#l640" class="line" id="l640">    640</a> }
+<a href="#l641" class="line" id="l641">    641</a> 
+<a href="#l642" class="line" id="l642">    642</a> static void
+<a href="#l643" class="line" id="l643">    643</a> got_scan(char *out, int ok)
+<a href="#l644" class="line" id="l644">    644</a> {
+<a href="#l645" class="line" id="l645">    645</a> 	struct wnet v[MAXNETS];
+<a href="#l646" class="line" id="l646">    646</a> 	char ssid[33] = &quot;&quot;;
+<a href="#l647" class="line" id="l647">    647</a> 	int i, n;
+<a href="#l648" class="line" id="l648">    648</a> 
+<a href="#l649" class="line" id="l649">    649</a> 	scanning = 0;
+<a href="#l650" class="line" id="l650">    650</a> 	if (page != NET || !list || !ok || (n = nr_scan(out, v, MAXNETS)) == 0)
+<a href="#l651" class="line" id="l651">    651</a> 		return;
+<a href="#l652" class="line" id="l652">    652</a> 	if ((i = wifi_row()) &gt;= 0)
+<a href="#l653" class="line" id="l653">    653</a> 		strcpy(ssid, nets[i].ssid);
+<a href="#l654" class="line" id="l654">    654</a> 	memcpy(nets, v, sizeof nets);
+<a href="#l655" class="line" id="l655">    655</a> 	nnets = n;
+<a href="#l656" class="line" id="l656">    656</a> 	k_list_rows(list, n);
+<a href="#l657" class="line" id="l657">    657</a> 	for (i = 0; i &lt; n; i++)
+<a href="#l658" class="line" id="l658">    658</a> 		if (*ssid &amp;&amp; strcmp(nets[i].ssid, ssid) == 0)
+<a href="#l659" class="line" id="l659">    659</a> 			k_list_set(list, i, 1);
+<a href="#l660" class="line" id="l660">    660</a> 	if (!online &amp;&amp; !trying)
+<a href="#l661" class="line" id="l661">    661</a> 		net_note(&quot;Choose your Wi-Fi network, or plug in a cable.&quot;, &quot;&quot;);
+<a href="#l662" class="line" id="l662">    662</a> }
+<a href="#l663" class="line" id="l663">    663</a> 
+<a href="#l664" class="line" id="l664">    664</a> static void
+<a href="#l665" class="line" id="l665">    665</a> scan(void)
+<a href="#l666" class="line" id="l666">    666</a> {
+<a href="#l667" class="line" id="l667">    667</a> 	if (scanning || trying || !*wlan.ifname)
+<a href="#l668" class="line" id="l668">    668</a> 		return;
+<a href="#l669" class="line" id="l669">    669</a> 	scanning = 1;
+<a href="#l670" class="line" id="l670">    670</a> 	job((char *[]){ (char *)tool(&quot;CARBINE_WIFICTL&quot;, &quot;wifictl&quot;), &quot;scan&quot;, wlan.ifname, NULL }, NULL, got_scan);
+<a href="#l671" class="line" id="l671">    671</a> }
+<a href="#l672" class="line" id="l672">    672</a> 
+<a href="#l673" class="line" id="l673">    673</a> static void
+<a href="#l674" class="line" id="l674">    674</a> wifi_cell(struct kw *w, int i, int col, struct kcell *c)
+<a href="#l675" class="line" id="l675">    675</a> {
+<a href="#l676" class="line" id="l676">    676</a> 	static cairo_surface_t *lock;	/* by its name some icon themes have another one */
+<a href="#l677" class="line" id="l677">    677</a> 	cairo_t *cr;
+<a href="#l678" class="line" id="l678">    678</a> 
+<a href="#l679" class="line" id="l679">    679</a> 	if (!lock) {
+<a href="#l680" class="line" id="l680">    680</a> 		lock = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 16, 16);
+<a href="#l681" class="line" id="l681">    681</a> 		cr = cairo_create(lock);
+<a href="#l682" class="line" id="l682">    682</a> 		k_color(cr, KC_DIM);
+<a href="#l683" class="line" id="l683">    683</a> 		k_symbol(cr, &quot;lock&quot;, 0, 0, 16);
+<a href="#l684" class="line" id="l684">    684</a> 		cairo_destroy(cr);
+<a href="#l685" class="line" id="l685">    685</a> 	}
+<a href="#l686" class="line" id="l686">    686</a> 	if (col == 0)
+<a href="#l687" class="line" id="l687">    687</a> 		clean(c-&gt;text, sizeof c-&gt;text, nets[i].ssid);
+<a href="#l688" class="line" id="l688">    688</a> 	else if (col == 1)
+<a href="#l689" class="line" id="l689">    689</a> 		c-&gt;image = nets[i].kind == W_OPEN ? NULL : lock;
+<a href="#l690" class="line" id="l690">    690</a> 	else
+<a href="#l691" class="line" id="l691">    691</a> 		c-&gt;icon = nets[i].signal &gt; -60 ? &quot;wifi&quot; : nets[i].signal &gt; -72 ? &quot;wifi-2&quot; : &quot;wifi-1&quot;;
+<a href="#l692" class="line" id="l692">    692</a> 	c-&gt;dim = nets[i].kind == W_OTHER;
+<a href="#l693" class="line" id="l693">    693</a> }
+<a href="#l694" class="line" id="l694">    694</a> 
+<a href="#l695" class="line" id="l695">    695</a> static void
+<a href="#l696" class="line" id="l696">    696</a> wifi_pick(struct kw *w)
+<a href="#l697" class="line" id="l697">    697</a> {
+<a href="#l698" class="line" id="l698">    698</a> 	int i = wifi_row();
+<a href="#l699" class="line" id="l699">    699</a> 
+<a href="#l700" class="line" id="l700">    700</a> 	if (i &gt;= 0 &amp;&amp; nets[i].kind == W_OTHER)
+<a href="#l701" class="line" id="l701">    701</a> 		net_note(&quot;“%s” wants a kind of login that is not possible here.&quot;, nets[i].ssid);
+<a href="#l702" class="line" id="l702">    702</a> 	state();
+<a href="#l703" class="line" id="l703">    703</a> }
+<a href="#l704" class="line" id="l704">    704</a> 
+<a href="#l705" class="line" id="l705">    705</a> static void nothing_said(char *out, int ok) {}
+<a href="#l706" class="line" id="l706">    706</a> 
+<a href="#l707" class="line" id="l707">    707</a> static void
+<a href="#l708" class="line" id="l708">    708</a> joining(char *out, int ok)
+<a href="#l709" class="line" id="l709">    709</a> {
+<a href="#l710" class="line" id="l710">    710</a> 	if (!ok &amp;&amp; trying) {
+<a href="#l711" class="line" id="l711">    711</a> 		trying = 0;
+<a href="#l712" class="line" id="l712">    712</a> 		net_note(&quot;Could not join “%s”.&quot;, want.ssid);
+<a href="#l713" class="line" id="l713">    713</a> 		state();
+<a href="#l714" class="line" id="l714">    714</a> 	}
+<a href="#l715" class="line" id="l715">    715</a> }
+<a href="#l716" class="line" id="l716">    716</a> 
+<a href="#l717" class="line" id="l717">    717</a> static void
+<a href="#l718" class="line" id="l718">    718</a> join_it(struct kw *w)
+<a href="#l719" class="line" id="l719">    719</a> {
+<a href="#l720" class="line" id="l720">    720</a> 	int i = wifi_row();
+<a href="#l721" class="line" id="l721">    721</a> 	char line[80] = &quot;&quot;;
+<a href="#l722" class="line" id="l722">    722</a> 
+<a href="#l723" class="line" id="l723">    723</a> 	if (i &lt; 0 || nets[i].kind == W_OTHER || (wifi_locked() &amp;&amp; !wpa_passok(k_field_text(pass))))
+<a href="#l724" class="line" id="l724">    724</a> 		return;
+<a href="#l725" class="line" id="l725">    725</a> 	want = nets[i];
+<a href="#l726" class="line" id="l726">    726</a> 	mine = want.id &lt; 0;
+<a href="#l727" class="line" id="l727">    727</a> 	if (mine &amp;&amp; want.kind == W_PSK)
+<a href="#l728" class="line" id="l728">    728</a> 		snprintf(line, sizeof line, &quot;%s&quot;, k_field_text(pass));
+<a href="#l729" class="line" id="l729">    729</a> 	job((char *[]){ (char *)tool(&quot;CARBINE_WIFICTL&quot;, &quot;wifictl&quot;), mine ? &quot;join&quot; : &quot;use&quot;,
+<a href="#l730" class="line" id="l730">    730</a> 	    want.ssid, NULL }, mine ? line : NULL, joining);
+<a href="#l731" class="line" id="l731">    731</a> 	explicit_bzero(line, sizeof line);
+<a href="#l732" class="line" id="l732">    732</a> 	trying = 80;
+<a href="#l733" class="line" id="l733">    733</a> 	net_note(&quot;Joining “%s”…&quot;, want.ssid);
+<a href="#l734" class="line" id="l734">    734</a> 	state();
+<a href="#l735" class="line" id="l735">    735</a> }
+<a href="#l736" class="line" id="l736">    736</a> 
+<a href="#l737" class="line" id="l737">    737</a> static void
+<a href="#l738" class="line" id="l738">    738</a> wifi_open(struct kw *w, int i)
+<a href="#l739" class="line" id="l739">    739</a> {
+<a href="#l740" class="line" id="l740">    740</a> 	if (online)
+<a href="#l741" class="line" id="l741">    741</a> 		go_next(w);
+<a href="#l742" class="line" id="l742">    742</a> 	else if (wifi_locked())
+<a href="#l743" class="line" id="l743">    743</a> 		k_focus(pass);
+<a href="#l744" class="line" id="l744">    744</a> 	else
+<a href="#l745" class="line" id="l745">    745</a> 		join_it(w);
+<a href="#l746" class="line" id="l746">    746</a> }
+<a href="#l747" class="line" id="l747">    747</a> 
+<a href="#l748" class="line" id="l748">    748</a> static const struct kcol wifi_cols[] = { { &quot;&quot; }, { &quot;&quot;, 26 }, { &quot;&quot;, 30 }, {0} };
+<a href="#l749" class="line" id="l749">    749</a> static const struct klist wifi_ops = { .cols = wifi_cols, .cell = wifi_cell, .select = wifi_pick, .open = wifi_open };
+<a href="#l750" class="line" id="l750">    750</a> 
+<a href="#l751" class="line" id="l751">    751</a> /* twice a second while the page is there */
+<a href="#l752" class="line" id="l752">    752</a> static void
+<a href="#l753" class="line" id="l753">    753</a> net_tick(void)
+<a href="#l754" class="line" id="l754">    754</a> {
+<a href="#l755" class="line" id="l755">    755</a> 	static int n;
+<a href="#l756" class="line" id="l756">    756</a> 
+<a href="#l757" class="line" id="l757">    757</a> 	net_read();
+<a href="#l758" class="line" id="l758">    758</a> 	if (!list &amp;&amp; *wlan.ifname) {	/* a stick with Wi-Fi was put in */
+<a href="#l759" class="line" id="l759">    759</a> 		show(NET);
+<a href="#l760" class="line" id="l760">    760</a> 		return;
+<a href="#l761" class="line" id="l761">    761</a> 	}
+<a href="#l762" class="line" id="l762">    762</a> 	if (++n % 4 == 0)
+<a href="#l763" class="line" id="l763">    763</a> 		ask_network();
+<a href="#l764" class="line" id="l764">    764</a> 	if (n % 24 == 0)
+<a href="#l765" class="line" id="l765">    765</a> 		scan();
+<a href="#l766" class="line" id="l766">    766</a> 	if (!trying)
+<a href="#l767" class="line" id="l767">    767</a> 		return;
+<a href="#l768" class="line" id="l768">    768</a> 	/* for a moment it may still say so of the last try */
+<a href="#l769" class="line" id="l769">    769</a> 	if (trying &lt; 77 &amp;&amp; nr_is(&amp;wlan, &quot;refused&quot;, want.ssid)) {
+<a href="#l770" class="line" id="l770">    770</a> 		trying = 0;
+<a href="#l771" class="line" id="l771">    771</a> 		if (mine)
+<a href="#l772" class="line" id="l772">    772</a> 			job((char *[]){ (char *)tool(&quot;CARBINE_WIFICTL&quot;, &quot;wifictl&quot;), &quot;forget&quot;, want.ssid, NULL }, NULL,
+<a href="#l773" class="line" id="l773">    773</a> 			    nothing_said);
+<a href="#l774" class="line" id="l774">    774</a> 		else		/* what is saved is no good */
+<a href="#l775" class="line" id="l775">    775</a> 			for (int i = 0; i &lt; nnets; i++)
+<a href="#l776" class="line" id="l776">    776</a> 				if (strcmp(nets[i].ssid, want.ssid) == 0)
+<a href="#l777" class="line" id="l777">    777</a> 					nets[i].id = -1;
+<a href="#l778" class="line" id="l778">    778</a> 		k_field_set(pass, &quot;&quot;);
+<a href="#l779" class="line" id="l779">    779</a> 		net_note(&quot;“%s” did not take the password. Try again.&quot;, want.ssid);
+<a href="#l780" class="line" id="l780">    780</a> 		state();
+<a href="#l781" class="line" id="l781">    781</a> 		if (wifi_locked())
+<a href="#l782" class="line" id="l782">    782</a> 			k_focus(pass);
+<a href="#l783" class="line" id="l783">    783</a> 	} else if (--trying == 0) {
+<a href="#l784" class="line" id="l784">    784</a> 		net_note(&quot;“%s” did not answer. Try again, or another one.&quot;, want.ssid);
+<a href="#l785" class="line" id="l785">    785</a> 		state();
+<a href="#l786" class="line" id="l786">    786</a> 	}
+<a href="#l787" class="line" id="l787">    787</a> }
+<a href="#l788" class="line" id="l788">    788</a> 
+<a href="#l789" class="line" id="l789">    789</a> static void
+<a href="#l790" class="line" id="l790">    790</a> go_offline(struct kw *w)
+<a href="#l791" class="line" id="l791">    791</a> {
+<a href="#l792" class="line" id="l792">    792</a> 	if (again())
+<a href="#l793" class="line" id="l793">    793</a> 		return;
+<a href="#l794" class="line" id="l794">    794</a> 	offline = 1;
+<a href="#l795" class="line" id="l795">    795</a> 	disk_enter();
+<a href="#l796" class="line" id="l796">    796</a> }
+<a href="#l797" class="line" id="l797">    797</a> 
+<a href="#l798" class="line" id="l798">    798</a> static void
+<a href="#l799" class="line" id="l799">    799</a> net(void)
+<a href="#l800" class="line" id="l800">    800</a> {
+<a href="#l801" class="line" id="l801">    801</a> 	struct kw *r;
+<a href="#l802" class="line" id="l802">    802</a> 
+<a href="#l803" class="line" id="l803">    803</a> 	heading(&quot;Connect to the internet&quot;);
+<a href="#l804" class="line" id="l804">    804</a> 	text(&quot;Chamesle fetches the desktop from the internet.&quot;, 0);
+<a href="#l805" class="line" id="l805">    805</a> 	net_read();
+<a href="#l806" class="line" id="l806">    806</a> 	list = pass = join = NULL;
+<a href="#l807" class="line" id="l807">    807</a> 	if (*wlan.ifname) {
+<a href="#l808" class="line" id="l808">    808</a> 		if (wlan.off)
+<a href="#l809" class="line" id="l809">    809</a> 			job((char *[]){ (char *)tool(&quot;CARBINE_WIFICTL&quot;, &quot;wifictl&quot;), &quot;on&quot;, wlan.ifname, NULL }, NULL,
+<a href="#l810" class="line" id="l810">    810</a> 			    nothing_said);
+<a href="#l811" class="line" id="l811">    811</a> 		list = k_list(&amp;wifi_ops, KLIST, NULL);
+<a href="#l812" class="line" id="l812">    812</a> 		framed(list);
+<a href="#l813" class="line" id="l813">    813</a> 		k_list_rows(list, nnets);
+<a href="#l814" class="line" id="l814">    814</a> 		r = k_add(body, k_row(8, 0), 0);
+<a href="#l815" class="line" id="l815">    815</a> 		k_add(r, k_label(&quot;Password:&quot;, 0), 0);
+<a href="#l816" class="line" id="l816">    816</a> 		pass = k_add(r, k_field(&quot;&quot;, NULL, join_it, NULL), 1);
+<a href="#l817" class="line" id="l817">    817</a> 		k_field_secret(pass);
+<a href="#l818" class="line" id="l818">    818</a> 		join = k_add(r, button(&quot;Join&quot;, join_it), 0);
+<a href="#l819" class="line" id="l819">    819</a> 		note = text(nnets ? &quot;Choose your Wi-Fi network, or plug in a cable.&quot; : &quot;Looking for networks…&quot;, 0);
+<a href="#l820" class="line" id="l820">    820</a> 	} else {
+<a href="#l821" class="line" id="l821">    821</a> 		k_add(body, k_space(0), 1);
+<a href="#l822" class="line" id="l822">    822</a> 		text(&quot;No Wi-Fi was found in this computer.&quot;, KBOLD | KCENTER);
+<a href="#l823" class="line" id="l823">    823</a> 		note = text(&quot;Plug in a cable from your router. It is noticed by itself.&quot;, KCENTER);
+<a href="#l824" class="line" id="l824">    824</a> 		k_add(body, k_space(0), 1);
+<a href="#l825" class="line" id="l825">    825</a> 	}
+<a href="#l826" class="line" id="l826">    826</a> 	r = without = k_add(body, k_row(12, 0), 0);
+<a href="#l827" class="line" id="l827">    827</a> 	k_add(r, words(&quot;Without internet only Chamesle itself is installed, with no desktop.&quot;, 0), 1);
+<a href="#l828" class="line" id="l828">    828</a> 	k_add(r, button(&quot;Go On Without Internet&quot;, go_offline), 0);
+<a href="#l829" class="line" id="l829">    829</a> 	buttons(&quot;Back&quot;, go_back, &quot;Continue&quot;, go_next);
+<a href="#l830" class="line" id="l830">    830</a> 	if (list)
+<a href="#l831" class="line" id="l831">    831</a> 		k_focus(list);
+<a href="#l832" class="line" id="l832">    832</a> 	ask_network();
+<a href="#l833" class="line" id="l833">    833</a> 	scan();
+<a href="#l834" class="line" id="l834">    834</a> }
+<a href="#l835" class="line" id="l835">    835</a> 
+<a href="#l836" class="line" id="l836">    836</a> /* 3: the disk */
+<a href="#l837" class="line" id="l837">    837</a> 
+<a href="#l838" class="line" id="l838">    838</a> static struct kw *warning;
+<a href="#l839" class="line" id="l839">    839</a> 
+<a href="#l840" class="line" id="l840">    840</a> /* what the engine wants for Chamesle alone; it looks again itself */
+<a href="#l841" class="line" id="l841">    841</a> #define LEAST	6000000000
+<a href="#l842" class="line" id="l842">    842</a> 
+<a href="#l843" class="line" id="l843">    843</a> static void
+<a href="#l844" class="line" id="l844">    844</a> disk_card(int i, struct card *c)
+<a href="#l845" class="line" id="l845">    845</a> {
+<a href="#l846" class="line" id="l846">    846</a> 	char size[32], what[96];
+<a href="#l847" class="line" id="l847">    847</a> 
+<a href="#l848" class="line" id="l848">    848</a> 	c-&gt;off = num(disks.v[i][BYTES]) &lt; LEAST;
+<a href="#l849" class="line" id="l849">    849</a> 	snprintf(c-&gt;title, sizeof c-&gt;title, &quot;%s&quot;, diskname(i));
+<a href="#l850" class="line" id="l850">    850</a> 	human(num(disks.v[i][BYTES]), size, sizeof size);
+<a href="#l851" class="line" id="l851">    851</a> 	clean(what, sizeof what, disks.v[i][WHAT]);
+<a href="#l852" class="line" id="l852">    852</a> 	snprintf(c-&gt;text, sizeof c-&gt;text, &quot;%s\n%s%s&quot;, size, c-&gt;off ? &quot;Too small: Chamesle needs 6 GB&quot; : !*what ? &quot;Something Chamesle does not know may be on it&quot; :
+<a href="#l853" class="line" id="l853">    853</a> 	    strcmp(what, &quot;empty&quot;) == 0 ? &quot;Nothing is on it&quot; : what,
+<a href="#l854" class="line" id="l854">    854</a> 	    !c-&gt;off &amp;&amp; *what &amp;&amp; strcmp(what, &quot;empty&quot;) ? strstr(what, &quot; and &quot;) ? &quot; are on it&quot; : &quot; is on it&quot; : &quot;&quot;);
+<a href="#l855" class="line" id="l855">    855</a> 	c-&gt;icon = &quot;drive-harddisk&quot;;
+<a href="#l856" class="line" id="l856">    856</a> }
+<a href="#l857" class="line" id="l857">    857</a> 
+<a href="#l858" class="line" id="l858">    858</a> static void
+<a href="#l859" class="line" id="l859">    859</a> disk_pick(int i)
+<a href="#l860" class="line" id="l860">    860</a> {
+<a href="#l861" class="line" id="l861">    861</a> 	char s[512], what[96], name[200];
+<a href="#l862" class="line" id="l862">    862</a> 
+<a href="#l863" class="line" id="l863">    863</a> 	snprintf(a.disk, sizeof a.disk, &quot;%s&quot;, disks.v[i][ID]);
+<a href="#l864" class="line" id="l864">    864</a> 	snprintf(name, sizeof name, &quot;%s&quot;, diskname(i));
+<a href="#l865" class="line" id="l865">    865</a> 	shorten(name, 40);
+<a href="#l866" class="line" id="l866">    866</a> 	clean(what, sizeof what, disks.v[i][WHAT]);
+<a href="#l867" class="line" id="l867">    867</a> 	if (*what &amp;&amp; strcmp(what, &quot;empty&quot;))
+<a href="#l868" class="line" id="l868">    868</a> 		snprintf(s, sizeof s, strstr(what, &quot; and &quot;) ? &quot;%s are on “%s”. They will be erased, with every file.&quot; :
+<a href="#l869" class="line" id="l869">    869</a> 		    &quot;%s is on “%s”. It will be erased, with every file.&quot;, what, name);
+<a href="#l870" class="line" id="l870">    870</a> 	else
+<a href="#l871" class="line" id="l871">    871</a> 		snprintf(s, sizeof s, &quot;Everything on “%s” will be erased.&quot;, name);
+<a href="#l872" class="line" id="l872">    872</a> 	trace(&quot;disk %s&quot;, s);
+<a href="#l873" class="line" id="l873">    873</a> 	k_label_set(warning, s);
+<a href="#l874" class="line" id="l874">    874</a> 	state();
+<a href="#l875" class="line" id="l875">    875</a> }
+<a href="#l876" class="line" id="l876">    876</a> 
+<a href="#l877" class="line" id="l877">    877</a> static void look_again(struct kw *w);
+<a href="#l878" class="line" id="l878">    878</a> 
+<a href="#l879" class="line" id="l879">    879</a> static void
+<a href="#l880" class="line" id="l880">    880</a> disk_page(void)
+<a href="#l881" class="line" id="l881">    881</a> {
+<a href="#l882" class="line" id="l882">    882</a> 	struct kw *r, *w;
+<a href="#l883" class="line" id="l883">    883</a> 
+<a href="#l884" class="line" id="l884">    884</a> 	heading(&quot;Where shall Chamesle go?&quot;);
+<a href="#l885" class="line" id="l885">    885</a> 	if (disks.n == 0) {
+<a href="#l886" class="line" id="l886">    886</a> 		k_add(body, k_space(0), 1);
+<a href="#l887" class="line" id="l887">    887</a> 		text(nosource ? &quot;Chamesle can not tell which disk it started from.&quot; :
+<a href="#l888" class="line" id="l888">    888</a> 		    &quot;No disk was found in this computer.&quot;, KBOLD | KCENTER);
+<a href="#l889" class="line" id="l889">    889</a> 		text(nosource ? &quot;So it will not write to any. Start the computer from the stick again.&quot; :
+<a href="#l890" class="line" id="l890">    890</a> 		    &quot;The stick that Chamesle starts from does not count.&quot;, KCENTER);
+<a href="#l891" class="line" id="l891">    891</a> 		r = k_add(body, k_row(0, 0), 0);
+<a href="#l892" class="line" id="l892">    892</a> 		k_add(r, k_space(0), 1);
+<a href="#l893" class="line" id="l893">    893</a> 		w = k_add(r, button(&quot;Look Again&quot;, look_again), 0);
+<a href="#l894" class="line" id="l894">    894</a> 		k_add(r, k_space(0), 1);
+<a href="#l895" class="line" id="l895">    895</a> 		k_add(body, k_space(0), 1);
+<a href="#l896" class="line" id="l896">    896</a> 		buttons(&quot;Back&quot;, go_back, &quot;Continue&quot;, go_next);
+<a href="#l897" class="line" id="l897">    897</a> 		k_focus(w);
+<a href="#l898" class="line" id="l898">    898</a> 		return;
+<a href="#l899" class="line" id="l899">    899</a> 	}
+<a href="#l900" class="line" id="l900">    900</a> 	text(&quot;Chamesle takes a whole disk, and erases everything on it for good.&quot;, 0);
+<a href="#l901" class="line" id="l901">    901</a> 	if (disk() &lt; 0)
+<a href="#l902" class="line" id="l902">    902</a> 		*a.disk = 0;
+<a href="#l903" class="line" id="l903">    903</a> 	w = cards(disks.n, disk(), disk_card, disk_pick);
+<a href="#l904" class="line" id="l904">    904</a> 	warning = text(&quot; &quot;, KBOLD);
+<a href="#l905" class="line" id="l905">    905</a> 	buttons(&quot;Back&quot;, go_back, &quot;Continue&quot;, go_next);
+<a href="#l906" class="line" id="l906">    906</a> 	if (disk() &gt;= 0)
+<a href="#l907" class="line" id="l907">    907</a> 		disk_pick(disk());
+<a href="#l908" class="line" id="l908">    908</a> 	else if (disks.n == 1)
+<a href="#l909" class="line" id="l909">    909</a> 		cards_go((struct cards *)w, 0);
+<a href="#l910" class="line" id="l910">    910</a> 	k_focus(w);
+<a href="#l911" class="line" id="l911">    911</a> }
+<a href="#l912" class="line" id="l912">    912</a> 
+<a href="#l913" class="line" id="l913">    913</a> static void
+<a href="#l914" class="line" id="l914">    914</a> got_disks(char *out, int ok)
+<a href="#l915" class="line" id="l915">    915</a> {
+<a href="#l916" class="line" id="l916">    916</a> 	static char *was;
+<a href="#l917" class="line" id="l917">    917</a> 
+<a href="#l918" class="line" id="l918">    918</a> 	if (was &amp;&amp; strcmp(was, out) == 0)
+<a href="#l919" class="line" id="l919">    919</a> 		return;
+<a href="#l920" class="line" id="l920">    920</a> 	free(was);
+<a href="#l921" class="line" id="l921">    921</a> 	was = strdup(out);
+<a href="#l922" class="line" id="l922">    922</a> 	nosource = !ok;
+<a href="#l923" class="line" id="l923">    923</a> 	table_read(&amp;disks, out);
+<a href="#l924" class="line" id="l924">    924</a> 	trace(&quot;disks %d&quot;, disks.n);
+<a href="#l925" class="line" id="l925">    925</a> 	if (page == DISK)
+<a href="#l926" class="line" id="l926">    926</a> 		show(DISK);
+<a href="#l927" class="line" id="l927">    927</a> }
+<a href="#l928" class="line" id="l928">    928</a> 
+<a href="#l929" class="line" id="l929">    929</a> static void
+<a href="#l930" class="line" id="l930">    930</a> ask_disks(void)
+<a href="#l931" class="line" id="l931">    931</a> {
+<a href="#l932" class="line" id="l932">    932</a> 	job((char *[]){ (char *)engine(), &quot;list&quot;, &quot;disks&quot;, NULL }, NULL, got_disks);
+<a href="#l933" class="line" id="l933">    933</a> }
+<a href="#l934" class="line" id="l934">    934</a> 
+<a href="#l935" class="line" id="l935">    935</a> static void look_again(struct kw *w) { ask_disks(); }
+<a href="#l936" class="line" id="l936">    936</a> 
+<a href="#l937" class="line" id="l937">    937</a> /* one may have been put in or taken out since the last time */
+<a href="#l938" class="line" id="l938">    938</a> static void
+<a href="#l939" class="line" id="l939">    939</a> disk_enter(void)
+<a href="#l940" class="line" id="l940">    940</a> {
+<a href="#l941" class="line" id="l941">    941</a> 	show(DISK);
+<a href="#l942" class="line" id="l942">    942</a> 	ask_disks();
+<a href="#l943" class="line" id="l943">    943</a> }
+<a href="#l944" class="line" id="l944">    944</a> 
+<a href="#l945" class="line" id="l945">    945</a> /* 4: you */
+<a href="#l946" class="line" id="l946">    946</a> 
+<a href="#l947" class="line" id="l947">    947</a> enum { FNAME, FUSER, FPASS, FAGAIN, FHOST, NFIELDS };
+<a href="#l948" class="line" id="l948">    948</a> static struct kw *fields[NFIELDS], *wrongs[NFIELDS], *zonebutton, *zonelist, *zonefind;
+<a href="#l949" class="line" id="l949">    949</a> static int usertyped, *zonerows, nzonerows;
+<a href="#l950" class="line" id="l950">    950</a> 
+<a href="#l951" class="line" id="l951">    951</a> static const char *
+<a href="#l952" class="line" id="l952">    952</a> wrong(int i)
+<a href="#l953" class="line" id="l953">    953</a> {
+<a href="#l954" class="line" id="l954">    954</a> 	const char *s = k_field_text(fields[i]);
+<a href="#l955" class="line" id="l955">    955</a> 
+<a href="#l956" class="line" id="l956">    956</a> 	switch (i) {
+<a href="#l957" class="line" id="l957">    957</a> 	case FNAME:	return name_wrong(s);
+<a href="#l958" class="line" id="l958">    958</a> 	case FUSER:	return user_wrong(s);
+<a href="#l959" class="line" id="l959">    959</a> 	case FPASS:	return pass_wrong(s);
+<a href="#l960" class="line" id="l960">    960</a> 	case FAGAIN:	return again_wrong(k_field_text(fields[FPASS]), s);
+<a href="#l961" class="line" id="l961">    961</a> 	default:	return host_wrong(s);
+<a href="#l962" class="line" id="l962">    962</a> 	}
+<a href="#l963" class="line" id="l963">    963</a> }
+<a href="#l964" class="line" id="l964">    964</a> 
+<a href="#l965" class="line" id="l965">    965</a> static int
+<a href="#l966" class="line" id="l966">    966</a> you_fine(void)
+<a href="#l967" class="line" id="l967">    967</a> {
+<a href="#l968" class="line" id="l968">    968</a> 	int i;
+<a href="#l969" class="line" id="l969">    969</a> 
+<a href="#l970" class="line" id="l970">    970</a> 	for (i = 0; i &lt; NFIELDS; i++)
+<a href="#l971" class="line" id="l971">    971</a> 		if (wrong(i))
+<a href="#l972" class="line" id="l972">    972</a> 			return 0;
+<a href="#l973" class="line" id="l973">    973</a> 	return *a.zone != 0;
+<a href="#l974" class="line" id="l974">    974</a> }
+<a href="#l975" class="line" id="l975">    975</a> 
+<a href="#l976" class="line" id="l976">    976</a> static void
+<a href="#l977" class="line" id="l977">    977</a> you_changed(struct kw *w)
+<a href="#l978" class="line" id="l978">    978</a> {
+<a href="#l979" class="line" id="l979">    979</a> 	char user[17];
+<a href="#l980" class="line" id="l980">    980</a> 	const char *s;
+<a href="#l981" class="line" id="l981">    981</a> 	int i;
+<a href="#l982" class="line" id="l982">    982</a> 
+<a href="#l983" class="line" id="l983">    983</a> 	if (w == fields[FUSER])
+<a href="#l984" class="line" id="l984">    984</a> 		usertyped = *k_field_text(w) != 0;
+<a href="#l985" class="line" id="l985">    985</a> 	if (w == fields[FNAME] &amp;&amp; !usertyped) {
+<a href="#l986" class="line" id="l986">    986</a> 		user_from(k_field_text(w), user, sizeof user);
+<a href="#l987" class="line" id="l987">    987</a> 		k_field_set(fields[FUSER], user);
+<a href="#l988" class="line" id="l988">    988</a> 	}
+<a href="#l989" class="line" id="l989">    989</a> 	for (i = 0; i &lt; NFIELDS; i++) {
+<a href="#l990" class="line" id="l990">    990</a> 		if ((s = wrong(i)) &amp;&amp; *s)
+<a href="#l991" class="line" id="l991">    991</a> 			trace(&quot;wrong %d %s&quot;, i, s);
+<a href="#l992" class="line" id="l992">    992</a> 		words_set(wrongs[i], s ? s : &quot;&quot;);
+<a href="#l993" class="line" id="l993">    993</a> 	}
+<a href="#l994" class="line" id="l994">    994</a> 	snprintf(a.name, sizeof a.name, &quot;%s&quot;, k_field_text(fields[FNAME]));
+<a href="#l995" class="line" id="l995">    995</a> 	snprintf(a.user, sizeof a.user, &quot;%s&quot;, k_field_text(fields[FUSER]));
+<a href="#l996" class="line" id="l996">    996</a> 	snprintf(a.pass, sizeof a.pass, &quot;%s&quot;, k_field_text(fields[FPASS]));
+<a href="#l997" class="line" id="l997">    997</a> 	snprintf(a.host, sizeof a.host, &quot;%s&quot;, k_field_text(fields[FHOST]));
+<a href="#l998" class="line" id="l998">    998</a> 	state();
+<a href="#l999" class="line" id="l999">    999</a> }
+<a href="#l1000" class="line" id="l1000">   1000</a> 
+<a href="#l1001" class="line" id="l1001">   1001</a> /* Return: to the next one that is not right yet */
+<a href="#l1002" class="line" id="l1002">   1002</a> static void
+<a href="#l1003" class="line" id="l1003">   1003</a> you_enter(struct kw *w)
+<a href="#l1004" class="line" id="l1004">   1004</a> {
+<a href="#l1005" class="line" id="l1005">   1005</a> 	int i, from = 0;
+<a href="#l1006" class="line" id="l1006">   1006</a> 
+<a href="#l1007" class="line" id="l1007">   1007</a> 	if (you_fine()) {
+<a href="#l1008" class="line" id="l1008">   1008</a> 		go_next(w);
+<a href="#l1009" class="line" id="l1009">   1009</a> 		return;
+<a href="#l1010" class="line" id="l1010">   1010</a> 	}
+<a href="#l1011" class="line" id="l1011">   1011</a> 	for (i = 0; i &lt; NFIELDS; i++)
+<a href="#l1012" class="line" id="l1012">   1012</a> 		if (fields[i] == w)
+<a href="#l1013" class="line" id="l1013">   1013</a> 			from = i;
+<a href="#l1014" class="line" id="l1014">   1014</a> 	for (i = 1; i &lt;= NFIELDS; i++)
+<a href="#l1015" class="line" id="l1015">   1015</a> 		if (wrong((from + i) % NFIELDS)) {
+<a href="#l1016" class="line" id="l1016">   1016</a> 			k_focus(fields[(from + i) % NFIELDS]);
+<a href="#l1017" class="line" id="l1017">   1017</a> 			return;
+<a href="#l1018" class="line" id="l1018">   1018</a> 		}
+<a href="#l1019" class="line" id="l1019">   1019</a> 	k_focus(zonebutton);
+<a href="#l1020" class="line" id="l1020">   1020</a> }
+<a href="#l1021" class="line" id="l1021">   1021</a> 
+<a href="#l1022" class="line" id="l1022">   1022</a> /* &quot;America/Argentina/Ushuaia&quot;: the city, and where it is */
+<a href="#l1023" class="line" id="l1023">   1023</a> static void
+<a href="#l1024" class="line" id="l1024">   1024</a> zone_words(const char *zone, char *s, size_t n)
+<a href="#l1025" class="line" id="l1025">   1025</a> {
+<a href="#l1026" class="line" id="l1026">   1026</a> 	const char *city = strrchr(zone, &#39;/&#39;);
+<a href="#l1027" class="line" id="l1027">   1027</a> 	char *p, t[72];
+<a href="#l1028" class="line" id="l1028">   1028</a> 
+<a href="#l1029" class="line" id="l1029">   1029</a> 	clean(t, sizeof t, zone);
+<a href="#l1030" class="line" id="l1030">   1030</a> 	if (city &amp;&amp; city - zone &lt; (int)sizeof t)
+<a href="#l1031" class="line" id="l1031">   1031</a> 		t[city - zone] = 0;
+<a href="#l1032" class="line" id="l1032">   1032</a> 	if (city)
+<a href="#l1033" class="line" id="l1033">   1033</a> 		snprintf(s, n, &quot;%s, %s&quot;, city + 1, t);
+<a href="#l1034" class="line" id="l1034">   1034</a> 	else
+<a href="#l1035" class="line" id="l1035">   1035</a> 		snprintf(s, n, &quot;%s&quot;, t);
+<a href="#l1036" class="line" id="l1036">   1036</a> 	for (p = s; *p; p++)
+<a href="#l1037" class="line" id="l1037">   1037</a> 		if (*p == &#39;_&#39;)
+<a href="#l1038" class="line" id="l1038">   1038</a> 			*p = &#39; &#39;;
+<a href="#l1039" class="line" id="l1039">   1039</a> }
+<a href="#l1040" class="line" id="l1040">   1040</a> 
+<a href="#l1041" class="line" id="l1041">   1041</a> static void
+<a href="#l1042" class="line" id="l1042">   1042</a> zone_cell(struct kw *w, int i, int col, struct kcell *c)
+<a href="#l1043" class="line" id="l1043">   1043</a> {
+<a href="#l1044" class="line" id="l1044">   1044</a> 	zone_words(zones.v[zonerows[i]][ID], c-&gt;text, sizeof c-&gt;text);
+<a href="#l1045" class="line" id="l1045">   1045</a> }
+<a href="#l1046" class="line" id="l1046">   1046</a> 
+<a href="#l1047" class="line" id="l1047">   1047</a> static void
+<a href="#l1048" class="line" id="l1048">   1048</a> zone_filter(struct kw *w)
+<a href="#l1049" class="line" id="l1049">   1049</a> {
+<a href="#l1050" class="line" id="l1050">   1050</a> 	char s[160];
+<a href="#l1051" class="line" id="l1051">   1051</a> 	int i;
+<a href="#l1052" class="line" id="l1052">   1052</a> 
+<a href="#l1053" class="line" id="l1053">   1053</a> 	free(zonerows);
+<a href="#l1054" class="line" id="l1054">   1054</a> 	if (!(zonerows = calloc(zones.n + 1, sizeof *zonerows)))
+<a href="#l1055" class="line" id="l1055">   1055</a> 		abort();
+<a href="#l1056" class="line" id="l1056">   1056</a> 	for (i = nzonerows = 0; i &lt; zones.n; i++) {
+<a href="#l1057" class="line" id="l1057">   1057</a> 		zone_words(zones.v[i][ID], s, sizeof s);
+<a href="#l1058" class="line" id="l1058">   1058</a> 		if (strcasestr(s, k_field_text(zonefind)))
+<a href="#l1059" class="line" id="l1059">   1059</a> 			zonerows[nzonerows++] = i;
+<a href="#l1060" class="line" id="l1060">   1060</a> 	}
+<a href="#l1061" class="line" id="l1061">   1061</a> 	k_list_rows(zonelist, nzonerows);
+<a href="#l1062" class="line" id="l1062">   1062</a> 	if (nzonerows &amp;&amp; *k_field_text(zonefind))
+<a href="#l1063" class="line" id="l1063">   1063</a> 		k_list_go(zonelist, 0);
+<a href="#l1064" class="line" id="l1064">   1064</a> }
+<a href="#l1065" class="line" id="l1065">   1065</a> 
+<a href="#l1066" class="line" id="l1066">   1066</a> static int
+<a href="#l1067" class="line" id="l1067">   1067</a> zone_set(void *u)
+<a href="#l1068" class="line" id="l1068">   1068</a> {
+<a href="#l1069" class="line" id="l1069">   1069</a> 	if (!sheet)
+<a href="#l1070" class="line" id="l1070">   1070</a> 		return 0;
+<a href="#l1071" class="line" id="l1071">   1071</a> 	unsheet(NULL);
+<a href="#l1072" class="line" id="l1072">   1072</a> 	if (page == YOU) {
+<a href="#l1073" class="line" id="l1073">   1073</a> 		show(YOU);
+<a href="#l1074" class="line" id="l1074">   1074</a> 		k_focus(you_fine() ? next : zonebutton);
+<a href="#l1075" class="line" id="l1075">   1075</a> 	}
+<a href="#l1076" class="line" id="l1076">   1076</a> 	return 0;
+<a href="#l1077" class="line" id="l1077">   1077</a> }
+<a href="#l1078" class="line" id="l1078">   1078</a> 
+<a href="#l1079" class="line" id="l1079">   1079</a> static void
+<a href="#l1080" class="line" id="l1080">   1080</a> zone_take(struct kw *w)
+<a href="#l1081" class="line" id="l1081">   1081</a> {
+<a href="#l1082" class="line" id="l1082">   1082</a> 	int i = k_list_next(zonelist, -1);
+<a href="#l1083" class="line" id="l1083">   1083</a> 
+<a href="#l1084" class="line" id="l1084">   1084</a> 	if (i &lt; 0)
+<a href="#l1085" class="line" id="l1085">   1085</a> 		return;
+<a href="#l1086" class="line" id="l1086">   1086</a> 	snprintf(a.zone, sizeof a.zone, &quot;%s&quot;, zones.v[zonerows[i]][ID]);
+<a href="#l1087" class="line" id="l1087">   1087</a> 	trace(&quot;zone %s&quot;, a.zone);
+<a href="#l1088" class="line" id="l1088">   1088</a> 	k_timer(0, zone_set, NULL);
+<a href="#l1089" class="line" id="l1089">   1089</a> }
+<a href="#l1090" class="line" id="l1090">   1090</a> 
+<a href="#l1091" class="line" id="l1091">   1091</a> static void zone_open(struct kw *w, int i) { zone_take(w); }
+<a href="#l1092" class="line" id="l1092">   1092</a> 
+<a href="#l1093" class="line" id="l1093">   1093</a> static void
+<a href="#l1094" class="line" id="l1094">   1094</a> zone_ask(struct kw *w)
+<a href="#l1095" class="line" id="l1095">   1095</a> {
+<a href="#l1096" class="line" id="l1096">   1096</a> 	static const struct klist ops = { .cell = zone_cell, .open = zone_open };
+<a href="#l1097" class="line" id="l1097">   1097</a> 	struct kw *col = k_col(10, 16), *r = k_row(12, 0), *f = k_col(0, 1);
+<a href="#l1098" class="line" id="l1098">   1098</a> 
+<a href="#l1099" class="line" id="l1099">   1099</a> 	k_add(col, k_label(&quot;Choose a city that has the same time as you&quot;, KBOLD), 0);
+<a href="#l1100" class="line" id="l1100">   1100</a> 	zonefind = k_add(col, k_search(&quot;Type a big city near you&quot;, zone_filter, NULL), 0);
+<a href="#l1101" class="line" id="l1101">   1101</a> 	zonelist = k_list(&amp;ops, KLIST, NULL);
+<a href="#l1102" class="line" id="l1102">   1102</a> 	f-&gt;draw = frame_draw;
+<a href="#l1103" class="line" id="l1103">   1103</a> 	k_add(f, k_scroll(zonelist), 1);
+<a href="#l1104" class="line" id="l1104">   1104</a> 	k_add(col, f, 1);
+<a href="#l1105" class="line" id="l1105">   1105</a> 	k_add(r, k_space(0), 1);
+<a href="#l1106" class="line" id="l1106">   1106</a> 	k_add(r, button(&quot;Cancel&quot;, close_sheet), 0);
+<a href="#l1107" class="line" id="l1107">   1107</a> 	k_button_key(k_add(r, button(&quot;Choose&quot;, zone_take), 0), 1);
+<a href="#l1108" class="line" id="l1108">   1108</a> 	k_add(col, r, 0);
+<a href="#l1109" class="line" id="l1109">   1109</a> 	k_sheet(win, col, 380, 340);
+<a href="#l1110" class="line" id="l1110">   1110</a> 	sheet = 1;
+<a href="#l1111" class="line" id="l1111">   1111</a> 	zone_filter(NULL);
+<a href="#l1112" class="line" id="l1112">   1112</a> }
+<a href="#l1113" class="line" id="l1113">   1113</a> 
+<a href="#l1114" class="line" id="l1114">   1114</a> static void
+<a href="#l1115" class="line" id="l1115">   1115</a> you(void)
+<a href="#l1116" class="line" id="l1116">   1116</a> {
+<a href="#l1117" class="line" id="l1117">   1117</a> 	static const char *const label[] = { &quot;Your name:&quot;, &quot;User name:&quot;, &quot;Password:&quot;, &quot;Password again:&quot;, &quot;Computer’s name:&quot; };
+<a href="#l1118" class="line" id="l1118">   1118</a> 	const char *was[] = { a.name, a.user, a.pass, a.pass, *a.host ? a.host : &quot;chamesle&quot; };
+<a href="#l1119" class="line" id="l1119">   1119</a> 	char zone[160], pw[sizeof a.pass];
+<a href="#l1120" class="line" id="l1120">   1120</a> 	int i;
+<a href="#l1121" class="line" id="l1121">   1121</a> 
+<a href="#l1122" class="line" id="l1122">   1122</a> 	heading(&quot;Who are you?&quot;);
+<a href="#l1123" class="line" id="l1123">   1123</a> 	text(&quot;The password opens this computer, and is asked for when something changes the system. &quot;
+<a href="#l1124" class="line" id="l1124">   1124</a> 	    &quot;Nobody can find it out for you: keep it well.&quot;, 0);
+<a href="#l1125" class="line" id="l1125">   1125</a> 	k_add(body, k_space(2), 0);
+<a href="#l1126" class="line" id="l1126">   1126</a> 	snprintf(pw, sizeof pw, &quot;%s&quot;, a.pass);
+<a href="#l1127" class="line" id="l1127">   1127</a> 	for (i = 0; i &lt; NFIELDS; i++) {
+<a href="#l1128" class="line" id="l1128">   1128</a> 		fields[i] = k_field(&quot;&quot;, you_changed, you_enter, NULL);
+<a href="#l1129" class="line" id="l1129">   1129</a> 		fields[i]-&gt;minw = 210;
+<a href="#l1130" class="line" id="l1130">   1130</a> 		if (i == FPASS || i == FAGAIN)
+<a href="#l1131" class="line" id="l1131">   1131</a> 			k_field_secret(fields[i]);
+<a href="#l1132" class="line" id="l1132">   1132</a> 		wrongs[i] = k_add(row(label[i], fields[i], 0), words(&quot;&quot;, 1), 1);
+<a href="#l1133" class="line" id="l1133">   1133</a> 		k_field_set(fields[i], i == FPASS || i == FAGAIN ? pw : was[i]);
+<a href="#l1134" class="line" id="l1134">   1134</a> 	}
+<a href="#l1135" class="line" id="l1135">   1135</a> 	explicit_bzero(pw, sizeof pw);
+<a href="#l1136" class="line" id="l1136">   1136</a> 	zone_words(*a.zone ? a.zone : &quot;Choose…&quot;, zone, sizeof zone);
+<a href="#l1137" class="line" id="l1137">   1137</a> 	zonebutton = button(zone, zone_ask);
+<a href="#l1138" class="line" id="l1138">   1138</a> 	row(&quot;Time zone:&quot;, zonebutton, 0);
+<a href="#l1139" class="line" id="l1139">   1139</a> 	buttons(&quot;Back&quot;, go_back, &quot;Continue&quot;, go_next);
+<a href="#l1140" class="line" id="l1140">   1140</a> 	k_focus(fields[*a.name ? FPASS : FNAME]);
+<a href="#l1141" class="line" id="l1141">   1141</a> 	you_changed(NULL);
+<a href="#l1142" class="line" id="l1142">   1142</a> }
+<a href="#l1143" class="line" id="l1143">   1143</a> 
+<a href="#l1144" class="line" id="l1144">   1144</a> /* 5: the desktop */
+<a href="#l1145" class="line" id="l1145">   1145</a> 
+<a href="#l1146" class="line" id="l1146">   1146</a> static int
+<a href="#l1147" class="line" id="l1147">   1147</a> desk_off(int i)
+<a href="#l1148" class="line" id="l1148">   1148</a> {
+<a href="#l1149" class="line" id="l1149">   1149</a> 	int d = disk();
+<a href="#l1150" class="line" id="l1150">   1150</a> 
+<a href="#l1151" class="line" id="l1151">   1151</a> 	return (offline &amp;&amp; num(desks.v[i][LOAD])) ||
+<a href="#l1152" class="line" id="l1152">   1152</a> 	    (d &gt;= 0 &amp;&amp; LEAST + num(desks.v[i][LOAD]) + num(desks.v[i][ROOM]) &gt; num(disks.v[d][BYTES]));
+<a href="#l1153" class="line" id="l1153">   1153</a> }
+<a href="#l1154" class="line" id="l1154">   1154</a> 
+<a href="#l1155" class="line" id="l1155">   1155</a> static void
+<a href="#l1156" class="line" id="l1156">   1156</a> desk_card(int i, struct card *c)
+<a href="#l1157" class="line" id="l1157">   1157</a> {
+<a href="#l1158" class="line" id="l1158">   1158</a> 	const char *id = desks.v[i][ID];
+<a href="#l1159" class="line" id="l1159">   1159</a> 	char s[32];
+<a href="#l1160" class="line" id="l1160">   1160</a> 
+<a href="#l1161" class="line" id="l1161">   1161</a> 	clean(c-&gt;title, sizeof c-&gt;title - 20, desks.v[i][NAME]);
+<a href="#l1162" class="line" id="l1162">   1162</a> 	if (i == 0 &amp;&amp; !strstr(c-&gt;title, &quot;recommended&quot;))
+<a href="#l1163" class="line" id="l1163">   1163</a> 		strlcat(c-&gt;title, &quot; (recommended)&quot;, sizeof c-&gt;title);
+<a href="#l1164" class="line" id="l1164">   1164</a> 	clean(c-&gt;text, sizeof c-&gt;text, desks.v[i][SENTENCE]);
+<a href="#l1165" class="line" id="l1165">   1165</a> 	if (num(desks.v[i][LOAD])) {
+<a href="#l1166" class="line" id="l1166">   1166</a> 		human(num(desks.v[i][LOAD]), s, sizeof s);
+<a href="#l1167" class="line" id="l1167">   1167</a> 		snprintf(c-&gt;right, sizeof c-&gt;right, &quot;%s to fetch&quot;, s);
+<a href="#l1168" class="line" id="l1168">   1168</a> 	} else
+<a href="#l1169" class="line" id="l1169">   1169</a> 		snprintf(c-&gt;right, sizeof c-&gt;right, &quot;nothing to fetch&quot;);
+<a href="#l1170" class="line" id="l1170">   1170</a> 	c-&gt;icon = strcmp(id, &quot;none&quot;) == 0 ? &quot;utilities-terminal&quot; : &quot;computer&quot;;
+<a href="#l1171" class="line" id="l1171">   1171</a> 	c-&gt;off = desk_off(i);
+<a href="#l1172" class="line" id="l1172">   1172</a> }
+<a href="#l1173" class="line" id="l1173">   1173</a> 
+<a href="#l1174" class="line" id="l1174">   1174</a> static void
+<a href="#l1175" class="line" id="l1175">   1175</a> desk_pick(int i)
+<a href="#l1176" class="line" id="l1176">   1176</a> {
+<a href="#l1177" class="line" id="l1177">   1177</a> 	desk = i;
+<a href="#l1178" class="line" id="l1178">   1178</a> 	state();
+<a href="#l1179" class="line" id="l1179">   1179</a> }
+<a href="#l1180" class="line" id="l1180">   1180</a> 
+<a href="#l1181" class="line" id="l1181">   1181</a> static void
+<a href="#l1182" class="line" id="l1182">   1182</a> desk_page(void)
+<a href="#l1183" class="line" id="l1183">   1183</a> {
+<a href="#l1184" class="line" id="l1184">   1184</a> 	struct kw *w;
+<a href="#l1185" class="line" id="l1185">   1185</a> 	int i;
+<a href="#l1186" class="line" id="l1186">   1186</a> 
+<a href="#l1187" class="line" id="l1187">   1187</a> 	heading(&quot;What do you want on it?&quot;);
+<a href="#l1188" class="line" id="l1188">   1188</a> 	text(offline ? &quot;Without internet a desktop can not be fetched. It can be added later.&quot; :
+<a href="#l1189" class="line" id="l1189">   1189</a> 	    &quot;You can add and remove programs later, whatever you choose here.&quot;, 0);
+<a href="#l1190" class="line" id="l1190">   1190</a> 	if (desks.n == 0) {
+<a href="#l1191" class="line" id="l1191">   1191</a> 		k_add(body, k_space(0), 1);
+<a href="#l1192" class="line" id="l1192">   1192</a> 		text(&quot;Looking at what there is…&quot;, KCENTER);
+<a href="#l1193" class="line" id="l1193">   1193</a> 		k_progress_set(k_add(body, k_progress(), 0), -1);
+<a href="#l1194" class="line" id="l1194">   1194</a> 		k_add(body, k_space(0), 1);
+<a href="#l1195" class="line" id="l1195">   1195</a> 		buttons(&quot;Back&quot;, go_back, &quot;Continue&quot;, go_next);
+<a href="#l1196" class="line" id="l1196">   1196</a> 		return;
+<a href="#l1197" class="line" id="l1197">   1197</a> 	}
+<a href="#l1198" class="line" id="l1198">   1198</a> 	if (desk &gt;= 0 &amp;&amp; desk_off(desk))
+<a href="#l1199" class="line" id="l1199">   1199</a> 		desk = -1;
+<a href="#l1200" class="line" id="l1200">   1200</a> 	for (i = 0; desk &lt; 0 &amp;&amp; i &lt; desks.n; i++)
+<a href="#l1201" class="line" id="l1201">   1201</a> 		if (!desk_off(i))
+<a href="#l1202" class="line" id="l1202">   1202</a> 			desk = i;
+<a href="#l1203" class="line" id="l1203">   1203</a> 	w = cards(desks.n, desk, desk_card, desk_pick);
+<a href="#l1204" class="line" id="l1204">   1204</a> 	buttons(&quot;Back&quot;, go_back, &quot;Continue&quot;, go_next);
+<a href="#l1205" class="line" id="l1205">   1205</a> 	k_focus(w);
+<a href="#l1206" class="line" id="l1206">   1206</a> }
+<a href="#l1207" class="line" id="l1207">   1207</a> 
+<a href="#l1208" class="line" id="l1208">   1208</a> /* 6: ready */
+<a href="#l1209" class="line" id="l1209">   1209</a> 
+<a href="#l1210" class="line" id="l1210">   1210</a> static struct kw *options, *fssay;
+<a href="#l1211" class="line" id="l1211">   1211</a> 
+<a href="#l1212" class="line" id="l1212">   1212</a> static void
+<a href="#l1213" class="line" id="l1213">   1213</a> fs_say(void)
+<a href="#l1214" class="line" id="l1214">   1214</a> {
+<a href="#l1215" class="line" id="l1215">   1215</a> 	char s[320];
+<a href="#l1216" class="line" id="l1216">   1216</a> 
+<a href="#l1217" class="line" id="l1217">   1217</a> 	clean(s, sizeof s, fss.n ? fss.v[fs][SENTENCE] : &quot;&quot;);
+<a href="#l1218" class="line" id="l1218">   1218</a> 	words_set(fssay, s);
+<a href="#l1219" class="line" id="l1219">   1219</a> }
+<a href="#l1220" class="line" id="l1220">   1220</a> 
+<a href="#l1221" class="line" id="l1221">   1221</a> static void
+<a href="#l1222" class="line" id="l1222">   1222</a> fs_pick(struct kw *w)
+<a href="#l1223" class="line" id="l1223">   1223</a> {
+<a href="#l1224" class="line" id="l1224">   1224</a> 	fs = k_chosen(w);
+<a href="#l1225" class="line" id="l1225">   1225</a> 	fs_say();
+<a href="#l1226" class="line" id="l1226">   1226</a> }
+<a href="#l1227" class="line" id="l1227">   1227</a> 
+<a href="#l1228" class="line" id="l1228">   1228</a> static void
+<a href="#l1229" class="line" id="l1229">   1229</a> more(struct kw *w)
+<a href="#l1230" class="line" id="l1230">   1230</a> {
+<a href="#l1231" class="line" id="l1231">   1231</a> 	k_hide(options, 0);
+<a href="#l1232" class="line" id="l1232">   1232</a> 	k_hide(w-&gt;up, 1);
+<a href="#l1233" class="line" id="l1233">   1233</a> 	k_focus(options-&gt;kids-&gt;next);
+<a href="#l1234" class="line" id="l1234">   1234</a> }
+<a href="#l1235" class="line" id="l1235">   1235</a> 
+<a href="#l1236" class="line" id="l1236">   1236</a> static void
+<a href="#l1237" class="line" id="l1237">   1237</a> fact(const char *what, const char *s)
+<a href="#l1238" class="line" id="l1238">   1238</a> {
+<a href="#l1239" class="line" id="l1239">   1239</a> 	struct kw *l = k_label(s, KBOLD);
+<a href="#l1240" class="line" id="l1240">   1240</a> 
+<a href="#l1241" class="line" id="l1241">   1241</a> 	l-&gt;minw = 0;		/* a long one is cut, not the window */
+<a href="#l1242" class="line" id="l1242">   1242</a> 	row(what, l, 1);
+<a href="#l1243" class="line" id="l1243">   1243</a> }
+<a href="#l1244" class="line" id="l1244">   1244</a> 
+<a href="#l1245" class="line" id="l1245">   1245</a> static void
+<a href="#l1246" class="line" id="l1246">   1246</a> install(struct kw *w)
+<a href="#l1247" class="line" id="l1247">   1247</a> {
+<a href="#l1248" class="line" id="l1248">   1248</a> 	char buf[2048];
+<a href="#l1249" class="line" id="l1249">   1249</a> 	int n;
+<a href="#l1250" class="line" id="l1250">   1250</a> 
+<a href="#l1251" class="line" id="l1251">   1251</a> 	if (again() || page != READY)
+<a href="#l1252" class="line" id="l1252">   1252</a> 		return;
+<a href="#l1253" class="line" id="l1253">   1253</a> 	a.keyboard = kbds.v[kbd][ID];
+<a href="#l1254" class="line" id="l1254">   1254</a> 	a.fs = fss.v[fs][ID];
+<a href="#l1255" class="line" id="l1255">   1255</a> 	a.desktop = desks.v[desk][ID];
+<a href="#l1256" class="line" id="l1256">   1256</a> 	n = answers_write(&amp;a, buf, sizeof buf);
+<a href="#l1257" class="line" id="l1257">   1257</a> 	explicit_bzero(a.pass, sizeof a.pass);
+<a href="#l1258" class="line" id="l1258">   1258</a> 	if (n &lt; 0) {		/* the fields let nothing through that gets here */
+<a href="#l1259" class="line" id="l1259">   1259</a> 		show(YOU);
+<a href="#l1260" class="line" id="l1260">   1260</a> 		return;
+<a href="#l1261" class="line" id="l1261">   1261</a> 	}
+<a href="#l1262" class="line" id="l1262">   1262</a> 	erasing = leaving = over = 0;
+<a href="#l1263" class="line" id="l1263">   1263</a> 	percent = -1;
+<a href="#l1264" class="line" id="l1264">   1264</a> 	*now = *trouble = *warned = 0;
+<a href="#l1265" class="line" id="l1265">   1265</a> 	n = run_start(buf, n);
+<a href="#l1266" class="line" id="l1266">   1266</a> 	explicit_bzero(buf, sizeof buf);
+<a href="#l1267" class="line" id="l1267">   1267</a> 	if (n)
+<a href="#l1268" class="line" id="l1268">   1268</a> 		show(WORK);
+<a href="#l1269" class="line" id="l1269">   1269</a> 	else
+<a href="#l1270" class="line" id="l1270">   1270</a> 		tell(&quot;The installing did not start&quot;, &quot;Nothing was changed. Restart, and try it again.&quot;);
+<a href="#l1271" class="line" id="l1271">   1271</a> }
+<a href="#l1272" class="line" id="l1272">   1272</a> 
+<a href="#l1273" class="line" id="l1273">   1273</a> static void
+<a href="#l1274" class="line" id="l1274">   1274</a> ready(void)
+<a href="#l1275" class="line" id="l1275">   1275</a> {
+<a href="#l1276" class="line" id="l1276">   1276</a> 	const char *names[33];
+<a href="#l1277" class="line" id="l1277">   1277</a> 	char s[512], t[256], size[32];
+<a href="#l1278" class="line" id="l1278">   1278</a> 	struct kw *r;
+<a href="#l1279" class="line" id="l1279">   1279</a> 	int i, d = disk();
+<a href="#l1280" class="line" id="l1280">   1280</a> 
+<a href="#l1281" class="line" id="l1281">   1281</a> 	heading(&quot;Ready to install&quot;);
+<a href="#l1282" class="line" id="l1282">   1282</a> 	text(&quot;Look at it once more. After this button there is no way back.&quot;, 0);
+<a href="#l1283" class="line" id="l1283">   1283</a> 	k_add(body, k_space(4), 0);
+<a href="#l1284" class="line" id="l1284">   1284</a> 	human(num(disks.v[d][BYTES]), size, sizeof size);
+<a href="#l1285" class="line" id="l1285">   1285</a> 	snprintf(s, sizeof s, &quot;%s, %s, all of it&quot;, diskname(d), size);
+<a href="#l1286" class="line" id="l1286">   1286</a> 	fact(&quot;Disk:&quot;, s);
+<a href="#l1287" class="line" id="l1287">   1287</a> 	clean(t, sizeof t, a.name);
+<a href="#l1288" class="line" id="l1288">   1288</a> 	snprintf(s, sizeof s, &quot;%s, as “%s”&quot;, t, a.user);
+<a href="#l1289" class="line" id="l1289">   1289</a> 	fact(&quot;You:&quot;, s);
+<a href="#l1290" class="line" id="l1290">   1290</a> 	fact(&quot;Computer’s name:&quot;, a.host);
+<a href="#l1291" class="line" id="l1291">   1291</a> 	clean(t, sizeof t, desks.v[desk][NAME]);
+<a href="#l1292" class="line" id="l1292">   1292</a> 	fact(&quot;Desktop:&quot;, t);
+<a href="#l1293" class="line" id="l1293">   1293</a> 	clean(t, sizeof t, kbds.v[kbd][NAME]);
+<a href="#l1294" class="line" id="l1294">   1294</a> 	fact(&quot;Keyboard:&quot;, t);
+<a href="#l1295" class="line" id="l1295">   1295</a> 	zone_words(a.zone, t, sizeof t);
+<a href="#l1296" class="line" id="l1296">   1296</a> 	fact(&quot;Time zone:&quot;, t);
+<a href="#l1297" class="line" id="l1297">   1297</a> 	k_add(body, k_space(4), 0);
+<a href="#l1298" class="line" id="l1298">   1298</a> 	for (i = 0; i &lt; fss.n &amp;&amp; i &lt; nitems(names) - 1; i++)
+<a href="#l1299" class="line" id="l1299">   1299</a> 		names[i] = fss.v[i][NAME];
+<a href="#l1300" class="line" id="l1300">   1300</a> 	names[i] = NULL;
+<a href="#l1301" class="line" id="l1301">   1301</a> 	row(&quot;&quot;, button(&quot;More Options&quot;, more), 0);
+<a href="#l1302" class="line" id="l1302">   1302</a> 	options = row(&quot;File system:&quot;, r = k_popupbutton(names, fs, fs_pick, NULL), 0);
+<a href="#l1303" class="line" id="l1303">   1303</a> 	fssay = k_add(options, words(&quot;&quot;, 0), 1);
+<a href="#l1304" class="line" id="l1304">   1304</a> 	fs_say();
+<a href="#l1305" class="line" id="l1305">   1305</a> 	options-&gt;hidden = 1;
+<a href="#l1306" class="line" id="l1306">   1306</a> 	snprintf(t, sizeof t, &quot;%s&quot;, diskname(d));
+<a href="#l1307" class="line" id="l1307">   1307</a> 	shorten(t, 32);
+<a href="#l1308" class="line" id="l1308">   1308</a> 	snprintf(s, sizeof s, &quot;Erase %s and Install&quot;, t);
+<a href="#l1309" class="line" id="l1309">   1309</a> 	trace(&quot;button %s&quot;, s);
+<a href="#l1310" class="line" id="l1310">   1310</a> 	buttons(&quot;Back&quot;, go_back, s, install);
+<a href="#l1311" class="line" id="l1311">   1311</a> 	k_button_key(next, 0);		/* Return went through the pages so far: it does not erase */
+<a href="#l1312" class="line" id="l1312">   1312</a> 	k_focus(back);
+<a href="#l1313" class="line" id="l1313">   1313</a> }
+<a href="#l1314" class="line" id="l1314">   1314</a> 
+<a href="#l1315" class="line" id="l1315">   1315</a> /* 7: the work */
+<a href="#l1316" class="line" id="l1316">   1316</a> 
+<a href="#l1317" class="line" id="l1317">   1317</a> static const char *const calm[] = {
+<a href="#l1318" class="line" id="l1318">   1318</a> 	&quot;Feel the Breeze&quot;,
+<a href="#l1319" class="line" id="l1319">   1319</a> 	&quot;Chamesle: runs anything.&quot;,
+<a href="#l1320" class="line" id="l1320">   1320</a> 	&quot;Programs made for other systems run here, side by side.&quot;,
+<a href="#l1321" class="line" id="l1321">   1321</a> 	&quot;The kernel is called Noel.&quot;,
+<a href="#l1322" class="line" id="l1322">   1322</a> 	&quot;mag looks after the system: its programs, its services, its start.&quot;,
+<a href="#l1323" class="line" id="l1323">   1323</a> 	&quot;rifle is more than 150 everyday commands in one.&quot;,
+<a href="#l1324" class="line" id="l1324">   1324</a> 	&quot;The mole is called Taupi.&quot;,
+<a href="#l1325" class="line" id="l1325">   1325</a> 	&quot;The code is open: use it, change it, share it.&quot;,
+<a href="#l1326" class="line" id="l1326">   1326</a> };
+<a href="#l1327" class="line" id="l1327">   1327</a> static int line, logging;
+<a href="#l1328" class="line" id="l1328">   1328</a> static uint32_t since;			/* the first of them came */
+<a href="#l1329" class="line" id="l1329">   1329</a> 
+<a href="#l1330" class="line" id="l1330">   1330</a> static const char *
+<a href="#l1331" class="line" id="l1331">   1331</a> logfile(void)
+<a href="#l1332" class="line" id="l1332">   1332</a> {
+<a href="#l1333" class="line" id="l1333">   1333</a> 	return tool(&quot;CARBINE_INSTALL_LOG&quot;, &quot;/var/log/chamesle-install.log&quot;);
+<a href="#l1334" class="line" id="l1334">   1334</a> }
+<a href="#l1335" class="line" id="l1335">   1335</a> 
+<a href="#l1336" class="line" id="l1336">   1336</a> static char logtext[32769];
+<a href="#l1337" class="line" id="l1337">   1337</a> static char **logv;
+<a href="#l1338" class="line" id="l1338">   1338</a> static int nlog;
+<a href="#l1339" class="line" id="l1339">   1339</a> 
+<a href="#l1340" class="line" id="l1340">   1340</a> static void
+<a href="#l1341" class="line" id="l1341">   1341</a> log_cell(struct kw *w, int i, int col, struct kcell *c)
+<a href="#l1342" class="line" id="l1342">   1342</a> {
+<a href="#l1343" class="line" id="l1343">   1343</a> 	clean(c-&gt;text, sizeof c-&gt;text, logv[i]);
+<a href="#l1344" class="line" id="l1344">   1344</a> }
+<a href="#l1345" class="line" id="l1345">   1345</a> 
+<a href="#l1346" class="line" id="l1346">   1346</a> /* its last 32 KB */
+<a href="#l1347" class="line" id="l1347">   1347</a> static void
+<a href="#l1348" class="line" id="l1348">   1348</a> log_read(void)
+<a href="#l1349" class="line" id="l1349">   1349</a> {
+<a href="#l1350" class="line" id="l1350">   1350</a> 	static off_t was = -1;
+<a href="#l1351" class="line" id="l1351">   1351</a> 	static struct kw *of;
+<a href="#l1352" class="line" id="l1352">   1352</a> 	char *p, *s;
+<a href="#l1353" class="line" id="l1353">   1353</a> 	off_t end = 0;
+<a href="#l1354" class="line" id="l1354">   1354</a> 	ssize_t n = 0;
+<a href="#l1355" class="line" id="l1355">   1355</a> 	int fd;
+<a href="#l1356" class="line" id="l1356">   1356</a> 
+<a href="#l1357" class="line" id="l1357">   1357</a> 	if ((fd = open(logfile(), O_RDONLY | O_NONBLOCK | O_CLOEXEC)) &gt;= 0) {
+<a href="#l1358" class="line" id="l1358">   1358</a> 		end = lseek(fd, 0, SEEK_END);
+<a href="#l1359" class="line" id="l1359">   1359</a> 		if (end == was &amp;&amp; of == loglist) {
+<a href="#l1360" class="line" id="l1360">   1360</a> 			close(fd);
+<a href="#l1361" class="line" id="l1361">   1361</a> 			return;
+<a href="#l1362" class="line" id="l1362">   1362</a> 		}
+<a href="#l1363" class="line" id="l1363">   1363</a> 		n = pread(fd, logtext, sizeof logtext - 1, end &gt; (off_t)sizeof logtext - 1 ? end - sizeof logtext + 1 : 0);
+<a href="#l1364" class="line" id="l1364">   1364</a> 		close(fd);
+<a href="#l1365" class="line" id="l1365">   1365</a> 	} else if (of == loglist)
+<a href="#l1366" class="line" id="l1366">   1366</a> 		return;
+<a href="#l1367" class="line" id="l1367">   1367</a> 	was = end;
+<a href="#l1368" class="line" id="l1368">   1368</a> 	of = loglist;
+<a href="#l1369" class="line" id="l1369">   1369</a> 	logtext[n &gt; 0 ? n : 0] = 0;
+<a href="#l1370" class="line" id="l1370">   1370</a> 	free(logv);
+<a href="#l1371" class="line" id="l1371">   1371</a> 	if (!(logv = calloc(n &gt; 0 ? n + 1 : 1, sizeof *logv)))
+<a href="#l1372" class="line" id="l1372">   1372</a> 		abort();
+<a href="#l1373" class="line" id="l1373">   1373</a> 	for (nlog = 0, p = logtext; (s = strsep(&amp;p, &quot;\n&quot;)); )
+<a href="#l1374" class="line" id="l1374">   1374</a> 		if (*s)
+<a href="#l1375" class="line" id="l1375">   1375</a> 			logv[nlog++] = s;
+<a href="#l1376" class="line" id="l1376">   1376</a> 	k_list_rows(loglist, nlog);
+<a href="#l1377" class="line" id="l1377">   1377</a> 	k_scrollto(logview, 0, 1 &lt;&lt; 20);
+<a href="#l1378" class="line" id="l1378">   1378</a> }
+<a href="#l1379" class="line" id="l1379">   1379</a> 
+<a href="#l1380" class="line" id="l1380">   1380</a> static void
+<a href="#l1381" class="line" id="l1381">   1381</a> log_make(void)
+<a href="#l1382" class="line" id="l1382">   1382</a> {
+<a href="#l1383" class="line" id="l1383">   1383</a> 	static const struct kcol cols[] = { { &quot;&quot;, 0, KMONO | KSMALL }, {0} };
+<a href="#l1384" class="line" id="l1384">   1384</a> 	static const struct klist ops = { .cols = cols, .cell = log_cell };
+<a href="#l1385" class="line" id="l1385">   1385</a> 
+<a href="#l1386" class="line" id="l1386">   1386</a> 	loglist = k_list(&amp;ops, KLIST, NULL);
+<a href="#l1387" class="line" id="l1387">   1387</a> 	logview = framed(loglist);
+<a href="#l1388" class="line" id="l1388">   1388</a> 	log_read();
+<a href="#l1389" class="line" id="l1389">   1389</a> }
+<a href="#l1390" class="line" id="l1390">   1390</a> 
+<a href="#l1391" class="line" id="l1391">   1391</a> static void
+<a href="#l1392" class="line" id="l1392">   1392</a> show_log(struct kw *w)
+<a href="#l1393" class="line" id="l1393">   1393</a> {
+<a href="#l1394" class="line" id="l1394">   1394</a> 	logging = !logging;
+<a href="#l1395" class="line" id="l1395">   1395</a> 	show(page);
+<a href="#l1396" class="line" id="l1396">   1396</a> }
+<a href="#l1397" class="line" id="l1397">   1397</a> 
+<a href="#l1398" class="line" id="l1398">   1398</a> static void
+<a href="#l1399" class="line" id="l1399">   1399</a> lines_draw(struct kw *w, cairo_t *cr)
+<a href="#l1400" class="line" id="l1400">   1400</a> {
+<a href="#l1401" class="line" id="l1401">   1401</a> 	double t = ((k_now() - since) % 9000) / 9000.0, on = MIN(MIN(t, 1 - t) * 9, 1);
+<a href="#l1402" class="line" id="l1402">   1402</a> 	const char *s = calm[line % nitems(calm)];
+<a href="#l1403" class="line" id="l1403">   1403</a> 	int h;
+<a href="#l1404" class="line" id="l1404">   1404</a> 
+<a href="#l1405" class="line" id="l1405">   1405</a> 	k_icon(cr, &quot;drive-harddisk&quot;, (w-&gt;w - 96) / 2, w-&gt;h / 2 - 96, 96);
+<a href="#l1406" class="line" id="l1406">   1406</a> 	k_textsize(s, KLARGE | KWRAP, w-&gt;w - 40, NULL, &amp;h);
+<a href="#l1407" class="line" id="l1407">   1407</a> 	cairo_push_group(cr);
+<a href="#l1408" class="line" id="l1408">   1408</a> 	k_color(cr, KC_TEXT);
+<a href="#l1409" class="line" id="l1409">   1409</a> 	k_text(cr, s, 20, w-&gt;h / 2 + 32, w-&gt;w - 40, KLARGE | KCENTER | KWRAP);
+<a href="#l1410" class="line" id="l1410">   1410</a> 	cairo_pop_group_to_source(cr);
+<a href="#l1411" class="line" id="l1411">   1411</a> 	cairo_paint_with_alpha(cr, on);
+<a href="#l1412" class="line" id="l1412">   1412</a> }
+<a href="#l1413" class="line" id="l1413">   1413</a> 
+<a href="#l1414" class="line" id="l1414">   1414</a> static struct ktimer *fader;
+<a href="#l1415" class="line" id="l1415">   1415</a> 
+<a href="#l1416" class="line" id="l1416">   1416</a> /* fades at both ends of its nine seconds, and rests between */
+<a href="#l1417" class="line" id="l1417">   1417</a> static int
+<a href="#l1418" class="line" id="l1418">   1418</a> lines_tick(void *u)
+<a href="#l1419" class="line" id="l1419">   1419</a> {
+<a href="#l1420" class="line" id="l1420">   1420</a> 	static uint32_t was;
+<a href="#l1421" class="line" id="l1421">   1421</a> 	uint32_t t = k_now() - since, at = t % 9000;
+<a href="#l1422" class="line" id="l1422">   1422</a> 
+<a href="#l1423" class="line" id="l1423">   1423</a> 	if (!lines) {
+<a href="#l1424" class="line" id="l1424">   1424</a> 		fader = NULL;
+<a href="#l1425" class="line" id="l1425">   1425</a> 		return 0;
+<a href="#l1426" class="line" id="l1426">   1426</a> 	}
+<a href="#l1427" class="line" id="l1427">   1427</a> 	if (t / 9000 != was) {
+<a href="#l1428" class="line" id="l1428">   1428</a> 		line++;
+<a href="#l1429" class="line" id="l1429">   1429</a> 		was = t / 9000;
+<a href="#l1430" class="line" id="l1430">   1430</a> 	}
+<a href="#l1431" class="line" id="l1431">   1431</a> 	if (at &lt; 1150 || at &gt; 7900)
+<a href="#l1432" class="line" id="l1432">   1432</a> 		k_dirty(lines);
+<a href="#l1433" class="line" id="l1433">   1433</a> 	return 1;
+<a href="#l1434" class="line" id="l1434">   1434</a> }
+<a href="#l1435" class="line" id="l1435">   1435</a> 
+<a href="#l1436" class="line" id="l1436">   1436</a> static void stop(struct kw *w) { ask_leave(); }
+<a href="#l1437" class="line" id="l1437">   1437</a> 
+<a href="#l1438" class="line" id="l1438">   1438</a> static void
+<a href="#l1439" class="line" id="l1439">   1439</a> work_note(void)
+<a href="#l1440" class="line" id="l1440">   1440</a> {
+<a href="#l1441" class="line" id="l1441">   1441</a> 	char s[300];
+<a href="#l1442" class="line" id="l1442">   1442</a> 
+<a href="#l1443" class="line" id="l1443">   1443</a> 	if (percent &gt;= 0 &amp;&amp; !leaving)
+<a href="#l1444" class="line" id="l1444">   1444</a> 		snprintf(s, sizeof s, &quot;%s: %d%%&quot;, *now ? now : &quot;Installing&quot;, percent);
+<a href="#l1445" class="line" id="l1445">   1445</a> 	else
+<a href="#l1446" class="line" id="l1446">   1446</a> 		snprintf(s, sizeof s, &quot;%s…&quot;, leaving ? &quot;Stopping&quot; : *now ? now : &quot;Starting&quot;);
+<a href="#l1447" class="line" id="l1447">   1447</a> 	k_label_set(said, s);
+<a href="#l1448" class="line" id="l1448">   1448</a> 	k_progress_set(progress, percent);
+<a href="#l1449" class="line" id="l1449">   1449</a> }
+<a href="#l1450" class="line" id="l1450">   1450</a> 
+<a href="#l1451" class="line" id="l1451">   1451</a> static void
+<a href="#l1452" class="line" id="l1452">   1452</a> work(void)
+<a href="#l1453" class="line" id="l1453">   1453</a> {
+<a href="#l1454" class="line" id="l1454">   1454</a> 	heading(&quot;Installing Chamesle&quot;);
+<a href="#l1455" class="line" id="l1455">   1455</a> 	progress = said = lines = NULL;
+<a href="#l1456" class="line" id="l1456">   1456</a> 	if (logging)
+<a href="#l1457" class="line" id="l1457">   1457</a> 		log_make();
+<a href="#l1458" class="line" id="l1458">   1458</a> 	else {
+<a href="#l1459" class="line" id="l1459">   1459</a> 		lines = k_new(sizeof *lines);
+<a href="#l1460" class="line" id="l1460">   1460</a> 		lines-&gt;draw = lines_draw;
+<a href="#l1461" class="line" id="l1461">   1461</a> 		k_add(body, lines, 1);
+<a href="#l1462" class="line" id="l1462">   1462</a> 		if (!since)
+<a href="#l1463" class="line" id="l1463">   1463</a> 			since = k_now();
+<a href="#l1464" class="line" id="l1464">   1464</a> 		if (!fader)
+<a href="#l1465" class="line" id="l1465">   1465</a> 			fader = k_timer(40, lines_tick, NULL);
+<a href="#l1466" class="line" id="l1466">   1466</a> 	}
+<a href="#l1467" class="line" id="l1467">   1467</a> 	said = k_add(body, k_label(&quot;&quot;, 0), 0);
+<a href="#l1468" class="line" id="l1468">   1468</a> 	progress = k_add(body, k_progress(), 0);
+<a href="#l1469" class="line" id="l1469">   1469</a> 	text(&quot;Leave the stick in and the power on.&quot;, KSMALL | KDIM);
+<a href="#l1470" class="line" id="l1470">   1470</a> 	buttons(erasing ? NULL : &quot;Cancel&quot;, stop, logging ? &quot;Hide Log&quot; : &quot;Show Log&quot;, show_log);
+<a href="#l1471" class="line" id="l1471">   1471</a> 	k_button_key(next, 0);
+<a href="#l1472" class="line" id="l1472">   1472</a> 	k_focus(next);
+<a href="#l1473" class="line" id="l1473">   1473</a> 	work_note();
+<a href="#l1474" class="line" id="l1474">   1474</a> 	if (leaving &amp;&amp; back)
+<a href="#l1475" class="line" id="l1475">   1475</a> 		k_off(back, 1);
+<a href="#l1476" class="line" id="l1476">   1476</a> }
+<a href="#l1477" class="line" id="l1477">   1477</a> 
+<a href="#l1478" class="line" id="l1478">   1478</a> static void
+<a href="#l1479" class="line" id="l1479">   1479</a> event(const char *word, const char *s)
+<a href="#l1480" class="line" id="l1480">   1480</a> {
+<a href="#l1481" class="line" id="l1481">   1481</a> 	size_t n = strlen(warned);
+<a href="#l1482" class="line" id="l1482">   1482</a> 
+<a href="#l1483" class="line" id="l1483">   1483</a> 	if (over)
+<a href="#l1484" class="line" id="l1484">   1484</a> 		return;
+<a href="#l1485" class="line" id="l1485">   1485</a> 	if (strcmp(word, &quot;step&quot;) == 0)
+<a href="#l1486" class="line" id="l1486">   1486</a> 		clean(now, sizeof now, s);
+<a href="#l1487" class="line" id="l1487">   1487</a> 	else if (strcmp(word, &quot;progress&quot;) == 0)
+<a href="#l1488" class="line" id="l1488">   1488</a> 		percent = atoi(s) &lt; 0 ? 0 : MIN(atoi(s), 100);
+<a href="#l1489" class="line" id="l1489">   1489</a> 	else if (strcmp(word, &quot;erasing&quot;) == 0) {
+<a href="#l1490" class="line" id="l1490">   1490</a> 		erasing = 1;
+<a href="#l1491" class="line" id="l1491">   1491</a> 		leaving = 0;
+<a href="#l1492" class="line" id="l1492">   1492</a> 		if (sheet)
+<a href="#l1493" class="line" id="l1493">   1493</a> 			unsheet(NULL);
+<a href="#l1494" class="line" id="l1494">   1494</a> 		if (page == WORK)
+<a href="#l1495" class="line" id="l1495">   1495</a> 			show(WORK);
+<a href="#l1496" class="line" id="l1496">   1496</a> 	} else if (strcmp(word, &quot;warn&quot;) == 0)
+<a href="#l1497" class="line" id="l1497">   1497</a> 		clean(warned + n, sizeof warned - n - 1, s);
+<a href="#l1498" class="line" id="l1498">   1498</a> 	else if (strcmp(word, &quot;error&quot;) == 0) {
+<a href="#l1499" class="line" id="l1499">   1499</a> 		clean(trouble, sizeof trouble, s);
+<a href="#l1500" class="line" id="l1500">   1500</a> 		over = FAILED;
+<a href="#l1501" class="line" id="l1501">   1501</a> 	} else if (strcmp(word, &quot;done&quot;) == 0)
+<a href="#l1502" class="line" id="l1502">   1502</a> 		over = DONE;
+<a href="#l1503" class="line" id="l1503">   1503</a> 	if (strcmp(word, &quot;warn&quot;) == 0 &amp;&amp; *s)
+<a href="#l1504" class="line" id="l1504">   1504</a> 		strlcat(warned, &quot;\n&quot;, sizeof warned);
+<a href="#l1505" class="line" id="l1505">   1505</a> 	trace(&quot;event %s %s&quot;, word, s);
+<a href="#l1506" class="line" id="l1506">   1506</a> }
+<a href="#l1507" class="line" id="l1507">   1507</a> 
+<a href="#l1508" class="line" id="l1508">   1508</a> static void
+<a href="#l1509" class="line" id="l1509">   1509</a> work_tick(void)
+<a href="#l1510" class="line" id="l1510">   1510</a> {
+<a href="#l1511" class="line" id="l1511">   1511</a> 	int on = run_poll(event);
+<a href="#l1512" class="line" id="l1512">   1512</a> 
+<a href="#l1513" class="line" id="l1513">   1513</a> 	if (!on &amp;&amp; !over) {
+<a href="#l1514" class="line" id="l1514">   1514</a> 		over = FAILED;
+<a href="#l1515" class="line" id="l1515">   1515</a> 		strcpy(trouble, leaving ? &quot;You stopped it.&quot; : &quot;The installer stopped without saying why.&quot;);
+<a href="#l1516" class="line" id="l1516">   1516</a> 	}
+<a href="#l1517" class="line" id="l1517">   1517</a> 	if (over &amp;&amp; leaving) {		/* as asked */
+<a href="#l1518" class="line" id="l1518">   1518</a> 		leave(leaving);
+<a href="#l1519" class="line" id="l1519">   1519</a> 		leaving = LEAVE_NOT;
+<a href="#l1520" class="line" id="l1520">   1520</a> 	}
+<a href="#l1521" class="line" id="l1521">   1521</a> 	if (over) {
+<a href="#l1522" class="line" id="l1522">   1522</a> 		if (sheet)
+<a href="#l1523" class="line" id="l1523">   1523</a> 			unsheet(NULL);
+<a href="#l1524" class="line" id="l1524">   1524</a> 		logging = 0;
+<a href="#l1525" class="line" id="l1525">   1525</a> 		show(over);
+<a href="#l1526" class="line" id="l1526">   1526</a> 		return;
+<a href="#l1527" class="line" id="l1527">   1527</a> 	}
+<a href="#l1528" class="line" id="l1528">   1528</a> 	work_note();
+<a href="#l1529" class="line" id="l1529">   1529</a> }
+<a href="#l1530" class="line" id="l1530">   1530</a> 
+<a href="#l1531" class="line" id="l1531">   1531</a> /* 8: done, or not */
+<a href="#l1532" class="line" id="l1532">   1532</a> 
+<a href="#l1533" class="line" id="l1533">   1533</a> static void restart(struct kw *w) { if (!again()) leave(LEAVE_RESTART); }
+<a href="#l1534" class="line" id="l1534">   1534</a> 
+<a href="#l1535" class="line" id="l1535">   1535</a> 
+<a href="#l1536" class="line" id="l1536">   1536</a> static void
+<a href="#l1537" class="line" id="l1537">   1537</a> picture_draw(struct kw *w, cairo_t *cr)
+<a href="#l1538" class="line" id="l1538">   1538</a> {
+<a href="#l1539" class="line" id="l1539">   1539</a> 	k_icon(cr, &quot;computer&quot;, (w-&gt;w - 128) / 2, 0, 128);
+<a href="#l1540" class="line" id="l1540">   1540</a> }
+<a href="#l1541" class="line" id="l1541">   1541</a> 
+<a href="#l1542" class="line" id="l1542">   1542</a> static void
+<a href="#l1543" class="line" id="l1543">   1543</a> done(void)
+<a href="#l1544" class="line" id="l1544">   1544</a> {
+<a href="#l1545" class="line" id="l1545">   1545</a> 	struct kw *w;
+<a href="#l1546" class="line" id="l1546">   1546</a> 
+<a href="#l1547" class="line" id="l1547">   1547</a> 	heading(&quot;Chamesle is on this computer&quot;);
+<a href="#l1548" class="line" id="l1548">   1548</a> 	if (logging)
+<a href="#l1549" class="line" id="l1549">   1549</a> 		log_make();
+<a href="#l1550" class="line" id="l1550">   1550</a> 	else {
+<a href="#l1551" class="line" id="l1551">   1551</a> 		k_add(body, k_space(0), 1);
+<a href="#l1552" class="line" id="l1552">   1552</a> 		w = k_new(sizeof *w);
+<a href="#l1553" class="line" id="l1553">   1553</a> 		w-&gt;minh = 128;
+<a href="#l1554" class="line" id="l1554">   1554</a> 
+<a href="#l1555" class="line" id="l1555">   1555</a> 		w-&gt;draw = picture_draw;
+<a href="#l1556" class="line" id="l1556">   1556</a> 		k_add(body, w, 0);
+<a href="#l1557" class="line" id="l1557">   1557</a> 		k_add(body, k_space(6), 0);
+<a href="#l1558" class="line" id="l1558">   1558</a> 		text(&quot;Take the stick out and restart.&quot;, KLARGE | KCENTER);
+<a href="#l1559" class="line" id="l1559">   1559</a> 		if (*warned) {
+<a href="#l1560" class="line" id="l1560">   1560</a> 			k_add(body, k_space(6), 0);
+<a href="#l1561" class="line" id="l1561">   1561</a> 			text(&quot;One thing is left to do:&quot;, KBOLD | KCENTER);
+<a href="#l1562" class="line" id="l1562">   1562</a> 			text(warned, KCENTER);
+<a href="#l1563" class="line" id="l1563">   1563</a> 		}
+<a href="#l1564" class="line" id="l1564">   1564</a> 		k_add(body, k_space(0), 1);
+<a href="#l1565" class="line" id="l1565">   1565</a> 	}
+<a href="#l1566" class="line" id="l1566">   1566</a> 	buttons(logging ? &quot;Hide Log&quot; : &quot;Show Log&quot;, show_log, &quot;Restart&quot;, restart);
+<a href="#l1567" class="line" id="l1567">   1567</a> 	k_focus(next);
+<a href="#l1568" class="line" id="l1568">   1568</a> }
+<a href="#l1569" class="line" id="l1569">   1569</a> 
+<a href="#l1570" class="line" id="l1570">   1570</a> static void
+<a href="#l1571" class="line" id="l1571">   1571</a> try_again(struct kw *w)
+<a href="#l1572" class="line" id="l1572">   1572</a> {
+<a href="#l1573" class="line" id="l1573">   1573</a> 	if (again())
+<a href="#l1574" class="line" id="l1574">   1574</a> 		return;
+<a href="#l1575" class="line" id="l1575">   1575</a> 	run_forget();
+<a href="#l1576" class="line" id="l1576">   1576</a> 	erasing = 0;
+<a href="#l1577" class="line" id="l1577">   1577</a> 	if (kbd &lt; 0)		/* a new window, that has asked nothing yet */
+<a href="#l1578" class="line" id="l1578">   1578</a> 		show(HELLO);
+<a href="#l1579" class="line" id="l1579">   1579</a> 	else
+<a href="#l1580" class="line" id="l1580">   1580</a> 		disk_enter();
+<a href="#l1581" class="line" id="l1581">   1581</a> }
+<a href="#l1582" class="line" id="l1582">   1582</a> 
+<a href="#l1583" class="line" id="l1583">   1583</a> static void
+<a href="#l1584" class="line" id="l1584">   1584</a> failed(void)
+<a href="#l1585" class="line" id="l1585">   1585</a> {
+<a href="#l1586" class="line" id="l1586">   1586</a> 	heading(&quot;Chamesle was not installed&quot;);
+<a href="#l1587" class="line" id="l1587">   1587</a> 	text(trouble, KBOLD);
+<a href="#l1588" class="line" id="l1588">   1588</a> 	text(erasing ? &quot;The disk was erased already, so no system is on it now. Trying again starts from the beginning, &quot;
+<a href="#l1589" class="line" id="l1589">   1589</a> 	    &quot;and hurts nothing more.&quot; : &quot;Nothing on this computer was changed.&quot;, 0);
+<a href="#l1590" class="line" id="l1590">   1590</a> 	text(&quot;This is what the installer wrote down:&quot;, 0);
+<a href="#l1591" class="line" id="l1591">   1591</a> 	log_make();
+<a href="#l1592" class="line" id="l1592">   1592</a> 	buttons(&quot;Restart&quot;, restart, &quot;Try Again&quot;, try_again);
+<a href="#l1593" class="line" id="l1593">   1593</a> 	k_focus(next);
+<a href="#l1594" class="line" id="l1594">   1594</a> }
+<a href="#l1595" class="line" id="l1595">   1595</a> 
+<a href="#l1596" class="line" id="l1596">   1596</a> /* from page to page */
+<a href="#l1597" class="line" id="l1597">   1597</a> 
+<a href="#l1598" class="line" id="l1598">   1598</a> static void
+<a href="#l1599" class="line" id="l1599">   1599</a> state(void)
+<a href="#l1600" class="line" id="l1600">   1600</a> {
+<a href="#l1601" class="line" id="l1601">   1601</a> 	int ok = 1;
+<a href="#l1602" class="line" id="l1602">   1602</a> 
+<a href="#l1603" class="line" id="l1603">   1603</a> 	if (!next)
+<a href="#l1604" class="line" id="l1604">   1604</a> 		return;
+<a href="#l1605" class="line" id="l1605">   1605</a> 	switch (page) {
+<a href="#l1606" class="line" id="l1606">   1606</a> 	case HELLO:	ok = kbd &gt;= 0; break;
+<a href="#l1607" class="line" id="l1607">   1607</a> 	case NET:
+<a href="#l1608" class="line" id="l1608">   1608</a> 		ok = online;
+<a href="#l1609" class="line" id="l1609">   1609</a> 		k_hide(without, online);
+<a href="#l1610" class="line" id="l1610">   1610</a> 		if (list) {
+<a href="#l1611" class="line" id="l1611">   1611</a> 			k_off(pass, online || !wifi_locked() || trying);
+<a href="#l1612" class="line" id="l1612">   1612</a> 			k_off(join, online || trying || wifi_row() &lt; 0 || nets[wifi_row()].kind == W_OTHER);
+<a href="#l1613" class="line" id="l1613">   1613</a> 		}
+<a href="#l1614" class="line" id="l1614">   1614</a> 		break;
+<a href="#l1615" class="line" id="l1615">   1615</a> 	case DISK:	ok = disk() &gt;= 0; break;
+<a href="#l1616" class="line" id="l1616">   1616</a> 	case YOU:	ok = you_fine(); break;
+<a href="#l1617" class="line" id="l1617">   1617</a> 	case DESK:	ok = desk &gt;= 0 &amp;&amp; !desk_off(desk); break;
+<a href="#l1618" class="line" id="l1618">   1618</a> 	case READY:	ok = fss.n &gt; 0; break;
+<a href="#l1619" class="line" id="l1619">   1619</a> 	}
+<a href="#l1620" class="line" id="l1620">   1620</a> 	k_off(next, !ok);
+<a href="#l1621" class="line" id="l1621">   1621</a> }
+<a href="#l1622" class="line" id="l1622">   1622</a> 
+<a href="#l1623" class="line" id="l1623">   1623</a> static void
+<a href="#l1624" class="line" id="l1624">   1624</a> show(int n)
+<a href="#l1625" class="line" id="l1625">   1625</a> {
+<a href="#l1626" class="line" id="l1626">   1626</a> 	static void (*const pages[])(void) = { hello, net, disk_page, you, desk_page, ready, work, done, failed };
+<a href="#l1627" class="line" id="l1627">   1627</a> 	struct kw *up = body-&gt;up;
+<a href="#l1628" class="line" id="l1628">   1628</a> 
+<a href="#l1629" class="line" id="l1629">   1629</a> 	if (n != page)
+<a href="#l1630" class="line" id="l1630">   1630</a> 		trace(&quot;page %d&quot;, n);
+<a href="#l1631" class="line" id="l1631">   1631</a> 	page = n;
+<a href="#l1632" class="line" id="l1632">   1632</a> 	/* what is gone with the page before; the rest is only used on its own page */
+<a href="#l1633" class="line" id="l1633">   1633</a> 	list = lines = loglist = NULL;
+<a href="#l1634" class="line" id="l1634">   1634</a> 	k_remove(body);
+<a href="#l1635" class="line" id="l1635">   1635</a> 	k_remove(foot);
+<a href="#l1636" class="line" id="l1636">   1636</a> 	k_add(up, body = k_col(10, 0), 1);
+<a href="#l1637" class="line" id="l1637">   1637</a> 	k_add(up, foot = k_col(0, 0), 0);
+<a href="#l1638" class="line" id="l1638">   1638</a> 	pages[n]();
+<a href="#l1639" class="line" id="l1639">   1639</a> 	state();
+<a href="#l1640" class="line" id="l1640">   1640</a> 	k_dirty(side);
+<a href="#l1641" class="line" id="l1641">   1641</a> }
+<a href="#l1642" class="line" id="l1642">   1642</a> 
+<a href="#l1643" class="line" id="l1643">   1643</a> static void
+<a href="#l1644" class="line" id="l1644">   1644</a> go_next(struct kw *w)
+<a href="#l1645" class="line" id="l1645">   1645</a> {
+<a href="#l1646" class="line" id="l1646">   1646</a> 	if (next-&gt;off || again())
+<a href="#l1647" class="line" id="l1647">   1647</a> 		return;
+<a href="#l1648" class="line" id="l1648">   1648</a> 	switch (page) {
+<a href="#l1649" class="line" id="l1649">   1649</a> 	case HELLO:
+<a href="#l1650" class="line" id="l1650">   1650</a> 		skip = !online;
+<a href="#l1651" class="line" id="l1651">   1651</a> 		if (!online) {
+<a href="#l1652" class="line" id="l1652">   1652</a> 			show(NET);
+<a href="#l1653" class="line" id="l1653">   1653</a> 			break;
+<a href="#l1654" class="line" id="l1654">   1654</a> 		}
+<a href="#l1655" class="line" id="l1655">   1655</a> 		/* FALLTHROUGH */
+<a href="#l1656" class="line" id="l1656">   1656</a> 	case NET:
+<a href="#l1657" class="line" id="l1657">   1657</a> 		disk_enter();
+<a href="#l1658" class="line" id="l1658">   1658</a> 		break;
+<a href="#l1659" class="line" id="l1659">   1659</a> 	default:
+<a href="#l1660" class="line" id="l1660">   1660</a> 		show(page + 1);
+<a href="#l1661" class="line" id="l1661">   1661</a> 	}
+<a href="#l1662" class="line" id="l1662">   1662</a> }
+<a href="#l1663" class="line" id="l1663">   1663</a> 
+<a href="#l1664" class="line" id="l1664">   1664</a> static void
+<a href="#l1665" class="line" id="l1665">   1665</a> go_back(struct kw *w)
+<a href="#l1666" class="line" id="l1666">   1666</a> {
+<a href="#l1667" class="line" id="l1667">   1667</a> 	if (again())
+<a href="#l1668" class="line" id="l1668">   1668</a> 		return;
+<a href="#l1669" class="line" id="l1669">   1669</a> 	skip = 0;
+<a href="#l1670" class="line" id="l1670">   1670</a> 	show(page == DISK &amp;&amp; online ? HELLO : page - 1);
+<a href="#l1671" class="line" id="l1671">   1671</a> }
+<a href="#l1672" class="line" id="l1672">   1672</a> 
+<a href="#l1673" class="line" id="l1673">   1673</a> static int
+<a href="#l1674" class="line" id="l1674">   1674</a> tick(void *u)
+<a href="#l1675" class="line" id="l1675">   1675</a> {
+<a href="#l1676" class="line" id="l1676">   1676</a> 	if (page == NET)
+<a href="#l1677" class="line" id="l1677">   1677</a> 		net_tick();
+<a href="#l1678" class="line" id="l1678">   1678</a> 	else if (page == WORK)
+<a href="#l1679" class="line" id="l1679">   1679</a> 		work_tick();
+<a href="#l1680" class="line" id="l1680">   1680</a> 	if (loglist)
+<a href="#l1681" class="line" id="l1681">   1681</a> 		log_read();
+<a href="#l1682" class="line" id="l1682">   1682</a> 	return 1;
+<a href="#l1683" class="line" id="l1683">   1683</a> }
+<a href="#l1684" class="line" id="l1684">   1684</a> 
+<a href="#l1685" class="line" id="l1685">   1685</a> static void got_fss(char *out, int ok) { table_read(&amp;fss, out); state(); }
+<a href="#l1686" class="line" id="l1686">   1686</a> static void got_zones(char *out, int ok) { table_read(&amp;zones, out); }
+<a href="#l1687" class="line" id="l1687">   1687</a> 
+<a href="#l1688" class="line" id="l1688">   1688</a> static void
+<a href="#l1689" class="line" id="l1689">   1689</a> got_desks(char *out, int ok)
+<a href="#l1690" class="line" id="l1690">   1690</a> {
+<a href="#l1691" class="line" id="l1691">   1691</a> 	table_read(&amp;desks, out);
+<a href="#l1692" class="line" id="l1692">   1692</a> 	if (page == DESK)
+<a href="#l1693" class="line" id="l1693">   1693</a> 		show(DESK);
+<a href="#l1694" class="line" id="l1694">   1694</a> }
+<a href="#l1695" class="line" id="l1695">   1695</a> 
+<a href="#l1696" class="line" id="l1696">   1696</a> static void
+<a href="#l1697" class="line" id="l1697">   1697</a> ask_desks(void)
+<a href="#l1698" class="line" id="l1698">   1698</a> {
+<a href="#l1699" class="line" id="l1699">   1699</a> 	job((char *[]){ (char *)engine(), &quot;list&quot;, &quot;desktops&quot;, NULL }, NULL, got_desks);
+<a href="#l1700" class="line" id="l1700">   1700</a> }
+<a href="#l1701" class="line" id="l1701">   1701</a> 
+<a href="#l1702" class="line" id="l1702">   1702</a> static int
+<a href="#l1703" class="line" id="l1703">   1703</a> key(struct kwin *w, struct kev *e)
+<a href="#l1704" class="line" id="l1704">   1704</a> {
+<a href="#l1705" class="line" id="l1705">   1705</a> 	if (e-&gt;sym != XKB_KEY_Escape || !sheet)
+<a href="#l1706" class="line" id="l1706">   1706</a> 		return 0;
+<a href="#l1707" class="line" id="l1707">   1707</a> 	close_sheet(NULL);
+<a href="#l1708" class="line" id="l1708">   1708</a> 	return 1;
+<a href="#l1709" class="line" id="l1709">   1709</a> }
+<a href="#l1710" class="line" id="l1710">   1710</a> 
+<a href="#l1711" class="line" id="l1711">   1711</a> static void nothing(void) {}
+<a href="#l1712" class="line" id="l1712">   1712</a> static void chosen(struct kitem *i) {}
+<a href="#l1713" class="line" id="l1713">   1713</a> 
+<a href="#l1714" class="line" id="l1714">   1714</a> static int
+<a href="#l1715" class="line" id="l1715">   1715</a> begin(void *u)
+<a href="#l1716" class="line" id="l1716">   1716</a> {
+<a href="#l1717" class="line" id="l1717">   1717</a> 	static const struct { const char *what; void (*f)(char *, int); } lists[] = {
+<a href="#l1718" class="line" id="l1718">   1718</a> 		{ &quot;keyboards&quot;, got_kbds }, { &quot;filesystems&quot;, got_fss }, { &quot;zones&quot;, got_zones },
+<a href="#l1719" class="line" id="l1719">   1719</a> 		{ &quot;disks&quot;, got_disks }
+<a href="#l1720" class="line" id="l1720">   1720</a> 	};
+<a href="#l1721" class="line" id="l1721">   1721</a> 	int i;
+<a href="#l1722" class="line" id="l1722">   1722</a> 
+<a href="#l1723" class="line" id="l1723">   1723</a> 	sh_init(nothing, chosen);
+<a href="#l1724" class="line" id="l1724">   1724</a> 	for (i = 0; i &lt; nitems(lists); i++)
+<a href="#l1725" class="line" id="l1725">   1725</a> 		job((char *[]){ (char *)engine(), &quot;list&quot;, (char *)lists[i].what, NULL }, NULL, lists[i].f);
+<a href="#l1726" class="line" id="l1726">   1726</a> 	ask_network();
+<a href="#l1727" class="line" id="l1727">   1727</a> 	return 0;
+<a href="#l1728" class="line" id="l1728">   1728</a> }
+<a href="#l1729" class="line" id="l1729">   1729</a> 
+<a href="#l1730" class="line" id="l1730">   1730</a> static void
+<a href="#l1731" class="line" id="l1731">   1731</a> reopen(void)
+<a href="#l1732" class="line" id="l1732">   1732</a> {
+<a href="#l1733" class="line" id="l1733">   1733</a> 	struct kw *r = k_row(0, 0), *col = k_col(14, 20);
+<a href="#l1734" class="line" id="l1734">   1734</a> 
+<a href="#l1735" class="line" id="l1735">   1735</a> 	if (win)
+<a href="#l1736" class="line" id="l1736">   1736</a> 		return;
+<a href="#l1737" class="line" id="l1737">   1737</a> 	win = k_window(&quot;Install Chamesle&quot;, WIDTH, HEIGHT);
+<a href="#l1738" class="line" id="l1738">   1738</a> 	win-&gt;close = closed;
+<a href="#l1739" class="line" id="l1739">   1739</a> 	win-&gt;key = key;
+<a href="#l1740" class="line" id="l1740">   1740</a> 	side = k_new(sizeof *side);
+<a href="#l1741" class="line" id="l1741">   1741</a> 	side-&gt;minw = SIDE;
+<a href="#l1742" class="line" id="l1742">   1742</a> 	side-&gt;draw = side_draw;
+<a href="#l1743" class="line" id="l1743">   1743</a> 	k_add(r, side, 0);
+<a href="#l1744" class="line" id="l1744">   1744</a> 	k_add(r, col, 1);
+<a href="#l1745" class="line" id="l1745">   1745</a> 	k_content(win, r);
+<a href="#l1746" class="line" id="l1746">   1746</a> 	body = k_add(col, k_col(10, 0), 1);
+<a href="#l1747" class="line" id="l1747">   1747</a> 	foot = k_add(col, k_col(0, 0), 0);
+<a href="#l1748" class="line" id="l1748">   1748</a> 	if (run_there() &amp;&amp; run_follow())
+<a href="#l1749" class="line" id="l1749">   1749</a> 		show(WORK);
+<a href="#l1750" class="line" id="l1750">   1750</a> 	else
+<a href="#l1751" class="line" id="l1751">   1751</a> 		show(HELLO);
+<a href="#l1752" class="line" id="l1752">   1752</a> }
+<a href="#l1753" class="line" id="l1753">   1753</a> 
+<a href="#l1754" class="line" id="l1754">   1754</a> static void quit(void) { ask_leave(); }
+<a href="#l1755" class="line" id="l1755">   1755</a> 
+<a href="#l1756" class="line" id="l1756">   1756</a> int
+<a href="#l1757" class="line" id="l1757">   1757</a> main(int argc, char **argv)
+<a href="#l1758" class="line" id="l1758">   1758</a> {
+<a href="#l1759" class="line" id="l1759">   1759</a> 	struct kapp app = { .id = &quot;carbine-install&quot;, .name = &quot;Install Chamesle&quot;, .icon = &quot;chamesle&quot;,
+<a href="#l1760" class="line" id="l1760">   1760</a> 	    .reopen = reopen, .quit = quit };
+<a href="#l1761" class="line" id="l1761">   1761</a> 
+<a href="#l1762" class="line" id="l1762">   1762</a> 	k_timer(0, begin, NULL);
+<a href="#l1763" class="line" id="l1763">   1763</a> 	k_timer(500, tick, NULL);
+<a href="#l1764" class="line" id="l1764">   1764</a> 	return k_run(&amp;app, 1, argv);
+<a href="#l1765" class="line" id="l1765">   1765</a> }
+</pre>
+</div>
+</body>
+</html>

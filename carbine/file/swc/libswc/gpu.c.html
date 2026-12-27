@@ -1,0 +1,1384 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>gpu.c - carbine - The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</title>
+<link rel="icon" type="image/png" href="../../../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed" href="../../../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed (tags)" href="../../../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../../../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../../../"><img src="../../../logo.png" alt="" width="32" height="32" /></a></td><td><h1>carbine</h1><span class="desc">The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/carbine">https://github.com/tortr-rs/carbine</a></td></tr><tr><td></td><td>
+<a href="../../../log.html">Log</a> | <a href="../../../files.html">Files</a> | <a href="../../../refs.html">Refs</a> | <a href="../../../file/README.md.html">README</a> | <a href="../../../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> gpu.c (38549B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> /* The graphics card, through GBM, EGL and GLES 2 only. */
+<a href="#l2" class="line" id="l2">      2</a> #include &quot;gpu.h&quot;
+<a href="#l3" class="line" id="l3">      3</a> #include &quot;drm.h&quot;
+<a href="#l4" class="line" id="l4">      4</a> #include &quot;internal.h&quot;
+<a href="#l5" class="line" id="l5">      5</a> #include &quot;paint.h&quot;
+<a href="#l6" class="line" id="l6">      6</a> #include &quot;shm.h&quot;
+<a href="#l7" class="line" id="l7">      7</a> #include &quot;swc.h&quot;
+<a href="#l8" class="line" id="l8">      8</a> #include &quot;util.h&quot;
+<a href="#l9" class="line" id="l9">      9</a> 
+<a href="#l10" class="line" id="l10">     10</a> #include &lt;EGL/egl.h&gt;
+<a href="#l11" class="line" id="l11">     11</a> #include &lt;EGL/eglext.h&gt;
+<a href="#l12" class="line" id="l12">     12</a> #include &lt;GLES2/gl2.h&gt;
+<a href="#l13" class="line" id="l13">     13</a> #include &lt;GLES2/gl2ext.h&gt;
+<a href="#l14" class="line" id="l14">     14</a> #include &lt;drm_fourcc.h&gt;
+<a href="#l15" class="line" id="l15">     15</a> #include &lt;fcntl.h&gt;
+<a href="#l16" class="line" id="l16">     16</a> #include &lt;gbm.h&gt;
+<a href="#l17" class="line" id="l17">     17</a> #include &lt;sys/mman.h&gt;
+<a href="#l18" class="line" id="l18">     18</a> #include &lt;sys/stat.h&gt;
+<a href="#l19" class="line" id="l19">     19</a> #include &lt;unistd.h&gt;
+<a href="#l20" class="line" id="l20">     20</a> #include &lt;wld/wld.h&gt;
+<a href="#l21" class="line" id="l21">     21</a> #include &lt;xf86drm.h&gt;
+<a href="#l22" class="line" id="l22">     22</a> #include &lt;xf86drmMode.h&gt;
+<a href="#l23" class="line" id="l23">     23</a> 
+<a href="#l24" class="line" id="l24">     24</a> /* here they are pixman&#39;s own */
+<a href="#l25" class="line" id="l25">     25</a> #undef pixman_image_composite32
+<a href="#l26" class="line" id="l26">     26</a> #undef pixman_image_fill_boxes
+<a href="#l27" class="line" id="l27">     27</a> #undef pixman_image_set_clip_region32
+<a href="#l28" class="line" id="l28">     28</a> #undef pixman_image_set_source_clipping
+<a href="#l29" class="line" id="l29">     29</a> #undef pixman_image_set_transform
+<a href="#l30" class="line" id="l30">     30</a> #undef pixman_image_set_repeat
+<a href="#l31" class="line" id="l31">     31</a> 
+<a href="#l32" class="line" id="l32">     32</a> enum { GPU_OBJECT_IMPORT = WLD_USER_ID + 1 };
+<a href="#l33" class="line" id="l33">     33</a> 
+<a href="#l34" class="line" id="l34">     34</a> struct gpu_texture {
+<a href="#l35" class="line" id="l35">     35</a> 	GLuint name;
+<a href="#l36" class="line" id="l36">     36</a> 	uint32_t width, height;
+<a href="#l37" class="line" id="l37">     37</a> 	bool opaque; /* its alpha means nothing */
+<a href="#l38" class="line" id="l38">     38</a> };
+<a href="#l39" class="line" id="l39">     39</a> 
+<a href="#l40" class="line" id="l40">     40</a> struct import {
+<a href="#l41" class="line" id="l41">     41</a> 	struct wld_exporter exporter;
+<a href="#l42" class="line" id="l42">     42</a> 	struct wld_destructor destructor;
+<a href="#l43" class="line" id="l43">     43</a> 	struct gpu_texture texture;
+<a href="#l44" class="line" id="l44">     44</a> 	void *memory;
+<a href="#l45" class="line" id="l45">     45</a> 	size_t size;
+<a href="#l46" class="line" id="l46">     46</a> 	bool stale; /* the memory is */
+<a href="#l47" class="line" id="l47">     47</a> };
+<a href="#l48" class="line" id="l48">     48</a> 
+<a href="#l49" class="line" id="l49">     49</a> struct gpu_contents {
+<a href="#l50" class="line" id="l50">     50</a> 	struct gpu_texture texture;
+<a href="#l51" class="line" id="l51">     51</a> 	pixman_region32_t damage;
+<a href="#l52" class="line" id="l52">     52</a> 	bool all;
+<a href="#l53" class="line" id="l53">     53</a> };
+<a href="#l54" class="line" id="l54">     54</a> 
+<a href="#l55" class="line" id="l55">     55</a> /* what is known of an image that is painted from */
+<a href="#l56" class="line" id="l56">     56</a> struct picture {
+<a href="#l57" class="line" id="l57">     57</a> 	struct gpu_texture texture; /* if it is not a surface&#39;s */
+<a href="#l58" class="line" id="l58">     58</a> 	struct gpu_contents **contents;
+<a href="#l59" class="line" id="l59">     59</a> 	struct wld_buffer *buffer;
+<a href="#l60" class="line" id="l60">     60</a> 	double x, y, dx, dy;
+<a href="#l61" class="line" id="l61">     61</a> 	bool turned, repeats, clips;
+<a href="#l62" class="line" id="l62">     62</a> 	pixman_region32_t clip;
+<a href="#l63" class="line" id="l63">     63</a> };
+<a href="#l64" class="line" id="l64">     64</a> 
+<a href="#l65" class="line" id="l65">     65</a> struct frame {
+<a href="#l66" class="line" id="l66">     66</a> 	struct gbm_bo *bo;
+<a href="#l67" class="line" id="l67">     67</a> 	struct gpu_texture texture;
+<a href="#l68" class="line" id="l68">     68</a> 	GLuint framebuffer;
+<a href="#l69" class="line" id="l69">     69</a> 	uint32_t id;             /* for KMS */
+<a href="#l70" class="line" id="l70">     70</a> 	pixman_region32_t lacks; /* what the others were given since */
+<a href="#l71" class="line" id="l71">     71</a> };
+<a href="#l72" class="line" id="l72">     72</a> 
+<a href="#l73" class="line" id="l73">     73</a> struct gpu_screen {
+<a href="#l74" class="line" id="l74">     74</a> 	struct wl_list link;
+<a href="#l75" class="line" id="l75">     75</a> 	pixman_image_t *image;
+<a href="#l76" class="line" id="l76">     76</a> 	struct frame frames[3], *drawn, *next, *shown;
+<a href="#l77" class="line" id="l77">     77</a> 	int failures;
+<a href="#l78" class="line" id="l78">     78</a> };
+<a href="#l79" class="line" id="l79">     79</a> 
+<a href="#l80" class="line" id="l80">     80</a> struct vertex {
+<a href="#l81" class="line" id="l81">     81</a> 	GLfloat x, y, u, v;
+<a href="#l82" class="line" id="l82">     82</a> };
+<a href="#l83" class="line" id="l83">     83</a> 
+<a href="#l84" class="line" id="l84">     84</a> /* what quads that are drawn at once have in common */
+<a href="#l85" class="line" id="l85">     85</a> struct pen {
+<a href="#l86" class="line" id="l86">     86</a> 	const struct gpu_texture *texture;
+<a href="#l87" class="line" id="l87">     87</a> 	GLfloat colour[4], bounds[4];
+<a href="#l88" class="line" id="l88">     88</a> 	GLint filter;
+<a href="#l89" class="line" id="l89">     89</a> 	bool blend;
+<a href="#l90" class="line" id="l90">     90</a> };
+<a href="#l91" class="line" id="l91">     91</a> 
+<a href="#l92" class="line" id="l92">     92</a> static struct {
+<a href="#l93" class="line" id="l93">     93</a> 	int fd; /* ours, in memory */
+<a href="#l94" class="line" id="l94">     94</a> 	dev_t device;
+<a href="#l95" class="line" id="l95">     95</a> 	struct gbm_device *gbm;
+<a href="#l96" class="line" id="l96">     96</a> 	EGLDisplay display;
+<a href="#l97" class="line" id="l97">     97</a> 	EGLContext context;
+<a href="#l98" class="line" id="l98">     98</a> 	bool modifiers;
+<a href="#l99" class="line" id="l99">     99</a> 	bool paints; /* the screens too */
+<a href="#l100" class="line" id="l100">    100</a> 	bool lost;
+<a href="#l101" class="line" id="l101">    101</a> 	GLint most; /* pixels, across or down */
+<a href="#l102" class="line" id="l102">    102</a> 	struct gpu_format *formats;
+<a href="#l103" class="line" id="l103">    103</a> 	size_t formats_count;
+<a href="#l104" class="line" id="l104">    104</a> 
+<a href="#l105" class="line" id="l105">    105</a> 	GLint size, texel, bounds, colour, opaque;
+<a href="#l106" class="line" id="l106">    106</a> 	struct pen pen;
+<a href="#l107" class="line" id="l107">    107</a> 	struct vertex quads[6 * 256];
+<a href="#l108" class="line" id="l108">    108</a> 	int count;
+<a href="#l109" class="line" id="l109">    109</a> 	pixman_region32_t clip;
+<a href="#l110" class="line" id="l110">    110</a> 
+<a href="#l111" class="line" id="l111">    111</a> 	struct wl_list screens;
+<a href="#l112" class="line" id="l112">    112</a> 	struct gpu_screen *screen; /* that is painted now */
+<a href="#l113" class="line" id="l113">    113</a> 	struct gpu_texture white;
+<a href="#l114" class="line" id="l114">    114</a> } gpu = {.fd = -1};
+<a href="#l115" class="line" id="l115">    115</a> 
+<a href="#l116" class="line" id="l116">    116</a> static PFNEGLCREATEIMAGEKHRPROC create_image;
+<a href="#l117" class="line" id="l117">    117</a> static PFNEGLDESTROYIMAGEKHRPROC destroy_image;
+<a href="#l118" class="line" id="l118">    118</a> static PFNGLEGLIMAGETARGETTEXTURE2DOESPROC image_texture;
+<a href="#l119" class="line" id="l119">    119</a> static PFNGLGETGRAPHICSRESETSTATUSEXTPROC reset_status;
+<a href="#l120" class="line" id="l120">    120</a> 
+<a href="#l121" class="line" id="l121">    121</a> static const struct {
+<a href="#l122" class="line" id="l122">    122</a> 	uint32_t format;
+<a href="#l123" class="line" id="l123">    123</a> 	bool alpha;
+<a href="#l124" class="line" id="l124">    124</a> } known[] = {
+<a href="#l125" class="line" id="l125">    125</a>     {DRM_FORMAT_ARGB8888, true},     {DRM_FORMAT_XRGB8888, false},
+<a href="#l126" class="line" id="l126">    126</a>     {DRM_FORMAT_ABGR8888, true},     {DRM_FORMAT_XBGR8888, false},
+<a href="#l127" class="line" id="l127">    127</a>     {DRM_FORMAT_ARGB2101010, true},  {DRM_FORMAT_XRGB2101010, false},
+<a href="#l128" class="line" id="l128">    128</a>     {DRM_FORMAT_ABGR2101010, true},  {DRM_FORMAT_XBGR2101010, false},
+<a href="#l129" class="line" id="l129">    129</a> };
+<a href="#l130" class="line" id="l130">    130</a> 
+<a href="#l131" class="line" id="l131">    131</a> static const char vertex_source[] =
+<a href="#l132" class="line" id="l132">    132</a>     &quot;attribute vec4 at;\n&quot;
+<a href="#l133" class="line" id="l133">    133</a>     &quot;uniform vec2 screen, texel;\n&quot;
+<a href="#l134" class="line" id="l134">    134</a>     &quot;varying vec2 uv;\n&quot;
+<a href="#l135" class="line" id="l135">    135</a>     &quot;void main() {\n&quot;
+<a href="#l136" class="line" id="l136">    136</a>     &quot;	gl_Position = vec4(at.xy * screen - 1.0, 0.0, 1.0);\n&quot;
+<a href="#l137" class="line" id="l137">    137</a>     &quot;	uv = at.zw * texel;\n&quot;
+<a href="#l138" class="line" id="l138">    138</a>     &quot;}\n&quot;;
+<a href="#l139" class="line" id="l139">    139</a> static const char fragment_source[] =
+<a href="#l140" class="line" id="l140">    140</a>     &quot;#ifdef GL_FRAGMENT_PRECISION_HIGH\n&quot;
+<a href="#l141" class="line" id="l141">    141</a>     &quot;precision highp float;\n&quot;
+<a href="#l142" class="line" id="l142">    142</a>     &quot;#else\n&quot;
+<a href="#l143" class="line" id="l143">    143</a>     &quot;precision mediump float;\n&quot;
+<a href="#l144" class="line" id="l144">    144</a>     &quot;#endif\n&quot;
+<a href="#l145" class="line" id="l145">    145</a>     &quot;uniform sampler2D texture;\n&quot;
+<a href="#l146" class="line" id="l146">    146</a>     &quot;uniform vec4 bounds, colour;\n&quot;
+<a href="#l147" class="line" id="l147">    147</a>     &quot;uniform float opaque;\n&quot;
+<a href="#l148" class="line" id="l148">    148</a>     &quot;varying vec2 uv;\n&quot;
+<a href="#l149" class="line" id="l149">    149</a>     &quot;void main() {\n&quot;
+<a href="#l150" class="line" id="l150">    150</a>     &quot;	vec4 c = texture2D(texture, clamp(uv, bounds.xy, bounds.zw));\n&quot;
+<a href="#l151" class="line" id="l151">    151</a>     &quot;	c.a = max(c.a, opaque);\n&quot;
+<a href="#l152" class="line" id="l152">    152</a>     &quot;	gl_FragColor = c * colour;\n&quot;
+<a href="#l153" class="line" id="l153">    153</a>     &quot;}\n&quot;;
+<a href="#l154" class="line" id="l154">    154</a> 
+<a href="#l155" class="line" id="l155">    155</a> static bool
+<a href="#l156" class="line" id="l156">    156</a> has(const char *list, const char *name)
+<a href="#l157" class="line" id="l157">    157</a> {
+<a href="#l158" class="line" id="l158">    158</a> 	size_t n = strlen(name);
+<a href="#l159" class="line" id="l159">    159</a> 
+<a href="#l160" class="line" id="l160">    160</a> 	for (; list &amp;&amp; (list = strstr(list, name)); list += n) {
+<a href="#l161" class="line" id="l161">    161</a> 		if (list[n] == &#39; &#39; || list[n] == &#39;\0&#39;) {
+<a href="#l162" class="line" id="l162">    162</a> 			return true;
+<a href="#l163" class="line" id="l163">    163</a> 		}
+<a href="#l164" class="line" id="l164">    164</a> 	}
+<a href="#l165" class="line" id="l165">    165</a> 	return false;
+<a href="#l166" class="line" id="l166">    166</a> }
+<a href="#l167" class="line" id="l167">    167</a> 
+<a href="#l168" class="line" id="l168">    168</a> /* Drawing {{{ */
+<a href="#l169" class="line" id="l169">    169</a> 
+<a href="#l170" class="line" id="l170">    170</a> static bool
+<a href="#l171" class="line" id="l171">    171</a> start_drawing(void)
+<a href="#l172" class="line" id="l172">    172</a> {
+<a href="#l173" class="line" id="l173">    173</a> 	const char *sources[] = {vertex_source, fragment_source};
+<a href="#l174" class="line" id="l174">    174</a> 	const GLenum kinds[] = {GL_VERTEX_SHADER, GL_FRAGMENT_SHADER};
+<a href="#l175" class="line" id="l175">    175</a> 	GLuint program = glCreateProgram(), shader;
+<a href="#l176" class="line" id="l176">    176</a> 	GLint ok;
+<a href="#l177" class="line" id="l177">    177</a> 	int i;
+<a href="#l178" class="line" id="l178">    178</a> 
+<a href="#l179" class="line" id="l179">    179</a> 	for (i = 0; i &lt; 2; ++i) {
+<a href="#l180" class="line" id="l180">    180</a> 		shader = glCreateShader(kinds[i]);
+<a href="#l181" class="line" id="l181">    181</a> 		glShaderSource(shader, 1, &amp;sources[i], NULL);
+<a href="#l182" class="line" id="l182">    182</a> 		glCompileShader(shader);
+<a href="#l183" class="line" id="l183">    183</a> 		glAttachShader(program, shader);
+<a href="#l184" class="line" id="l184">    184</a> 	}
+<a href="#l185" class="line" id="l185">    185</a> 	glBindAttribLocation(program, 0, &quot;at&quot;);
+<a href="#l186" class="line" id="l186">    186</a> 	glLinkProgram(program);
+<a href="#l187" class="line" id="l187">    187</a> 	glGetProgramiv(program, GL_LINK_STATUS, &amp;ok);
+<a href="#l188" class="line" id="l188">    188</a> 	if (!ok) {
+<a href="#l189" class="line" id="l189">    189</a> 		return false;
+<a href="#l190" class="line" id="l190">    190</a> 	}
+<a href="#l191" class="line" id="l191">    191</a> 	glUseProgram(program);
+<a href="#l192" class="line" id="l192">    192</a> 	gpu.size = glGetUniformLocation(program, &quot;screen&quot;);
+<a href="#l193" class="line" id="l193">    193</a> 	gpu.texel = glGetUniformLocation(program, &quot;texel&quot;);
+<a href="#l194" class="line" id="l194">    194</a> 	gpu.bounds = glGetUniformLocation(program, &quot;bounds&quot;);
+<a href="#l195" class="line" id="l195">    195</a> 	gpu.colour = glGetUniformLocation(program, &quot;colour&quot;);
+<a href="#l196" class="line" id="l196">    196</a> 	gpu.opaque = glGetUniformLocation(program, &quot;opaque&quot;);
+<a href="#l197" class="line" id="l197">    197</a> 	glEnableVertexAttribArray(0);
+<a href="#l198" class="line" id="l198">    198</a> 	glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 0, gpu.quads);
+<a href="#l199" class="line" id="l199">    199</a> 	glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+<a href="#l200" class="line" id="l200">    200</a> 	glDisable(GL_DITHER);
+<a href="#l201" class="line" id="l201">    201</a> 	glPixelStorei(GL_PACK_ALIGNMENT, 4);
+<a href="#l202" class="line" id="l202">    202</a> 	glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+<a href="#l203" class="line" id="l203">    203</a> 	pixman_region32_init(&amp;gpu.clip);
+<a href="#l204" class="line" id="l204">    204</a> 	wl_list_init(&amp;gpu.screens);
+<a href="#l205" class="line" id="l205">    205</a> 	return glGetError() == GL_NO_ERROR;
+<a href="#l206" class="line" id="l206">    206</a> }
+<a href="#l207" class="line" id="l207">    207</a> 
+<a href="#l208" class="line" id="l208">    208</a> static void
+<a href="#l209" class="line" id="l209">    209</a> flush(void)
+<a href="#l210" class="line" id="l210">    210</a> {
+<a href="#l211" class="line" id="l211">    211</a> 	const struct pen *pen = &amp;gpu.pen;
+<a href="#l212" class="line" id="l212">    212</a> 
+<a href="#l213" class="line" id="l213">    213</a> 	if (!gpu.count) {
+<a href="#l214" class="line" id="l214">    214</a> 		return;
+<a href="#l215" class="line" id="l215">    215</a> 	}
+<a href="#l216" class="line" id="l216">    216</a> 	glBindTexture(GL_TEXTURE_2D, pen-&gt;texture-&gt;name);
+<a href="#l217" class="line" id="l217">    217</a> 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, pen-&gt;filter);
+<a href="#l218" class="line" id="l218">    218</a> 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, pen-&gt;filter);
+<a href="#l219" class="line" id="l219">    219</a> 	glUniform2f(gpu.texel, 1.f / pen-&gt;texture-&gt;width,
+<a href="#l220" class="line" id="l220">    220</a> 	            1.f / pen-&gt;texture-&gt;height);
+<a href="#l221" class="line" id="l221">    221</a> 	glUniform4fv(gpu.bounds, 1, pen-&gt;bounds);
+<a href="#l222" class="line" id="l222">    222</a> 	glUniform4fv(gpu.colour, 1, pen-&gt;colour);
+<a href="#l223" class="line" id="l223">    223</a> 	glUniform1f(gpu.opaque, pen-&gt;texture-&gt;opaque);
+<a href="#l224" class="line" id="l224">    224</a> 	(pen-&gt;blend ? glEnable : glDisable)(GL_BLEND);
+<a href="#l225" class="line" id="l225">    225</a> 	glDrawArrays(GL_TRIANGLES, 0, gpu.count);
+<a href="#l226" class="line" id="l226">    226</a> 	gpu.count = 0;
+<a href="#l227" class="line" id="l227">    227</a> }
+<a href="#l228" class="line" id="l228">    228</a> 
+<a href="#l229" class="line" id="l229">    229</a> static void
+<a href="#l230" class="line" id="l230">    230</a> set_target(GLuint framebuffer, uint32_t width, uint32_t height)
+<a href="#l231" class="line" id="l231">    231</a> {
+<a href="#l232" class="line" id="l232">    232</a> 	flush();
+<a href="#l233" class="line" id="l233">    233</a> 	glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+<a href="#l234" class="line" id="l234">    234</a> 	glViewport(0, 0, width, height);
+<a href="#l235" class="line" id="l235">    235</a> 	glUniform2f(gpu.size, 2.f / width, 2.f / height);
+<a href="#l236" class="line" id="l236">    236</a> }
+<a href="#l237" class="line" id="l237">    237</a> 
+<a href="#l238" class="line" id="l238">    238</a> /* The part of the texture from u, v on, stretched by du, dv texels a pixel, to
+<a href="#l239" class="line" id="l239">    239</a>  * what is inside the clip of the rectangle. */
+<a href="#l240" class="line" id="l240">    240</a> static void
+<a href="#l241" class="line" id="l241">    241</a> draw(const struct pen *pen, double u, double v, double du, double dv, int x,
+<a href="#l242" class="line" id="l242">    242</a>      int y, int width, int height)
+<a href="#l243" class="line" id="l243">    243</a> {
+<a href="#l244" class="line" id="l244">    244</a> 	const pixman_box32_t *clip;
+<a href="#l245" class="line" id="l245">    245</a> 	int n;
+<a href="#l246" class="line" id="l246">    246</a> 
+<a href="#l247" class="line" id="l247">    247</a> 	if (memcmp(&amp;gpu.pen, pen, sizeof(*pen)) != 0) {
+<a href="#l248" class="line" id="l248">    248</a> 		flush();
+<a href="#l249" class="line" id="l249">    249</a> 		gpu.pen = *pen;
+<a href="#l250" class="line" id="l250">    250</a> 	}
+<a href="#l251" class="line" id="l251">    251</a> 	clip = pixman_region32_rectangles(&amp;gpu.clip, &amp;n);
+<a href="#l252" class="line" id="l252">    252</a> 	for (; n--; ++clip) {
+<a href="#l253" class="line" id="l253">    253</a> 		int x1 = MAX(x, clip-&gt;x1), x2 = MIN(x + width, clip-&gt;x2);
+<a href="#l254" class="line" id="l254">    254</a> 		int y1 = MAX(y, clip-&gt;y1), y2 = MIN(y + height, clip-&gt;y2);
+<a href="#l255" class="line" id="l255">    255</a> 		struct vertex a = {x1, y1, u + (x1 - x) * du, v + (y1 - y) * dv};
+<a href="#l256" class="line" id="l256">    256</a> 		struct vertex b = {x2, y2, u + (x2 - x) * du, v + (y2 - y) * dv};
+<a href="#l257" class="line" id="l257">    257</a> 
+<a href="#l258" class="line" id="l258">    258</a> 		if (x1 &gt;= x2 || y1 &gt;= y2) {
+<a href="#l259" class="line" id="l259">    259</a> 			continue;
+<a href="#l260" class="line" id="l260">    260</a> 		}
+<a href="#l261" class="line" id="l261">    261</a> 		if (gpu.count == ARRAY_LENGTH(gpu.quads)) {
+<a href="#l262" class="line" id="l262">    262</a> 			flush();
+<a href="#l263" class="line" id="l263">    263</a> 		}
+<a href="#l264" class="line" id="l264">    264</a> 		memcpy(&amp;gpu.quads[gpu.count],
+<a href="#l265" class="line" id="l265">    265</a> 		       (struct vertex[6]){a,
+<a href="#l266" class="line" id="l266">    266</a> 		                          {b.x, a.y, b.u, a.v},
+<a href="#l267" class="line" id="l267">    267</a> 		                          {a.x, b.y, a.u, b.v},
+<a href="#l268" class="line" id="l268">    268</a> 		                          {a.x, b.y, a.u, b.v},
+<a href="#l269" class="line" id="l269">    269</a> 		                          {b.x, a.y, b.u, a.v},
+<a href="#l270" class="line" id="l270">    270</a> 		                          b},
+<a href="#l271" class="line" id="l271">    271</a> 		       6 * sizeof(struct vertex));
+<a href="#l272" class="line" id="l272">    272</a> 		gpu.count += 6;
+<a href="#l273" class="line" id="l273">    273</a> 	}
+<a href="#l274" class="line" id="l274">    274</a> }
+<a href="#l275" class="line" id="l275">    275</a> 
+<a href="#l276" class="line" id="l276">    276</a> static void
+<a href="#l277" class="line" id="l277">    277</a> set_bounds(struct pen *pen, double x, double y, double width, double height)
+<a href="#l278" class="line" id="l278">    278</a> {
+<a href="#l279" class="line" id="l279">    279</a> 	double w = pen-&gt;texture-&gt;width, h = pen-&gt;texture-&gt;height;
+<a href="#l280" class="line" id="l280">    280</a> 
+<a href="#l281" class="line" id="l281">    281</a> 	pen-&gt;bounds[0] = (x + MIN(width / 2, .5)) / w;
+<a href="#l282" class="line" id="l282">    282</a> 	pen-&gt;bounds[1] = (y + MIN(height / 2, .5)) / h;
+<a href="#l283" class="line" id="l283">    283</a> 	pen-&gt;bounds[2] = (x + MAX(width / 2, width - .5)) / w;
+<a href="#l284" class="line" id="l284">    284</a> 	pen-&gt;bounds[3] = (y + MAX(height / 2, height - .5)) / h;
+<a href="#l285" class="line" id="l285">    285</a> }
+<a href="#l286" class="line" id="l286">    286</a> 
+<a href="#l287" class="line" id="l287">    287</a> /* }}} */
+<a href="#l288" class="line" id="l288">    288</a> 
+<a href="#l289" class="line" id="l289">    289</a> /* Buffers of programs {{{ */
+<a href="#l290" class="line" id="l290">    290</a> 
+<a href="#l291" class="line" id="l291">    291</a> static bool
+<a href="#l292" class="line" id="l292">    292</a> import_export(struct wld_exporter *exporter, struct wld_buffer *buffer,
+<a href="#l293" class="line" id="l293">    293</a>               uint32_t type, union wld_object *object)
+<a href="#l294" class="line" id="l294">    294</a> {
+<a href="#l295" class="line" id="l295">    295</a> 	if (type != GPU_OBJECT_IMPORT) {
+<a href="#l296" class="line" id="l296">    296</a> 		return false;
+<a href="#l297" class="line" id="l297">    297</a> 	}
+<a href="#l298" class="line" id="l298">    298</a> 	object-&gt;ptr = wl_container_of(exporter, (struct import *)NULL, exporter);
+<a href="#l299" class="line" id="l299">    299</a> 	return true;
+<a href="#l300" class="line" id="l300">    300</a> }
+<a href="#l301" class="line" id="l301">    301</a> 
+<a href="#l302" class="line" id="l302">    302</a> static struct import *
+<a href="#l303" class="line" id="l303">    303</a> import_of(struct wld_buffer *buffer)
+<a href="#l304" class="line" id="l304">    304</a> {
+<a href="#l305" class="line" id="l305">    305</a> 	union wld_object object;
+<a href="#l306" class="line" id="l306">    306</a> 
+<a href="#l307" class="line" id="l307">    307</a> 	return buffer &amp;&amp; wld_export(buffer, GPU_OBJECT_IMPORT, &amp;object)
+<a href="#l308" class="line" id="l308">    308</a> 	           ? object.ptr
+<a href="#l309" class="line" id="l309">    309</a> 	           : NULL;
+<a href="#l310" class="line" id="l310">    310</a> }
+<a href="#l311" class="line" id="l311">    311</a> 
+<a href="#l312" class="line" id="l312">    312</a> static void
+<a href="#l313" class="line" id="l313">    313</a> import_free(struct import *import)
+<a href="#l314" class="line" id="l314">    314</a> {
+<a href="#l315" class="line" id="l315">    315</a> 	if (gpu.context) {
+<a href="#l316" class="line" id="l316">    316</a> 		glDeleteTextures(1, &amp;import-&gt;texture.name);
+<a href="#l317" class="line" id="l317">    317</a> 	}
+<a href="#l318" class="line" id="l318">    318</a> 	munmap(import-&gt;memory, import-&gt;size);
+<a href="#l319" class="line" id="l319">    319</a> 	free(import);
+<a href="#l320" class="line" id="l320">    320</a> }
+<a href="#l321" class="line" id="l321">    321</a> 
+<a href="#l322" class="line" id="l322">    322</a> static void
+<a href="#l323" class="line" id="l323">    323</a> import_destroy(struct wld_destructor *destructor)
+<a href="#l324" class="line" id="l324">    324</a> {
+<a href="#l325" class="line" id="l325">    325</a> 	import_free(wl_container_of(destructor, (struct import *)NULL, destructor));
+<a href="#l326" class="line" id="l326">    326</a> }
+<a href="#l327" class="line" id="l327">    327</a> 
+<a href="#l328" class="line" id="l328">    328</a> static bool
+<a href="#l329" class="line" id="l329">    329</a> format_alpha(uint32_t format)
+<a href="#l330" class="line" id="l330">    330</a> {
+<a href="#l331" class="line" id="l331">    331</a> 	size_t i;
+<a href="#l332" class="line" id="l332">    332</a> 
+<a href="#l333" class="line" id="l333">    333</a> 	for (i = 0; i &lt; ARRAY_LENGTH(known); ++i) {
+<a href="#l334" class="line" id="l334">    334</a> 		if (known[i].format == format) {
+<a href="#l335" class="line" id="l335">    335</a> 			return known[i].alpha;
+<a href="#l336" class="line" id="l336">    336</a> 		}
+<a href="#l337" class="line" id="l337">    337</a> 	}
+<a href="#l338" class="line" id="l338">    338</a> 	return false;
+<a href="#l339" class="line" id="l339">    339</a> }
+<a href="#l340" class="line" id="l340">    340</a> 
+<a href="#l341" class="line" id="l341">    341</a> static GLuint
+<a href="#l342" class="line" id="l342">    342</a> import_texture(const struct gpu_plane *planes, int count, uint32_t width,
+<a href="#l343" class="line" id="l343">    343</a>                uint32_t height, uint32_t format, uint64_t modifier)
+<a href="#l344" class="line" id="l344">    344</a> {
+<a href="#l345" class="line" id="l345">    345</a> 	static const EGLint names[][5] = {
+<a href="#l346" class="line" id="l346">    346</a> 	    {EGL_DMA_BUF_PLANE0_FD_EXT, EGL_DMA_BUF_PLANE0_OFFSET_EXT,
+<a href="#l347" class="line" id="l347">    347</a> 	     EGL_DMA_BUF_PLANE0_PITCH_EXT, EGL_DMA_BUF_PLANE0_MODIFIER_LO_EXT,
+<a href="#l348" class="line" id="l348">    348</a> 	     EGL_DMA_BUF_PLANE0_MODIFIER_HI_EXT},
+<a href="#l349" class="line" id="l349">    349</a> 	    {EGL_DMA_BUF_PLANE1_FD_EXT, EGL_DMA_BUF_PLANE1_OFFSET_EXT,
+<a href="#l350" class="line" id="l350">    350</a> 	     EGL_DMA_BUF_PLANE1_PITCH_EXT, EGL_DMA_BUF_PLANE1_MODIFIER_LO_EXT,
+<a href="#l351" class="line" id="l351">    351</a> 	     EGL_DMA_BUF_PLANE1_MODIFIER_HI_EXT},
+<a href="#l352" class="line" id="l352">    352</a> 	    {EGL_DMA_BUF_PLANE2_FD_EXT, EGL_DMA_BUF_PLANE2_OFFSET_EXT,
+<a href="#l353" class="line" id="l353">    353</a> 	     EGL_DMA_BUF_PLANE2_PITCH_EXT, EGL_DMA_BUF_PLANE2_MODIFIER_LO_EXT,
+<a href="#l354" class="line" id="l354">    354</a> 	     EGL_DMA_BUF_PLANE2_MODIFIER_HI_EXT},
+<a href="#l355" class="line" id="l355">    355</a> 	    {EGL_DMA_BUF_PLANE3_FD_EXT, EGL_DMA_BUF_PLANE3_OFFSET_EXT,
+<a href="#l356" class="line" id="l356">    356</a> 	     EGL_DMA_BUF_PLANE3_PITCH_EXT, EGL_DMA_BUF_PLANE3_MODIFIER_LO_EXT,
+<a href="#l357" class="line" id="l357">    357</a> 	     EGL_DMA_BUF_PLANE3_MODIFIER_HI_EXT},
+<a href="#l358" class="line" id="l358">    358</a> 	};
+<a href="#l359" class="line" id="l359">    359</a> 	EGLint list[8 + 10 * 4 + 1] = {
+<a href="#l360" class="line" id="l360">    360</a> 	    EGL_WIDTH,          width,  EGL_HEIGHT,
+<a href="#l361" class="line" id="l361">    361</a> 	    height,             EGL_LINUX_DRM_FOURCC_EXT,
+<a href="#l362" class="line" id="l362">    362</a> 	    format,             EGL_IMAGE_PRESERVED_KHR,
+<a href="#l363" class="line" id="l363">    363</a> 	    EGL_TRUE,
+<a href="#l364" class="line" id="l364">    364</a> 	};
+<a href="#l365" class="line" id="l365">    365</a> 	EGLImageKHR image;
+<a href="#l366" class="line" id="l366">    366</a> 	GLuint name;
+<a href="#l367" class="line" id="l367">    367</a> 	int i, n = 8;
+<a href="#l368" class="line" id="l368">    368</a> 
+<a href="#l369" class="line" id="l369">    369</a> 	for (i = 0; i &lt; count; ++i) {
+<a href="#l370" class="line" id="l370">    370</a> 		list[n++] = names[i][0];
+<a href="#l371" class="line" id="l371">    371</a> 		list[n++] = planes[i].fd;
+<a href="#l372" class="line" id="l372">    372</a> 		list[n++] = names[i][1];
+<a href="#l373" class="line" id="l373">    373</a> 		list[n++] = planes[i].offset;
+<a href="#l374" class="line" id="l374">    374</a> 		list[n++] = names[i][2];
+<a href="#l375" class="line" id="l375">    375</a> 		list[n++] = planes[i].stride;
+<a href="#l376" class="line" id="l376">    376</a> 		if (modifier != DRM_FORMAT_MOD_INVALID) {
+<a href="#l377" class="line" id="l377">    377</a> 			list[n++] = names[i][3];
+<a href="#l378" class="line" id="l378">    378</a> 			list[n++] = modifier &amp; 0xffffffff;
+<a href="#l379" class="line" id="l379">    379</a> 			list[n++] = names[i][4];
+<a href="#l380" class="line" id="l380">    380</a> 			list[n++] = modifier &gt;&gt; 32;
+<a href="#l381" class="line" id="l381">    381</a> 		}
+<a href="#l382" class="line" id="l382">    382</a> 	}
+<a href="#l383" class="line" id="l383">    383</a> 	list[n] = EGL_NONE;
+<a href="#l384" class="line" id="l384">    384</a> 	image = create_image(gpu.display, EGL_NO_CONTEXT, EGL_LINUX_DMA_BUF_EXT,
+<a href="#l385" class="line" id="l385">    385</a> 	                     NULL, list);
+<a href="#l386" class="line" id="l386">    386</a> 	if (image == EGL_NO_IMAGE_KHR) {
+<a href="#l387" class="line" id="l387">    387</a> 		return 0;
+<a href="#l388" class="line" id="l388">    388</a> 	}
+<a href="#l389" class="line" id="l389">    389</a> 	flush();
+<a href="#l390" class="line" id="l390">    390</a> 	while (glGetError() != GL_NO_ERROR) {
+<a href="#l391" class="line" id="l391">    391</a> 	}
+<a href="#l392" class="line" id="l392">    392</a> 	glGenTextures(1, &amp;name);
+<a href="#l393" class="line" id="l393">    393</a> 	glBindTexture(GL_TEXTURE_2D, name);
+<a href="#l394" class="line" id="l394">    394</a> 	image_texture(GL_TEXTURE_2D, image);
+<a href="#l395" class="line" id="l395">    395</a> 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+<a href="#l396" class="line" id="l396">    396</a> 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+<a href="#l397" class="line" id="l397">    397</a> 	destroy_image(gpu.display, image); /* the texture keeps what it needs */
+<a href="#l398" class="line" id="l398">    398</a> 	if (glGetError() != GL_NO_ERROR) {
+<a href="#l399" class="line" id="l399">    399</a> 		glDeleteTextures(1, &amp;name);
+<a href="#l400" class="line" id="l400">    400</a> 		return 0;
+<a href="#l401" class="line" id="l401">    401</a> 	}
+<a href="#l402" class="line" id="l402">    402</a> 	return name;
+<a href="#l403" class="line" id="l403">    403</a> }
+<a href="#l404" class="line" id="l404">    404</a> 
+<a href="#l405" class="line" id="l405">    405</a> struct wld_buffer *
+<a href="#l406" class="line" id="l406">    406</a> gpu_import(const struct gpu_plane *planes, int count, uint32_t width,
+<a href="#l407" class="line" id="l407">    407</a>            uint32_t height, uint32_t format, uint64_t modifier)
+<a href="#l408" class="line" id="l408">    408</a> {
+<a href="#l409" class="line" id="l409">    409</a> 	struct import *import;
+<a href="#l410" class="line" id="l410">    410</a> 	struct wld_buffer *buffer;
+<a href="#l411" class="line" id="l411">    411</a> 	union wld_object object;
+<a href="#l412" class="line" id="l412">    412</a> 
+<a href="#l413" class="line" id="l413">    413</a> 	if (gpu.lost || width &gt; (uint32_t)gpu.most ||
+<a href="#l414" class="line" id="l414">    414</a> 	    height &gt; (uint32_t)gpu.most || !(import = calloc(1, sizeof(*import)))) {
+<a href="#l415" class="line" id="l415">    415</a> 		return NULL;
+<a href="#l416" class="line" id="l416">    416</a> 	}
+<a href="#l417" class="line" id="l417">    417</a> 	/* only touched if it is read */
+<a href="#l418" class="line" id="l418">    418</a> 	import-&gt;size = (size_t)width * height * 4;
+<a href="#l419" class="line" id="l419">    419</a> 	import-&gt;memory = mmap(NULL, import-&gt;size, PROT_READ | PROT_WRITE,
+<a href="#l420" class="line" id="l420">    420</a> 	                      MAP_ANON | MAP_PRIVATE, -1, 0);
+<a href="#l421" class="line" id="l421">    421</a> 	if (import-&gt;memory == MAP_FAILED) {
+<a href="#l422" class="line" id="l422">    422</a> 		free(import);
+<a href="#l423" class="line" id="l423">    423</a> 		return NULL;
+<a href="#l424" class="line" id="l424">    424</a> 	}
+<a href="#l425" class="line" id="l425">    425</a> 	import-&gt;texture = (struct gpu_texture){
+<a href="#l426" class="line" id="l426">    426</a> 	    import_texture(planes, count, width, height, format, modifier), width,
+<a href="#l427" class="line" id="l427">    427</a> 	    height, !format_alpha(format)};
+<a href="#l428" class="line" id="l428">    428</a> 	import-&gt;stale = true;
+<a href="#l429" class="line" id="l429">    429</a> 	object.ptr = import-&gt;memory;
+<a href="#l430" class="line" id="l430">    430</a> 	if (!import-&gt;texture.name ||
+<a href="#l431" class="line" id="l431">    431</a> 	    !(buffer = wld_import_buffer(swc.shm-&gt;context, WLD_OBJECT_DATA, object,
+<a href="#l432" class="line" id="l432">    432</a> 	                                 width, height,
+<a href="#l433" class="line" id="l433">    433</a> 	                                 import-&gt;texture.opaque
+<a href="#l434" class="line" id="l434">    434</a> 	                                     ? WLD_FORMAT_XRGB8888
+<a href="#l435" class="line" id="l435">    435</a> 	                                     : WLD_FORMAT_ARGB8888,
+<a href="#l436" class="line" id="l436">    436</a> 	                                 width * 4))) {
+<a href="#l437" class="line" id="l437">    437</a> 		import_free(import);
+<a href="#l438" class="line" id="l438">    438</a> 		return NULL;
+<a href="#l439" class="line" id="l439">    439</a> 	}
+<a href="#l440" class="line" id="l440">    440</a> 	import-&gt;exporter.export = &amp;import_export;
+<a href="#l441" class="line" id="l441">    441</a> 	wld_buffer_add_exporter(buffer, &amp;import-&gt;exporter);
+<a href="#l442" class="line" id="l442">    442</a> 	import-&gt;destructor.destroy = &amp;import_destroy;
+<a href="#l443" class="line" id="l443">    443</a> 	wld_buffer_add_destructor(buffer, &amp;import-&gt;destructor);
+<a href="#l444" class="line" id="l444">    444</a> 	return buffer;
+<a href="#l445" class="line" id="l445">    445</a> }
+<a href="#l446" class="line" id="l446">    446</a> 
+<a href="#l447" class="line" id="l447">    447</a> void
+<a href="#l448" class="line" id="l448">    448</a> gpu_changed(struct wld_buffer *buffer)
+<a href="#l449" class="line" id="l449">    449</a> {
+<a href="#l450" class="line" id="l450">    450</a> 	struct import *import = import_of(buffer);
+<a href="#l451" class="line" id="l451">    451</a> 
+<a href="#l452" class="line" id="l452">    452</a> 	if (import) {
+<a href="#l453" class="line" id="l453">    453</a> 		import-&gt;stale = true;
+<a href="#l454" class="line" id="l454">    454</a> 	}
+<a href="#l455" class="line" id="l455">    455</a> }
+<a href="#l456" class="line" id="l456">    456</a> 
+<a href="#l457" class="line" id="l457">    457</a> void
+<a href="#l458" class="line" id="l458">    458</a> gpu_sync(struct wld_buffer *buffer)
+<a href="#l459" class="line" id="l459">    459</a> {
+<a href="#l460" class="line" id="l460">    460</a> 	struct import *import = import_of(buffer);
+<a href="#l461" class="line" id="l461">    461</a> 	struct pen pen = {.colour = {1, 1, 1, 1}, .filter = GL_NEAREST};
+<a href="#l462" class="line" id="l462">    462</a> 	GLuint copy, framebuffer;
+<a href="#l463" class="line" id="l463">    463</a> 
+<a href="#l464" class="line" id="l464">    464</a> 	if (!import || !import-&gt;stale || !gpu.context || gpu.lost) {
+<a href="#l465" class="line" id="l465">    465</a> 		return;
+<a href="#l466" class="line" id="l466">    466</a> 	}
+<a href="#l467" class="line" id="l467">    467</a> 	import-&gt;stale = false;
+<a href="#l468" class="line" id="l468">    468</a> 	/* not every format can be read, but any can be drawn */
+<a href="#l469" class="line" id="l469">    469</a> 	flush();
+<a href="#l470" class="line" id="l470">    470</a> 	glGenTextures(1, &amp;copy);
+<a href="#l471" class="line" id="l471">    471</a> 	glBindTexture(GL_TEXTURE_2D, copy);
+<a href="#l472" class="line" id="l472">    472</a> 	glTexImage2D(GL_TEXTURE_2D, 0, GL_BGRA_EXT, buffer-&gt;width, buffer-&gt;height,
+<a href="#l473" class="line" id="l473">    473</a> 	             0, GL_BGRA_EXT, GL_UNSIGNED_BYTE, NULL);
+<a href="#l474" class="line" id="l474">    474</a> 	glGenFramebuffers(1, &amp;framebuffer);
+<a href="#l475" class="line" id="l475">    475</a> 	set_target(framebuffer, buffer-&gt;width, buffer-&gt;height);
+<a href="#l476" class="line" id="l476">    476</a> 	glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
+<a href="#l477" class="line" id="l477">    477</a> 	                       copy, 0);
+<a href="#l478" class="line" id="l478">    478</a> 	pixman_region32_fini(&amp;gpu.clip);
+<a href="#l479" class="line" id="l479">    479</a> 	pixman_region32_init_rect(&amp;gpu.clip, 0, 0, buffer-&gt;width, buffer-&gt;height);
+<a href="#l480" class="line" id="l480">    480</a> 	pen.texture = &amp;import-&gt;texture;
+<a href="#l481" class="line" id="l481">    481</a> 	set_bounds(&amp;pen, 0, 0, buffer-&gt;width, buffer-&gt;height);
+<a href="#l482" class="line" id="l482">    482</a> 	draw(&amp;pen, 0, 0, 1, 1, 0, 0, buffer-&gt;width, buffer-&gt;height);
+<a href="#l483" class="line" id="l483">    483</a> 	flush();
+<a href="#l484" class="line" id="l484">    484</a> 	glReadPixels(0, 0, buffer-&gt;width, buffer-&gt;height, GL_BGRA_EXT,
+<a href="#l485" class="line" id="l485">    485</a> 	             GL_UNSIGNED_BYTE, import-&gt;memory);
+<a href="#l486" class="line" id="l486">    486</a> 	glDeleteFramebuffers(1, &amp;framebuffer);
+<a href="#l487" class="line" id="l487">    487</a> 	glDeleteTextures(1, &amp;copy);
+<a href="#l488" class="line" id="l488">    488</a> }
+<a href="#l489" class="line" id="l489">    489</a> 
+<a href="#l490" class="line" id="l490">    490</a> /* }}} */
+<a href="#l491" class="line" id="l491">    491</a> 
+<a href="#l492" class="line" id="l492">    492</a> /* Textures from memory {{{ */
+<a href="#l493" class="line" id="l493">    493</a> 
+<a href="#l494" class="line" id="l494">    494</a> static void
+<a href="#l495" class="line" id="l495">    495</a> texture_free(struct gpu_texture *texture)
+<a href="#l496" class="line" id="l496">    496</a> {
+<a href="#l497" class="line" id="l497">    497</a> 	if (texture-&gt;name &amp;&amp; gpu.context) {
+<a href="#l498" class="line" id="l498">    498</a> 		flush(); /* it may be painted from yet */
+<a href="#l499" class="line" id="l499">    499</a> 		glDeleteTextures(1, &amp;texture-&gt;name);
+<a href="#l500" class="line" id="l500">    500</a> 	}
+<a href="#l501" class="line" id="l501">    501</a> 	texture-&gt;name = 0;
+<a href="#l502" class="line" id="l502">    502</a> }
+<a href="#l503" class="line" id="l503">    503</a> 
+<a href="#l504" class="line" id="l504">    504</a> static void
+<a href="#l505" class="line" id="l505">    505</a> texture_new(struct gpu_texture *texture, uint32_t width, uint32_t height,
+<a href="#l506" class="line" id="l506">    506</a>             bool opaque)
+<a href="#l507" class="line" id="l507">    507</a> {
+<a href="#l508" class="line" id="l508">    508</a> 	texture_free(texture);
+<a href="#l509" class="line" id="l509">    509</a> 	*texture = (struct gpu_texture){0, width, height, opaque};
+<a href="#l510" class="line" id="l510">    510</a> 	glGenTextures(1, &amp;texture-&gt;name);
+<a href="#l511" class="line" id="l511">    511</a> 	glBindTexture(GL_TEXTURE_2D, texture-&gt;name);
+<a href="#l512" class="line" id="l512">    512</a> 	glTexImage2D(GL_TEXTURE_2D, 0, GL_BGRA_EXT, width, height, 0, GL_BGRA_EXT,
+<a href="#l513" class="line" id="l513">    513</a> 	             GL_UNSIGNED_BYTE, NULL);
+<a href="#l514" class="line" id="l514">    514</a> 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+<a href="#l515" class="line" id="l515">    515</a> 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+<a href="#l516" class="line" id="l516">    516</a> }
+<a href="#l517" class="line" id="l517">    517</a> 
+<a href="#l518" class="line" id="l518">    518</a> /* pitch is in bytes, and whole pixels */
+<a href="#l519" class="line" id="l519">    519</a> static void
+<a href="#l520" class="line" id="l520">    520</a> texture_write(struct gpu_texture *texture, const void *data, uint32_t pitch,
+<a href="#l521" class="line" id="l521">    521</a>               const pixman_box32_t *box)
+<a href="#l522" class="line" id="l522">    522</a> {
+<a href="#l523" class="line" id="l523">    523</a> 	const uint8_t *p = data;
+<a href="#l524" class="line" id="l524">    524</a> 
+<a href="#l525" class="line" id="l525">    525</a> 	flush(); /* that may be of the old one */
+<a href="#l526" class="line" id="l526">    526</a> 	glBindTexture(GL_TEXTURE_2D, texture-&gt;name);
+<a href="#l527" class="line" id="l527">    527</a> 	glPixelStorei(GL_UNPACK_ROW_LENGTH_EXT, pitch / 4);
+<a href="#l528" class="line" id="l528">    528</a> 	glTexSubImage2D(GL_TEXTURE_2D, 0, box-&gt;x1, box-&gt;y1, box-&gt;x2 - box-&gt;x1,
+<a href="#l529" class="line" id="l529">    529</a> 	                box-&gt;y2 - box-&gt;y1, GL_BGRA_EXT, GL_UNSIGNED_BYTE,
+<a href="#l530" class="line" id="l530">    530</a> 	                p + (size_t)box-&gt;y1 * pitch + (size_t)box-&gt;x1 * 4);
+<a href="#l531" class="line" id="l531">    531</a> }
+<a href="#l532" class="line" id="l532">    532</a> 
+<a href="#l533" class="line" id="l533">    533</a> static void
+<a href="#l534" class="line" id="l534">    534</a> picture_free(pixman_image_t *image, void *data)
+<a href="#l535" class="line" id="l535">    535</a> {
+<a href="#l536" class="line" id="l536">    536</a> 	struct picture *picture = data;
+<a href="#l537" class="line" id="l537">    537</a> 
+<a href="#l538" class="line" id="l538">    538</a> 	texture_free(&amp;picture-&gt;texture);
+<a href="#l539" class="line" id="l539">    539</a> 	pixman_region32_fini(&amp;picture-&gt;clip);
+<a href="#l540" class="line" id="l540">    540</a> 	free(picture);
+<a href="#l541" class="line" id="l541">    541</a> }
+<a href="#l542" class="line" id="l542">    542</a> 
+<a href="#l543" class="line" id="l543">    543</a> /* NULL without a GPU, which nobody minds */
+<a href="#l544" class="line" id="l544">    544</a> static struct picture *
+<a href="#l545" class="line" id="l545">    545</a> picture_of(pixman_image_t *image)
+<a href="#l546" class="line" id="l546">    546</a> {
+<a href="#l547" class="line" id="l547">    547</a> 	struct picture *picture = pixman_image_get_destroy_data(image);
+<a href="#l548" class="line" id="l548">    548</a> 
+<a href="#l549" class="line" id="l549">    549</a> 	if (!picture &amp;&amp; gpu.context &amp;&amp; (picture = calloc(1, sizeof(*picture)))) {
+<a href="#l550" class="line" id="l550">    550</a> 		pixman_region32_init(&amp;picture-&gt;clip);
+<a href="#l551" class="line" id="l551">    551</a> 		pixman_image_set_destroy_function(image, &amp;picture_free, picture);
+<a href="#l552" class="line" id="l552">    552</a> 	}
+<a href="#l553" class="line" id="l553">    553</a> 	return picture;
+<a href="#l554" class="line" id="l554">    554</a> }
+<a href="#l555" class="line" id="l555">    555</a> 
+<a href="#l556" class="line" id="l556">    556</a> void
+<a href="#l557" class="line" id="l557">    557</a> gpu_contents_damage(struct gpu_contents **contents,
+<a href="#l558" class="line" id="l558">    558</a>                     const pixman_region32_t *damage)
+<a href="#l559" class="line" id="l559">    559</a> {
+<a href="#l560" class="line" id="l560">    560</a> 	struct gpu_contents *c = *contents;
+<a href="#l561" class="line" id="l561">    561</a> 
+<a href="#l562" class="line" id="l562">    562</a> 	if (!c) { /* it is all new when it is painted */
+<a href="#l563" class="line" id="l563">    563</a> 		return;
+<a href="#l564" class="line" id="l564">    564</a> 	}
+<a href="#l565" class="line" id="l565">    565</a> 	if (damage) {
+<a href="#l566" class="line" id="l566">    566</a> 		pixman_region32_union(&amp;c-&gt;damage, &amp;c-&gt;damage, damage);
+<a href="#l567" class="line" id="l567">    567</a> 	} else {
+<a href="#l568" class="line" id="l568">    568</a> 		c-&gt;all = true;
+<a href="#l569" class="line" id="l569">    569</a> 	}
+<a href="#l570" class="line" id="l570">    570</a> }
+<a href="#l571" class="line" id="l571">    571</a> 
+<a href="#l572" class="line" id="l572">    572</a> void
+<a href="#l573" class="line" id="l573">    573</a> gpu_contents_use(struct gpu_contents **contents, struct wld_buffer *buffer,
+<a href="#l574" class="line" id="l574">    574</a>                  pixman_image_t *image)
+<a href="#l575" class="line" id="l575">    575</a> {
+<a href="#l576" class="line" id="l576">    576</a> 	struct picture *picture = picture_of(image);
+<a href="#l577" class="line" id="l577">    577</a> 
+<a href="#l578" class="line" id="l578">    578</a> 	if (picture) {
+<a href="#l579" class="line" id="l579">    579</a> 		picture-&gt;contents = contents;
+<a href="#l580" class="line" id="l580">    580</a> 		picture-&gt;buffer = buffer;
+<a href="#l581" class="line" id="l581">    581</a> 	}
+<a href="#l582" class="line" id="l582">    582</a> }
+<a href="#l583" class="line" id="l583">    583</a> 
+<a href="#l584" class="line" id="l584">    584</a> void
+<a href="#l585" class="line" id="l585">    585</a> gpu_contents_free(struct gpu_contents **contents)
+<a href="#l586" class="line" id="l586">    586</a> {
+<a href="#l587" class="line" id="l587">    587</a> 	if (*contents) {
+<a href="#l588" class="line" id="l588">    588</a> 		texture_free(&amp;(*contents)-&gt;texture);
+<a href="#l589" class="line" id="l589">    589</a> 		pixman_region32_fini(&amp;(*contents)-&gt;damage);
+<a href="#l590" class="line" id="l590">    590</a> 		free(*contents);
+<a href="#l591" class="line" id="l591">    591</a> 		*contents = NULL;
+<a href="#l592" class="line" id="l592">    592</a> 	}
+<a href="#l593" class="line" id="l593">    593</a> }
+<a href="#l594" class="line" id="l594">    594</a> 
+<a href="#l595" class="line" id="l595">    595</a> static const struct gpu_texture *
+<a href="#l596" class="line" id="l596">    596</a> contents_texture(struct gpu_contents **contents, struct wld_buffer *b)
+<a href="#l597" class="line" id="l597">    597</a> {
+<a href="#l598" class="line" id="l598">    598</a> 	struct import *import = import_of(b);
+<a href="#l599" class="line" id="l599">    599</a> 	struct gpu_contents *c = *contents;
+<a href="#l600" class="line" id="l600">    600</a> 	bool opaque = b-&gt;format != WLD_FORMAT_ARGB8888;
+<a href="#l601" class="line" id="l601">    601</a> 	const pixman_box32_t *box;
+<a href="#l602" class="line" id="l602">    602</a> 	int n;
+<a href="#l603" class="line" id="l603">    603</a> 
+<a href="#l604" class="line" id="l604">    604</a> 	if (import) {
+<a href="#l605" class="line" id="l605">    605</a> 		gpu_contents_free(contents);
+<a href="#l606" class="line" id="l606">    606</a> 		return &amp;import-&gt;texture;
+<a href="#l607" class="line" id="l607">    607</a> 	}
+<a href="#l608" class="line" id="l608">    608</a> 	if (!c) {
+<a href="#l609" class="line" id="l609">    609</a> 		if (!(c = *contents = calloc(1, sizeof(*c)))) {
+<a href="#l610" class="line" id="l610">    610</a> 			return NULL;
+<a href="#l611" class="line" id="l611">    611</a> 		}
+<a href="#l612" class="line" id="l612">    612</a> 		pixman_region32_init(&amp;c-&gt;damage);
+<a href="#l613" class="line" id="l613">    613</a> 	}
+<a href="#l614" class="line" id="l614">    614</a> 	if (!c-&gt;texture.name || c-&gt;texture.width != b-&gt;width ||
+<a href="#l615" class="line" id="l615">    615</a> 	    c-&gt;texture.height != b-&gt;height) {
+<a href="#l616" class="line" id="l616">    616</a> 		texture_new(&amp;c-&gt;texture, b-&gt;width, b-&gt;height, opaque);
+<a href="#l617" class="line" id="l617">    617</a> 		c-&gt;all = true;
+<a href="#l618" class="line" id="l618">    618</a> 	}
+<a href="#l619" class="line" id="l619">    619</a> 	c-&gt;texture.opaque = opaque;
+<a href="#l620" class="line" id="l620">    620</a> 	if (c-&gt;all) {
+<a href="#l621" class="line" id="l621">    621</a> 		pixman_region32_reset(&amp;c-&gt;damage, &amp;(pixman_box32_t){0, 0, b-&gt;width,
+<a href="#l622" class="line" id="l622">    622</a> 		                                                    b-&gt;height});
+<a href="#l623" class="line" id="l623">    623</a> 	}
+<a href="#l624" class="line" id="l624">    624</a> 	pixman_region32_intersect_rect(&amp;c-&gt;damage, &amp;c-&gt;damage, 0, 0, b-&gt;width,
+<a href="#l625" class="line" id="l625">    625</a> 	                               b-&gt;height);
+<a href="#l626" class="line" id="l626">    626</a> 	box = pixman_region32_rectangles(&amp;c-&gt;damage, &amp;n);
+<a href="#l627" class="line" id="l627">    627</a> 	if (n &gt; 16) {
+<a href="#l628" class="line" id="l628">    628</a> 		box = pixman_region32_extents(&amp;c-&gt;damage);
+<a href="#l629" class="line" id="l629">    629</a> 		n = 1;
+<a href="#l630" class="line" id="l630">    630</a> 	}
+<a href="#l631" class="line" id="l631">    631</a> 	for (; n--; ++box) {
+<a href="#l632" class="line" id="l632">    632</a> 		texture_write(&amp;c-&gt;texture, b-&gt;map, b-&gt;pitch, box);
+<a href="#l633" class="line" id="l633">    633</a> 	}
+<a href="#l634" class="line" id="l634">    634</a> 	pixman_region32_clear(&amp;c-&gt;damage);
+<a href="#l635" class="line" id="l635">    635</a> 	c-&gt;all = false;
+<a href="#l636" class="line" id="l636">    636</a> 	return &amp;c-&gt;texture;
+<a href="#l637" class="line" id="l637">    637</a> }
+<a href="#l638" class="line" id="l638">    638</a> 
+<a href="#l639" class="line" id="l639">    639</a> /* All of an image that does not change any more. Masks become white. */
+<a href="#l640" class="line" id="l640">    640</a> static bool
+<a href="#l641" class="line" id="l641">    641</a> picture_upload(struct picture *picture, pixman_image_t *image)
+<a href="#l642" class="line" id="l642">    642</a> {
+<a href="#l643" class="line" id="l643">    643</a> 	pixman_format_code_t format = pixman_image_get_format(image);
+<a href="#l644" class="line" id="l644">    644</a> 	int w = pixman_image_get_width(image), h = pixman_image_get_height(image);
+<a href="#l645" class="line" id="l645">    645</a> 	pixman_image_t *white = NULL, *copy = NULL;
+<a href="#l646" class="line" id="l646">    646</a> 
+<a href="#l647" class="line" id="l647">    647</a> 	if (PIXMAN_FORMAT_BPP(format) != 32) {
+<a href="#l648" class="line" id="l648">    648</a> 		white = pixman_image_create_solid_fill(
+<a href="#l649" class="line" id="l649">    649</a> 		    &amp;(pixman_color_t){0xffff, 0xffff, 0xffff, 0xffff});
+<a href="#l650" class="line" id="l650">    650</a> 		copy = pixman_image_create_bits(PIXMAN_a8r8g8b8, w, h, NULL, 0);
+<a href="#l651" class="line" id="l651">    651</a> 		if (white &amp;&amp; copy) {
+<a href="#l652" class="line" id="l652">    652</a> 			pixman_image_composite32(PIXMAN_OP_SRC, white, image, copy, 0, 0, 0,
+<a href="#l653" class="line" id="l653">    653</a> 			                         0, 0, 0, w, h);
+<a href="#l654" class="line" id="l654">    654</a> 			image = copy;
+<a href="#l655" class="line" id="l655">    655</a> 		}
+<a href="#l656" class="line" id="l656">    656</a> 	}
+<a href="#l657" class="line" id="l657">    657</a> 	if (PIXMAN_FORMAT_BPP(pixman_image_get_format(image)) == 32) {
+<a href="#l658" class="line" id="l658">    658</a> 		texture_new(&amp;picture-&gt;texture, w, h, format == PIXMAN_x8r8g8b8);
+<a href="#l659" class="line" id="l659">    659</a> 		texture_write(&amp;picture-&gt;texture, pixman_image_get_data(image),
+<a href="#l660" class="line" id="l660">    660</a> 		              pixman_image_get_stride(image),
+<a href="#l661" class="line" id="l661">    661</a> 		              &amp;(pixman_box32_t){0, 0, w, h});
+<a href="#l662" class="line" id="l662">    662</a> 	}
+<a href="#l663" class="line" id="l663">    663</a> 	if (white) {
+<a href="#l664" class="line" id="l664">    664</a> 		pixman_image_unref(white);
+<a href="#l665" class="line" id="l665">    665</a> 	}
+<a href="#l666" class="line" id="l666">    666</a> 	if (copy) {
+<a href="#l667" class="line" id="l667">    667</a> 		pixman_image_unref(copy);
+<a href="#l668" class="line" id="l668">    668</a> 	}
+<a href="#l669" class="line" id="l669">    669</a> 	return picture-&gt;texture.name;
+<a href="#l670" class="line" id="l670">    670</a> }
+<a href="#l671" class="line" id="l671">    671</a> 
+<a href="#l672" class="line" id="l672">    672</a> /* The texture that has the image at x, y. */
+<a href="#l673" class="line" id="l673">    673</a> static const struct gpu_texture *
+<a href="#l674" class="line" id="l674">    674</a> texture_of(pixman_image_t *image, double *x, double *y)
+<a href="#l675" class="line" id="l675">    675</a> {
+<a href="#l676" class="line" id="l676">    676</a> 	struct picture *picture;
+<a href="#l677" class="line" id="l677">    677</a> 	struct gpu_screen *screen;
+<a href="#l678" class="line" id="l678">    678</a> 	ptrdiff_t at;
+<a href="#l679" class="line" id="l679">    679</a> 
+<a href="#l680" class="line" id="l680">    680</a> 	*x = *y = 0;
+<a href="#l681" class="line" id="l681">    681</a> 	wl_list_for_each(screen, &amp;gpu.screens, link)
+<a href="#l682" class="line" id="l682">    682</a> 	{
+<a href="#l683" class="line" id="l683">    683</a> 		if (screen-&gt;image == image) {
+<a href="#l684" class="line" id="l684">    684</a> 			return screen-&gt;drawn ? &amp;screen-&gt;drawn-&gt;texture : NULL;
+<a href="#l685" class="line" id="l685">    685</a> 		}
+<a href="#l686" class="line" id="l686">    686</a> 	}
+<a href="#l687" class="line" id="l687">    687</a> 	if (!(picture = picture_of(image))) {
+<a href="#l688" class="line" id="l688">    688</a> 		return NULL;
+<a href="#l689" class="line" id="l689">    689</a> 	}
+<a href="#l690" class="line" id="l690">    690</a> 	if (picture-&gt;contents) {
+<a href="#l691" class="line" id="l691">    691</a> 		if (picture-&gt;buffer-&gt;width &gt; (uint32_t)gpu.most ||
+<a href="#l692" class="line" id="l692">    692</a> 		    picture-&gt;buffer-&gt;height &gt; (uint32_t)gpu.most) {
+<a href="#l693" class="line" id="l693">    693</a> 			return NULL;
+<a href="#l694" class="line" id="l694">    694</a> 		}
+<a href="#l695" class="line" id="l695">    695</a> 		at = (uint8_t *)pixman_image_get_data(image) -
+<a href="#l696" class="line" id="l696">    696</a> 		     (uint8_t *)picture-&gt;buffer-&gt;map;
+<a href="#l697" class="line" id="l697">    697</a> 		*x = at % picture-&gt;buffer-&gt;pitch / 4;
+<a href="#l698" class="line" id="l698">    698</a> 		*y = at / picture-&gt;buffer-&gt;pitch;
+<a href="#l699" class="line" id="l699">    699</a> 		return contents_texture(picture-&gt;contents, picture-&gt;buffer);
+<a href="#l700" class="line" id="l700">    700</a> 	}
+<a href="#l701" class="line" id="l701">    701</a> 	if (!picture-&gt;texture.name &amp;&amp;
+<a href="#l702" class="line" id="l702">    702</a> 	    (pixman_image_get_width(image) &gt; gpu.most ||
+<a href="#l703" class="line" id="l703">    703</a> 	     pixman_image_get_height(image) &gt; gpu.most ||
+<a href="#l704" class="line" id="l704">    704</a> 	     !picture_upload(picture, image))) {
+<a href="#l705" class="line" id="l705">    705</a> 		return NULL;
+<a href="#l706" class="line" id="l706">    706</a> 	}
+<a href="#l707" class="line" id="l707">    707</a> 	return &amp;picture-&gt;texture;
+<a href="#l708" class="line" id="l708">    708</a> }
+<a href="#l709" class="line" id="l709">    709</a> 
+<a href="#l710" class="line" id="l710">    710</a> /* }}} */
+<a href="#l711" class="line" id="l711">    711</a> 
+<a href="#l712" class="line" id="l712">    712</a> /* Pixman&#39;s calls {{{ */
+<a href="#l713" class="line" id="l713">    713</a> 
+<a href="#l714" class="line" id="l714">    714</a> static bool
+<a href="#l715" class="line" id="l715">    715</a> painting(pixman_image_t *dst)
+<a href="#l716" class="line" id="l716">    716</a> {
+<a href="#l717" class="line" id="l717">    717</a> 	return gpu.screen &amp;&amp; gpu.screen-&gt;image == dst;
+<a href="#l718" class="line" id="l718">    718</a> }
+<a href="#l719" class="line" id="l719">    719</a> 
+<a href="#l720" class="line" id="l720">    720</a> /* the colour of an image that is nothing else */
+<a href="#l721" class="line" id="l721">    721</a> static uint32_t
+<a href="#l722" class="line" id="l722">    722</a> solid(pixman_image_t *image)
+<a href="#l723" class="line" id="l723">    723</a> {
+<a href="#l724" class="line" id="l724">    724</a> 	uint32_t argb = 0;
+<a href="#l725" class="line" id="l725">    725</a> 	pixman_image_t *one =
+<a href="#l726" class="line" id="l726">    726</a> 	    pixman_image_create_bits_no_clear(PIXMAN_a8r8g8b8, 1, 1, &amp;argb, 4);
+<a href="#l727" class="line" id="l727">    727</a> 
+<a href="#l728" class="line" id="l728">    728</a> 	if (one) {
+<a href="#l729" class="line" id="l729">    729</a> 		pixman_image_composite32(PIXMAN_OP_SRC, image, NULL, one, 0, 0, 0, 0, 0,
+<a href="#l730" class="line" id="l730">    730</a> 		                         0, 1, 1);
+<a href="#l731" class="line" id="l731">    731</a> 		pixman_image_unref(one);
+<a href="#l732" class="line" id="l732">    732</a> 	}
+<a href="#l733" class="line" id="l733">    733</a> 	return argb;
+<a href="#l734" class="line" id="l734">    734</a> }
+<a href="#l735" class="line" id="l735">    735</a> 
+<a href="#l736" class="line" id="l736">    736</a> static void
+<a href="#l737" class="line" id="l737">    737</a> set_colour(struct pen *pen, uint32_t argb)
+<a href="#l738" class="line" id="l738">    738</a> {
+<a href="#l739" class="line" id="l739">    739</a> 	pen-&gt;colour[0] = (argb &gt;&gt; 16 &amp; 0xff) / 255.f;
+<a href="#l740" class="line" id="l740">    740</a> 	pen-&gt;colour[1] = (argb &gt;&gt; 8 &amp; 0xff) / 255.f;
+<a href="#l741" class="line" id="l741">    741</a> 	pen-&gt;colour[2] = (argb &amp; 0xff) / 255.f;
+<a href="#l742" class="line" id="l742">    742</a> 	pen-&gt;colour[3] = (argb &gt;&gt; 24) / 255.f;
+<a href="#l743" class="line" id="l743">    743</a> }
+<a href="#l744" class="line" id="l744">    744</a> 
+<a href="#l745" class="line" id="l745">    745</a> static void
+<a href="#l746" class="line" id="l746">    746</a> fill(uint32_t argb, bool blend, int x, int y, int width, int height)
+<a href="#l747" class="line" id="l747">    747</a> {
+<a href="#l748" class="line" id="l748">    748</a> 	struct pen pen = {
+<a href="#l749" class="line" id="l749">    749</a> 	    .texture = &amp;gpu.white, .filter = GL_NEAREST, .blend = blend};
+<a href="#l750" class="line" id="l750">    750</a> 
+<a href="#l751" class="line" id="l751">    751</a> 	set_colour(&amp;pen, argb);
+<a href="#l752" class="line" id="l752">    752</a> 	set_bounds(&amp;pen, 0, 0, 1, 1);
+<a href="#l753" class="line" id="l753">    753</a> 	draw(&amp;pen, 0, 0, 0, 0, x, y, width, height);
+<a href="#l754" class="line" id="l754">    754</a> }
+<a href="#l755" class="line" id="l755">    755</a> 
+<a href="#l756" class="line" id="l756">    756</a> /* What the GPU cannot hold comes from pixman, as big as it is on the screen. */
+<a href="#l757" class="line" id="l757">    757</a> static void
+<a href="#l758" class="line" id="l758">    758</a> composite_large(pixman_op_t op, pixman_image_t *src, pixman_image_t *mask,
+<a href="#l759" class="line" id="l759">    759</a>                 int32_t src_x, int32_t src_y, int32_t mask_x, int32_t mask_y,
+<a href="#l760" class="line" id="l760">    760</a>                 int32_t x, int32_t y, int32_t width, int32_t height)
+<a href="#l761" class="line" id="l761">    761</a> {
+<a href="#l762" class="line" id="l762">    762</a> 	pixman_image_t *dst = gpu.screen-&gt;image, *part;
+<a href="#l763" class="line" id="l763">    763</a> 	int x1 = MAX(x, 0), x2 = MIN(x + width, pixman_image_get_width(dst));
+<a href="#l764" class="line" id="l764">    764</a> 	int y1 = MAX(y, 0), y2 = MIN(y + height, pixman_image_get_height(dst));
+<a href="#l765" class="line" id="l765">    765</a> 
+<a href="#l766" class="line" id="l766">    766</a> 	if (x1 &gt;= x2 || y1 &gt;= y2 ||
+<a href="#l767" class="line" id="l767">    767</a> 	    !(part = pixman_image_create_bits(PIXMAN_a8r8g8b8, x2 - x1, y2 - y1,
+<a href="#l768" class="line" id="l768">    768</a> 	                                      NULL, 0))) {
+<a href="#l769" class="line" id="l769">    769</a> 		return;
+<a href="#l770" class="line" id="l770">    770</a> 	}
+<a href="#l771" class="line" id="l771">    771</a> 	x -= x1;
+<a href="#l772" class="line" id="l772">    772</a> 	y -= y1;
+<a href="#l773" class="line" id="l773">    773</a> 	pixman_image_composite32(PIXMAN_OP_SRC, src, mask, part, src_x - x,
+<a href="#l774" class="line" id="l774">    774</a> 	                         src_y - y, mask_x - x, mask_y - y, 0, 0, x2 - x1,
+<a href="#l775" class="line" id="l775">    775</a> 	                         y2 - y1);
+<a href="#l776" class="line" id="l776">    776</a> 	paint_composite(op, part, NULL, dst, 0, 0, 0, 0, x1, y1, x2 - x1, y2 - y1);
+<a href="#l777" class="line" id="l777">    777</a> 	pixman_image_unref(part);
+<a href="#l778" class="line" id="l778">    778</a> }
+<a href="#l779" class="line" id="l779">    779</a> 
+<a href="#l780" class="line" id="l780">    780</a> void
+<a href="#l781" class="line" id="l781">    781</a> paint_composite(pixman_op_t op, pixman_image_t *src, pixman_image_t *mask,
+<a href="#l782" class="line" id="l782">    782</a>                 pixman_image_t *dst, int32_t src_x, int32_t src_y,
+<a href="#l783" class="line" id="l783">    783</a>                 int32_t mask_x, int32_t mask_y, int32_t x, int32_t y,
+<a href="#l784" class="line" id="l784">    784</a>                 int32_t width, int32_t height)
+<a href="#l785" class="line" id="l785">    785</a> {
+<a href="#l786" class="line" id="l786">    786</a> 	struct pen pen = {.colour = {1, 1, 1, 1},
+<a href="#l787" class="line" id="l787">    787</a> 	                  .filter = GL_NEAREST,
+<a href="#l788" class="line" id="l788">    788</a> 	                  .blend = op != PIXMAN_OP_SRC};
+<a href="#l789" class="line" id="l789">    789</a> 	struct picture *picture = pixman_image_get_destroy_data(src);
+<a href="#l790" class="line" id="l790">    790</a> 	pixman_image_t *image = src;
+<a href="#l791" class="line" id="l791">    791</a> 	pixman_region32_t clip;
+<a href="#l792" class="line" id="l792">    792</a> 	double u, v, dx = 1, dy = 1, at_x, at_y;
+<a href="#l793" class="line" id="l793">    793</a> 	int w, h;
+<a href="#l794" class="line" id="l794">    794</a> 
+<a href="#l795" class="line" id="l795">    795</a> 	if (!painting(dst)) {
+<a href="#l796" class="line" id="l796">    796</a> 		if (picture) {
+<a href="#l797" class="line" id="l797">    797</a> 			gpu_sync(picture-&gt;buffer);
+<a href="#l798" class="line" id="l798">    798</a> 		}
+<a href="#l799" class="line" id="l799">    799</a> 		pixman_image_composite32(op, src, mask, dst, src_x, src_y, mask_x,
+<a href="#l800" class="line" id="l800">    800</a> 		                         mask_y, x, y, width, height);
+<a href="#l801" class="line" id="l801">    801</a> 		return;
+<a href="#l802" class="line" id="l802">    802</a> 	}
+<a href="#l803" class="line" id="l803">    803</a> 	if (!pixman_image_get_data(src)) { /* a colour through a mask */
+<a href="#l804" class="line" id="l804">    804</a> 		set_colour(&amp;pen, solid(src));
+<a href="#l805" class="line" id="l805">    805</a> 		if (!(image = mask)) {
+<a href="#l806" class="line" id="l806">    806</a> 			fill(solid(src), pen.blend, x, y, width, height);
+<a href="#l807" class="line" id="l807">    807</a> 			return;
+<a href="#l808" class="line" id="l808">    808</a> 		}
+<a href="#l809" class="line" id="l809">    809</a> 		picture = pixman_image_get_destroy_data(image);
+<a href="#l810" class="line" id="l810">    810</a> 		src_x = mask_x;
+<a href="#l811" class="line" id="l811">    811</a> 		src_y = mask_y;
+<a href="#l812" class="line" id="l812">    812</a> 	} else if (mask) { /* it is an alpha for all */
+<a href="#l813" class="line" id="l813">    813</a> 		set_colour(&amp;pen, (solid(mask) &gt;&gt; 24) * 0x01010101u);
+<a href="#l814" class="line" id="l814">    814</a> 	}
+<a href="#l815" class="line" id="l815">    815</a> 	if (!(pen.texture = texture_of(image, &amp;at_x, &amp;at_y))) {
+<a href="#l816" class="line" id="l816">    816</a> 		composite_large(op, src, mask, src_x, src_y, mask_x, mask_y, x, y,
+<a href="#l817" class="line" id="l817">    817</a> 		                width, height);
+<a href="#l818" class="line" id="l818">    818</a> 		return;
+<a href="#l819" class="line" id="l819">    819</a> 	}
+<a href="#l820" class="line" id="l820">    820</a> 	w = pixman_image_get_width(image);
+<a href="#l821" class="line" id="l821">    821</a> 	h = pixman_image_get_height(image);
+<a href="#l822" class="line" id="l822">    822</a> 	set_bounds(&amp;pen, at_x, at_y, w, h);
+<a href="#l823" class="line" id="l823">    823</a> 	u = src_x;
+<a href="#l824" class="line" id="l824">    824</a> 	v = src_y;
+<a href="#l825" class="line" id="l825">    825</a> 	if (picture &amp;&amp; picture-&gt;turned) {
+<a href="#l826" class="line" id="l826">    826</a> 		dx = picture-&gt;dx;
+<a href="#l827" class="line" id="l827">    827</a> 		dy = picture-&gt;dy;
+<a href="#l828" class="line" id="l828">    828</a> 		u = u * dx + picture-&gt;x;
+<a href="#l829" class="line" id="l829">    829</a> 		v = v * dy + picture-&gt;y;
+<a href="#l830" class="line" id="l830">    830</a> 		pen.filter = GL_LINEAR;
+<a href="#l831" class="line" id="l831">    831</a> 	} else if (!picture || !picture-&gt;repeats) {
+<a href="#l832" class="line" id="l832">    832</a> 		if (op == PIXMAN_OP_SRC &amp;&amp; (width &gt; w - src_x || height &gt; h - src_y)) {
+<a href="#l833" class="line" id="l833">    833</a> 			fill(0xff000000, false, x, y, width, height);
+<a href="#l834" class="line" id="l834">    834</a> 		}
+<a href="#l835" class="line" id="l835">    835</a> 		width = MIN(width, w - src_x);
+<a href="#l836" class="line" id="l836">    836</a> 		height = MIN(height, h - src_y);
+<a href="#l837" class="line" id="l837">    837</a> 	}
+<a href="#l838" class="line" id="l838">    838</a> 	if (picture &amp;&amp; picture-&gt;clips) {
+<a href="#l839" class="line" id="l839">    839</a> 		pixman_region32_init(&amp;clip);
+<a href="#l840" class="line" id="l840">    840</a> 		pixman_region32_copy(&amp;clip, &amp;gpu.clip);
+<a href="#l841" class="line" id="l841">    841</a> 		pixman_region32_translate(&amp;picture-&gt;clip, x - src_x, y - src_y);
+<a href="#l842" class="line" id="l842">    842</a> 		pixman_region32_intersect(&amp;gpu.clip, &amp;gpu.clip, &amp;picture-&gt;clip);
+<a href="#l843" class="line" id="l843">    843</a> 		pixman_region32_translate(&amp;picture-&gt;clip, src_x - x, src_y - y);
+<a href="#l844" class="line" id="l844">    844</a> 	}
+<a href="#l845" class="line" id="l845">    845</a> 	draw(&amp;pen, at_x + u, at_y + v, dx, dy, x, y, width, height);
+<a href="#l846" class="line" id="l846">    846</a> 	if (picture &amp;&amp; picture-&gt;clips) {
+<a href="#l847" class="line" id="l847">    847</a> 		pixman_region32_copy(&amp;gpu.clip, &amp;clip);
+<a href="#l848" class="line" id="l848">    848</a> 		pixman_region32_fini(&amp;clip);
+<a href="#l849" class="line" id="l849">    849</a> 	}
+<a href="#l850" class="line" id="l850">    850</a> }
+<a href="#l851" class="line" id="l851">    851</a> 
+<a href="#l852" class="line" id="l852">    852</a> pixman_bool_t
+<a href="#l853" class="line" id="l853">    853</a> paint_boxes(pixman_op_t op, pixman_image_t *dst, const pixman_color_t *color,
+<a href="#l854" class="line" id="l854">    854</a>             int count, const pixman_box32_t *boxes)
+<a href="#l855" class="line" id="l855">    855</a> {
+<a href="#l856" class="line" id="l856">    856</a> 	uint32_t argb = (uint32_t)(color-&gt;alpha &gt;&gt; 8) &lt;&lt; 24 |
+<a href="#l857" class="line" id="l857">    857</a> 	                (color-&gt;red &gt;&gt; 8) &lt;&lt; 16 | (color-&gt;green &gt;&gt; 8) &lt;&lt; 8 |
+<a href="#l858" class="line" id="l858">    858</a> 	                color-&gt;blue &gt;&gt; 8;
+<a href="#l859" class="line" id="l859">    859</a> 
+<a href="#l860" class="line" id="l860">    860</a> 	if (!painting(dst)) {
+<a href="#l861" class="line" id="l861">    861</a> 		return pixman_image_fill_boxes(op, dst, color, count, boxes);
+<a href="#l862" class="line" id="l862">    862</a> 	}
+<a href="#l863" class="line" id="l863">    863</a> 	for (; count--; ++boxes) {
+<a href="#l864" class="line" id="l864">    864</a> 		fill(argb, op != PIXMAN_OP_SRC, boxes-&gt;x1, boxes-&gt;y1,
+<a href="#l865" class="line" id="l865">    865</a> 		     boxes-&gt;x2 - boxes-&gt;x1, boxes-&gt;y2 - boxes-&gt;y1);
+<a href="#l866" class="line" id="l866">    866</a> 	}
+<a href="#l867" class="line" id="l867">    867</a> 	return true;
+<a href="#l868" class="line" id="l868">    868</a> }
+<a href="#l869" class="line" id="l869">    869</a> 
+<a href="#l870" class="line" id="l870">    870</a> pixman_bool_t
+<a href="#l871" class="line" id="l871">    871</a> paint_set_clip(pixman_image_t *image, const pixman_region32_t *clip)
+<a href="#l872" class="line" id="l872">    872</a> {
+<a href="#l873" class="line" id="l873">    873</a> 	pixman_box32_t all = {0, 0, pixman_image_get_width(image),
+<a href="#l874" class="line" id="l874">    874</a> 	                      pixman_image_get_height(image)};
+<a href="#l875" class="line" id="l875">    875</a> 	struct picture *picture;
+<a href="#l876" class="line" id="l876">    876</a> 
+<a href="#l877" class="line" id="l877">    877</a> 	if (painting(image)) {
+<a href="#l878" class="line" id="l878">    878</a> 		pixman_region32_reset(&amp;gpu.clip, &amp;all);
+<a href="#l879" class="line" id="l879">    879</a> 		return !clip || pixman_region32_intersect(&amp;gpu.clip, &amp;gpu.clip, clip);
+<a href="#l880" class="line" id="l880">    880</a> 	}
+<a href="#l881" class="line" id="l881">    881</a> 	if (clip &amp;&amp; (picture = picture_of(image))) {
+<a href="#l882" class="line" id="l882">    882</a> 		pixman_region32_copy(&amp;picture-&gt;clip, clip);
+<a href="#l883" class="line" id="l883">    883</a> 	}
+<a href="#l884" class="line" id="l884">    884</a> 	return pixman_image_set_clip_region32(image, clip);
+<a href="#l885" class="line" id="l885">    885</a> }
+<a href="#l886" class="line" id="l886">    886</a> 
+<a href="#l887" class="line" id="l887">    887</a> void
+<a href="#l888" class="line" id="l888">    888</a> paint_set_source_clipping(pixman_image_t *image, pixman_bool_t on)
+<a href="#l889" class="line" id="l889">    889</a> {
+<a href="#l890" class="line" id="l890">    890</a> 	struct picture *picture = picture_of(image);
+<a href="#l891" class="line" id="l891">    891</a> 
+<a href="#l892" class="line" id="l892">    892</a> 	if (picture) {
+<a href="#l893" class="line" id="l893">    893</a> 		picture-&gt;clips = on;
+<a href="#l894" class="line" id="l894">    894</a> 	}
+<a href="#l895" class="line" id="l895">    895</a> 	pixman_image_set_source_clipping(image, on);
+<a href="#l896" class="line" id="l896">    896</a> }
+<a href="#l897" class="line" id="l897">    897</a> 
+<a href="#l898" class="line" id="l898">    898</a> /* It may move and stretch, nothing else. */
+<a href="#l899" class="line" id="l899">    899</a> pixman_bool_t
+<a href="#l900" class="line" id="l900">    900</a> paint_set_transform(pixman_image_t *image, const pixman_transform_t *t)
+<a href="#l901" class="line" id="l901">    901</a> {
+<a href="#l902" class="line" id="l902">    902</a> 	struct picture *picture = picture_of(image);
+<a href="#l903" class="line" id="l903">    903</a> 
+<a href="#l904" class="line" id="l904">    904</a> 	if (picture &amp;&amp; (picture-&gt;turned = t != NULL)) {
+<a href="#l905" class="line" id="l905">    905</a> 		picture-&gt;dx = pixman_fixed_to_double(t-&gt;matrix[0][0]);
+<a href="#l906" class="line" id="l906">    906</a> 		picture-&gt;dy = pixman_fixed_to_double(t-&gt;matrix[1][1]);
+<a href="#l907" class="line" id="l907">    907</a> 		picture-&gt;x = pixman_fixed_to_double(t-&gt;matrix[0][2]);
+<a href="#l908" class="line" id="l908">    908</a> 		picture-&gt;y = pixman_fixed_to_double(t-&gt;matrix[1][2]);
+<a href="#l909" class="line" id="l909">    909</a> 	}
+<a href="#l910" class="line" id="l910">    910</a> 	return pixman_image_set_transform(image, t);
+<a href="#l911" class="line" id="l911">    911</a> }
+<a href="#l912" class="line" id="l912">    912</a> 
+<a href="#l913" class="line" id="l913">    913</a> void
+<a href="#l914" class="line" id="l914">    914</a> paint_set_repeat(pixman_image_t *image, pixman_repeat_t repeat)
+<a href="#l915" class="line" id="l915">    915</a> {
+<a href="#l916" class="line" id="l916">    916</a> 	struct picture *picture = picture_of(image);
+<a href="#l917" class="line" id="l917">    917</a> 
+<a href="#l918" class="line" id="l918">    918</a> 	if (picture) {
+<a href="#l919" class="line" id="l919">    919</a> 		picture-&gt;repeats = repeat != PIXMAN_REPEAT_NONE;
+<a href="#l920" class="line" id="l920">    920</a> 	}
+<a href="#l921" class="line" id="l921">    921</a> 	pixman_image_set_repeat(image, repeat);
+<a href="#l922" class="line" id="l922">    922</a> }
+<a href="#l923" class="line" id="l923">    923</a> 
+<a href="#l924" class="line" id="l924">    924</a> /* }}} */
+<a href="#l925" class="line" id="l925">    925</a> 
+<a href="#l926" class="line" id="l926">    926</a> /* Screens {{{ */
+<a href="#l927" class="line" id="l927">    927</a> 
+<a href="#l928" class="line" id="l928">    928</a> static void
+<a href="#l929" class="line" id="l929">    929</a> frame_free(struct frame *frame)
+<a href="#l930" class="line" id="l930">    930</a> {
+<a href="#l931" class="line" id="l931">    931</a> 	if (frame-&gt;id) {
+<a href="#l932" class="line" id="l932">    932</a> 		drmModeRmFB(swc.drm-&gt;fd, frame-&gt;id);
+<a href="#l933" class="line" id="l933">    933</a> 	}
+<a href="#l934" class="line" id="l934">    934</a> 	if (frame-&gt;framebuffer &amp;&amp; gpu.context) {
+<a href="#l935" class="line" id="l935">    935</a> 		glDeleteFramebuffers(1, &amp;frame-&gt;framebuffer);
+<a href="#l936" class="line" id="l936">    936</a> 	}
+<a href="#l937" class="line" id="l937">    937</a> 	texture_free(&amp;frame-&gt;texture);
+<a href="#l938" class="line" id="l938">    938</a> 	if (frame-&gt;bo) {
+<a href="#l939" class="line" id="l939">    939</a> 		gbm_bo_destroy(frame-&gt;bo);
+<a href="#l940" class="line" id="l940">    940</a> 		pixman_region32_fini(&amp;frame-&gt;lacks);
+<a href="#l941" class="line" id="l941">    941</a> 	}
+<a href="#l942" class="line" id="l942">    942</a> 	memset(frame, 0, sizeof(*frame));
+<a href="#l943" class="line" id="l943">    943</a> }
+<a href="#l944" class="line" id="l944">    944</a> 
+<a href="#l945" class="line" id="l945">    945</a> static bool
+<a href="#l946" class="line" id="l946">    946</a> frame_new(struct frame *frame, uint32_t width, uint32_t height)
+<a href="#l947" class="line" id="l947">    947</a> {
+<a href="#l948" class="line" id="l948">    948</a> 	bool kms = gpu.fd &lt; 0;
+<a href="#l949" class="line" id="l949">    949</a> 	struct gpu_plane planes[4];
+<a href="#l950" class="line" id="l950">    950</a> 	uint32_t handles[4] = {0}, strides[4] = {0}, offsets[4] = {0};
+<a href="#l951" class="line" id="l951">    951</a> 	uint64_t modifiers[4] = {0}, modifier, can = 0;
+<a href="#l952" class="line" id="l952">    952</a> 	int count, i;
+<a href="#l953" class="line" id="l953">    953</a> 
+<a href="#l954" class="line" id="l954">    954</a> 	frame-&gt;bo = gbm_bo_create(gpu.gbm, width, height, GBM_FORMAT_XRGB8888,
+<a href="#l955" class="line" id="l955">    955</a> 	                          GBM_BO_USE_RENDERING |
+<a href="#l956" class="line" id="l956">    956</a> 	                              (kms ? GBM_BO_USE_SCANOUT : 0));
+<a href="#l957" class="line" id="l957">    957</a> 	if (!frame-&gt;bo) {
+<a href="#l958" class="line" id="l958">    958</a> 		return false;
+<a href="#l959" class="line" id="l959">    959</a> 	}
+<a href="#l960" class="line" id="l960">    960</a> 	pixman_region32_init(&amp;frame-&gt;lacks);
+<a href="#l961" class="line" id="l961">    961</a> 	count = MIN(gbm_bo_get_plane_count(frame-&gt;bo), 4);
+<a href="#l962" class="line" id="l962">    962</a> 	modifier = gbm_bo_get_modifier(frame-&gt;bo);
+<a href="#l963" class="line" id="l963">    963</a> 	for (i = 0; i &lt; count; ++i) {
+<a href="#l964" class="line" id="l964">    964</a> 		offsets[i] = gbm_bo_get_offset(frame-&gt;bo, i);
+<a href="#l965" class="line" id="l965">    965</a> 		strides[i] = gbm_bo_get_stride_for_plane(frame-&gt;bo, i);
+<a href="#l966" class="line" id="l966">    966</a> 		planes[i] = (struct gpu_plane){gbm_bo_get_fd_for_plane(frame-&gt;bo, i),
+<a href="#l967" class="line" id="l967">    967</a> 		                               offsets[i], strides[i]};
+<a href="#l968" class="line" id="l968">    968</a> 		handles[i] = gbm_bo_get_handle_for_plane(frame-&gt;bo, i).u32;
+<a href="#l969" class="line" id="l969">    969</a> 		modifiers[i] = modifier;
+<a href="#l970" class="line" id="l970">    970</a> 	}
+<a href="#l971" class="line" id="l971">    971</a> 	frame-&gt;texture = (struct gpu_texture){
+<a href="#l972" class="line" id="l972">    972</a> 	    import_texture(planes, count, width, height, DRM_FORMAT_XRGB8888,
+<a href="#l973" class="line" id="l973">    973</a> 	                   gpu.modifiers ? modifier : DRM_FORMAT_MOD_INVALID),
+<a href="#l974" class="line" id="l974">    974</a> 	    width, height, true};
+<a href="#l975" class="line" id="l975">    975</a> 	for (i = 0; i &lt; count; ++i) {
+<a href="#l976" class="line" id="l976">    976</a> 		if (planes[i].fd &gt;= 0) {
+<a href="#l977" class="line" id="l977">    977</a> 			close(planes[i].fd);
+<a href="#l978" class="line" id="l978">    978</a> 		}
+<a href="#l979" class="line" id="l979">    979</a> 	}
+<a href="#l980" class="line" id="l980">    980</a> 	if (!frame-&gt;texture.name) {
+<a href="#l981" class="line" id="l981">    981</a> 		return false;
+<a href="#l982" class="line" id="l982">    982</a> 	}
+<a href="#l983" class="line" id="l983">    983</a> 	glGenFramebuffers(1, &amp;frame-&gt;framebuffer);
+<a href="#l984" class="line" id="l984">    984</a> 	set_target(frame-&gt;framebuffer, width, height);
+<a href="#l985" class="line" id="l985">    985</a> 	glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
+<a href="#l986" class="line" id="l986">    986</a> 	                       frame-&gt;texture.name, 0);
+<a href="#l987" class="line" id="l987">    987</a> 	if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+<a href="#l988" class="line" id="l988">    988</a> 		return false;
+<a href="#l989" class="line" id="l989">    989</a> 	}
+<a href="#l990" class="line" id="l990">    990</a> 	if (!kms) {
+<a href="#l991" class="line" id="l991">    991</a> 		return true;
+<a href="#l992" class="line" id="l992">    992</a> 	}
+<a href="#l993" class="line" id="l993">    993</a> 	drmGetCap(swc.drm-&gt;fd, DRM_CAP_ADDFB2_MODIFIERS, &amp;can);
+<a href="#l994" class="line" id="l994">    994</a> 	if (can &amp;&amp; modifier != DRM_FORMAT_MOD_INVALID &amp;&amp;
+<a href="#l995" class="line" id="l995">    995</a> 	    drmModeAddFB2WithModifiers(swc.drm-&gt;fd, width, height,
+<a href="#l996" class="line" id="l996">    996</a> 	                               DRM_FORMAT_XRGB8888, handles, strides,
+<a href="#l997" class="line" id="l997">    997</a> 	                               offsets, modifiers, &amp;frame-&gt;id,
+<a href="#l998" class="line" id="l998">    998</a> 	                               DRM_MODE_FB_MODIFIERS) == 0) {
+<a href="#l999" class="line" id="l999">    999</a> 		return true;
+<a href="#l1000" class="line" id="l1000">   1000</a> 	}
+<a href="#l1001" class="line" id="l1001">   1001</a> 	/* the kernel knows the tiling, or there is none */
+<a href="#l1002" class="line" id="l1002">   1002</a> 	return drmModeAddFB2(swc.drm-&gt;fd, width, height, DRM_FORMAT_XRGB8888,
+<a href="#l1003" class="line" id="l1003">   1003</a> 	                     handles, strides, offsets, &amp;frame-&gt;id, 0) == 0;
+<a href="#l1004" class="line" id="l1004">   1004</a> }
+<a href="#l1005" class="line" id="l1005">   1005</a> 
+<a href="#l1006" class="line" id="l1006">   1006</a> static void
+<a href="#l1007" class="line" id="l1007">   1007</a> frames_free(struct gpu_screen *screen)
+<a href="#l1008" class="line" id="l1008">   1008</a> {
+<a href="#l1009" class="line" id="l1009">   1009</a> 	size_t i;
+<a href="#l1010" class="line" id="l1010">   1010</a> 
+<a href="#l1011" class="line" id="l1011">   1011</a> 	for (i = 0; i &lt; ARRAY_LENGTH(screen-&gt;frames); ++i) {
+<a href="#l1012" class="line" id="l1012">   1012</a> 		frame_free(&amp;screen-&gt;frames[i]);
+<a href="#l1013" class="line" id="l1013">   1013</a> 	}
+<a href="#l1014" class="line" id="l1014">   1014</a> 	screen-&gt;drawn = screen-&gt;next = screen-&gt;shown = NULL;
+<a href="#l1015" class="line" id="l1015">   1015</a> }
+<a href="#l1016" class="line" id="l1016">   1016</a> 
+<a href="#l1017" class="line" id="l1017">   1017</a> static void
+<a href="#l1018" class="line" id="l1018">   1018</a> stop_painting(const char *why)
+<a href="#l1019" class="line" id="l1019">   1019</a> {
+<a href="#l1020" class="line" id="l1020">   1020</a> 	WARNING(&quot;The GPU does not paint any more: %s\n&quot;, why);
+<a href="#l1021" class="line" id="l1021">   1021</a> 	gpu.paints = false;
+<a href="#l1022" class="line" id="l1022">   1022</a> 	gpu.screen = NULL;
+<a href="#l1023" class="line" id="l1023">   1023</a> 	gpu.count = 0;
+<a href="#l1024" class="line" id="l1024">   1024</a> }
+<a href="#l1025" class="line" id="l1025">   1025</a> 
+<a href="#l1026" class="line" id="l1026">   1026</a> void
+<a href="#l1027" class="line" id="l1027">   1027</a> gpu_begin(struct gpu_screen **where, pixman_image_t *image,
+<a href="#l1028" class="line" id="l1028">   1028</a>           pixman_region32_t *damage, const struct swc_rectangle *whole)
+<a href="#l1029" class="line" id="l1029">   1029</a> {
+<a href="#l1030" class="line" id="l1030">   1030</a> 	uint32_t width = pixman_image_get_width(image);
+<a href="#l1031" class="line" id="l1031">   1031</a> 	uint32_t height = pixman_image_get_height(image);
+<a href="#l1032" class="line" id="l1032">   1032</a> 	struct gpu_screen *screen = *where;
+<a href="#l1033" class="line" id="l1033">   1033</a> 	struct frame *frame;
+<a href="#l1034" class="line" id="l1034">   1034</a> 	size_t i;
+<a href="#l1035" class="line" id="l1035">   1035</a> 
+<a href="#l1036" class="line" id="l1036">   1036</a> 	if (screen &amp;&amp; (!gpu.paints || screen-&gt;image != image ||
+<a href="#l1037" class="line" id="l1037">   1037</a> 	               (screen-&gt;drawn &amp;&amp; (screen-&gt;drawn-&gt;texture.width != width ||
+<a href="#l1038" class="line" id="l1038">   1038</a> 	                                  screen-&gt;drawn-&gt;texture.height != height)))) {
+<a href="#l1039" class="line" id="l1039">   1039</a> 		gpu_screen_free(screen);
+<a href="#l1040" class="line" id="l1040">   1040</a> 		screen = *where = NULL;
+<a href="#l1041" class="line" id="l1041">   1041</a> 		pixman_region32_union_rect(damage, damage, whole-&gt;x, whole-&gt;y,
+<a href="#l1042" class="line" id="l1042">   1042</a> 		                           whole-&gt;width, whole-&gt;height);
+<a href="#l1043" class="line" id="l1043">   1043</a> 	}
+<a href="#l1044" class="line" id="l1044">   1044</a> 	if (!gpu.paints) {
+<a href="#l1045" class="line" id="l1045">   1045</a> 		return;
+<a href="#l1046" class="line" id="l1046">   1046</a> 	}
+<a href="#l1047" class="line" id="l1047">   1047</a> 	if (!screen) {
+<a href="#l1048" class="line" id="l1048">   1048</a> 		if (!(screen = *where = calloc(1, sizeof(*screen)))) {
+<a href="#l1049" class="line" id="l1049">   1049</a> 			return;
+<a href="#l1050" class="line" id="l1050">   1050</a> 		}
+<a href="#l1051" class="line" id="l1051">   1051</a> 		screen-&gt;image = image;
+<a href="#l1052" class="line" id="l1052">   1052</a> 		wl_list_insert(&amp;gpu.screens, &amp;screen-&gt;link);
+<a href="#l1053" class="line" id="l1053">   1053</a> 	}
+<a href="#l1054" class="line" id="l1054">   1054</a> 	for (frame = screen-&gt;frames;
+<a href="#l1055" class="line" id="l1055">   1055</a> 	     frame == screen-&gt;shown || frame == screen-&gt;next; ++frame) {
+<a href="#l1056" class="line" id="l1056">   1056</a> 	}
+<a href="#l1057" class="line" id="l1057">   1057</a> 	if (!frame-&gt;bo) {
+<a href="#l1058" class="line" id="l1058">   1058</a> 		if (width &gt; (uint32_t)gpu.most || height &gt; (uint32_t)gpu.most ||
+<a href="#l1059" class="line" id="l1059">   1059</a> 		    !frame_new(frame, width, height)) {
+<a href="#l1060" class="line" id="l1060">   1060</a> 			stop_painting(&quot;no buffers for the screen&quot;);
+<a href="#l1061" class="line" id="l1061">   1061</a> 			gpu_screen_free(screen);
+<a href="#l1062" class="line" id="l1062">   1062</a> 			*where = NULL;
+<a href="#l1063" class="line" id="l1063">   1063</a> 			pixman_region32_union_rect(damage, damage, whole-&gt;x, whole-&gt;y,
+<a href="#l1064" class="line" id="l1064">   1064</a> 			                           whole-&gt;width, whole-&gt;height);
+<a href="#l1065" class="line" id="l1065">   1065</a> 			return;
+<a href="#l1066" class="line" id="l1066">   1066</a> 		}
+<a href="#l1067" class="line" id="l1067">   1067</a> 		pixman_region32_union_rect(&amp;frame-&gt;lacks, &amp;frame-&gt;lacks, whole-&gt;x,
+<a href="#l1068" class="line" id="l1068">   1068</a> 		                           whole-&gt;y, whole-&gt;width, whole-&gt;height);
+<a href="#l1069" class="line" id="l1069">   1069</a> 	}
+<a href="#l1070" class="line" id="l1070">   1070</a> 	for (i = 0; i &lt; ARRAY_LENGTH(screen-&gt;frames); ++i) {
+<a href="#l1071" class="line" id="l1071">   1071</a> 		if (screen-&gt;frames[i].bo) {
+<a href="#l1072" class="line" id="l1072">   1072</a> 			pixman_region32_union(&amp;screen-&gt;frames[i].lacks,
+<a href="#l1073" class="line" id="l1073">   1073</a> 			                      &amp;screen-&gt;frames[i].lacks, damage);
+<a href="#l1074" class="line" id="l1074">   1074</a> 		}
+<a href="#l1075" class="line" id="l1075">   1075</a> 	}
+<a href="#l1076" class="line" id="l1076">   1076</a> 	pixman_region32_copy(damage, &amp;frame-&gt;lacks);
+<a href="#l1077" class="line" id="l1077">   1077</a> 	pixman_region32_clear(&amp;frame-&gt;lacks);
+<a href="#l1078" class="line" id="l1078">   1078</a> 	screen-&gt;drawn = frame;
+<a href="#l1079" class="line" id="l1079">   1079</a> 	gpu.screen = screen;
+<a href="#l1080" class="line" id="l1080">   1080</a> 	set_target(frame-&gt;framebuffer, width, height);
+<a href="#l1081" class="line" id="l1081">   1081</a> }
+<a href="#l1082" class="line" id="l1082">   1082</a> 
+<a href="#l1083" class="line" id="l1083">   1083</a> bool
+<a href="#l1084" class="line" id="l1084">   1084</a> gpu_end(struct gpu_screen *screen, uint32_t *framebuffer)
+<a href="#l1085" class="line" id="l1085">   1085</a> {
+<a href="#l1086" class="line" id="l1086">   1086</a> 	*framebuffer = 0;
+<a href="#l1087" class="line" id="l1087">   1087</a> 	if (!screen) {
+<a href="#l1088" class="line" id="l1088">   1088</a> 		return true;
+<a href="#l1089" class="line" id="l1089">   1089</a> 	}
+<a href="#l1090" class="line" id="l1090">   1090</a> 	flush();
+<a href="#l1091" class="line" id="l1091">   1091</a> 	glFlush();
+<a href="#l1092" class="line" id="l1092">   1092</a> 	gpu.screen = NULL;
+<a href="#l1093" class="line" id="l1093">   1093</a> 	if (glGetError() != GL_NO_ERROR) {
+<a href="#l1094" class="line" id="l1094">   1094</a> 		stop_painting(&quot;an error&quot;);
+<a href="#l1095" class="line" id="l1095">   1095</a> 		return false;
+<a href="#l1096" class="line" id="l1096">   1096</a> 	}
+<a href="#l1097" class="line" id="l1097">   1097</a> 	if (reset_status &amp;&amp; reset_status() != GL_NO_ERROR) {
+<a href="#l1098" class="line" id="l1098">   1098</a> 		/* shortcut: programs&#39; buffers stay as they are, until they are started
+<a href="#l1099" class="line" id="l1099">   1099</a> 		 * again; a new context and imports if this ever happens */
+<a href="#l1100" class="line" id="l1100">   1100</a> 		stop_painting(&quot;it was reset&quot;);
+<a href="#l1101" class="line" id="l1101">   1101</a> 		gpu.lost = true;
+<a href="#l1102" class="line" id="l1102">   1102</a> 		return false;
+<a href="#l1103" class="line" id="l1103">   1103</a> 	}
+<a href="#l1104" class="line" id="l1104">   1104</a> 	*framebuffer = screen-&gt;drawn-&gt;id;
+<a href="#l1105" class="line" id="l1105">   1105</a> 	return true;
+<a href="#l1106" class="line" id="l1106">   1106</a> }
+<a href="#l1107" class="line" id="l1107">   1107</a> 
+<a href="#l1108" class="line" id="l1108">   1108</a> void
+<a href="#l1109" class="line" id="l1109">   1109</a> gpu_shows(struct gpu_screen *screen)
+<a href="#l1110" class="line" id="l1110">   1110</a> {
+<a href="#l1111" class="line" id="l1111">   1111</a> 	if (screen) {
+<a href="#l1112" class="line" id="l1112">   1112</a> 		screen-&gt;next = screen-&gt;drawn;
+<a href="#l1113" class="line" id="l1113">   1113</a> 	}
+<a href="#l1114" class="line" id="l1114">   1114</a> }
+<a href="#l1115" class="line" id="l1115">   1115</a> 
+<a href="#l1116" class="line" id="l1116">   1116</a> void
+<a href="#l1117" class="line" id="l1117">   1117</a> gpu_shown(struct gpu_screen *screen)
+<a href="#l1118" class="line" id="l1118">   1118</a> {
+<a href="#l1119" class="line" id="l1119">   1119</a> 	if (screen &amp;&amp; screen-&gt;next) {
+<a href="#l1120" class="line" id="l1120">   1120</a> 		screen-&gt;shown = screen-&gt;next;
+<a href="#l1121" class="line" id="l1121">   1121</a> 		screen-&gt;next = NULL;
+<a href="#l1122" class="line" id="l1122">   1122</a> 		screen-&gt;failures = 0;
+<a href="#l1123" class="line" id="l1123">   1123</a> 	}
+<a href="#l1124" class="line" id="l1124">   1124</a> }
+<a href="#l1125" class="line" id="l1125">   1125</a> 
+<a href="#l1126" class="line" id="l1126">   1126</a> void
+<a href="#l1127" class="line" id="l1127">   1127</a> gpu_not_shown(struct gpu_screen *screen)
+<a href="#l1128" class="line" id="l1128">   1128</a> {
+<a href="#l1129" class="line" id="l1129">   1129</a> 	if (screen) {
+<a href="#l1130" class="line" id="l1130">   1130</a> 		screen-&gt;next = NULL;
+<a href="#l1131" class="line" id="l1131">   1131</a> 		if (++screen-&gt;failures == 3) {
+<a href="#l1132" class="line" id="l1132">   1132</a> 			stop_painting(&quot;its frames cannot be shown&quot;);
+<a href="#l1133" class="line" id="l1133">   1133</a> 		}
+<a href="#l1134" class="line" id="l1134">   1134</a> 	}
+<a href="#l1135" class="line" id="l1135">   1135</a> }
+<a href="#l1136" class="line" id="l1136">   1136</a> 
+<a href="#l1137" class="line" id="l1137">   1137</a> bool
+<a href="#l1138" class="line" id="l1138">   1138</a> gpu_read(struct gpu_screen *screen)
+<a href="#l1139" class="line" id="l1139">   1139</a> {
+<a href="#l1140" class="line" id="l1140">   1140</a> 	const struct gpu_texture *t;
+<a href="#l1141" class="line" id="l1141">   1141</a> 
+<a href="#l1142" class="line" id="l1142">   1142</a> 	if (!screen || !screen-&gt;drawn) {
+<a href="#l1143" class="line" id="l1143">   1143</a> 		return false;
+<a href="#l1144" class="line" id="l1144">   1144</a> 	}
+<a href="#l1145" class="line" id="l1145">   1145</a> 	t = &amp;screen-&gt;drawn-&gt;texture;
+<a href="#l1146" class="line" id="l1146">   1146</a> 	set_target(screen-&gt;drawn-&gt;framebuffer, t-&gt;width, t-&gt;height);
+<a href="#l1147" class="line" id="l1147">   1147</a> 	glReadPixels(0, 0, t-&gt;width, t-&gt;height, GL_BGRA_EXT, GL_UNSIGNED_BYTE,
+<a href="#l1148" class="line" id="l1148">   1148</a> 	             pixman_image_get_data(screen-&gt;image));
+<a href="#l1149" class="line" id="l1149">   1149</a> 	return true;
+<a href="#l1150" class="line" id="l1150">   1150</a> }
+<a href="#l1151" class="line" id="l1151">   1151</a> 
+<a href="#l1152" class="line" id="l1152">   1152</a> void
+<a href="#l1153" class="line" id="l1153">   1153</a> gpu_break(void)
+<a href="#l1154" class="line" id="l1154">   1154</a> {
+<a href="#l1155" class="line" id="l1155">   1155</a> 	if (gpu.context) {
+<a href="#l1156" class="line" id="l1156">   1156</a> 		glEnable(GL_INVALID_ENUM);
+<a href="#l1157" class="line" id="l1157">   1157</a> 	}
+<a href="#l1158" class="line" id="l1158">   1158</a> }
+<a href="#l1159" class="line" id="l1159">   1159</a> 
+<a href="#l1160" class="line" id="l1160">   1160</a> void
+<a href="#l1161" class="line" id="l1161">   1161</a> gpu_screen_free(struct gpu_screen *screen)
+<a href="#l1162" class="line" id="l1162">   1162</a> {
+<a href="#l1163" class="line" id="l1163">   1163</a> 	if (screen) {
+<a href="#l1164" class="line" id="l1164">   1164</a> 		frames_free(screen);
+<a href="#l1165" class="line" id="l1165">   1165</a> 		wl_list_remove(&amp;screen-&gt;link);
+<a href="#l1166" class="line" id="l1166">   1166</a> 		free(screen);
+<a href="#l1167" class="line" id="l1167">   1167</a> 	}
+<a href="#l1168" class="line" id="l1168">   1168</a> }
+<a href="#l1169" class="line" id="l1169">   1169</a> 
+<a href="#l1170" class="line" id="l1170">   1170</a> /* }}} */
+<a href="#l1171" class="line" id="l1171">   1171</a> 
+<a href="#l1172" class="line" id="l1172">   1172</a> /* Start and end {{{ */
+<a href="#l1173" class="line" id="l1173">   1173</a> 
+<a href="#l1174" class="line" id="l1174">   1174</a> const struct gpu_format *
+<a href="#l1175" class="line" id="l1175">   1175</a> gpu_formats(size_t *count, dev_t *device)
+<a href="#l1176" class="line" id="l1176">   1176</a> {
+<a href="#l1177" class="line" id="l1177">   1177</a> 	*count = gpu.formats_count;
+<a href="#l1178" class="line" id="l1178">   1178</a> 	*device = gpu.device;
+<a href="#l1179" class="line" id="l1179">   1179</a> 	return gpu.context &amp;&amp; gpu.formats_count ? gpu.formats : NULL;
+<a href="#l1180" class="line" id="l1180">   1180</a> }
+<a href="#l1181" class="line" id="l1181">   1181</a> 
+<a href="#l1182" class="line" id="l1182">   1182</a> static void
+<a href="#l1183" class="line" id="l1183">   1183</a> add_format(uint32_t format, uint64_t modifier)
+<a href="#l1184" class="line" id="l1184">   1184</a> {
+<a href="#l1185" class="line" id="l1185">   1185</a> 	struct gpu_format *f = realloc(
+<a href="#l1186" class="line" id="l1186">   1186</a> 	    gpu.formats, (gpu.formats_count + 1) * sizeof(*gpu.formats));
+<a href="#l1187" class="line" id="l1187">   1187</a> 
+<a href="#l1188" class="line" id="l1188">   1188</a> 	if (f &amp;&amp; gpu.formats_count &lt; UINT16_MAX) {
+<a href="#l1189" class="line" id="l1189">   1189</a> 		f[gpu.formats_count++] = (struct gpu_format){format, 0, modifier};
+<a href="#l1190" class="line" id="l1190">   1190</a> 	}
+<a href="#l1191" class="line" id="l1191">   1191</a> 	gpu.formats = f ? f : gpu.formats;
+<a href="#l1192" class="line" id="l1192">   1192</a> }
+<a href="#l1193" class="line" id="l1193">   1193</a> 
+<a href="#l1194" class="line" id="l1194">   1194</a> static void
+<a href="#l1195" class="line" id="l1195">   1195</a> find_formats(void)
+<a href="#l1196" class="line" id="l1196">   1196</a> {
+<a href="#l1197" class="line" id="l1197">   1197</a> 	PFNEGLQUERYDMABUFFORMATSEXTPROC query_formats =
+<a href="#l1198" class="line" id="l1198">   1198</a> 	    (void *)eglGetProcAddress(&quot;eglQueryDmaBufFormatsEXT&quot;);
+<a href="#l1199" class="line" id="l1199">   1199</a> 	PFNEGLQUERYDMABUFMODIFIERSEXTPROC query_modifiers =
+<a href="#l1200" class="line" id="l1200">   1200</a> 	    (void *)eglGetProcAddress(&quot;eglQueryDmaBufModifiersEXT&quot;);
+<a href="#l1201" class="line" id="l1201">   1201</a> 	EGLint formats[256], n = 0, count, i;
+<a href="#l1202" class="line" id="l1202">   1202</a> 	EGLuint64KHR modifiers[256];
+<a href="#l1203" class="line" id="l1203">   1203</a> 	EGLBoolean external[256];
+<a href="#l1204" class="line" id="l1204">   1204</a> 	size_t k;
+<a href="#l1205" class="line" id="l1205">   1205</a> 
+<a href="#l1206" class="line" id="l1206">   1206</a> 	if (gpu.modifiers &amp;&amp; query_formats &amp;&amp; query_modifiers) {
+<a href="#l1207" class="line" id="l1207">   1207</a> 		query_formats(gpu.display, ARRAY_LENGTH(formats), formats, &amp;n);
+<a href="#l1208" class="line" id="l1208">   1208</a> 	}
+<a href="#l1209" class="line" id="l1209">   1209</a> 	for (k = 0; k &lt; ARRAY_LENGTH(known); ++k) {
+<a href="#l1210" class="line" id="l1210">   1210</a> 		for (i = 0; i &lt; n &amp;&amp; (uint32_t)formats[i] != known[k].format; ++i) {
+<a href="#l1211" class="line" id="l1211">   1211</a> 		}
+<a href="#l1212" class="line" id="l1212">   1212</a> 		if (i == n) {
+<a href="#l1213" class="line" id="l1213">   1213</a> 			if (!n &amp;&amp; k &lt; 2) { /* all that can be known */
+<a href="#l1214" class="line" id="l1214">   1214</a> 				add_format(known[k].format, DRM_FORMAT_MOD_INVALID);
+<a href="#l1215" class="line" id="l1215">   1215</a> 			}
+<a href="#l1216" class="line" id="l1216">   1216</a> 			continue;
+<a href="#l1217" class="line" id="l1217">   1217</a> 		}
+<a href="#l1218" class="line" id="l1218">   1218</a> 		count = 0;
+<a href="#l1219" class="line" id="l1219">   1219</a> 		query_modifiers(gpu.display, known[k].format, ARRAY_LENGTH(modifiers),
+<a href="#l1220" class="line" id="l1220">   1220</a> 		                modifiers, external, &amp;count);
+<a href="#l1221" class="line" id="l1221">   1221</a> 		for (i = 0; i &lt; count; ++i) {
+<a href="#l1222" class="line" id="l1222">   1222</a> 			if (!external[i]) {
+<a href="#l1223" class="line" id="l1223">   1223</a> 				add_format(known[k].format, modifiers[i]);
+<a href="#l1224" class="line" id="l1224">   1224</a> 			}
+<a href="#l1225" class="line" id="l1225">   1225</a> 		}
+<a href="#l1226" class="line" id="l1226">   1226</a> 		add_format(known[k].format, DRM_FORMAT_MOD_INVALID);
+<a href="#l1227" class="line" id="l1227">   1227</a> 	}
+<a href="#l1228" class="line" id="l1228">   1228</a> }
+<a href="#l1229" class="line" id="l1229">   1229</a> 
+<a href="#l1230" class="line" id="l1230">   1230</a> /* The node that programs may open; they find it by its number. */
+<a href="#l1231" class="line" id="l1231">   1231</a> static bool
+<a href="#l1232" class="line" id="l1232">   1232</a> render_node(int fd, char *path, size_t size)
+<a href="#l1233" class="line" id="l1233">   1233</a> {
+<a href="#l1234" class="line" id="l1234">   1234</a> 	drmDevicePtr device;
+<a href="#l1235" class="line" id="l1235">   1235</a> 	struct stat st;
+<a href="#l1236" class="line" id="l1236">   1236</a> 	int kind;
+<a href="#l1237" class="line" id="l1237">   1237</a> 
+<a href="#l1238" class="line" id="l1238">   1238</a> 	if (drmGetDevice2(fd, 0, &amp;device) != 0) {
+<a href="#l1239" class="line" id="l1239">   1239</a> 		return false;
+<a href="#l1240" class="line" id="l1240">   1240</a> 	}
+<a href="#l1241" class="line" id="l1241">   1241</a> 	kind = device-&gt;available_nodes &amp; 1 &lt;&lt; DRM_NODE_RENDER ? DRM_NODE_RENDER
+<a href="#l1242" class="line" id="l1242">   1242</a> 	                                                      : DRM_NODE_PRIMARY;
+<a href="#l1243" class="line" id="l1243">   1243</a> 	snprintf(path, size, &quot;%s&quot;, device-&gt;nodes[kind]);
+<a href="#l1244" class="line" id="l1244">   1244</a> 	drmFreeDevice(&amp;device);
+<a href="#l1245" class="line" id="l1245">   1245</a> 	if (stat(path, &amp;st) != 0) {
+<a href="#l1246" class="line" id="l1246">   1246</a> 		return false;
+<a href="#l1247" class="line" id="l1247">   1247</a> 	}
+<a href="#l1248" class="line" id="l1248">   1248</a> 	gpu.device = st.st_rdev;
+<a href="#l1249" class="line" id="l1249">   1249</a> 	return true;
+<a href="#l1250" class="line" id="l1250">   1250</a> }
+<a href="#l1251" class="line" id="l1251">   1251</a> 
+<a href="#l1252" class="line" id="l1252">   1252</a> static const char *
+<a href="#l1253" class="line" id="l1253">   1253</a> start(int fd, bool any, bool programs)
+<a href="#l1254" class="line" id="l1254">   1254</a> {
+<a href="#l1255" class="line" id="l1255">   1255</a> 	const char *extensions, *renderer;
+<a href="#l1256" class="line" id="l1256">   1256</a> 	EGLint attributes[] = {EGL_CONTEXT_MAJOR_VERSION, 2, EGL_NONE, 0, EGL_NONE};
+<a href="#l1257" class="line" id="l1257">   1257</a> 
+<a href="#l1258" class="line" id="l1258">   1258</a> 	if (!(gpu.gbm = gbm_create_device(fd))) {
+<a href="#l1259" class="line" id="l1259">   1259</a> 		return &quot;no GBM&quot;;
+<a href="#l1260" class="line" id="l1260">   1260</a> 	}
+<a href="#l1261" class="line" id="l1261">   1261</a> 	gpu.display = eglGetPlatformDisplay(EGL_PLATFORM_GBM_KHR, gpu.gbm, NULL);
+<a href="#l1262" class="line" id="l1262">   1262</a> 	if (gpu.display == EGL_NO_DISPLAY ||
+<a href="#l1263" class="line" id="l1263">   1263</a> 	    !eglInitialize(gpu.display, NULL, NULL)) {
+<a href="#l1264" class="line" id="l1264">   1264</a> 		gpu.display = EGL_NO_DISPLAY;
+<a href="#l1265" class="line" id="l1265">   1265</a> 		return &quot;no EGL&quot;;
+<a href="#l1266" class="line" id="l1266">   1266</a> 	}
+<a href="#l1267" class="line" id="l1267">   1267</a> 	extensions = eglQueryString(gpu.display, EGL_EXTENSIONS);
+<a href="#l1268" class="line" id="l1268">   1268</a> 	if (!has(extensions, &quot;EGL_EXT_image_dma_buf_import&quot;) ||
+<a href="#l1269" class="line" id="l1269">   1269</a> 	    !has(extensions, &quot;EGL_KHR_image_base&quot;) ||
+<a href="#l1270" class="line" id="l1270">   1270</a> 	    !has(extensions, &quot;EGL_KHR_no_config_context&quot;) ||
+<a href="#l1271" class="line" id="l1271">   1271</a> 	    !has(extensions, &quot;EGL_KHR_surfaceless_context&quot;)) {
+<a href="#l1272" class="line" id="l1272">   1272</a> 		return &quot;EGL cannot share buffers&quot;;
+<a href="#l1273" class="line" id="l1273">   1273</a> 	}
+<a href="#l1274" class="line" id="l1274">   1274</a> 	gpu.modifiers = has(extensions, &quot;EGL_EXT_image_dma_buf_import_modifiers&quot;);
+<a href="#l1275" class="line" id="l1275">   1275</a> 	if (has(extensions, &quot;EGL_EXT_create_context_robustness&quot;)) {
+<a href="#l1276" class="line" id="l1276">   1276</a> 		attributes[2] = EGL_CONTEXT_OPENGL_RESET_NOTIFICATION_STRATEGY_EXT;
+<a href="#l1277" class="line" id="l1277">   1277</a> 		attributes[3] = EGL_LOSE_CONTEXT_ON_RESET_EXT;
+<a href="#l1278" class="line" id="l1278">   1278</a> 	}
+<a href="#l1279" class="line" id="l1279">   1279</a> 	eglBindAPI(EGL_OPENGL_ES_API);
+<a href="#l1280" class="line" id="l1280">   1280</a> 	gpu.context = eglCreateContext(gpu.display, EGL_NO_CONFIG_KHR,
+<a href="#l1281" class="line" id="l1281">   1281</a> 	                               EGL_NO_CONTEXT, attributes);
+<a href="#l1282" class="line" id="l1282">   1282</a> 	if (gpu.context == EGL_NO_CONTEXT ||
+<a href="#l1283" class="line" id="l1283">   1283</a> 	    !eglMakeCurrent(gpu.display, EGL_NO_SURFACE, EGL_NO_SURFACE,
+<a href="#l1284" class="line" id="l1284">   1284</a> 	                    gpu.context)) {
+<a href="#l1285" class="line" id="l1285">   1285</a> 		return &quot;no GLES 2 context&quot;;
+<a href="#l1286" class="line" id="l1286">   1286</a> 	}
+<a href="#l1287" class="line" id="l1287">   1287</a> 	renderer = (const char *)glGetString(GL_RENDERER);
+<a href="#l1288" class="line" id="l1288">   1288</a> 	if (!any &amp;&amp; (!renderer || strstr(renderer, &quot;llvmpipe&quot;) ||
+<a href="#l1289" class="line" id="l1289">   1289</a> 	             strstr(renderer, &quot;softpipe&quot;))) {
+<a href="#l1290" class="line" id="l1290">   1290</a> 		return &quot;it is software&quot;;
+<a href="#l1291" class="line" id="l1291">   1291</a> 	}
+<a href="#l1292" class="line" id="l1292">   1292</a> 	extensions = (const char *)glGetString(GL_EXTENSIONS);
+<a href="#l1293" class="line" id="l1293">   1293</a> 	create_image = (void *)eglGetProcAddress(&quot;eglCreateImageKHR&quot;);
+<a href="#l1294" class="line" id="l1294">   1294</a> 	destroy_image = (void *)eglGetProcAddress(&quot;eglDestroyImageKHR&quot;);
+<a href="#l1295" class="line" id="l1295">   1295</a> 	image_texture = (void *)eglGetProcAddress(&quot;glEGLImageTargetTexture2DOES&quot;);
+<a href="#l1296" class="line" id="l1296">   1296</a> 	if (!has(extensions, &quot;GL_OES_EGL_image&quot;) ||
+<a href="#l1297" class="line" id="l1297">   1297</a> 	    !has(extensions, &quot;GL_EXT_texture_format_BGRA8888&quot;) ||
+<a href="#l1298" class="line" id="l1298">   1298</a> 	    !has(extensions, &quot;GL_EXT_read_format_bgra&quot;) || !create_image ||
+<a href="#l1299" class="line" id="l1299">   1299</a> 	    !destroy_image || !image_texture || !start_drawing()) {
+<a href="#l1300" class="line" id="l1300">   1300</a> 		return &quot;GLES 2 lacks something&quot;;
+<a href="#l1301" class="line" id="l1301">   1301</a> 	}
+<a href="#l1302" class="line" id="l1302">   1302</a> 	if (has(extensions, &quot;GL_EXT_robustness&quot;)) {
+<a href="#l1303" class="line" id="l1303">   1303</a> 		reset_status = (void *)eglGetProcAddress(&quot;glGetGraphicsResetStatusEXT&quot;);
+<a href="#l1304" class="line" id="l1304">   1304</a> 	}
+<a href="#l1305" class="line" id="l1305">   1305</a> 	glGetIntegerv(GL_MAX_TEXTURE_SIZE, &amp;gpu.most);
+<a href="#l1306" class="line" id="l1306">   1306</a> 	texture_new(&amp;gpu.white, 1, 1, true);
+<a href="#l1307" class="line" id="l1307">   1307</a> 	glTexImage2D(GL_TEXTURE_2D, 0, GL_BGRA_EXT, 1, 1, 0, GL_BGRA_EXT,
+<a href="#l1308" class="line" id="l1308">   1308</a> 	             GL_UNSIGNED_BYTE, &quot;\xff\xff\xff\xff&quot;);
+<a href="#l1309" class="line" id="l1309">   1309</a> 	gpu.paints = !programs &amp;&amp; has(extensions, &quot;GL_EXT_unpack_subimage&quot;);
+<a href="#l1310" class="line" id="l1310">   1310</a> 	find_formats();
+<a href="#l1311" class="line" id="l1311">   1311</a> 	fprintf(stderr, &quot;GPU: %s%s\n&quot;, renderer,
+<a href="#l1312" class="line" id="l1312">   1312</a> 	        gpu.paints ? &quot;&quot; : &quot;, for programs&quot;);
+<a href="#l1313" class="line" id="l1313">   1313</a> 	return NULL;
+<a href="#l1314" class="line" id="l1314">   1314</a> }
+<a href="#l1315" class="line" id="l1315">   1315</a> 
+<a href="#l1316" class="line" id="l1316">   1316</a> void
+<a href="#l1317" class="line" id="l1317">   1317</a> gpu_initialize(void)
+<a href="#l1318" class="line" id="l1318">   1318</a> {
+<a href="#l1319" class="line" id="l1319">   1319</a> 	const char *wish = getenv(&quot;SWC_GPU&quot;), *error;
+<a href="#l1320" class="line" id="l1320">   1320</a> 	char path[64];
+<a href="#l1321" class="line" id="l1321">   1321</a> 	bool forced = wish &amp;&amp; *wish &amp;&amp; strcmp(wish, &quot;0&quot;) != 0;
+<a href="#l1322" class="line" id="l1322">   1322</a> 	int fd = swc.backend == &amp;swc.drm-&gt;backend ? swc.drm-&gt;fd : -1;
+<a href="#l1323" class="line" id="l1323">   1323</a> 
+<a href="#l1324" class="line" id="l1324">   1324</a> 	/* a test or the console&#39;s framebuffer has it only if it asks */
+<a href="#l1325" class="line" id="l1325">   1325</a> 	if ((wish &amp;&amp; !forced) || (fd &lt; 0 &amp;&amp; !forced)) {
+<a href="#l1326" class="line" id="l1326">   1326</a> 		return;
+<a href="#l1327" class="line" id="l1327">   1327</a> 	}
+<a href="#l1328" class="line" id="l1328">   1328</a> 	if (fd &lt; 0) {
+<a href="#l1329" class="line" id="l1329">   1329</a> 		fd = gpu.fd = open(&quot;/dev/dri/renderD128&quot;, O_RDWR | O_CLOEXEC);
+<a href="#l1330" class="line" id="l1330">   1330</a> 	}
+<a href="#l1331" class="line" id="l1331">   1331</a> 	error = fd &lt; 0                                     ? &quot;no device&quot;
+<a href="#l1332" class="line" id="l1332">   1332</a> 	        : !render_node(fd, path, sizeof(path))     ? &quot;an odd device&quot;
+<a href="#l1333" class="line" id="l1333">   1333</a> 	                                                   : start(fd, forced,
+<a href="#l1334" class="line" id="l1334">   1334</a> 	                                                         strcmp(wish ? wish : &quot;&quot;,
+<a href="#l1335" class="line" id="l1335">   1335</a> 	                                                                &quot;programs&quot;) == 0);
+<a href="#l1336" class="line" id="l1336">   1336</a> 	if (error) {
+<a href="#l1337" class="line" id="l1337">   1337</a> 		WARNING(&quot;The GPU is not used: %s\n&quot;, error);
+<a href="#l1338" class="line" id="l1338">   1338</a> 		gpu_finalize();
+<a href="#l1339" class="line" id="l1339">   1339</a> 	}
+<a href="#l1340" class="line" id="l1340">   1340</a> }
+<a href="#l1341" class="line" id="l1341">   1341</a> 
+<a href="#l1342" class="line" id="l1342">   1342</a> void
+<a href="#l1343" class="line" id="l1343">   1343</a> gpu_finalize(void)
+<a href="#l1344" class="line" id="l1344">   1344</a> {
+<a href="#l1345" class="line" id="l1345">   1345</a> 	if (gpu.display != EGL_NO_DISPLAY) {
+<a href="#l1346" class="line" id="l1346">   1346</a> 		eglMakeCurrent(gpu.display, EGL_NO_SURFACE, EGL_NO_SURFACE,
+<a href="#l1347" class="line" id="l1347">   1347</a> 		               EGL_NO_CONTEXT);
+<a href="#l1348" class="line" id="l1348">   1348</a> 		eglTerminate(gpu.display);
+<a href="#l1349" class="line" id="l1349">   1349</a> 	}
+<a href="#l1350" class="line" id="l1350">   1350</a> 	if (gpu.gbm) {
+<a href="#l1351" class="line" id="l1351">   1351</a> 		gbm_device_destroy(gpu.gbm);
+<a href="#l1352" class="line" id="l1352">   1352</a> 	}
+<a href="#l1353" class="line" id="l1353">   1353</a> 	if (gpu.fd &gt;= 0) {
+<a href="#l1354" class="line" id="l1354">   1354</a> 		close(gpu.fd);
+<a href="#l1355" class="line" id="l1355">   1355</a> 	}
+<a href="#l1356" class="line" id="l1356">   1356</a> 	free(gpu.formats);
+<a href="#l1357" class="line" id="l1357">   1357</a> 	memset(&amp;gpu, 0, sizeof(gpu));
+<a href="#l1358" class="line" id="l1358">   1358</a> 	gpu.fd = -1;
+<a href="#l1359" class="line" id="l1359">   1359</a> }
+<a href="#l1360" class="line" id="l1360">   1360</a> 
+<a href="#l1361" class="line" id="l1361">   1361</a> /* }}} */
+</pre>
+</div>
+</body>
+</html>

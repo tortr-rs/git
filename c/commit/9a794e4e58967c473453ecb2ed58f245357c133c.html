@@ -1,0 +1,750 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>FreeBSD ABI: Xfce and Firefox run. TLS for dlopen, start-up order by dependency, RTLD_NEXT and handles, fdlopen, resolver queries, /etc/services, stack bounds, %n, malloc_usable_size, uname&#39;s two sizes - c - the libc of Chamesle in one header, x86_64 and i386
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="c.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="c.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>c</h1><span class="desc">the libc of Chamesle in one header, x86_64 and i386
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/c">https://github.com/tortr-rs/c</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<pre><b>commit</b> <a href="../commit/9a794e4e58967c473453ecb2ed58f245357c133c.html">9a794e4e58967c473453ecb2ed58f245357c133c</a>
+<b>parent</b> <a href="../commit/96d2837c10e3f6c8aea0848cac7e94a9af220635.html">96d2837c10e3f6c8aea0848cac7e94a9af220635</a>
+<b>Author:</b> torter &lt;<a href="mailto:koubbamohamedrayan@gmail.com">koubbamohamedrayan@gmail.com</a>&gt;
+<b>Date:</b>   Fri, 25 Dec 2026 00:01:53 +0000
+
+FreeBSD ABI: Xfce and Firefox run. TLS for dlopen, start-up order by dependency, RTLD_NEXT and handles, fdlopen, resolver queries, /etc/services, stack bounds, %n, malloc_usable_size, uname&#39;s two sizes
+
+<b>Diffstat:</b>
+<table><tr><td class="M">M</td><td><a href="#h0">c.core.h</a></td><td> | </td><td class="num">8</td><td><span class="i">+++++++</span><span class="d">-</span></td></tr>
+<tr><td class="M">M</td><td><a href="#h1">c.h</a></td><td> | </td><td class="num">8</td><td><span class="i">+++++++</span><span class="d">-</span></td></tr>
+<tr><td class="M">M</td><td><a href="#h2">compat.h</a></td><td> | </td><td class="num">20</td><td><span class="i">+++++++++++++++++</span><span class="d">---</span></td></tr>
+<tr><td class="M">M</td><td><a href="#h3">fbsd.h</a></td><td> | </td><td class="num">11</td><td><span class="i">++++++++++</span><span class="d">-</span></td></tr>
+<tr><td class="M">M</td><td><a href="#h4">fbsd2.h</a></td><td> | </td><td class="num">6</td><td><span class="i">++++++</span><span class="d"></span></td></tr>
+<tr><td class="M">M</td><td><a href="#h5">fbsd3.h</a></td><td> | </td><td class="num">170</td><td><span class="i">+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++</span><span class="d"></span></td></tr>
+<tr><td class="M">M</td><td><a href="#h6">ld.c</a></td><td> | </td><td class="num">148</td><td><span class="i">+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++</span><span class="d">----------------</span></td></tr>
+<tr><td class="M">M</td><td><a href="#h7">threads.h</a></td><td> | </td><td class="num">38</td><td><span class="i">+++++++++++++++++++++++++++++++</span><span class="d">-------</span></td></tr>
+</table></pre><pre>8 files changed, 367 insertions(+), 42 deletions(-)
+<hr/><b>diff --git a/<a id="h0" href="../file/c.core.h.html">c.core.h</a> b/<a href="../file/c.core.h.html">c.core.h</a></b>
+<a href="#h0-0" id="h0-0" class="h">@@ -1812,7 +1812,7 @@ static int format(struct out *o, const char *fmt, va_list ap)
+</a>         int left = 0, plus = 0, space = 0, alt = 0, zero = 0, width = 0, prec = -1, size = 0;
+         for (;; fmt++) {
+             if (fmt[1] == &#39;-&#39;) left = 1; else if (fmt[1] == &#39;+&#39;) plus = 1; else if (fmt[1] == &#39; &#39;) space = 1;
+<a href="#h0-0-3" id="h0-0-3" class="d">-            else if (fmt[1] == &#39;#&#39;) alt = 1; else if (fmt[1] == &#39;0&#39;) zero = 1; else break;
+</a><a href="#h0-0-4" id="h0-0-4" class="i">+            else if (fmt[1] == &#39;#&#39;) alt = 1; else if (fmt[1] == &#39;0&#39;) zero = 1; else if (fmt[1] != &#39;\&#39;&#39;) break;     /* no grouping in C and UTF-8 */
+</a>         }
+         fmt++;
+         if (*fmt == &#39;*&#39;) { width = va_arg(ap, int); if (width &lt; 0) { left = 1; width = -width; } fmt++; }
+<a href="#h0-1" id="h0-1" class="h">@@ -1892,6 +1892,12 @@ static int format(struct out *o, const char *fmt, va_list ap)
+</a>             continue;
+         }
+         case &#39;%&#39;: b[0] = &#39;%&#39;; len = 1; break;
+<a href="#h0-1-3" id="h0-1-3" class="i">+        case &#39;n&#39;: {             /* how much so far */
+</a><a href="#h0-1-4" id="h0-1-4" class="i">+            void *w = va_arg(ap, void *);
+</a><a href="#h0-1-5" id="h0-1-5" class="i">+            if (size == -2) *(signed char *)w = o-&gt;len; else if (size == -1) *(short *)w = o-&gt;len;
+</a><a href="#h0-1-6" id="h0-1-6" class="i">+            else if (size == 0) *(int *)w = o-&gt;len; else *(long long *)w = o-&gt;len;
+</a><a href="#h0-1-7" id="h0-1-7" class="i">+            continue;
+</a><a href="#h0-1-8" id="h0-1-8" class="i">+        }
+</a>         default: out_c(o, &#39;%&#39;); out_c(o, *fmt); continue;
+         }
+         out_field(o, &quot;&quot;, s, len, width, left, 0);
+<b>diff --git a/<a id="h1" href="../file/c.h.html">c.h</a> b/<a href="../file/c.h.html">c.h</a></b>
+<a href="#h1-0" id="h1-0" class="h">@@ -2954,7 +2954,7 @@ static int format(struct out *o, const char *fmt, va_list ap)
+</a>         int left = 0, plus = 0, space = 0, alt = 0, zero = 0, width = 0, prec = -1, size = 0;
+         for (;; fmt++) {
+             if (fmt[1] == &#39;-&#39;) left = 1; else if (fmt[1] == &#39;+&#39;) plus = 1; else if (fmt[1] == &#39; &#39;) space = 1;
+<a href="#h1-0-3" id="h1-0-3" class="d">-            else if (fmt[1] == &#39;#&#39;) alt = 1; else if (fmt[1] == &#39;0&#39;) zero = 1; else break;
+</a><a href="#h1-0-4" id="h1-0-4" class="i">+            else if (fmt[1] == &#39;#&#39;) alt = 1; else if (fmt[1] == &#39;0&#39;) zero = 1; else if (fmt[1] != &#39;\&#39;&#39;) break;     /* no grouping in C and UTF-8 */
+</a>         }
+         fmt++;
+         if (*fmt == &#39;*&#39;) { width = va_arg(ap, int); if (width &lt; 0) { left = 1; width = -width; } fmt++; }
+<a href="#h1-1" id="h1-1" class="h">@@ -3034,6 +3034,12 @@ static int format(struct out *o, const char *fmt, va_list ap)
+</a>             continue;
+         }
+         case &#39;%&#39;: b[0] = &#39;%&#39;; len = 1; break;
+<a href="#h1-1-3" id="h1-1-3" class="i">+        case &#39;n&#39;: {             /* how much so far */
+</a><a href="#h1-1-4" id="h1-1-4" class="i">+            void *w = va_arg(ap, void *);
+</a><a href="#h1-1-5" id="h1-1-5" class="i">+            if (size == -2) *(signed char *)w = o-&gt;len; else if (size == -1) *(short *)w = o-&gt;len;
+</a><a href="#h1-1-6" id="h1-1-6" class="i">+            else if (size == 0) *(int *)w = o-&gt;len; else *(long long *)w = o-&gt;len;
+</a><a href="#h1-1-7" id="h1-1-7" class="i">+            continue;
+</a><a href="#h1-1-8" id="h1-1-8" class="i">+        }
+</a>         default: out_c(o, &#39;%&#39;); out_c(o, *fmt); continue;
+         }
+         out_field(o, &quot;&quot;, s, len, width, left, 0);
+<b>diff --git a/<a id="h2" href="../file/compat.h.html">compat.h</a> b/<a href="../file/compat.h.html">compat.h</a></b>
+<a href="#h2-0" id="h2-0" class="h">@@ -446,7 +446,7 @@ int initgroups(const char *user, gid_t g)
+</a>     gid_t gs[256];
+     int n = 256;
+     if (getgrouplist(user, g, gs, &amp;n) &lt; 0) n = 256;
+<a href="#h2-0-3" id="h2-0-3" class="d">-    return fail(sys2(116, n, (long)gs));
+</a><a href="#h2-0-4" id="h2-0-4" class="i">+    return setgroups(n, gs);
+</a> }
+ struct spwd { char *sp_namp, *sp_pwdp; long sp_lstchg, sp_min, sp_max, sp_warn, sp_inact, sp_expire; unsigned long sp_flag; };
+ int getspnam_r(const char *name, struct spwd *sp, char *buf, size_t n, struct spwd **res)
+<a href="#h2-1" id="h2-1" class="h">@@ -573,7 +573,14 @@ struct mallinfo { int arena, ordblks, smblks, hblks, hblkhd, usmblks, fsmblks, u
+</a> struct mallinfo mallinfo(void) { struct mallinfo m; memset(&amp;m, 0, sizeof m); return m; }
+ struct mallinfo mallinfo2(void) { return mallinfo(); }
+ int mallopt(int p, int v) { (void)p; (void)v; return 1; }
+<a href="#h2-1-3" id="h2-1-3" class="d">-size_t malloc_usable_size(void *p) { (void)p; return 0; }
+</a><a href="#h2-1-4" id="h2-1-4" class="i">+/* sqlite and jemalloc&#39;s users size their tables by it. 1 in the size&#39;s place is posix_memalign&#39;s, the block&#39;s start after it */
+</a><a href="#h2-1-5" id="h2-1-5" class="i">+size_t malloc_usable_size(void *p)
+</a><a href="#h2-1-6" id="h2-1-6" class="i">+{
+</a><a href="#h2-1-7" id="h2-1-7" class="i">+    char *h = (char *)p - 16;
+</a><a href="#h2-1-8" id="h2-1-8" class="i">+    if (!p) return 0;
+</a><a href="#h2-1-9" id="h2-1-9" class="i">+    if (*(size_t *)h == 1) { char *b = *(char **)(h + 8); return b + malloc_usable_size(b) - (char *)p; }
+</a><a href="#h2-1-10" id="h2-1-10" class="i">+    return *(size_t *)h - 16;
+</a><a href="#h2-1-11" id="h2-1-11" class="i">+}
+</a> int __register_atfork(void (*a)(void), void (*b)(void), void (*c)(void), void *d) { (void)a; (void)b; (void)c; (void)d; return 0; }
+ 
+ /* ---- second round: what GNU&#39;s tools, curl, git, python and their libraries reached for ---- */
+<a href="#h2-2" id="h2-2" class="h">@@ -868,7 +875,9 @@ static char *no_alias[1];
+</a> static struct protoent_ protos[] = { { &quot;ip&quot;, no_alias, 0 }, { &quot;icmp&quot;, no_alias, 1 }, { &quot;tcp&quot;, no_alias, 6 }, { &quot;udp&quot;, no_alias, 17 }, { &quot;ipv6&quot;, no_alias, 41 }, { &quot;icmpv6&quot;, no_alias, 58 } };
+ void *getprotobyname(const char *n) { size_t i; for (i = 0; i &lt; sizeof protos / sizeof *protos; i++) if (!strcmp(protos[i].p_name, n)) return &amp;protos[i]; return 0; }
+ void *getprotobynumber(int p) { size_t i; for (i = 0; i &lt; sizeof protos / sizeof *protos; i++) if (protos[i].p_proto == p) return &amp;protos[i]; return 0; }
+<a href="#h2-2-3" id="h2-2-3" class="i">+#ifndef __FreeBSD__
+</a> void *getservbyport(int p, const char *pr) { (void)p; (void)pr; return 0; }
+<a href="#h2-2-5" id="h2-2-5" class="i">+#endif
+</a> #ifndef __FreeBSD__
+ char *if_indextoname(unsigned i, char *n)
+ {
+<a href="#h2-3" id="h2-3" class="h">@@ -901,9 +910,15 @@ void *__res_state(void) { return __res_state_buf; }
+</a> int __res_init(void) { return 0; }
+ int __res_ninit(void *s) { (void)s; return 0; }
+ void __res_nclose(void *s) { (void)s; }
+<a href="#h2-3-3" id="h2-3-3" class="i">+#ifndef __FreeBSD__
+</a> int res_query(const char *d, int c, int t, unsigned char *a, int al) { (void)d; (void)c; (void)t; (void)a; (void)al; h_errno = 3; return -1; }
+<a href="#h2-3-5" id="h2-3-5" class="i">+#endif
+</a><a href="#h2-3-6" id="h2-3-6" class="i">+#ifndef __FreeBSD__
+</a> int res_nsearch(void *s, const char *d, int c, int t, unsigned char *a, int al) { (void)s; return res_query(d, c, t, a, al); }
+<a href="#h2-3-8" id="h2-3-8" class="i">+#endif
+</a><a href="#h2-3-9" id="h2-3-9" class="i">+#ifndef __FreeBSD__
+</a> int dn_expand(const unsigned char *m, const unsigned char *e, const unsigned char *c, char *d, int l) { (void)m; (void)e; (void)c; (void)d; (void)l; return -1; }
+<a href="#h2-3-11" id="h2-3-11" class="i">+#endif
+</a> 
+ /* semaphores, on a futex */
+ static long futex(volatile int *a, int op, int v, const struct timespec *t, int v3);
+<a href="#h2-4" id="h2-4" class="h">@@ -931,7 +946,6 @@ int sem_clockwait(sem_t_ *s, int c, const struct timespec *t) { (void)c; return 
+</a> /* pthread attributes and names: one thread, so they keep what they are told */
+ int pthread_attr_setscope(void *a, int s) { (void)a; (void)s; return 0; }
+ #ifdef __FreeBSD__
+<a href="#h2-4-3" id="h2-4-3" class="d">-int pthread_attr_get_np(unsigned long t, void *a) { (void)t; (void)a; return 0; }
+</a> int pthread_attr_init(void *a);
+ int pthread_getattr_np(unsigned long t, void *a) { (void)t; return pthread_attr_init(a); }
+ #else
+<b>diff --git a/<a id="h3" href="../file/fbsd.h.html">fbsd.h</a> b/<a href="../file/fbsd.h.html">fbsd.h</a></b>
+<a href="#h3-0" id="h3-0" class="h">@@ -266,7 +266,16 @@ int lchmod(const char *p, mode_t m) { return fail(sys4(SYS_fchmodat, -100, p, m,
+</a> int lutimes(const char *p, const struct timeval *t) { return fail(sys2(276, p, t)); }
+ int futimes(int fd, const struct timeval *t) { return fail(sys2(206, fd, t)); }
+ int futimesat(int d, const char *p, const struct timeval *t) { return fail(sys3(494, d, p, t)); }
+<a href="#h3-0-3" id="h3-0-3" class="d">-int __xuname(int n, void *b) { (void)n; return uname(b); }
+</a><a href="#h3-0-4" id="h3-0-4" class="i">+int __xuname(int n, void *b)
+</a><a href="#h3-0-5" id="h3-0-5" class="i">+{
+</a><a href="#h3-0-6" id="h3-0-6" class="i">+    struct utsname u;
+</a><a href="#h3-0-7" id="h3-0-7" class="i">+    const char *const f[] = { u.sysname, u.nodename, u.release, u.version, u.machine };
+</a><a href="#h3-0-8" id="h3-0-8" class="i">+    int i;
+</a><a href="#h3-0-9" id="h3-0-9" class="i">+    if (c_uname(&amp;u) &lt; 0) return -1;
+</a><a href="#h3-0-10" id="h3-0-10" class="i">+    for (i = 0; i &lt; 5; i++) strlcpy((char *)b + i * n, f[i], n);
+</a><a href="#h3-0-11" id="h3-0-11" class="i">+    return 0;
+</a><a href="#h3-0-12" id="h3-0-12" class="i">+}
+</a><a href="#h3-0-13" id="h3-0-13" class="i">+int uname(void *b) { return __xuname(32, b); }
+</a> int getfsstat(struct statfs *b, long sz, int mode) { return fail(sys3(557, b, sz, mode)); }
+ int getmntinfo(struct statfs **out, int mode)
+ {
+<b>diff --git a/<a id="h4" href="../file/fbsd2.h.html">fbsd2.h</a> b/<a href="../file/fbsd2.h.html">fbsd2.h</a></b>
+<a href="#h4-0" id="h4-0" class="h">@@ -344,6 +344,7 @@ float nextafterf(float x, float y)
+</a>     if ((x &lt; y) == (x &gt; 0)) u.i++; else u.i--;
+     return u.f;
+ }
+<a href="#h4-0-3" id="h4-0-3" class="i">+float nearbyintf(float x) { return rintf(x); }
+</a> F1(asinh) F1(acosh) F1(atanh) F1(erf)
+ long double fmodl(long double x, long double y)
+ {
+<a href="#h4-1" id="h4-1" class="h">@@ -486,3 +487,8 @@ long double cabsl(zl z) { return sqrtl(RE z * RE z + IM z * IM z); }
+</a> zl cexpl(zl z) { return cexp(z); }
+ zl clogl(zl z) { return clog(z); }
+ zl csqrtl(zl z) { return csqrt(z); }
+<a href="#h4-1-3" id="h4-1-3" class="i">+
+</a><a href="#h4-1-4" id="h4-1-4" class="i">+/* one generator whatever state it is given: the caller&#39;s array only remembers which seed */
+</a><a href="#h4-1-5" id="h4-1-5" class="i">+static char *rnd_st;
+</a><a href="#h4-1-6" id="h4-1-6" class="i">+char *initstate(unsigned seed, char *st, size_t n) { char *o = rnd_st; (void)n; srandom(seed); rnd_st = st; return o; }
+</a><a href="#h4-1-7" id="h4-1-7" class="i">+char *setstate(char *st) { char *o = rnd_st; rnd_st = st; return o; }
+</a><b>diff --git a/<a id="h5" href="../file/fbsd3.h.html">fbsd3.h</a> b/<a href="../file/fbsd3.h.html">fbsd3.h</a></b>
+<a href="#h5-0" id="h5-0" class="h">@@ -246,3 +246,173 @@ static void memst_close(FILE *f)
+</a>     memst_sync(f);
+     for (p = &amp;memsts; (m = *p); p = &amp;m-&gt;next) if (m-&gt;f == f) { *p = m-&gt;next; free(m); return; }
+ }
+<a href="#h5-0-3" id="h5-0-3" class="i">+
+</a><a href="#h5-0-4" id="h5-0-4" class="i">+/* where a thread&#39;s stack is: a javascript engine watches it */
+</a><a href="#h5-0-5" id="h5-0-5" class="i">+int pthread_attr_get_np(unsigned long th, void *a)
+</a><a href="#h5-0-6" id="h5-0-6" class="i">+{
+</a><a href="#h5-0-7" id="h5-0-7" class="i">+    struct thr *t = THR(th);
+</a><a href="#h5-0-8" id="h5-0-8" class="i">+    if (th == tp_addr) {
+</a><a href="#h5-0-9" id="h5-0-9" class="i">+        unsigned long top = 0;
+</a><a href="#h5-0-10" id="h5-0-10" class="i">+        size_t l = sizeof top;
+</a><a href="#h5-0-11" id="h5-0-11" class="i">+        struct rlimit r;
+</a><a href="#h5-0-12" id="h5-0-12" class="i">+        if (sysctlbyname(&quot;kern.usrstack&quot;, &amp;top, &amp;l, 0, 0) &lt; 0 || getrlimit(RLIMIT_STACK, &amp;r) &lt; 0) return EINVAL;
+</a><a href="#h5-0-13" id="h5-0-13" class="i">+        TA(a)-&gt;stacksize = r.rlim_cur; TA(a)-&gt;stackaddr = (char *)top - r.rlim_cur;
+</a><a href="#h5-0-14" id="h5-0-14" class="i">+    } else { TA(a)-&gt;stacksize = t-&gt;stacksz; TA(a)-&gt;stackaddr = (char *)t-&gt;map + 4096; }
+</a><a href="#h5-0-15" id="h5-0-15" class="i">+    TA(a)-&gt;detach = t-&gt;state == 1;
+</a><a href="#h5-0-16" id="h5-0-16" class="i">+    return 0;
+</a><a href="#h5-0-17" id="h5-0-17" class="i">+}
+</a><a href="#h5-0-18" id="h5-0-18" class="i">+
+</a><a href="#h5-0-19" id="h5-0-19" class="i">+/* ---- the resolver: one question to each name server of resolv.conf, the raw answer back ---- */
+</a><a href="#h5-0-20" id="h5-0-20" class="i">+
+</a><a href="#h5-0-21" id="h5-0-21" class="i">+int __dn_skipname(const unsigned char *p, const unsigned char *e)
+</a><a href="#h5-0-22" id="h5-0-22" class="i">+{
+</a><a href="#h5-0-23" id="h5-0-23" class="i">+    const unsigned char *s = p;
+</a><a href="#h5-0-24" id="h5-0-24" class="i">+    while (p &lt; e) { if (!*p) return p + 1 - s; if ((*p &amp; 0xc0) == 0xc0) return p + 2 &lt;= e ? p + 2 - s : -1; p += *p + 1; }
+</a><a href="#h5-0-25" id="h5-0-25" class="i">+    return -1;
+</a><a href="#h5-0-26" id="h5-0-26" class="i">+}
+</a><a href="#h5-0-27" id="h5-0-27" class="i">+int __dn_expand(const unsigned char *m, const unsigned char *e, const unsigned char *c, char *d, int l)
+</a><a href="#h5-0-28" id="h5-0-28" class="i">+{
+</a><a href="#h5-0-29" id="h5-0-29" class="i">+    const unsigned char *p = c;
+</a><a href="#h5-0-30" id="h5-0-30" class="i">+    int used = -1, hops = 0, n = 0, i;
+</a><a href="#h5-0-31" id="h5-0-31" class="i">+    if (l &lt; 1) return -1;
+</a><a href="#h5-0-32" id="h5-0-32" class="i">+    while (p &lt; e &amp;&amp; *p) {
+</a><a href="#h5-0-33" id="h5-0-33" class="i">+        if ((*p &amp; 0xc0) == 0xc0) {
+</a><a href="#h5-0-34" id="h5-0-34" class="i">+            if (p + 2 &gt; e || ++hops &gt; 64) return -1;
+</a><a href="#h5-0-35" id="h5-0-35" class="i">+            if (used &lt; 0) used = p + 2 - c;
+</a><a href="#h5-0-36" id="h5-0-36" class="i">+            p = m + ((p[0] &amp; 0x3f) &lt;&lt; 8 | p[1]);
+</a><a href="#h5-0-37" id="h5-0-37" class="i">+            continue;
+</a><a href="#h5-0-38" id="h5-0-38" class="i">+        }
+</a><a href="#h5-0-39" id="h5-0-39" class="i">+        if (*p &gt; 63 || p + *p &gt;= e || n + *p + 2 &gt; l) return -1;
+</a><a href="#h5-0-40" id="h5-0-40" class="i">+        if (n) d[n++] = &#39;.&#39;;
+</a><a href="#h5-0-41" id="h5-0-41" class="i">+        for (i = 0; i &lt; *p; i++) d[n++] = p[1 + i];
+</a><a href="#h5-0-42" id="h5-0-42" class="i">+        p += *p + 1;
+</a><a href="#h5-0-43" id="h5-0-43" class="i">+    }
+</a><a href="#h5-0-44" id="h5-0-44" class="i">+    if (p &gt;= e) return -1;
+</a><a href="#h5-0-45" id="h5-0-45" class="i">+    d[n] = 0;
+</a><a href="#h5-0-46" id="h5-0-46" class="i">+    return used &lt; 0 ? p + 1 - c : used;
+</a><a href="#h5-0-47" id="h5-0-47" class="i">+}
+</a><a href="#h5-0-48" id="h5-0-48" class="i">+static int res_ask(const char *ns, const unsigned char *q, int ql, unsigned char *a, int al, int tcp)
+</a><a href="#h5-0-49" id="h5-0-49" class="i">+{
+</a><a href="#h5-0-50" id="h5-0-50" class="i">+    struct sockaddr_in s4 = { 0 };
+</a><a href="#h5-0-51" id="h5-0-51" class="i">+    struct sockaddr_in6 s6 = { 0 };
+</a><a href="#h5-0-52" id="h5-0-52" class="i">+    struct sockaddr *sa = (void *)&amp;s4;
+</a><a href="#h5-0-53" id="h5-0-53" class="i">+    socklen_t sl = sizeof s4;
+</a><a href="#h5-0-54" id="h5-0-54" class="i">+    struct pollfd p = { 0 };
+</a><a href="#h5-0-55" id="h5-0-55" class="i">+    int n = -1, got = 0;
+</a><a href="#h5-0-56" id="h5-0-56" class="i">+    if (inet_pton(AF_INET, ns, &amp;s4.sin_addr) == 1) { s4.sin_len = sizeof s4; s4.sin_family = AF_INET; s4.sin_port = htons(53); }
+</a><a href="#h5-0-57" id="h5-0-57" class="i">+    else if (inet_pton(AF_INET6, ns, &amp;s6.sin6_addr) == 1) { s6.sin6_len = sizeof s6; s6.sin6_family = AF_INET6; s6.sin6_port = htons(53); sa = (void *)&amp;s6; sl = sizeof s6; }
+</a><a href="#h5-0-58" id="h5-0-58" class="i">+    else return -1;
+</a><a href="#h5-0-59" id="h5-0-59" class="i">+    if ((p.fd = socket(sa-&gt;sa_family, (tcp ? SOCK_STREAM : SOCK_DGRAM) | SOCK_CLOEXEC, 0)) &lt; 0) return -1;
+</a><a href="#h5-0-60" id="h5-0-60" class="i">+    if (connect(p.fd, sa, sl) &lt; 0) goto out;
+</a><a href="#h5-0-61" id="h5-0-61" class="i">+    p.events = POLLIN;
+</a><a href="#h5-0-62" id="h5-0-62" class="i">+    if (!tcp) {
+</a><a href="#h5-0-63" id="h5-0-63" class="i">+        if (write(p.fd, q, ql) != ql) goto out;
+</a><a href="#h5-0-64" id="h5-0-64" class="i">+        while (poll(&amp;p, 1, 3000) &gt; 0 &amp;&amp; (n = read(p.fd, a, al)) &gt;= 0) if (n &gt;= 12 &amp;&amp; a[0] == q[0] &amp;&amp; a[1] == q[1]) break;
+</a><a href="#h5-0-65" id="h5-0-65" class="i">+        if (n &lt; 12) n = -1;
+</a><a href="#h5-0-66" id="h5-0-66" class="i">+    } else {
+</a><a href="#h5-0-67" id="h5-0-67" class="i">+        unsigned char h[2] = { ql &gt;&gt; 8, ql };
+</a><a href="#h5-0-68" id="h5-0-68" class="i">+        int want;
+</a><a href="#h5-0-69" id="h5-0-69" class="i">+        if (write(p.fd, h, 2) != 2 || write(p.fd, q, ql) != ql) goto out;
+</a><a href="#h5-0-70" id="h5-0-70" class="i">+        while (got &lt; 2 &amp;&amp; poll(&amp;p, 1, 3000) &gt; 0) { int k = read(p.fd, h + got, 2 - got); if (k &lt;= 0) goto out; got += k; }
+</a><a href="#h5-0-71" id="h5-0-71" class="i">+        if (got &lt; 2) goto out;
+</a><a href="#h5-0-72" id="h5-0-72" class="i">+        want = h[0] &lt;&lt; 8 | h[1];
+</a><a href="#h5-0-73" id="h5-0-73" class="i">+        if (want &gt; al) want = al;
+</a><a href="#h5-0-74" id="h5-0-74" class="i">+        for (got = 0; got &lt; want &amp;&amp; poll(&amp;p, 1, 3000) &gt; 0; ) { int k = read(p.fd, a + got, want - got); if (k &lt;= 0) break; got += k; }
+</a><a href="#h5-0-75" id="h5-0-75" class="i">+        n = got == want &amp;&amp; got &gt;= 12 ? got : -1;
+</a><a href="#h5-0-76" id="h5-0-76" class="i">+    }
+</a><a href="#h5-0-77" id="h5-0-77" class="i">+out:
+</a><a href="#h5-0-78" id="h5-0-78" class="i">+    close(p.fd);
+</a><a href="#h5-0-79" id="h5-0-79" class="i">+    return n;
+</a><a href="#h5-0-80" id="h5-0-80" class="i">+}
+</a><a href="#h5-0-81" id="h5-0-81" class="i">+static int res_ask_all(const unsigned char *q, int ql, unsigned char *a, int al)
+</a><a href="#h5-0-82" id="h5-0-82" class="i">+{
+</a><a href="#h5-0-83" id="h5-0-83" class="i">+    char l[256], ns[3][64];
+</a><a href="#h5-0-84" id="h5-0-84" class="i">+    int n = 0, i, t, r = -1;
+</a><a href="#h5-0-85" id="h5-0-85" class="i">+    FILE *f = fopen(&quot;/etc/resolv.conf&quot;, &quot;r&quot;);
+</a><a href="#h5-0-86" id="h5-0-86" class="i">+    while (f &amp;&amp; n &lt; 3 &amp;&amp; fgets(l, sizeof l, f)) if (sscanf(l, &quot;nameserver %63s&quot;, ns[n]) == 1) n++;
+</a><a href="#h5-0-87" id="h5-0-87" class="i">+    if (f) fclose(f);
+</a><a href="#h5-0-88" id="h5-0-88" class="i">+    if (!n) strcpy(ns[n++], &quot;127.0.0.1&quot;);
+</a><a href="#h5-0-89" id="h5-0-89" class="i">+    for (t = 0; t &lt; 2; t++) for (i = 0; i &lt; n; i++) if ((r = res_ask(ns[i], q, ql, a, al, 0)) &gt; 0) {
+</a><a href="#h5-0-90" id="h5-0-90" class="i">+        if (a[2] &amp; 2) { int k = res_ask(ns[i], q, ql, a, al, 1); if (k &gt; 0) r = k; }     /* cut short: by TCP */
+</a><a href="#h5-0-91" id="h5-0-91" class="i">+        return r;
+</a><a href="#h5-0-92" id="h5-0-92" class="i">+    }
+</a><a href="#h5-0-93" id="h5-0-93" class="i">+    h_errno = 2;        /* TRY_AGAIN */
+</a><a href="#h5-0-94" id="h5-0-94" class="i">+    return -1;
+</a><a href="#h5-0-95" id="h5-0-95" class="i">+}
+</a><a href="#h5-0-96" id="h5-0-96" class="i">+int __res_nmkquery(void *st, int op, const char *d, int c, int t, const unsigned char *x, int xl, const unsigned char *nr, unsigned char *b, int bl)
+</a><a href="#h5-0-97" id="h5-0-97" class="i">+{
+</a><a href="#h5-0-98" id="h5-0-98" class="i">+    unsigned char *p = b + 12;
+</a><a href="#h5-0-99" id="h5-0-99" class="i">+    unsigned short id;
+</a><a href="#h5-0-100" id="h5-0-100" class="i">+    (void)st; (void)x; (void)xl; (void)nr;
+</a><a href="#h5-0-101" id="h5-0-101" class="i">+    if (bl &lt; 12 + (int)strlen(d) + 6) return -1;
+</a><a href="#h5-0-102" id="h5-0-102" class="i">+    memset(b, 0, 12);
+</a><a href="#h5-0-103" id="h5-0-103" class="i">+    arc4random_buf(&amp;id, 2);
+</a><a href="#h5-0-104" id="h5-0-104" class="i">+    b[0] = id &gt;&gt; 8; b[1] = id; b[2] = op &lt;&lt; 3 | 1; b[5] = 1;
+</a><a href="#h5-0-105" id="h5-0-105" class="i">+    while (*d) {
+</a><a href="#h5-0-106" id="h5-0-106" class="i">+        size_t k = strcspn(d, &quot;.&quot;);
+</a><a href="#h5-0-107" id="h5-0-107" class="i">+        if (!k || k &gt; 63) return -1;
+</a><a href="#h5-0-108" id="h5-0-108" class="i">+        *p++ = k; memcpy(p, d, k); p += k; d += k;
+</a><a href="#h5-0-109" id="h5-0-109" class="i">+        if (*d == &#39;.&#39;) d++;
+</a><a href="#h5-0-110" id="h5-0-110" class="i">+    }
+</a><a href="#h5-0-111" id="h5-0-111" class="i">+    *p++ = 0; *p++ = t &gt;&gt; 8; *p++ = t; *p++ = c &gt;&gt; 8; *p++ = c;
+</a><a href="#h5-0-112" id="h5-0-112" class="i">+    return p - b;
+</a><a href="#h5-0-113" id="h5-0-113" class="i">+}
+</a><a href="#h5-0-114" id="h5-0-114" class="i">+int __res_nsend(void *st, const unsigned char *q, int ql, unsigned char *a, int al) { (void)st; return res_ask_all(q, ql, a, al); }
+</a><a href="#h5-0-115" id="h5-0-115" class="i">+int __res_nquery(void *st, const char *d, int c, int t, unsigned char *a, int al)
+</a><a href="#h5-0-116" id="h5-0-116" class="i">+{
+</a><a href="#h5-0-117" id="h5-0-117" class="i">+    unsigned char q[512];
+</a><a href="#h5-0-118" id="h5-0-118" class="i">+    int ql = __res_nmkquery(st, 0, d, c, t, 0, 0, 0, q, sizeof q), n;
+</a><a href="#h5-0-119" id="h5-0-119" class="i">+    if (ql &lt; 0) { h_errno = 3; return -1; }
+</a><a href="#h5-0-120" id="h5-0-120" class="i">+    if ((n = res_ask_all(q, ql, a, al)) &lt; 0) return -1;
+</a><a href="#h5-0-121" id="h5-0-121" class="i">+    if (a[3] &amp; 15 || !(a[6] | a[7])) { h_errno = (a[3] &amp; 15) == 3 ? 1 : (a[3] &amp; 15) == 2 ? 2 : a[3] &amp; 15 ? 3 : 4; return -1; }
+</a><a href="#h5-0-122" id="h5-0-122" class="i">+    return n;
+</a><a href="#h5-0-123" id="h5-0-123" class="i">+}
+</a><a href="#h5-0-124" id="h5-0-124" class="i">+int __res_nsearch(void *st, const char *d, int c, int t, unsigned char *a, int al) { return __res_nquery(st, d, c, t, a, al); }
+</a><a href="#h5-0-125" id="h5-0-125" class="i">+int __res_query(const char *d, int c, int t, unsigned char *a, int al) { return __res_nquery(0, d, c, t, a, al); }
+</a><a href="#h5-0-126" id="h5-0-126" class="i">+int __res_search(const char *d, int c, int t, unsigned char *a, int al) { return __res_nquery(0, d, c, t, a, al); }
+</a><a href="#h5-0-127" id="h5-0-127" class="i">+int __res_send(const unsigned char *q, int ql, unsigned char *a, int al) { return res_ask_all(q, ql, a, al); }
+</a><a href="#h5-0-128" id="h5-0-128" class="i">+void __res_ndestroy(void *st) { (void)st; }
+</a><a href="#h5-0-129" id="h5-0-129" class="i">+void __res_setservers(void *st, const void *s, int n) { (void)st; (void)s; (void)n; }
+</a><a href="#h5-0-130" id="h5-0-130" class="i">+ALIAS(res_query, __res_query); ALIAS(res_nsearch, __res_nsearch); ALIAS(dn_expand, __dn_expand); ALIAS(res_nquery, __res_nquery);
+</a><a href="#h5-0-131" id="h5-0-131" class="i">+
+</a><a href="#h5-0-132" id="h5-0-132" class="i">+/* ---- /etc/services, and the reentrant forms ---- */
+</a><a href="#h5-0-133" id="h5-0-133" class="i">+
+</a><a href="#h5-0-134" id="h5-0-134" class="i">+static int serv_find(const char *n, int port, const char *pr, struct servent *r, char *b, size_t bl, struct servent **out)
+</a><a href="#h5-0-135" id="h5-0-135" class="i">+{
+</a><a href="#h5-0-136" id="h5-0-136" class="i">+    static char *none[1];
+</a><a href="#h5-0-137" id="h5-0-137" class="i">+    char l[256];
+</a><a href="#h5-0-138" id="h5-0-138" class="i">+    FILE *f = fopen(&quot;/etc/services&quot;, &quot;r&quot;);
+</a><a href="#h5-0-139" id="h5-0-139" class="i">+    *out = 0;
+</a><a href="#h5-0-140" id="h5-0-140" class="i">+    while (f &amp;&amp; fgets(l, sizeof l, f)) {
+</a><a href="#h5-0-141" id="h5-0-141" class="i">+        char nm[64], pp[16], *a, *sv;
+</a><a href="#h5-0-142" id="h5-0-142" class="i">+        int p, hit;
+</a><a href="#h5-0-143" id="h5-0-143" class="i">+        l[strcspn(l, &quot;#\n&quot;)] = 0;
+</a><a href="#h5-0-144" id="h5-0-144" class="i">+        if (sscanf(l, &quot;%63s %d/%15s&quot;, nm, &amp;p, pp) != 3 || (pr &amp;&amp; strcmp(pr, pp))) continue;
+</a><a href="#h5-0-145" id="h5-0-145" class="i">+        hit = n ? !strcmp(n, nm) : htons(p) == port;
+</a><a href="#h5-0-146" id="h5-0-146" class="i">+        if (!hit &amp;&amp; n) for (strtok_r(l, &quot; \t&quot;, &amp;sv), strtok_r(0, &quot; \t&quot;, &amp;sv); (a = strtok_r(0, &quot; \t&quot;, &amp;sv)); ) hit |= !strcmp(a, n);
+</a><a href="#h5-0-147" id="h5-0-147" class="i">+        if (!hit) continue;
+</a><a href="#h5-0-148" id="h5-0-148" class="i">+        fclose(f);
+</a><a href="#h5-0-149" id="h5-0-149" class="i">+        if (strlen(nm) + strlen(pp) + 2 &gt; bl) return ERANGE;
+</a><a href="#h5-0-150" id="h5-0-150" class="i">+        r-&gt;s_name = strcpy(b, nm); r-&gt;s_proto = strcpy(b + strlen(nm) + 1, pp); r-&gt;s_aliases = none; r-&gt;s_port = htons(p);
+</a><a href="#h5-0-151" id="h5-0-151" class="i">+        *out = r;
+</a><a href="#h5-0-152" id="h5-0-152" class="i">+        return 0;
+</a><a href="#h5-0-153" id="h5-0-153" class="i">+    }
+</a><a href="#h5-0-154" id="h5-0-154" class="i">+    if (f) fclose(f);
+</a><a href="#h5-0-155" id="h5-0-155" class="i">+    return 0;
+</a><a href="#h5-0-156" id="h5-0-156" class="i">+}
+</a><a href="#h5-0-157" id="h5-0-157" class="i">+int getservbyname_r(const char *n, const char *p, struct servent *r, char *b, size_t l, struct servent **o) { return serv_find(n, 0, p, r, b, l, o); }
+</a><a href="#h5-0-158" id="h5-0-158" class="i">+int getservbyport_r(int n, const char *p, struct servent *r, char *b, size_t l, struct servent **o) { return serv_find(0, n, p, r, b, l, o); }
+</a><a href="#h5-0-159" id="h5-0-159" class="i">+struct servent *getservbyport(int n, const char *p) { static struct servent s, *o; static char b[96]; return serv_find(0, n, p, &amp;s, b, sizeof b, &amp;o) ? 0 : o; }
+</a><a href="#h5-0-160" id="h5-0-160" class="i">+struct servent *fb_getservbyname(const char *n, const char *p) __asm__(&quot;getservbyname&quot;);
+</a><a href="#h5-0-161" id="h5-0-161" class="i">+struct servent *fb_getservbyname(const char *n, const char *p) { static struct servent s, *o; static char b[96]; return serv_find(n, 0, p, &amp;s, b, sizeof b, &amp;o) ? 0 : o; }
+</a><a href="#h5-0-162" id="h5-0-162" class="i">+int getprotobyname_r(const char *n, struct protoent_ *r, char *b, size_t l, struct protoent_ **o) { struct protoent_ *p = getprotobyname(n); (void)b; (void)l; if (p) *r = *p; *o = p ? r : 0; return 0; }
+</a><a href="#h5-0-163" id="h5-0-163" class="i">+int getprotobynumber_r(int n, struct protoent_ *r, char *b, size_t l, struct protoent_ **o) { struct protoent_ *p = getprotobynumber(n); (void)b; (void)l; if (p) *r = *p; *o = p ? r : 0; return 0; }
+</a><a href="#h5-0-164" id="h5-0-164" class="i">+int gethostbyname_r(const char *n, struct hostent *r, char *b, size_t l, struct hostent **o, int *e)
+</a><a href="#h5-0-165" id="h5-0-165" class="i">+{
+</a><a href="#h5-0-166" id="h5-0-166" class="i">+    struct hostent *h = gethostbyname(n);
+</a><a href="#h5-0-167" id="h5-0-167" class="i">+    (void)b; (void)l;
+</a><a href="#h5-0-168" id="h5-0-168" class="i">+    if (h) *r = *h; else *e = h_errno;
+</a><a href="#h5-0-169" id="h5-0-169" class="i">+    *o = h ? r : 0;
+</a><a href="#h5-0-170" id="h5-0-170" class="i">+    return h ? 0 : ENOENT;
+</a><a href="#h5-0-171" id="h5-0-171" class="i">+}
+</a><a href="#h5-0-172" id="h5-0-172" class="i">+int gethostbyaddr_r(const void *a, unsigned al, int t, struct hostent *r, char *b, size_t l, struct hostent **o, int *e) { (void)a; (void)al; (void)t; (void)r; (void)b; (void)l; *o = 0; *e = 1; return ENOENT; }
+</a><b>diff --git a/<a id="h6" href="../file/ld.c.html">ld.c</a> b/<a href="../file/ld.c.html">ld.c</a></b>
+<a href="#h6-0" id="h6-0" class="h">@@ -19,7 +19,7 @@ int *__errno_location(void);
+</a> /* malloc and stdio take a lock once a second thread exists */
+ void c_rlock(volatile int *l);
+ void c_runlock(volatile int *l);
+<a href="#h6-0-3" id="h6-0-3" class="d">-static volatile int c_heap_lock[3], c_stdio_lock[3], c_tz_lock[3];
+</a><a href="#h6-0-4" id="h6-0-4" class="i">+static volatile int c_heap_lock[3], c_stdio_lock[3], c_tz_lock[3], c_dl_lock[3], c_thr_lock[3];
+</a> #define C_LOCK(l) c_rlock(l)
+ #ifdef __FreeBSD__
+ /* inline feof_unlocked and co read _flags and _file */
+<a href="#h6-1" id="h6-1" class="h">@@ -87,10 +87,18 @@ static void memst_sync(struct FILE *), memst_close(struct FILE *);
+</a> #define C_FFLUSHED(f) memst_sync(f)
+ #define C_FCLOSED(f) memst_close(f)
+ #endif
+<a href="#h6-1-3" id="h6-1-3" class="i">+#ifdef __FreeBSD__
+</a><a href="#h6-1-4" id="h6-1-4" class="i">+#define getservbyname c_getservbyname      /* c.h knows no /etc/services */
+</a><a href="#h6-1-5" id="h6-1-5" class="i">+#define uname c_uname        /* the exported one is FreeBSD&#39;s first, of 32-byte names */
+</a><a href="#h6-1-6" id="h6-1-6" class="i">+#endif
+</a> #define in6addr_any c_in6_any      /* c.h&#39;s are static, fbsd2.h exports the names */
+ #define in6addr_loopback c_in6_loopback
+ #include &quot;c.h&quot;
+ #undef in6addr_any
+<a href="#h6-1-11" id="h6-1-11" class="i">+#ifdef __FreeBSD__
+</a><a href="#h6-1-12" id="h6-1-12" class="i">+#undef uname
+</a><a href="#h6-1-13" id="h6-1-13" class="i">+#undef getservbyname
+</a><a href="#h6-1-14" id="h6-1-14" class="i">+#endif
+</a> #undef in6addr_loopback
+ #undef dlopen
+ #undef dlsym
+<a href="#h6-2" id="h6-2" class="h">@@ -198,6 +206,7 @@ struct obj {
+</a>     uintptr_t relro, relrosz;
+     void *tlsimg;
+     size_t tlsfsz, tlssz, tlsalign, tlsoff;
+<a href="#h6-2-3" id="h6-2-3" class="i">+    unsigned long dev, ino;
+</a>     char *runpath;
+     uint16_t *versym;
+     char *verneed;
+<a href="#h6-3" id="h6-3" class="h">@@ -209,9 +218,10 @@ static struct obj self_obj, main_obj, *objs, *objs_last;
+</a> static int musl_abi;
+ static long *auxv_p;
+ static uintptr_t tp_addr;
+<a href="#h6-3-3" id="h6-3-3" class="d">-static size_t tls_total, tls_maxalign = 16;
+</a><a href="#h6-3-4" id="h6-3-4" class="i">+static size_t tls_total, tls_maxalign = 64, tls_cap;   /* tls_cap: what every thread has, with room for what dlopen brings */
+</a><a href="#h6-3-5" id="h6-3-5" class="i">+#define TLS_ROOM (128 &lt;&lt; 10)
+</a> static int tls_count;
+<a href="#h6-3-7" id="h6-3-7" class="d">-static struct obj *tls_mods[64];
+</a><a href="#h6-3-8" id="h6-3-8" class="i">+static struct obj *tls_mods[256];
+</a> static char dl_err[256];
+ #ifdef __FreeBSD__
+ static const char *const libc_names[] = { &quot;libc.so.7&quot;, &quot;libsys.so.7&quot;, &quot;libthr.so.3&quot;, &quot;libm.so.5&quot;, &quot;ld-elf.so.1&quot;, &quot;libpthread.so&quot;, &quot;libthr.so&quot;, &quot;libm.so&quot;, &quot;libsys.so&quot;,
+<a href="#h6-4" id="h6-4" class="h">@@ -517,14 +527,17 @@ static int is_libc(const char *n)
+</a>     return 0;
+ }
+ 
+<a href="#h6-4-3" id="h6-4-3" class="i">+static int dl_fd = -1;          /* fdlopen&#39;s file, for the next map_file */
+</a> static struct obj *map_file(const char *path)
+ {
+<a href="#h6-4-6" id="h6-4-6" class="i">+    struct stat fst;
+</a>     unsigned char buf[4096];
+     Ehdr *eh = (Ehdr *)buf;
+     Phdr *ph;
+     uintptr_t lo = ~(uintptr_t)0, hi = 0, base;
+     struct obj *o;
+<a href="#h6-4-12" id="h6-4-12" class="d">-    int fd = open(path, O_RDONLY), i;
+</a><a href="#h6-4-13" id="h6-4-13" class="i">+    int fd = dl_fd &gt;= 0 ? dup(dl_fd) : open(path, O_RDONLY), i;
+</a><a href="#h6-4-14" id="h6-4-14" class="i">+    dl_fd = -1;                 /* its dependencies are files again */
+</a>     if (fd &lt; 0) return 0;
+     if (pread(fd, buf, sizeof buf, 0) &lt; (ssize_t)sizeof(Ehdr) || memcmp(buf, &quot;\177ELF&quot;, 4) || buf[4] != 2 || eh-&gt;e_machine != 62
+         || eh-&gt;e_phoff + (size_t)eh-&gt;e_phnum * sizeof(Phdr) &gt; sizeof buf) { close(fd); return 0; }
+<a href="#h6-5" id="h6-5" class="h">@@ -560,8 +573,10 @@ static struct obj *map_file(const char *path)
+</a>         }
+         mprotect((void *)start, ((fend + 4095) &amp; ~4095UL) - start, prot);
+     }
+<a href="#h6-5-3" id="h6-5-3" class="i">+    if (fstat(fd, &amp;fst) &lt; 0) fst.st_ino = 0;
+</a>     close(fd);
+     o = calloc(1, sizeof *o);
+<a href="#h6-5-6" id="h6-5-6" class="i">+    o-&gt;dev = fst.st_dev; o-&gt;ino = fst.st_ino;
+</a>     o-&gt;base = base;
+     o-&gt;name = strdup(path);
+     o-&gt;phnum = eh-&gt;e_phnum;
+<a href="#h6-6" id="h6-6" class="h">@@ -618,6 +633,9 @@ static struct obj *find_lib(const char *name, struct obj *by)
+</a> }
+ 
+ static void append(struct obj *o) { if (objs_last) objs_last-&gt;next = o; else objs = o; objs_last = o; o-&gt;next = 0; }
+<a href="#h6-6-3" id="h6-6-3" class="i">+/* a dlopen that failed takes what it had added off the list again */
+</a><a href="#h6-6-4" id="h6-6-4" class="i">+static void drop_after(struct obj *last) { last-&gt;next = 0; objs_last = last; }
+</a><a href="#h6-6-5" id="h6-6-5" class="i">+static void thr_tls_new(struct obj *o);
+</a> static int listed(struct obj *x) { struct obj *o; for (o = objs; o; o = o-&gt;next) if (o == x) return 1; return 0; }
+ 
+ /* every DT_NEEDED, breadth first from o; returns 0 or the name that could not be found */
+<a href="#h6-7" id="h6-7" class="h">@@ -646,7 +664,7 @@ static const char *load_deps(struct obj *from)
+</a> static void tls_place(struct obj *o)
+ {
+     if (!o-&gt;tlssz) return;
+<a href="#h6-7-3" id="h6-7-3" class="d">-    if (tls_count &gt;= 63) die_(&quot;too many objects with TLS&quot;, 0);
+</a><a href="#h6-7-4" id="h6-7-4" class="i">+    if (tls_count &gt;= 255) die_(&quot;too many objects with TLS&quot;, 0);
+</a>     o-&gt;tlsid = ++tls_count;
+     tls_mods[o-&gt;tlsid] = o;
+     if (o-&gt;tlsalign &gt; tls_maxalign) tls_maxalign = o-&gt;tlsalign;
+<a href="#h6-8" id="h6-8" class="h">@@ -665,10 +683,10 @@ static void set_fs(uintptr_t tp) { sys2(158, 0x1002, tp); }     /* arch_prctl(AR
+</a> #endif
+ static void tls_setup(const unsigned char *rnd)
+ {
+<a href="#h6-8-3" id="h6-8-3" class="d">-    size_t tcb = TCB_SIZE, size = tls_total + tls_maxalign + tcb;
+</a><a href="#h6-8-4" id="h6-8-4" class="i">+    size_t tcb = TCB_SIZE, size = (tls_cap = tls_total + TLS_ROOM) + tls_maxalign + tcb;
+</a>     char *m = mmap(0, (size + 4095) &amp; ~4095UL, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+     struct obj *o;
+<a href="#h6-8-7" id="h6-8-7" class="d">-    uintptr_t tp = ((uintptr_t)m + tls_total + tls_maxalign - 1) &amp; ~(tls_maxalign - 1);
+</a><a href="#h6-8-8" id="h6-8-8" class="i">+    uintptr_t tp = ((uintptr_t)m + tls_cap + tls_maxalign - 1) &amp; ~(tls_maxalign - 1);
+</a>     uintptr_t *t = (uintptr_t *)tp;
+     t[0] = tp;                       /* glibc and musl: the thread pointer points at itself */
+     t[2] = tp;                       /* glibc&#39;s self */
+<a href="#h6-9" id="h6-9" class="h">@@ -682,8 +700,10 @@ static void tls_setup(const unsigned char *rnd)
+</a> typedef struct { unsigned long mod, off; } tls_index;
+ void *__tls_get_addr(tls_index *ti)
+ {
+<a href="#h6-9-3" id="h6-9-3" class="d">-    struct obj *o = ti-&gt;mod &lt; 64 ? tls_mods[ti-&gt;mod] : 0;
+</a><a href="#h6-9-4" id="h6-9-4" class="d">-    return o ? (char *)tp_addr - o-&gt;tlsoff + ti-&gt;off : 0;
+</a><a href="#h6-9-5" id="h6-9-5" class="i">+    struct obj *o = ti-&gt;mod &lt; 256 ? tls_mods[ti-&gt;mod] : 0;
+</a><a href="#h6-9-6" id="h6-9-6" class="i">+    uintptr_t tp;
+</a><a href="#h6-9-7" id="h6-9-7" class="i">+    __asm__(&quot;mov %%fs:0,%0&quot; : &quot;=r&quot;(tp));
+</a><a href="#h6-9-8" id="h6-9-8" class="i">+    return o ? (char *)tp - o-&gt;tlsoff + ti-&gt;off : 0;
+</a> }
+ 
+ /* ---- constructors and destructors ---- */
+<a href="#h6-10" id="h6-10" class="h">@@ -692,11 +712,20 @@ static int run_argc;
+</a> extern char *__progname;
+ static char **run_argv;
+ 
+<a href="#h6-10-3" id="h6-10-3" class="i">+static struct obj *ran[1024];     /* in the order they started */
+</a><a href="#h6-10-4" id="h6-10-4" class="i">+static int nran;
+</a> static void obj_init(struct obj *o)
+ {
+     size_t i;
+<a href="#h6-10-8" id="h6-10-8" class="i">+    Dyn *d;
+</a>     if (o-&gt;inited || o-&gt;self) return;
+     o-&gt;inited = 1;
+<a href="#h6-10-11" id="h6-10-11" class="i">+    for (d = o-&gt;dyn; d &amp;&amp; d-&gt;d_tag; d++) if (d-&gt;d_tag == DT_NEEDED) {       /* what it needs starts first */
+</a><a href="#h6-10-12" id="h6-10-12" class="i">+        const char *n = o-&gt;str + d-&gt;d_val;
+</a><a href="#h6-10-13" id="h6-10-13" class="i">+        struct obj *l;
+</a><a href="#h6-10-14" id="h6-10-14" class="i">+        for (l = objs; l; l = l-&gt;next) { const char *b = strrchr(l-&gt;name, &#39;/&#39;); if (!strcmp(b ? b + 1 : l-&gt;name, n)) { if (!l-&gt;main) obj_init(l); break; } }
+</a><a href="#h6-10-15" id="h6-10-15" class="i">+    }
+</a><a href="#h6-10-16" id="h6-10-16" class="i">+    if (nran &lt; 1024) ran[nran++] = o;
+</a>     if (o-&gt;init) ((void (*)(int, char **, char **))o-&gt;init)(run_argc, run_argv, environ);
+     for (i = 0; i &lt; o-&gt;ninit; i++) {
+         uintptr_t f = ((uintptr_t *)o-&gt;initarr)[i];
+<a href="#h6-11" id="h6-11" class="h">@@ -706,16 +735,11 @@ static void obj_init(struct obj *o)
+</a> 
+ static void fini_all(void)
+ {
+<a href="#h6-11-3" id="h6-11-3" class="d">-    struct obj *list[256], *o;
+</a><a href="#h6-11-4" id="h6-11-4" class="d">-    int n = 0, i;
+</a>     size_t k;
+<a href="#h6-11-6" id="h6-11-6" class="d">-    for (o = objs; o &amp;&amp; n &lt; 256; o = o-&gt;next) list[n++] = o;
+</a><a href="#h6-11-7" id="h6-11-7" class="d">-    for (i = 0; i &lt; n; i++) {        /* the program first, then the libraries: the reverse of how they started */
+</a><a href="#h6-11-8" id="h6-11-8" class="d">-        o = list[i];
+</a><a href="#h6-11-9" id="h6-11-9" class="d">-        if (!o-&gt;inited || o-&gt;self) continue;
+</a><a href="#h6-11-10" id="h6-11-10" class="i">+    while (nran &gt; 0) {              /* the reverse of how they started */
+</a><a href="#h6-11-11" id="h6-11-11" class="i">+        struct obj *o = ran[--nran];
+</a>         for (k = o-&gt;nfini; k &gt; 0; k--) { uintptr_t f = ((uintptr_t *)o-&gt;finiarr)[k - 1]; if (f &amp;&amp; f != (uintptr_t)-1) ((void (*)(void))f)(); }
+         if (o-&gt;fini) ((void (*)(void))o-&gt;fini)();
+<a href="#h6-11-14" id="h6-11-14" class="d">-        o-&gt;inited = 0;
+</a>     }
+ }
+ 
+<a href="#h6-12" id="h6-12" class="h">@@ -839,9 +863,9 @@ __attribute__((used)) struct start _dl_start_c(long *sp)
+</a>     run_argc = argc;
+     run_argv = argv;
+     {   /* the libraries&#39; constructors, the ones furthest from the program first */
+<a href="#h6-12-3" id="h6-12-3" class="d">-        struct obj *list[256];
+</a><a href="#h6-12-4" id="h6-12-4" class="i">+        struct obj *list[1024];
+</a>         int n = 0;
+<a href="#h6-12-6" id="h6-12-6" class="d">-        for (o = objs; o &amp;&amp; n &lt; 256; o = o-&gt;next) if (!o-&gt;main) list[n++] = o;
+</a><a href="#h6-12-7" id="h6-12-7" class="i">+        for (o = objs; o &amp;&amp; n &lt; 1024; o = o-&gt;next) if (!o-&gt;main) list[n++] = o;
+</a>         while (n--) obj_init(list[n]);
+     }
+ #ifdef __FreeBSD__
+<a href="#h6-13" id="h6-13" class="h">@@ -887,43 +911,109 @@ int __libc_start_main(int (*main)(int, char **, char **), int argc, char **argv,
+</a> 
+ /* ---- dlopen and friends, on the same loader ---- */
+ 
+<a href="#h6-13-3" id="h6-13-3" class="d">-#define RTLD_DEFAULT ((void *)0)
+</a> #define RTLD_NEXT ((void *)-1)
+<a href="#h6-13-5" id="h6-13-5" class="i">+#ifdef __FreeBSD__
+</a><a href="#h6-13-6" id="h6-13-6" class="i">+#define RTLD_DEFAULT ((void *)-2)
+</a><a href="#h6-13-7" id="h6-13-7" class="i">+#define RTLD_SELF ((void *)-3)
+</a><a href="#h6-13-8" id="h6-13-8" class="i">+#define RTLD_NOLOAD_ 0x2000
+</a><a href="#h6-13-9" id="h6-13-9" class="i">+#else
+</a><a href="#h6-13-10" id="h6-13-10" class="i">+#define RTLD_DEFAULT ((void *)0)
+</a><a href="#h6-13-11" id="h6-13-11" class="i">+#define RTLD_SELF ((void *)-3)
+</a><a href="#h6-13-12" id="h6-13-12" class="i">+#define RTLD_NOLOAD_ 4
+</a><a href="#h6-13-13" id="h6-13-13" class="i">+#endif
+</a> 
+<a href="#h6-13-15" id="h6-13-15" class="d">-void *dlopen(const char *name, int flags)
+</a><a href="#h6-13-16" id="h6-13-16" class="i">+static void *dl_open_(const char *name, int flags)
+</a> {
+<a href="#h6-13-18" id="h6-13-18" class="d">-    struct obj *o, *first;
+</a><a href="#h6-13-19" id="h6-13-19" class="i">+    struct obj *o, *first, *last;
+</a><a href="#h6-13-20" id="h6-13-20" class="i">+    size_t need;
+</a>     const char *bad;
+     (void)flags;
+     if (!name) return &amp;main_obj;
+     if (is_libc(name)) return &amp;self_obj;
+     for (o = objs; o; o = o-&gt;next) { const char *b = strrchr(o-&gt;name, &#39;/&#39;), *nb = strrchr(name, &#39;/&#39;); if (!strcmp(b ? b + 1 : o-&gt;name, nb ? nb + 1 : name)) { o-&gt;refs++; return o; } }
+<a href="#h6-13-26" id="h6-13-26" class="i">+    if (flags &amp; RTLD_NOLOAD_) { snprintf(dl_err, sizeof dl_err, &quot;%s: not loaded&quot;, name); return 0; }
+</a>     if (!(o = find_lib(name, &amp;main_obj))) { snprintf(dl_err, sizeof dl_err, &quot;%s: cannot open it&quot;, name); return 0; }
+<a href="#h6-13-28" id="h6-13-28" class="d">-    if (o-&gt;tlssz) { snprintf(dl_err, sizeof dl_err, &quot;%s: has TLS, which dlopen here cannot give it yet&quot;, name); return 0; }
+</a><a href="#h6-13-29" id="h6-13-29" class="i">+    for (first = objs; first; first = first-&gt;next) if (first-&gt;ino &amp;&amp; first-&gt;ino == o-&gt;ino &amp;&amp; first-&gt;dev == o-&gt;dev) { first-&gt;refs++; return first; }     /* by another name */
+</a>     first = o;
+<a href="#h6-13-31" id="h6-13-31" class="i">+    for (last = objs; last-&gt;next; last = last-&gt;next) ;
+</a>     append(o);
+<a href="#h6-13-33" id="h6-13-33" class="d">-    if ((bad = load_deps(first))) { snprintf(dl_err, sizeof dl_err, &quot;%s: needs %s, which is not there&quot;, name, bad); return 0; }
+</a><a href="#h6-13-34" id="h6-13-34" class="i">+    if ((bad = load_deps(first))) { snprintf(dl_err, sizeof dl_err, &quot;%s: needs %s, which is not there&quot;, name, bad); drop_after(last); return 0; }
+</a><a href="#h6-13-35" id="h6-13-35" class="i">+    for (need = tls_total, o = first; o; o = o-&gt;next) need += o-&gt;tlssz + o-&gt;tlsalign;
+</a><a href="#h6-13-36" id="h6-13-36" class="i">+    if (need &gt; tls_cap) { snprintf(dl_err, sizeof dl_err, &quot;%s: no room left for its TLS&quot;, name); drop_after(last); return 0; }
+</a><a href="#h6-13-37" id="h6-13-37" class="i">+    for (o = first; o; o = o-&gt;next) if (o-&gt;tlssz) { tls_place(o); thr_tls_new(o); }
+</a>     for (o = first; o; o = o-&gt;next) relocate(o, 0);
+     for (o = first; o; o = o-&gt;next) relocate(o, 1);
+     for (o = first; o; o = o-&gt;next) relocate(o, 2);
+     for (o = first; o; o = o-&gt;next) relocate(o, 3);
+     {
+<a href="#h6-13-43" id="h6-13-43" class="d">-        struct obj *list[256];
+</a><a href="#h6-13-44" id="h6-13-44" class="i">+        struct obj *list[1024];
+</a>         int n = 0;
+<a href="#h6-13-46" id="h6-13-46" class="d">-        for (o = first; o &amp;&amp; n &lt; 256; o = o-&gt;next) list[n++] = o;
+</a><a href="#h6-13-47" id="h6-13-47" class="i">+        for (o = first; o &amp;&amp; n &lt; 1024; o = o-&gt;next) list[n++] = o;
+</a>         while (n--) obj_init(list[n]);
+     }
+     first-&gt;refs++;
+     return first;
+ }
+ 
+<a href="#h6-13-54" id="h6-13-54" class="i">+void *dlopen(const char *name, int flags) { void *r; C_LOCK(c_dl_lock); r = dl_open_(name, flags); C_UNLOCK(c_dl_lock); return r; }
+</a><a href="#h6-13-55" id="h6-13-55" class="i">+#ifdef __FreeBSD__
+</a><a href="#h6-13-56" id="h6-13-56" class="i">+/* the file is already open: PAM checks its modules&#39; owners first. the name is only for the messages */
+</a><a href="#h6-13-57" id="h6-13-57" class="i">+void *fdlopen(int fd, int flags)
+</a><a href="#h6-13-58" id="h6-13-58" class="i">+{
+</a><a href="#h6-13-59" id="h6-13-59" class="i">+    char n[32];
+</a><a href="#h6-13-60" id="h6-13-60" class="i">+    void *r;
+</a><a href="#h6-13-61" id="h6-13-61" class="i">+    if (fd &lt; 0) return dlopen(0, flags);
+</a><a href="#h6-13-62" id="h6-13-62" class="i">+    C_LOCK(c_dl_lock);
+</a><a href="#h6-13-63" id="h6-13-63" class="i">+    snprintf(n, sizeof n, &quot;/dev/fd/%d&quot;, dl_fd = fd);
+</a><a href="#h6-13-64" id="h6-13-64" class="i">+    r = dl_open_(n, flags);
+</a><a href="#h6-13-65" id="h6-13-65" class="i">+    dl_fd = -1;
+</a><a href="#h6-13-66" id="h6-13-66" class="i">+    if (r) { struct obj *o = r; char *so = 0; Dyn *d; for (d = o-&gt;dyn; d &amp;&amp; d-&gt;d_tag; d++) if (d-&gt;d_tag == 14) so = o-&gt;str + d-&gt;d_val; o-&gt;name = strdup(so ? so : &quot;&quot;); }
+</a><a href="#h6-13-67" id="h6-13-67" class="i">+    C_UNLOCK(c_dl_lock);
+</a><a href="#h6-13-68" id="h6-13-68" class="i">+    return r;
+</a><a href="#h6-13-69" id="h6-13-69" class="i">+}
+</a><a href="#h6-13-70" id="h6-13-70" class="i">+#endif
+</a><a href="#h6-13-71" id="h6-13-71" class="i">+
+</a><a href="#h6-13-72" id="h6-13-72" class="i">+/* the object an address is in: the one with the highest base under it */
+</a><a href="#h6-13-73" id="h6-13-73" class="i">+static struct obj *obj_at(uintptr_t a)
+</a><a href="#h6-13-74" id="h6-13-74" class="i">+{
+</a><a href="#h6-13-75" id="h6-13-75" class="i">+    struct obj *o, *r = 0;
+</a><a href="#h6-13-76" id="h6-13-76" class="i">+    for (o = objs; o; o = o-&gt;next) if (o-&gt;base &lt;= a &amp;&amp; (!r || o-&gt;base &gt; r-&gt;base)) r = o;
+</a><a href="#h6-13-77" id="h6-13-77" class="i">+    return r;
+</a><a href="#h6-13-78" id="h6-13-78" class="i">+}
+</a><a href="#h6-13-79" id="h6-13-79" class="i">+/* in o, then in what it needs, breadth first */
+</a><a href="#h6-13-80" id="h6-13-80" class="i">+static Sym *sym_tree(struct obj *o, const char *name, struct obj **def)
+</a><a href="#h6-13-81" id="h6-13-81" class="i">+{
+</a><a href="#h6-13-82" id="h6-13-82" class="i">+    struct obj *q[512], *l;
+</a><a href="#h6-13-83" id="h6-13-83" class="i">+    uint32_t gh = gnu_hash(name), sh = sysv_hash(name);
+</a><a href="#h6-13-84" id="h6-13-84" class="i">+    int n = 0, i, k;
+</a><a href="#h6-13-85" id="h6-13-85" class="i">+    for (q[n++] = o, i = 0; i &lt; n; i++) {
+</a><a href="#h6-13-86" id="h6-13-86" class="i">+        Dyn *d;
+</a><a href="#h6-13-87" id="h6-13-87" class="i">+        Sym *s = obj_sym(q[i], name, gh, sh);
+</a><a href="#h6-13-88" id="h6-13-88" class="i">+        if (s) { *def = q[i]; return s; }
+</a><a href="#h6-13-89" id="h6-13-89" class="i">+        for (d = q[i]-&gt;dyn; d &amp;&amp; d-&gt;d_tag &amp;&amp; !q[i]-&gt;self; d++) if (d-&gt;d_tag == DT_NEEDED) {
+</a><a href="#h6-13-90" id="h6-13-90" class="i">+            const char *nm = q[i]-&gt;str + d-&gt;d_val;
+</a><a href="#h6-13-91" id="h6-13-91" class="i">+            if (is_libc(nm)) l = &amp;self_obj;
+</a><a href="#h6-13-92" id="h6-13-92" class="i">+            else for (l = objs; l; l = l-&gt;next) { const char *b = strrchr(l-&gt;name, &#39;/&#39;); if (!strcmp(b ? b + 1 : l-&gt;name, nm)) break; }
+</a><a href="#h6-13-93" id="h6-13-93" class="i">+            for (k = 0; l &amp;&amp; k &lt; n; k++) if (q[k] == l) break;
+</a><a href="#h6-13-94" id="h6-13-94" class="i">+            if (l &amp;&amp; k == n &amp;&amp; n &lt; 512) q[n++] = l;
+</a><a href="#h6-13-95" id="h6-13-95" class="i">+        }
+</a><a href="#h6-13-96" id="h6-13-96" class="i">+    }
+</a><a href="#h6-13-97" id="h6-13-97" class="i">+    return 0;
+</a><a href="#h6-13-98" id="h6-13-98" class="i">+}
+</a> void *dlsym(void *h, const char *name)
+ {
+<a href="#h6-13-101" id="h6-13-101" class="d">-    struct obj *def;
+</a><a href="#h6-13-102" id="h6-13-102" class="d">-    Sym *s;
+</a><a href="#h6-13-103" id="h6-13-103" class="d">-    if (h == RTLD_DEFAULT || h == RTLD_NEXT || h == &amp;main_obj) s = lookup(name, 0, &amp;def);
+</a><a href="#h6-13-104" id="h6-13-104" class="d">-    else { def = h; s = obj_sym(def, name, gnu_hash(name), sysv_hash(name)); }
+</a><a href="#h6-13-105" id="h6-13-105" class="i">+    struct obj *def = 0, *o;
+</a><a href="#h6-13-106" id="h6-13-106" class="i">+    Sym *s = 0;
+</a><a href="#h6-13-107" id="h6-13-107" class="i">+    if (h == RTLD_NEXT || h == RTLD_SELF) {
+</a><a href="#h6-13-108" id="h6-13-108" class="i">+        if (!(o = obj_at((uintptr_t)__builtin_return_address(0)))) o = objs;
+</a><a href="#h6-13-109" id="h6-13-109" class="i">+        for (o = h == RTLD_NEXT &amp;&amp; o ? o-&gt;next : o; o &amp;&amp; !s; o = o-&gt;next) if ((s = obj_sym(o, name, gnu_hash(name), sysv_hash(name)))) def = o;
+</a><a href="#h6-13-110" id="h6-13-110" class="i">+    } else if (!h || h == RTLD_DEFAULT || h == &amp;main_obj) s = lookup(name, 0, &amp;def);
+</a><a href="#h6-13-111" id="h6-13-111" class="i">+    else s = sym_tree(h, name, &amp;def);
+</a>     if (!s) { snprintf(dl_err, sizeof dl_err, &quot;%s: no such symbol&quot;, name); return 0; }
+<a href="#h6-13-113" id="h6-13-113" class="i">+    if (ELF_ST_TYPE(s-&gt;st_info) == STT_TLS) { tls_index ti = { def-&gt;tlsid, s-&gt;st_value }; return __tls_get_addr(&amp;ti); }
+</a><a href="#h6-13-114" id="h6-13-114" class="i">+#ifdef __FreeBSD__
+</a><a href="#h6-13-115" id="h6-13-115" class="i">+    if (ELF_ST_TYPE(s-&gt;st_info) == 10) return (void *)ifunc(def-&gt;base + s-&gt;st_value);
+</a><a href="#h6-13-116" id="h6-13-116" class="i">+#endif
+</a>     return (void *)(def-&gt;base + s-&gt;st_value);
+ }
+ 
+<b>diff --git a/<a id="h7" href="../file/threads.h.html">threads.h</a> b/<a href="../file/threads.h.html">threads.h</a></b>
+<a href="#h7-0" id="h7-0" class="h">@@ -14,9 +14,10 @@ struct thr {
+</a>     int err, cancel;
+     void *result, *(*fn)(void *), *arg;
+     void *map;
+<a href="#h7-0-3" id="h7-0-3" class="d">-    size_t mapsz;
+</a><a href="#h7-0-4" id="h7-0-4" class="i">+    size_t mapsz, stacksz;
+</a>     void *tsd[128];
+     void **cleanup;             /* routine, arg, next */
+<a href="#h7-0-7" id="h7-0-7" class="i">+    struct thr *next, *prev;    /* the living, but for the main one */
+</a> };
+ #define THR(tp) ((struct thr *)((char *)(tp) + 0x200))
+ static inline uintptr_t cur_tp(void) { uintptr_t t; __asm__ volatile(&quot;mov %%fs:0,%0&quot; : &quot;=r&quot;(t)); return t; }
+<a href="#h7-1" id="h7-1" class="h">@@ -168,6 +169,24 @@ static __attribute__((noreturn)) void exit_unmap(void *map, size_t sz)
+</a> #define thr_gone(t) for (;;) sys1(60, 0)
+ #endif
+ 
+<a href="#h7-1-3" id="h7-1-3" class="i">+static struct thr *thrs;
+</a><a href="#h7-1-4" id="h7-1-4" class="i">+static void thr_unlist(struct thr *t)
+</a><a href="#h7-1-5" id="h7-1-5" class="i">+{
+</a><a href="#h7-1-6" id="h7-1-6" class="i">+    C_LOCK(c_thr_lock);
+</a><a href="#h7-1-7" id="h7-1-7" class="i">+    if (t-&gt;next) t-&gt;next-&gt;prev = t-&gt;prev;
+</a><a href="#h7-1-8" id="h7-1-8" class="i">+    if (t-&gt;prev) t-&gt;prev-&gt;next = t-&gt;next; else thrs = t-&gt;next;
+</a><a href="#h7-1-9" id="h7-1-9" class="i">+    C_UNLOCK(c_thr_lock);
+</a><a href="#h7-1-10" id="h7-1-10" class="i">+}
+</a><a href="#h7-1-11" id="h7-1-11" class="i">+/* what dlopen brought has TLS: its image in every thread. the room was never used, so the rest of it is zeros */
+</a><a href="#h7-1-12" id="h7-1-12" class="i">+static void thr_tls_new(struct obj *o)
+</a><a href="#h7-1-13" id="h7-1-13" class="i">+{
+</a><a href="#h7-1-14" id="h7-1-14" class="i">+    struct thr *t;
+</a><a href="#h7-1-15" id="h7-1-15" class="i">+    C_LOCK(c_thr_lock);
+</a><a href="#h7-1-16" id="h7-1-16" class="i">+    memcpy((char *)tp_addr - o-&gt;tlsoff, o-&gt;tlsimg, o-&gt;tlsfsz);
+</a><a href="#h7-1-17" id="h7-1-17" class="i">+    for (t = thrs; t; t = t-&gt;next) memcpy((char *)t - 0x200 - o-&gt;tlsoff, o-&gt;tlsimg, o-&gt;tlsfsz);
+</a><a href="#h7-1-18" id="h7-1-18" class="i">+    C_UNLOCK(c_thr_lock);
+</a><a href="#h7-1-19" id="h7-1-19" class="i">+}
+</a><a href="#h7-1-20" id="h7-1-20" class="i">+
+</a> static __attribute__((noreturn)) void thread_end(void *r)
+ {
+     struct thr *t = THR(cur_tp());
+<a href="#h7-2" id="h7-2" class="h">@@ -176,6 +195,7 @@ static __attribute__((noreturn)) void thread_end(void *r)
+</a>     while (t-&gt;cleanup) { void **c = t-&gt;cleanup; t-&gt;cleanup = c[2]; ((void (*)(void *))c[0])(c[1]); }
+     tsd_run(t);
+     if (cur_tp() == tp_addr) thr_gone(t);   /* main thread waits for the rest */
+<a href="#h7-2-3" id="h7-2-3" class="i">+    thr_unlist(t);
+</a>     if (!__atomic_compare_exchange_n(&amp;t-&gt;state, &amp;was, 2, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)) {
+ #ifndef __FreeBSD__
+         sys1(218, 0);                   /* set_tid_address(NULL): nothing to clear in memory about to go */
+<a href="#h7-3" id="h7-3" class="h">@@ -200,7 +220,7 @@ int pthread_create(unsigned long *out, const void *attr, void *(*fn)(void *), vo
+</a>     const tattr *a = attr;
+ #endif
+     size_t ss = a &amp;&amp; a-&gt;stacksize ? (a-&gt;stacksize + 4095) &amp; ~4095UL : 8 &lt;&lt; 20, guard = 4096;
+<a href="#h7-3-3" id="h7-3-3" class="d">-    size_t tlsz = (tls_total + tls_maxalign + 15) &amp; ~15UL, sz = (guard + ss + tlsz + TCB_SIZE + 4095) &amp; ~4095UL;
+</a><a href="#h7-3-4" id="h7-3-4" class="i">+    size_t tlsz = (tls_cap + tls_maxalign + 15) &amp; ~15UL, sz = (guard + ss + tlsz + TCB_SIZE + 4095) &amp; ~4095UL;
+</a> #ifdef __FreeBSD__
+     char *m = mmap(0, sz, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | 0x400 /* MAP_STACK */, -1, 0);
+     struct { void (*fn)(void *); void *arg; char *stack; size_t stacksz; char *tls; size_t tlssz; volatile long *ctid, *ptid; int flags; void *rtp, *spare[3]; } tp_;
+<a href="#h7-4" id="h7-4" class="h">@@ -213,14 +233,18 @@ int pthread_create(unsigned long *out, const void *attr, void *(*fn)(void *), vo
+</a>     long r;
+     if (m == MAP_FAILED) return EAGAIN;
+     mprotect(m, guard, PROT_NONE);
+<a href="#h7-4-3" id="h7-4-3" class="d">-    tp = ((uintptr_t)m + guard + ss + tls_total + tls_maxalign - 1) &amp; ~(tls_maxalign - 1);
+</a><a href="#h7-4-4" id="h7-4-4" class="d">-    for (o = objs; o; o = o-&gt;next) if (o-&gt;tlssz) memcpy((char *)tp - o-&gt;tlsoff, o-&gt;tlsimg, o-&gt;tlsfsz);
+</a><a href="#h7-4-5" id="h7-4-5" class="i">+    tp = ((uintptr_t)m + guard + ss + tls_cap + tls_maxalign - 1) &amp; ~(tls_maxalign - 1);
+</a><a href="#h7-4-6" id="h7-4-6" class="i">+    C_LOCK(c_thr_lock);         /* a dlopen gives its TLS to who is on the list, the rest is copied here */
+</a><a href="#h7-4-7" id="h7-4-7" class="i">+    for (o = objs; o; o = o-&gt;next) if (o-&gt;tlssz &amp;&amp; o-&gt;tlsoff) memcpy((char *)tp - o-&gt;tlsoff, o-&gt;tlsimg, o-&gt;tlsfsz);
+</a>     tcb = (uintptr_t *)tp;
+     tcb[0] = tp; tcb[2] = tp;
+     tcb[5] = ((uintptr_t *)tp_addr)[5]; tcb[6] = ((uintptr_t *)tp_addr)[6];     /* the same stack guard and pointer guard */
+     t = THR(tp);
+<a href="#h7-4-12" id="h7-4-12" class="d">-    t-&gt;fn = fn; t-&gt;arg = arg; t-&gt;map = m; t-&gt;mapsz = sz;
+</a><a href="#h7-4-13" id="h7-4-13" class="i">+    t-&gt;fn = fn; t-&gt;arg = arg; t-&gt;map = m; t-&gt;mapsz = sz; t-&gt;stacksz = ss;
+</a>     t-&gt;state = a &amp;&amp; a-&gt;detach ? 1 : 0;
+<a href="#h7-4-15" id="h7-4-15" class="i">+    if ((t-&gt;next = thrs)) thrs-&gt;prev = t;
+</a><a href="#h7-4-16" id="h7-4-16" class="i">+    thrs = t;
+</a><a href="#h7-4-17" id="h7-4-17" class="i">+    C_UNLOCK(c_thr_lock);
+</a>     c_threaded = 1;
+     __libc_single_threaded = 0;
+ #ifdef __FreeBSD__
+<a href="#h7-5" id="h7-5" class="h">@@ -232,7 +256,7 @@ int pthread_create(unsigned long *out, const void *attr, void *(*fn)(void *), vo
+</a>     r = c_clone(thread_start, m + guard + ss, 0x3d0f00 /* VM FS FILES SIGHAND THREAD SYSVSEM SETTLS PARENT_SETTID CHILD_CLEARTID */,
+                 (void *)tp, &amp;t-&gt;tid, (void *)tp, &amp;t-&gt;tid);
+ #endif
+<a href="#h7-5-3" id="h7-5-3" class="d">-    if (r &lt; 0) { munmap(m, sz); return -r; }
+</a><a href="#h7-5-4" id="h7-5-4" class="i">+    if (r &lt; 0) { thr_unlist(t); munmap(m, sz); return -r; }
+</a>     *out = tp;
+     return 0;
+ }
+<a href="#h7-6" id="h7-6" class="h">@@ -327,7 +351,7 @@ typedef struct { volatile int lock; int count; int owner; int pad; int kind; } m
+</a> /* freebsd: 1 errorcheck (default), 2 recursive, 3 normal; ours 0 normal, 1 recursive, 2 errorcheck */
+ static mtx *mtx_of_(void *p) { return obj_of_(p, sizeof(mtx)); }
+ #define MX(m) mtx_of_(m)
+<a href="#h7-6-3" id="h7-6-3" class="d">-int pthread_mutexattr_settype(int *a, int t) { if (t &lt; 1 || t &gt; 3) return EINVAL; *a = (*a &amp; ~3) | (t == 3 ? 0 : t == 2 ? 1 : 2); return 0; }
+</a><a href="#h7-6-4" id="h7-6-4" class="i">+int pthread_mutexattr_settype(int *a, int t) { if (t &lt; 1 || t &gt; 4) return EINVAL; *a = (*a &amp; ~3) | (t &gt;= 3 ? 0 : t == 2 ? 1 : 2); return 0; }
+</a> int pthread_mutexattr_gettype(const int *a, int *t) { *t = (*a &amp; 3) == 0 ? 3 : (*a &amp; 3) == 1 ? 2 : 1; return 0; }
+ #else
+ #define MX(m) ((mtx *)(m))
+</pre>
+</div>
+</body>
+</html>

@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>mag-boot: mag.c -DMAG_EFI is a UEFI boot loader, BOOTX64.EFI and BOOTIA32.EFI - mag - Chamesle&#39;s system management in one C file: packages, services, the init and the boot loader
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="mag.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="mag.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>mag</h1><span class="desc">Chamesle&#39;s system management in one C file: packages, services, the init and the boot loader
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/mag">https://github.com/tortr-rs/mag</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<pre><b>commit</b> <a href="../commit/b55dfaf7b8594303a3439282ef3be066b47d0840.html">b55dfaf7b8594303a3439282ef3be066b47d0840</a>
+<b>parent</b> <a href="../commit/e9f04ebf1629d22ac9586d9cb1d50ee73e4a76db.html">e9f04ebf1629d22ac9586d9cb1d50ee73e4a76db</a>
+<b>Author:</b> torter &lt;<a href="mailto:koubbamohamedrayan@gmail.com">koubbamohamedrayan@gmail.com</a>&gt;
+<b>Date:</b>   Sun, 20 Dec 2026 19:19:00 +0000
+
+mag-boot: mag.c -DMAG_EFI is a UEFI boot loader, BOOTX64.EFI and BOOTIA32.EFI
+
+/boot/mag.cfg as GRUB writes it: set default=, set timeout=, menuentry
+&quot;title&quot; { chainload PATH; options ... }. up and down pick, enter boots,
+e edits the options, c is the mag-boot&gt; shell (ls, cat, boot N, reboot,
+poweroff). chainload goes through LoadImage/StartImage with the options as
+load options, which loader.efi puts in the kernel&#39;s environment. kernel
+PATH, Noel&#39;s ELF loaded by mag-boot itself, is parsed but not done yet.
+efi.h is the UEFI it needs and nothing else. build.sh builds for Noel.
+
+<b>Diffstat:</b>
+<table><tr><td class="M">M</td><td><a href="#h0">.gitignore</a></td><td> | </td><td class="num">1</td><td><span class="i">+</span><span class="d"></span></td></tr>
+<tr><td class="M">M</td><td><a href="#h1">build.sh</a></td><td> | </td><td class="num">24</td><td><span class="i">++++++++++++++++++</span><span class="d">------</span></td></tr>
+<tr><td class="A">A</td><td><a href="#h2">efi.h</a></td><td> | </td><td class="num">155</td><td><span class="i">+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++</span><span class="d"></span></td></tr>
+<tr><td class="M">M</td><td><a href="#h3">mag.c</a></td><td> | </td><td class="num">306</td><td><span class="i">+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++</span><span class="d"></span></td></tr>
+</table></pre><pre>4 files changed, 480 insertions(+), 6 deletions(-)
+<hr/><b>diff --git a/<a id="h0" href="../file/.gitignore.html">.gitignore</a> b/<a href="../file/.gitignore.html">.gitignore</a></b>
+<a href="#h0-0" id="h0-0" class="h">@@ -1,2 +1,3 @@
+</a> mag
+ *.o
+<a href="#h0-0-2" id="h0-0-2" class="i">+*.EFI
+</a><b>diff --git a/<a id="h1" href="../file/build.sh.html">build.sh</a> b/<a href="../file/build.sh.html">build.sh</a></b>
+<a href="#h1-0" id="h1-0" class="h">@@ -1,9 +1,21 @@
+</a> #!/bin/sh
+<a href="#h1-0-1" id="h1-0-1" class="d">-# builds mag with clang and lld on c.h, no libc under it
+</a><a href="#h1-0-2" id="h1-0-2" class="i">+# builds mag for Noel with clang and lld, on c.h:
+</a><a href="#h1-0-3" id="h1-0-3" class="i">+#   ./build.sh          mag for amd64          ./build.sh i386    mag for i386 (the T60)
+</a><a href="#h1-0-4" id="h1-0-4" class="i">+#   ./build.sh efi      BOOTX64.EFI and BOOTIA32.EFI, mag-boot (mag.c -DMAG_EFI)
+</a> set -e
+ cd &quot;$(dirname &quot;$0&quot;)&quot;
+<a href="#h1-0-7" id="h1-0-7" class="d">-[ &quot;$1&quot; = 32 ] &amp;&amp; M32=&quot;-m32 -msse2&quot;   # ./build.sh 32: one i386 binary, runs on 32 and 64-bit x86
+</a><a href="#h1-0-8" id="h1-0-8" class="d">-${CC:-cc} -std=gnu11 -O2 -Wall -Wextra -Wno-missing-field-initializers -Wno-deprecated-non-prototype -Wno-unused-parameter -Wno-empty-body \
+</a><a href="#h1-0-9" id="h1-0-9" class="d">-    $M32 -static -nostdlib -ffreestanding -fno-builtin -fno-stack-protector -fno-asynchronous-unwind-tables \
+</a><a href="#h1-0-10" id="h1-0-10" class="d">-    -fno-pie -ffunction-sections -fdata-sections -fuse-ld=lld -Wl,--gc-sections -Wl,-s -Wl,-z,norelro \
+</a><a href="#h1-0-11" id="h1-0-11" class="d">-    -o mag mag.c
+</a><a href="#h1-0-12" id="h1-0-12" class="i">+CC=${CC:-clang}
+</a><a href="#h1-0-13" id="h1-0-13" class="i">+if [ &quot;$1&quot; = efi ]; then
+</a><a href="#h1-0-14" id="h1-0-14" class="i">+    for t in x86_64:BOOTX64 i686:BOOTIA32; do
+</a><a href="#h1-0-15" id="h1-0-15" class="i">+        $CC --target=${t%%:*}-unknown-windows -DMAG_EFI -std=gnu11 -O2 -Wall -Wextra -Wno-unused-parameter \
+</a><a href="#h1-0-16" id="h1-0-16" class="i">+            -ffreestanding -fno-builtin -fno-stack-protector -fshort-wchar -mno-red-zone -mno-stack-arg-probe \
+</a><a href="#h1-0-17" id="h1-0-17" class="i">+            -nostdlib -fuse-ld=lld -Wl,-entry:efi_main -Wl,-subsystem:efi_application -o ${t##*:}.EFI mag.c
+</a><a href="#h1-0-18" id="h1-0-18" class="i">+    done
+</a><a href="#h1-0-19" id="h1-0-19" class="i">+    exit
+</a><a href="#h1-0-20" id="h1-0-20" class="i">+fi
+</a><a href="#h1-0-21" id="h1-0-21" class="i">+arch=x86_64
+</a><a href="#h1-0-22" id="h1-0-22" class="i">+[ &quot;$1&quot; = i386 ] &amp;&amp; arch=i386
+</a><a href="#h1-0-23" id="h1-0-23" class="i">+$CC --target=$arch-unknown-freebsd15.0 -std=gnu11 -O2 -Wall -Wextra -Wno-missing-field-initializers -Wno-deprecated-non-prototype \
+</a><a href="#h1-0-24" id="h1-0-24" class="i">+    -Wno-unused-parameter -Wno-empty-body -static -nostdlib -ffreestanding -fno-builtin -fno-stack-protector \
+</a><a href="#h1-0-25" id="h1-0-25" class="i">+    -fno-asynchronous-unwind-tables -fno-pie -ffunction-sections -fdata-sections -fuse-ld=lld -Wl,--gc-sections -Wl,-s \
+</a><a href="#h1-0-26" id="h1-0-26" class="i">+    -Wl,-z,norelro -o mag mag.c
+</a><b>diff --git a/<a id="h2" href="../file/efi.h.html">efi.h</a> b/<a href="../file/efi.h.html">efi.h</a></b>
+<a href="#h2-0" id="h2-0" class="h">@@ -0,0 +1,155 @@
+</a><a href="#h2-0-0" id="h2-0-0" class="i">+/* efi.h: the parts of UEFI mag&#39;s boot loader uses (UEFI 2.x). No EDK2, no gnu-efi.
+</a><a href="#h2-0-1" id="h2-0-1" class="i">+ * Built with clang --target=x86_64-unknown-windows (or i686): the Microsoft calling
+</a><a href="#h2-0-2" id="h2-0-2" class="i">+ * convention there is UEFI&#39;s, so EFIAPI is empty. */
+</a><a href="#h2-0-3" id="h2-0-3" class="i">+#ifndef EFI_H
+</a><a href="#h2-0-4" id="h2-0-4" class="i">+#define EFI_H
+</a><a href="#h2-0-5" id="h2-0-5" class="i">+
+</a><a href="#h2-0-6" id="h2-0-6" class="i">+typedef unsigned char UINT8;
+</a><a href="#h2-0-7" id="h2-0-7" class="i">+typedef unsigned short UINT16;
+</a><a href="#h2-0-8" id="h2-0-8" class="i">+typedef unsigned int UINT32;
+</a><a href="#h2-0-9" id="h2-0-9" class="i">+typedef unsigned long long UINT64;
+</a><a href="#h2-0-10" id="h2-0-10" class="i">+typedef __SIZE_TYPE__ UINTN;
+</a><a href="#h2-0-11" id="h2-0-11" class="i">+typedef __PTRDIFF_TYPE__ INTN;
+</a><a href="#h2-0-12" id="h2-0-12" class="i">+typedef unsigned short CHAR16;
+</a><a href="#h2-0-13" id="h2-0-13" class="i">+typedef UINT8 BOOLEAN;
+</a><a href="#h2-0-14" id="h2-0-14" class="i">+typedef UINTN EFI_STATUS;
+</a><a href="#h2-0-15" id="h2-0-15" class="i">+typedef void *EFI_HANDLE;
+</a><a href="#h2-0-16" id="h2-0-16" class="i">+typedef void *EFI_EVENT;
+</a><a href="#h2-0-17" id="h2-0-17" class="i">+typedef UINT64 EFI_PHYSICAL_ADDRESS;
+</a><a href="#h2-0-18" id="h2-0-18" class="i">+typedef struct { UINT32 a; UINT16 b, c; UINT8 d[8]; } EFI_GUID;
+</a><a href="#h2-0-19" id="h2-0-19" class="i">+#define EFIAPI
+</a><a href="#h2-0-20" id="h2-0-20" class="i">+
+</a><a href="#h2-0-21" id="h2-0-21" class="i">+#define EFI_ERR ((UINTN)1 &lt;&lt; (sizeof(UINTN) * 8 - 1))
+</a><a href="#h2-0-22" id="h2-0-22" class="i">+#define EFI_SUCCESS 0
+</a><a href="#h2-0-23" id="h2-0-23" class="i">+#define EFI_LOAD_ERROR (EFI_ERR | 1)
+</a><a href="#h2-0-24" id="h2-0-24" class="i">+#define EFI_NOT_READY (EFI_ERR | 6)
+</a><a href="#h2-0-25" id="h2-0-25" class="i">+#define EFI_BUFFER_TOO_SMALL (EFI_ERR | 5)
+</a><a href="#h2-0-26" id="h2-0-26" class="i">+#define EFI_NOT_FOUND (EFI_ERR | 14)
+</a><a href="#h2-0-27" id="h2-0-27" class="i">+
+</a><a href="#h2-0-28" id="h2-0-28" class="i">+typedef struct { UINT64 Signature; UINT32 Revision, HeaderSize, CRC32, Reserved; } EFI_TABLE_HEADER;
+</a><a href="#h2-0-29" id="h2-0-29" class="i">+typedef struct { UINT8 b[16]; } EFI_TIME;
+</a><a href="#h2-0-30" id="h2-0-30" class="i">+
+</a><a href="#h2-0-31" id="h2-0-31" class="i">+typedef struct { UINT16 ScanCode; CHAR16 UnicodeChar; } EFI_INPUT_KEY;
+</a><a href="#h2-0-32" id="h2-0-32" class="i">+#define SCAN_UP 1
+</a><a href="#h2-0-33" id="h2-0-33" class="i">+#define SCAN_DOWN 2
+</a><a href="#h2-0-34" id="h2-0-34" class="i">+#define SCAN_ESC 0x17
+</a><a href="#h2-0-35" id="h2-0-35" class="i">+
+</a><a href="#h2-0-36" id="h2-0-36" class="i">+typedef struct EFI_SIMPLE_TEXT_INPUT {
+</a><a href="#h2-0-37" id="h2-0-37" class="i">+    EFI_STATUS (EFIAPI *Reset)(struct EFI_SIMPLE_TEXT_INPUT *, BOOLEAN);
+</a><a href="#h2-0-38" id="h2-0-38" class="i">+    EFI_STATUS (EFIAPI *ReadKeyStroke)(struct EFI_SIMPLE_TEXT_INPUT *, EFI_INPUT_KEY *);
+</a><a href="#h2-0-39" id="h2-0-39" class="i">+    EFI_EVENT WaitForKey;
+</a><a href="#h2-0-40" id="h2-0-40" class="i">+} EFI_SIMPLE_TEXT_INPUT;
+</a><a href="#h2-0-41" id="h2-0-41" class="i">+
+</a><a href="#h2-0-42" id="h2-0-42" class="i">+typedef struct EFI_SIMPLE_TEXT_OUTPUT {
+</a><a href="#h2-0-43" id="h2-0-43" class="i">+    EFI_STATUS (EFIAPI *Reset)(struct EFI_SIMPLE_TEXT_OUTPUT *, BOOLEAN);
+</a><a href="#h2-0-44" id="h2-0-44" class="i">+    EFI_STATUS (EFIAPI *OutputString)(struct EFI_SIMPLE_TEXT_OUTPUT *, const CHAR16 *);
+</a><a href="#h2-0-45" id="h2-0-45" class="i">+    EFI_STATUS (EFIAPI *TestString)(struct EFI_SIMPLE_TEXT_OUTPUT *, const CHAR16 *);
+</a><a href="#h2-0-46" id="h2-0-46" class="i">+    EFI_STATUS (EFIAPI *QueryMode)(struct EFI_SIMPLE_TEXT_OUTPUT *, UINTN, UINTN *, UINTN *);
+</a><a href="#h2-0-47" id="h2-0-47" class="i">+    EFI_STATUS (EFIAPI *SetMode)(struct EFI_SIMPLE_TEXT_OUTPUT *, UINTN);
+</a><a href="#h2-0-48" id="h2-0-48" class="i">+    EFI_STATUS (EFIAPI *SetAttribute)(struct EFI_SIMPLE_TEXT_OUTPUT *, UINTN);
+</a><a href="#h2-0-49" id="h2-0-49" class="i">+    EFI_STATUS (EFIAPI *ClearScreen)(struct EFI_SIMPLE_TEXT_OUTPUT *);
+</a><a href="#h2-0-50" id="h2-0-50" class="i">+    EFI_STATUS (EFIAPI *SetCursorPosition)(struct EFI_SIMPLE_TEXT_OUTPUT *, UINTN, UINTN);
+</a><a href="#h2-0-51" id="h2-0-51" class="i">+    EFI_STATUS (EFIAPI *EnableCursor)(struct EFI_SIMPLE_TEXT_OUTPUT *, BOOLEAN);
+</a><a href="#h2-0-52" id="h2-0-52" class="i">+    void *Mode;
+</a><a href="#h2-0-53" id="h2-0-53" class="i">+} EFI_SIMPLE_TEXT_OUTPUT;
+</a><a href="#h2-0-54" id="h2-0-54" class="i">+#define EFI_LIGHTGRAY 0x07
+</a><a href="#h2-0-55" id="h2-0-55" class="i">+#define EFI_WHITE 0x0f
+</a><a href="#h2-0-56" id="h2-0-56" class="i">+#define EFI_BG_BLUE 0x10
+</a><a href="#h2-0-57" id="h2-0-57" class="i">+
+</a><a href="#h2-0-58" id="h2-0-58" class="i">+typedef struct {
+</a><a href="#h2-0-59" id="h2-0-59" class="i">+    EFI_TABLE_HEADER Hdr;
+</a><a href="#h2-0-60" id="h2-0-60" class="i">+    void *GetTime, *SetTime, *GetWakeupTime, *SetWakeupTime, *SetVirtualAddressMap, *ConvertPointer;
+</a><a href="#h2-0-61" id="h2-0-61" class="i">+    void *GetVariable, *GetNextVariableName, *SetVariable, *GetNextHighMonotonicCount;
+</a><a href="#h2-0-62" id="h2-0-62" class="i">+    void (EFIAPI *ResetSystem)(UINTN type, EFI_STATUS, UINTN, void *);
+</a><a href="#h2-0-63" id="h2-0-63" class="i">+} EFI_RUNTIME_SERVICES;
+</a><a href="#h2-0-64" id="h2-0-64" class="i">+#define EFI_RESET_COLD 0
+</a><a href="#h2-0-65" id="h2-0-65" class="i">+#define EFI_RESET_SHUTDOWN 2
+</a><a href="#h2-0-66" id="h2-0-66" class="i">+
+</a><a href="#h2-0-67" id="h2-0-67" class="i">+typedef struct EFI_DEVICE_PATH { UINT8 Type, SubType, Length[2]; } EFI_DEVICE_PATH;
+</a><a href="#h2-0-68" id="h2-0-68" class="i">+#define DP_END 0x7f
+</a><a href="#h2-0-69" id="h2-0-69" class="i">+#define DP_MEDIA 4
+</a><a href="#h2-0-70" id="h2-0-70" class="i">+#define DP_FILEPATH 4
+</a><a href="#h2-0-71" id="h2-0-71" class="i">+
+</a><a href="#h2-0-72" id="h2-0-72" class="i">+typedef struct {
+</a><a href="#h2-0-73" id="h2-0-73" class="i">+    EFI_TABLE_HEADER Hdr;
+</a><a href="#h2-0-74" id="h2-0-74" class="i">+    void *RaiseTPL, *RestoreTPL;
+</a><a href="#h2-0-75" id="h2-0-75" class="i">+    EFI_STATUS (EFIAPI *AllocatePages)(UINTN, UINTN, UINTN, EFI_PHYSICAL_ADDRESS *);
+</a><a href="#h2-0-76" id="h2-0-76" class="i">+    EFI_STATUS (EFIAPI *FreePages)(EFI_PHYSICAL_ADDRESS, UINTN);
+</a><a href="#h2-0-77" id="h2-0-77" class="i">+    EFI_STATUS (EFIAPI *GetMemoryMap)(UINTN *, void *, UINTN *, UINTN *, UINT32 *);
+</a><a href="#h2-0-78" id="h2-0-78" class="i">+    EFI_STATUS (EFIAPI *AllocatePool)(UINTN, UINTN, void **);
+</a><a href="#h2-0-79" id="h2-0-79" class="i">+    EFI_STATUS (EFIAPI *FreePool)(void *);
+</a><a href="#h2-0-80" id="h2-0-80" class="i">+    void *CreateEvent, *SetTimer, *WaitForEvent, *SignalEvent, *CloseEvent, *CheckEvent;
+</a><a href="#h2-0-81" id="h2-0-81" class="i">+    void *InstallProtocolInterface, *ReinstallProtocolInterface, *UninstallProtocolInterface;
+</a><a href="#h2-0-82" id="h2-0-82" class="i">+    EFI_STATUS (EFIAPI *HandleProtocol)(EFI_HANDLE, const EFI_GUID *, void **);
+</a><a href="#h2-0-83" id="h2-0-83" class="i">+    void *Reserved, *RegisterProtocolNotify, *LocateHandle, *LocateDevicePath, *InstallConfigurationTable;
+</a><a href="#h2-0-84" id="h2-0-84" class="i">+    EFI_STATUS (EFIAPI *LoadImage)(BOOLEAN, EFI_HANDLE, EFI_DEVICE_PATH *, void *, UINTN, EFI_HANDLE *);
+</a><a href="#h2-0-85" id="h2-0-85" class="i">+    EFI_STATUS (EFIAPI *StartImage)(EFI_HANDLE, UINTN *, CHAR16 **);
+</a><a href="#h2-0-86" id="h2-0-86" class="i">+    void *Exit, *UnloadImage;
+</a><a href="#h2-0-87" id="h2-0-87" class="i">+    EFI_STATUS (EFIAPI *ExitBootServices)(EFI_HANDLE, UINTN);
+</a><a href="#h2-0-88" id="h2-0-88" class="i">+    void *GetNextMonotonicCount;
+</a><a href="#h2-0-89" id="h2-0-89" class="i">+    EFI_STATUS (EFIAPI *Stall)(UINTN);
+</a><a href="#h2-0-90" id="h2-0-90" class="i">+    EFI_STATUS (EFIAPI *SetWatchdogTimer)(UINTN, UINT64, UINTN, CHAR16 *);
+</a><a href="#h2-0-91" id="h2-0-91" class="i">+} EFI_BOOT_SERVICES;
+</a><a href="#h2-0-92" id="h2-0-92" class="i">+#define EFI_LOADER_DATA 2
+</a><a href="#h2-0-93" id="h2-0-93" class="i">+
+</a><a href="#h2-0-94" id="h2-0-94" class="i">+typedef struct {
+</a><a href="#h2-0-95" id="h2-0-95" class="i">+    EFI_TABLE_HEADER Hdr;
+</a><a href="#h2-0-96" id="h2-0-96" class="i">+    CHAR16 *FirmwareVendor;
+</a><a href="#h2-0-97" id="h2-0-97" class="i">+    UINT32 FirmwareRevision;
+</a><a href="#h2-0-98" id="h2-0-98" class="i">+    EFI_HANDLE ConsoleInHandle;
+</a><a href="#h2-0-99" id="h2-0-99" class="i">+    EFI_SIMPLE_TEXT_INPUT *ConIn;
+</a><a href="#h2-0-100" id="h2-0-100" class="i">+    EFI_HANDLE ConsoleOutHandle;
+</a><a href="#h2-0-101" id="h2-0-101" class="i">+    EFI_SIMPLE_TEXT_OUTPUT *ConOut;
+</a><a href="#h2-0-102" id="h2-0-102" class="i">+    EFI_HANDLE StandardErrorHandle;
+</a><a href="#h2-0-103" id="h2-0-103" class="i">+    EFI_SIMPLE_TEXT_OUTPUT *StdErr;
+</a><a href="#h2-0-104" id="h2-0-104" class="i">+    EFI_RUNTIME_SERVICES *RuntimeServices;
+</a><a href="#h2-0-105" id="h2-0-105" class="i">+    EFI_BOOT_SERVICES *BootServices;
+</a><a href="#h2-0-106" id="h2-0-106" class="i">+    UINTN NumberOfTableEntries;
+</a><a href="#h2-0-107" id="h2-0-107" class="i">+    void *ConfigurationTable;
+</a><a href="#h2-0-108" id="h2-0-108" class="i">+} EFI_SYSTEM_TABLE;
+</a><a href="#h2-0-109" id="h2-0-109" class="i">+
+</a><a href="#h2-0-110" id="h2-0-110" class="i">+typedef struct {
+</a><a href="#h2-0-111" id="h2-0-111" class="i">+    UINT32 Revision;
+</a><a href="#h2-0-112" id="h2-0-112" class="i">+    EFI_HANDLE ParentHandle;
+</a><a href="#h2-0-113" id="h2-0-113" class="i">+    EFI_SYSTEM_TABLE *SystemTable;
+</a><a href="#h2-0-114" id="h2-0-114" class="i">+    EFI_HANDLE DeviceHandle;
+</a><a href="#h2-0-115" id="h2-0-115" class="i">+    EFI_DEVICE_PATH *FilePath;
+</a><a href="#h2-0-116" id="h2-0-116" class="i">+    void *Reserved;
+</a><a href="#h2-0-117" id="h2-0-117" class="i">+    UINT32 LoadOptionsSize;
+</a><a href="#h2-0-118" id="h2-0-118" class="i">+    void *LoadOptions;
+</a><a href="#h2-0-119" id="h2-0-119" class="i">+    void *ImageBase;
+</a><a href="#h2-0-120" id="h2-0-120" class="i">+    UINT64 ImageSize;
+</a><a href="#h2-0-121" id="h2-0-121" class="i">+    UINTN ImageCodeType, ImageDataType;
+</a><a href="#h2-0-122" id="h2-0-122" class="i">+    void *Unload;
+</a><a href="#h2-0-123" id="h2-0-123" class="i">+} EFI_LOADED_IMAGE;
+</a><a href="#h2-0-124" id="h2-0-124" class="i">+
+</a><a href="#h2-0-125" id="h2-0-125" class="i">+typedef struct EFI_FILE {
+</a><a href="#h2-0-126" id="h2-0-126" class="i">+    UINT64 Revision;
+</a><a href="#h2-0-127" id="h2-0-127" class="i">+    EFI_STATUS (EFIAPI *Open)(struct EFI_FILE *, struct EFI_FILE **, const CHAR16 *, UINT64, UINT64);
+</a><a href="#h2-0-128" id="h2-0-128" class="i">+    EFI_STATUS (EFIAPI *Close)(struct EFI_FILE *);
+</a><a href="#h2-0-129" id="h2-0-129" class="i">+    void *Delete;
+</a><a href="#h2-0-130" id="h2-0-130" class="i">+    EFI_STATUS (EFIAPI *Read)(struct EFI_FILE *, UINTN *, void *);
+</a><a href="#h2-0-131" id="h2-0-131" class="i">+    void *Write, *GetPosition, *SetPosition;
+</a><a href="#h2-0-132" id="h2-0-132" class="i">+    EFI_STATUS (EFIAPI *GetInfo)(struct EFI_FILE *, const EFI_GUID *, UINTN *, void *);
+</a><a href="#h2-0-133" id="h2-0-133" class="i">+} EFI_FILE;
+</a><a href="#h2-0-134" id="h2-0-134" class="i">+#define EFI_FILE_MODE_READ 1
+</a><a href="#h2-0-135" id="h2-0-135" class="i">+#define EFI_FILE_DIRECTORY 0x10
+</a><a href="#h2-0-136" id="h2-0-136" class="i">+
+</a><a href="#h2-0-137" id="h2-0-137" class="i">+typedef struct {
+</a><a href="#h2-0-138" id="h2-0-138" class="i">+    UINT64 Size, FileSize, PhysicalSize;
+</a><a href="#h2-0-139" id="h2-0-139" class="i">+    EFI_TIME CreateTime, LastAccessTime, ModificationTime;
+</a><a href="#h2-0-140" id="h2-0-140" class="i">+    UINT64 Attribute;
+</a><a href="#h2-0-141" id="h2-0-141" class="i">+    CHAR16 FileName[1];
+</a><a href="#h2-0-142" id="h2-0-142" class="i">+} EFI_FILE_INFO;
+</a><a href="#h2-0-143" id="h2-0-143" class="i">+
+</a><a href="#h2-0-144" id="h2-0-144" class="i">+typedef struct EFI_SIMPLE_FILE_SYSTEM {
+</a><a href="#h2-0-145" id="h2-0-145" class="i">+    UINT64 Revision;
+</a><a href="#h2-0-146" id="h2-0-146" class="i">+    EFI_STATUS (EFIAPI *OpenVolume)(struct EFI_SIMPLE_FILE_SYSTEM *, EFI_FILE **);
+</a><a href="#h2-0-147" id="h2-0-147" class="i">+} EFI_SIMPLE_FILE_SYSTEM;
+</a><a href="#h2-0-148" id="h2-0-148" class="i">+
+</a><a href="#h2-0-149" id="h2-0-149" class="i">+static const EFI_GUID EFI_LOADED_IMAGE_GUID = { 0x5b1b31a1, 0x9562, 0x11d2, { 0x8e, 0x3f, 0x00, 0xa0, 0xc9, 0x69, 0x72, 0x3b } };
+</a><a href="#h2-0-150" id="h2-0-150" class="i">+static const EFI_GUID EFI_SIMPLE_FILE_SYSTEM_GUID = { 0x964e5b22, 0x6459, 0x11d2, { 0x8e, 0x39, 0x00, 0xa0, 0xc9, 0x69, 0x72, 0x3b } };
+</a><a href="#h2-0-151" id="h2-0-151" class="i">+static const EFI_GUID EFI_DEVICE_PATH_GUID = { 0x09576e91, 0x6d3f, 0x11d2, { 0x8e, 0x39, 0x00, 0xa0, 0xc9, 0x69, 0x72, 0x3b } };
+</a><a href="#h2-0-152" id="h2-0-152" class="i">+static const EFI_GUID EFI_FILE_INFO_GUID = { 0x09576e92, 0x6d3f, 0x11d2, { 0x8e, 0x39, 0x00, 0xa0, 0xc9, 0x69, 0x72, 0x3b } };
+</a><a href="#h2-0-153" id="h2-0-153" class="i">+
+</a><a href="#h2-0-154" id="h2-0-154" class="i">+#endif
+</a><b>diff --git a/<a id="h3" href="../file/mag.c.html">mag.c</a> b/<a href="../file/mag.c.html">mag.c</a></b>
+<a href="#h3-0" id="h3-0" class="h">@@ -1,6 +1,7 @@
+</a> /* mag: the package manager, one C file on c.h. it installs prebuilt packages from apk repos, and builds
+  * CRUX ports: the repos are listed in /etc/mag/repos, their keys are in /etc/mag/keys. it does its own gzip,
+  * tar, rsa and ed25519, so all it needs from the system is a download command, and bash for ports */
+<a href="#h3-0-3" id="h3-0-3" class="i">+#ifndef MAG_EFI     /* -DMAG_EFI builds only mag-boot, at the end */
+</a> #if (defined(__x86_64__) || defined(__i386__)) &amp;&amp; !defined(LIBC)
+ #include &quot;c.h&quot;
+ #else
+<a href="#h3-1" id="h3-1" class="h">@@ -9352,3 +9353,308 @@ static int winchester_main(int argc, char **argv)
+</a>     w_usage();
+     return 2;
+ }
+<a href="#h3-1-3" id="h3-1-3" class="i">+#endif /* !MAG_EFI */
+</a><a href="#h3-1-4" id="h3-1-4" class="i">+
+</a><a href="#h3-1-5" id="h3-1-5" class="i">+/* ================================================================ mag-boot
+</a><a href="#h3-1-6" id="h3-1-6" class="i">+ * cc -DMAG_EFI: mag is the UEFI boot loader, BOOTX64.EFI or BOOTIA32.EFI. It
+</a><a href="#h3-1-7" id="h3-1-7" class="i">+ * reads /boot/mag.cfg from the partition it was loaded from:
+</a><a href="#h3-1-8" id="h3-1-8" class="i">+ *
+</a><a href="#h3-1-9" id="h3-1-9" class="i">+ *     set default=0
+</a><a href="#h3-1-10" id="h3-1-10" class="i">+ *     set timeout=5
+</a><a href="#h3-1-11" id="h3-1-11" class="i">+ *     menuentry &quot;Chamesle t1 (Noel 1.0.0)&quot; {
+</a><a href="#h3-1-12" id="h3-1-12" class="i">+ *         chainload /EFI/noel/loader.efi
+</a><a href="#h3-1-13" id="h3-1-13" class="i">+ *         options vfs.root.mountfrom=ufs:/dev/gpt/noelroot
+</a><a href="#h3-1-14" id="h3-1-14" class="i">+ *     }
+</a><a href="#h3-1-15" id="h3-1-15" class="i">+ *
+</a><a href="#h3-1-16" id="h3-1-16" class="i">+ * Up and down pick, enter boots, e edits the options, c is the mag-boot&gt;
+</a><a href="#h3-1-17" id="h3-1-17" class="i">+ * shell. options go to the image as its load options: loader.efi puts each
+</a><a href="#h3-1-18" id="h3-1-18" class="i">+ * a=b into the kernel&#39;s environment. kernel PATH (loading Noel&#39;s ELF itself)
+</a><a href="#h3-1-19" id="h3-1-19" class="i">+ * is read but not done yet.
+</a><a href="#h3-1-20" id="h3-1-20" class="i">+ */
+</a><a href="#h3-1-21" id="h3-1-21" class="i">+#ifdef MAG_EFI
+</a><a href="#h3-1-22" id="h3-1-22" class="i">+#include &quot;efi.h&quot;
+</a><a href="#h3-1-23" id="h3-1-23" class="i">+
+</a><a href="#h3-1-24" id="h3-1-24" class="i">+#define B_MAX 16
+</a><a href="#h3-1-25" id="h3-1-25" class="i">+#define B_LINE 256
+</a><a href="#h3-1-26" id="h3-1-26" class="i">+
+</a><a href="#h3-1-27" id="h3-1-27" class="i">+struct bentry { char title[80], path[B_LINE], opts[B_LINE]; int kernel; };
+</a><a href="#h3-1-28" id="h3-1-28" class="i">+
+</a><a href="#h3-1-29" id="h3-1-29" class="i">+static EFI_SYSTEM_TABLE *ST;
+</a><a href="#h3-1-30" id="h3-1-30" class="i">+static EFI_BOOT_SERVICES *BS;
+</a><a href="#h3-1-31" id="h3-1-31" class="i">+static EFI_HANDLE self;
+</a><a href="#h3-1-32" id="h3-1-32" class="i">+static EFI_FILE *vol;
+</a><a href="#h3-1-33" id="h3-1-33" class="i">+static struct bentry ent[B_MAX];
+</a><a href="#h3-1-34" id="h3-1-34" class="i">+static int nent, bdefault, btimeout = 5;
+</a><a href="#h3-1-35" id="h3-1-35" class="i">+
+</a><a href="#h3-1-36" id="h3-1-36" class="i">+/* clang calls these for struct copies and clears */
+</a><a href="#h3-1-37" id="h3-1-37" class="i">+void *memset(void *d, int c, UINTN n) { unsigned char *p = d; while (n--) *p++ = (unsigned char)c; return d; }
+</a><a href="#h3-1-38" id="h3-1-38" class="i">+void *memcpy(void *d, const void *s, UINTN n) { unsigned char *p = d; const unsigned char *q = s; while (n--) *p++ = *q++; return d; }
+</a><a href="#h3-1-39" id="h3-1-39" class="i">+
+</a><a href="#h3-1-40" id="h3-1-40" class="i">+static UINTN b_len(const char *s) { UINTN n = 0; while (s[n]) n++; return n; }
+</a><a href="#h3-1-41" id="h3-1-41" class="i">+static int b_eq(const char *a, const char *b) { while (*a &amp;&amp; *a == *b) a++, b++; return *a == *b; }
+</a><a href="#h3-1-42" id="h3-1-42" class="i">+static int b_pre(const char *s, const char *p) { while (*p &amp;&amp; *s == *p) s++, p++; return !*p; }
+</a><a href="#h3-1-43" id="h3-1-43" class="i">+static void b_cpy(char *d, const char *s, UINTN n) { while (n &gt; 1 &amp;&amp; *s) *d++ = *s++, n--; *d = 0; }
+</a><a href="#h3-1-44" id="h3-1-44" class="i">+static int b_num(const char *s) { int n = 0; while (*s &gt;= &#39;0&#39; &amp;&amp; *s &lt;= &#39;9&#39;) n = n * 10 + *s++ - &#39;0&#39;; return n; }
+</a><a href="#h3-1-45" id="h3-1-45" class="i">+
+</a><a href="#h3-1-46" id="h3-1-46" class="i">+/* ASCII to the console&#39;s UTF-16, \n as \r\n */
+</a><a href="#h3-1-47" id="h3-1-47" class="i">+static void put(const char *s)
+</a><a href="#h3-1-48" id="h3-1-48" class="i">+{
+</a><a href="#h3-1-49" id="h3-1-49" class="i">+    CHAR16 buf[130];
+</a><a href="#h3-1-50" id="h3-1-50" class="i">+    int n = 0;
+</a><a href="#h3-1-51" id="h3-1-51" class="i">+
+</a><a href="#h3-1-52" id="h3-1-52" class="i">+    for (; *s; s++) {
+</a><a href="#h3-1-53" id="h3-1-53" class="i">+        if (*s == &#39;\n&#39;) buf[n++] = &#39;\r&#39;;
+</a><a href="#h3-1-54" id="h3-1-54" class="i">+        buf[n++] = (unsigned char)*s;
+</a><a href="#h3-1-55" id="h3-1-55" class="i">+        if (n &gt;= 120 || !s[1]) { buf[n] = 0; ST-&gt;ConOut-&gt;OutputString(ST-&gt;ConOut, buf); n = 0; }
+</a><a href="#h3-1-56" id="h3-1-56" class="i">+    }
+</a><a href="#h3-1-57" id="h3-1-57" class="i">+}
+</a><a href="#h3-1-58" id="h3-1-58" class="i">+
+</a><a href="#h3-1-59" id="h3-1-59" class="i">+static void putnum(int v)
+</a><a href="#h3-1-60" id="h3-1-60" class="i">+{
+</a><a href="#h3-1-61" id="h3-1-61" class="i">+    char b[12], *p = b + 11;
+</a><a href="#h3-1-62" id="h3-1-62" class="i">+
+</a><a href="#h3-1-63" id="h3-1-63" class="i">+    *p = 0;
+</a><a href="#h3-1-64" id="h3-1-64" class="i">+    do *--p = &#39;0&#39; + v % 10; while (v /= 10);
+</a><a href="#h3-1-65" id="h3-1-65" class="i">+    put(p);
+</a><a href="#h3-1-66" id="h3-1-66" class="i">+}
+</a><a href="#h3-1-67" id="h3-1-67" class="i">+
+</a><a href="#h3-1-68" id="h3-1-68" class="i">+/* a key, or a zero one after ms milliseconds; ms &lt; 0 waits for ever */
+</a><a href="#h3-1-69" id="h3-1-69" class="i">+static EFI_INPUT_KEY getkey(long ms)
+</a><a href="#h3-1-70" id="h3-1-70" class="i">+{
+</a><a href="#h3-1-71" id="h3-1-71" class="i">+    EFI_INPUT_KEY k;
+</a><a href="#h3-1-72" id="h3-1-72" class="i">+
+</a><a href="#h3-1-73" id="h3-1-73" class="i">+    for (;;) {
+</a><a href="#h3-1-74" id="h3-1-74" class="i">+        if (ST-&gt;ConIn-&gt;ReadKeyStroke(ST-&gt;ConIn, &amp;k) == EFI_SUCCESS) return k;
+</a><a href="#h3-1-75" id="h3-1-75" class="i">+        if (ms == 0) { k.ScanCode = k.UnicodeChar = 0; return k; }
+</a><a href="#h3-1-76" id="h3-1-76" class="i">+        BS-&gt;Stall(10000);
+</a><a href="#h3-1-77" id="h3-1-77" class="i">+        if (ms &gt; 0) ms = ms &gt; 10 ? ms - 10 : 0;
+</a><a href="#h3-1-78" id="h3-1-78" class="i">+    }
+</a><a href="#h3-1-79" id="h3-1-79" class="i">+}
+</a><a href="#h3-1-80" id="h3-1-80" class="i">+
+</a><a href="#h3-1-81" id="h3-1-81" class="i">+/* /boot/mag.cfg as UEFI wants it: \boot\mag.cfg */
+</a><a href="#h3-1-82" id="h3-1-82" class="i">+static void wpath(const char *p, CHAR16 *w)
+</a><a href="#h3-1-83" id="h3-1-83" class="i">+{
+</a><a href="#h3-1-84" id="h3-1-84" class="i">+    for (; *p; p++) *w++ = *p == &#39;/&#39; ? &#39;\\&#39; : (unsigned char)*p;
+</a><a href="#h3-1-85" id="h3-1-85" class="i">+    *w = 0;
+</a><a href="#h3-1-86" id="h3-1-86" class="i">+}
+</a><a href="#h3-1-87" id="h3-1-87" class="i">+
+</a><a href="#h3-1-88" id="h3-1-88" class="i">+static EFI_FILE *b_open(const char *path)
+</a><a href="#h3-1-89" id="h3-1-89" class="i">+{
+</a><a href="#h3-1-90" id="h3-1-90" class="i">+    CHAR16 w[B_LINE];
+</a><a href="#h3-1-91" id="h3-1-91" class="i">+    EFI_FILE *f;
+</a><a href="#h3-1-92" id="h3-1-92" class="i">+
+</a><a href="#h3-1-93" id="h3-1-93" class="i">+    wpath(*path ? path : &quot;/&quot;, w);
+</a><a href="#h3-1-94" id="h3-1-94" class="i">+    return vol-&gt;Open(vol, &amp;f, w, EFI_FILE_MODE_READ, 0) == EFI_SUCCESS ? f : 0;
+</a><a href="#h3-1-95" id="h3-1-95" class="i">+}
+</a><a href="#h3-1-96" id="h3-1-96" class="i">+
+</a><a href="#h3-1-97" id="h3-1-97" class="i">+/* the whole file with a NUL after it, or 0 */
+</a><a href="#h3-1-98" id="h3-1-98" class="i">+static char *b_slurp(const char *path)
+</a><a href="#h3-1-99" id="h3-1-99" class="i">+{
+</a><a href="#h3-1-100" id="h3-1-100" class="i">+    EFI_FILE *f = b_open(path);
+</a><a href="#h3-1-101" id="h3-1-101" class="i">+    UINT64 info[64];
+</a><a href="#h3-1-102" id="h3-1-102" class="i">+    UINTN n = sizeof info;
+</a><a href="#h3-1-103" id="h3-1-103" class="i">+    char *buf;
+</a><a href="#h3-1-104" id="h3-1-104" class="i">+
+</a><a href="#h3-1-105" id="h3-1-105" class="i">+    if (!f) return 0;
+</a><a href="#h3-1-106" id="h3-1-106" class="i">+    if (f-&gt;GetInfo(f, &amp;EFI_FILE_INFO_GUID, &amp;n, info) != EFI_SUCCESS ||
+</a><a href="#h3-1-107" id="h3-1-107" class="i">+        (n = ((EFI_FILE_INFO *)info)-&gt;FileSize,
+</a><a href="#h3-1-108" id="h3-1-108" class="i">+        BS-&gt;AllocatePool(EFI_LOADER_DATA, n + 1, (void **)&amp;buf)) != EFI_SUCCESS) { f-&gt;Close(f); return 0; }
+</a><a href="#h3-1-109" id="h3-1-109" class="i">+    if (f-&gt;Read(f, &amp;n, buf) != EFI_SUCCESS) n = 0;
+</a><a href="#h3-1-110" id="h3-1-110" class="i">+    buf[n] = 0;
+</a><a href="#h3-1-111" id="h3-1-111" class="i">+    f-&gt;Close(f);
+</a><a href="#h3-1-112" id="h3-1-112" class="i">+    return buf;
+</a><a href="#h3-1-113" id="h3-1-113" class="i">+}
+</a><a href="#h3-1-114" id="h3-1-114" class="i">+
+</a><a href="#h3-1-115" id="h3-1-115" class="i">+static void readcfg(void)
+</a><a href="#h3-1-116" id="h3-1-116" class="i">+{
+</a><a href="#h3-1-117" id="h3-1-117" class="i">+    char *t = b_slurp(&quot;/boot/mag.cfg&quot;), *l, *e, *q;
+</a><a href="#h3-1-118" id="h3-1-118" class="i">+    struct bentry *m = 0;
+</a><a href="#h3-1-119" id="h3-1-119" class="i">+    UINTN n;
+</a><a href="#h3-1-120" id="h3-1-120" class="i">+
+</a><a href="#h3-1-121" id="h3-1-121" class="i">+    if (!t) { put(&quot;mag-boot: no /boot/mag.cfg\n&quot;); return; }
+</a><a href="#h3-1-122" id="h3-1-122" class="i">+    for (l = t; *l; l = e) {
+</a><a href="#h3-1-123" id="h3-1-123" class="i">+        for (e = l; *e &amp;&amp; *e != &#39;\n&#39;; e++)
+</a><a href="#h3-1-124" id="h3-1-124" class="i">+            ;
+</a><a href="#h3-1-125" id="h3-1-125" class="i">+        if (*e) *e++ = 0;
+</a><a href="#h3-1-126" id="h3-1-126" class="i">+        while (*l == &#39; &#39; || *l == &#39;\t&#39;) l++;
+</a><a href="#h3-1-127" id="h3-1-127" class="i">+        for (n = b_len(l); n &amp;&amp; (l[n - 1] == &#39;\r&#39; || l[n - 1] == &#39; &#39;); n--) l[n - 1] = 0;
+</a><a href="#h3-1-128" id="h3-1-128" class="i">+        if (b_pre(l, &quot;set default=&quot;)) bdefault = b_num(l + 12);
+</a><a href="#h3-1-129" id="h3-1-129" class="i">+        else if (b_pre(l, &quot;set timeout=&quot;)) btimeout = b_num(l + 12);
+</a><a href="#h3-1-130" id="h3-1-130" class="i">+        else if (b_pre(l, &quot;menuentry &quot;) &amp;&amp; nent &lt; B_MAX) {
+</a><a href="#h3-1-131" id="h3-1-131" class="i">+            m = &amp;ent[nent++];
+</a><a href="#h3-1-132" id="h3-1-132" class="i">+            memset(m, 0, sizeof *m);
+</a><a href="#h3-1-133" id="h3-1-133" class="i">+            for (q = l + 10; *q &amp;&amp; *q != &#39;&quot;&#39;; q++)
+</a><a href="#h3-1-134" id="h3-1-134" class="i">+                ;
+</a><a href="#h3-1-135" id="h3-1-135" class="i">+            if (*q) q++;
+</a><a href="#h3-1-136" id="h3-1-136" class="i">+            for (n = 0; q[n] &amp;&amp; q[n] != &#39;&quot;&#39; &amp;&amp; n &lt; sizeof m-&gt;title - 1; n++) m-&gt;title[n] = q[n];
+</a><a href="#h3-1-137" id="h3-1-137" class="i">+        } else if (m &amp;&amp; b_pre(l, &quot;chainload &quot;)) b_cpy(m-&gt;path, l + 10, sizeof m-&gt;path);
+</a><a href="#h3-1-138" id="h3-1-138" class="i">+        else if (m &amp;&amp; b_pre(l, &quot;kernel &quot;)) { b_cpy(m-&gt;path, l + 7, sizeof m-&gt;path); m-&gt;kernel = 1; }
+</a><a href="#h3-1-139" id="h3-1-139" class="i">+        else if (m &amp;&amp; b_pre(l, &quot;options &quot;)) b_cpy(m-&gt;opts, l + 8, sizeof m-&gt;opts);
+</a><a href="#h3-1-140" id="h3-1-140" class="i">+        else if (*l == &#39;}&#39;) m = 0;
+</a><a href="#h3-1-141" id="h3-1-141" class="i">+    }
+</a><a href="#h3-1-142" id="h3-1-142" class="i">+    BS-&gt;FreePool(t);
+</a><a href="#h3-1-143" id="h3-1-143" class="i">+}
+</a><a href="#h3-1-144" id="h3-1-144" class="i">+
+</a><a href="#h3-1-145" id="h3-1-145" class="i">+/* LoadImage wants a device path: the boot partition&#39;s, then a file node */
+</a><a href="#h3-1-146" id="h3-1-146" class="i">+static EFI_DEVICE_PATH *filepath(EFI_HANDLE dev, const char *path)
+</a><a href="#h3-1-147" id="h3-1-147" class="i">+{
+</a><a href="#h3-1-148" id="h3-1-148" class="i">+    EFI_DEVICE_PATH *dp, *n, *out;
+</a><a href="#h3-1-149" id="h3-1-149" class="i">+    UINTN head, flen = (b_len(path) + 1) * 2;
+</a><a href="#h3-1-150" id="h3-1-150" class="i">+    UINT8 *p;
+</a><a href="#h3-1-151" id="h3-1-151" class="i">+
+</a><a href="#h3-1-152" id="h3-1-152" class="i">+    if (BS-&gt;HandleProtocol(dev, &amp;EFI_DEVICE_PATH_GUID, (void **)&amp;dp) != EFI_SUCCESS) return 0;
+</a><a href="#h3-1-153" id="h3-1-153" class="i">+    for (n = dp; n-&gt;Type != DP_END; n = (EFI_DEVICE_PATH *)((UINT8 *)n + (n-&gt;Length[0] | n-&gt;Length[1] &lt;&lt; 8)))
+</a><a href="#h3-1-154" id="h3-1-154" class="i">+        ;
+</a><a href="#h3-1-155" id="h3-1-155" class="i">+    head = (UINT8 *)n - (UINT8 *)dp;
+</a><a href="#h3-1-156" id="h3-1-156" class="i">+    if (BS-&gt;AllocatePool(EFI_LOADER_DATA, head + flen + 8, (void **)&amp;out) != EFI_SUCCESS) return 0;
+</a><a href="#h3-1-157" id="h3-1-157" class="i">+    p = (UINT8 *)out;
+</a><a href="#h3-1-158" id="h3-1-158" class="i">+    memcpy(p, dp, head);
+</a><a href="#h3-1-159" id="h3-1-159" class="i">+    p += head;
+</a><a href="#h3-1-160" id="h3-1-160" class="i">+    p[0] = DP_MEDIA; p[1] = DP_FILEPATH; p[2] = (UINT8)(4 + flen); p[3] = (UINT8)((4 + flen) &gt;&gt; 8);
+</a><a href="#h3-1-161" id="h3-1-161" class="i">+    wpath(path, (CHAR16 *)(p + 4));
+</a><a href="#h3-1-162" id="h3-1-162" class="i">+    p += 4 + flen;
+</a><a href="#h3-1-163" id="h3-1-163" class="i">+    p[0] = DP_END; p[1] = 0xff; p[2] = 4; p[3] = 0;
+</a><a href="#h3-1-164" id="h3-1-164" class="i">+    return out;
+</a><a href="#h3-1-165" id="h3-1-165" class="i">+}
+</a><a href="#h3-1-166" id="h3-1-166" class="i">+
+</a><a href="#h3-1-167" id="h3-1-167" class="i">+static void boot(struct bentry *m)
+</a><a href="#h3-1-168" id="h3-1-168" class="i">+{
+</a><a href="#h3-1-169" id="h3-1-169" class="i">+    EFI_LOADED_IMAGE *li, *child;
+</a><a href="#h3-1-170" id="h3-1-170" class="i">+    EFI_DEVICE_PATH *dp;
+</a><a href="#h3-1-171" id="h3-1-171" class="i">+    EFI_HANDLE h;
+</a><a href="#h3-1-172" id="h3-1-172" class="i">+    CHAR16 *o;
+</a><a href="#h3-1-173" id="h3-1-173" class="i">+    UINTN i, n = b_len(m-&gt;opts);
+</a><a href="#h3-1-174" id="h3-1-174" class="i">+
+</a><a href="#h3-1-175" id="h3-1-175" class="i">+    if (m-&gt;kernel) { put(&quot;mag-boot: loading a kernel by itself is not done yet: chainload loader.efi\n&quot;); return; }
+</a><a href="#h3-1-176" id="h3-1-176" class="i">+    BS-&gt;HandleProtocol(self, &amp;EFI_LOADED_IMAGE_GUID, (void **)&amp;li);
+</a><a href="#h3-1-177" id="h3-1-177" class="i">+    if (!(dp = filepath(li-&gt;DeviceHandle, m-&gt;path)) || BS-&gt;LoadImage(0, self, dp, 0, 0, &amp;h) != EFI_SUCCESS) {
+</a><a href="#h3-1-178" id="h3-1-178" class="i">+        put(&quot;mag-boot: cannot load &quot;); put(m-&gt;path); put(&quot;\n&quot;);
+</a><a href="#h3-1-179" id="h3-1-179" class="i">+        return;
+</a><a href="#h3-1-180" id="h3-1-180" class="i">+    }
+</a><a href="#h3-1-181" id="h3-1-181" class="i">+    if (n &amp;&amp; BS-&gt;HandleProtocol(h, &amp;EFI_LOADED_IMAGE_GUID, (void **)&amp;child) == EFI_SUCCESS &amp;&amp;
+</a><a href="#h3-1-182" id="h3-1-182" class="i">+        BS-&gt;AllocatePool(EFI_LOADER_DATA, (n + 1) * 2, (void **)&amp;o) == EFI_SUCCESS) {
+</a><a href="#h3-1-183" id="h3-1-183" class="i">+        for (i = 0; i &lt;= n; i++) o[i] = (unsigned char)m-&gt;opts[i];
+</a><a href="#h3-1-184" id="h3-1-184" class="i">+        child-&gt;LoadOptions = o;
+</a><a href="#h3-1-185" id="h3-1-185" class="i">+        child-&gt;LoadOptionsSize = (UINT32)((n + 1) * 2);
+</a><a href="#h3-1-186" id="h3-1-186" class="i">+    }
+</a><a href="#h3-1-187" id="h3-1-187" class="i">+    put(&quot;booting &quot;); put(m-&gt;title); put(&quot;\n&quot;);
+</a><a href="#h3-1-188" id="h3-1-188" class="i">+    BS-&gt;StartImage(h, 0, 0);
+</a><a href="#h3-1-189" id="h3-1-189" class="i">+    put(&quot;mag-boot: &quot;); put(m-&gt;path); put(&quot; came back\n&quot;);
+</a><a href="#h3-1-190" id="h3-1-190" class="i">+}
+</a><a href="#h3-1-191" id="h3-1-191" class="i">+
+</a><a href="#h3-1-192" id="h3-1-192" class="i">+/* a line from the keyboard into s, shown after prompt; 0 on escape */
+</a><a href="#h3-1-193" id="h3-1-193" class="i">+static int readline(const char *prompt, char *s, UINTN cap)
+</a><a href="#h3-1-194" id="h3-1-194" class="i">+{
+</a><a href="#h3-1-195" id="h3-1-195" class="i">+    EFI_INPUT_KEY k;
+</a><a href="#h3-1-196" id="h3-1-196" class="i">+    UINTN n = b_len(s);
+</a><a href="#h3-1-197" id="h3-1-197" class="i">+    char c[2] = { 0, 0 };
+</a><a href="#h3-1-198" id="h3-1-198" class="i">+
+</a><a href="#h3-1-199" id="h3-1-199" class="i">+    put(prompt); put(s);
+</a><a href="#h3-1-200" id="h3-1-200" class="i">+    for (;;) {
+</a><a href="#h3-1-201" id="h3-1-201" class="i">+        k = getkey(-1);
+</a><a href="#h3-1-202" id="h3-1-202" class="i">+        if (k.ScanCode == SCAN_ESC) { put(&quot;\n&quot;); return 0; }
+</a><a href="#h3-1-203" id="h3-1-203" class="i">+        if (k.UnicodeChar == &#39;\r&#39;) { put(&quot;\n&quot;); return 1; }
+</a><a href="#h3-1-204" id="h3-1-204" class="i">+        if (k.UnicodeChar == 8) { if (n) { s[--n] = 0; put(&quot;\b \b&quot;); } continue; }
+</a><a href="#h3-1-205" id="h3-1-205" class="i">+        if (k.UnicodeChar &gt;= &#39; &#39; &amp;&amp; k.UnicodeChar &lt; 127 &amp;&amp; n + 1 &lt; cap) {
+</a><a href="#h3-1-206" id="h3-1-206" class="i">+            s[n++] = c[0] = (char)k.UnicodeChar;
+</a><a href="#h3-1-207" id="h3-1-207" class="i">+            s[n] = 0;
+</a><a href="#h3-1-208" id="h3-1-208" class="i">+            put(c);
+</a><a href="#h3-1-209" id="h3-1-209" class="i">+        }
+</a><a href="#h3-1-210" id="h3-1-210" class="i">+    }
+</a><a href="#h3-1-211" id="h3-1-211" class="i">+}
+</a><a href="#h3-1-212" id="h3-1-212" class="i">+
+</a><a href="#h3-1-213" id="h3-1-213" class="i">+static void ls(const char *dir)
+</a><a href="#h3-1-214" id="h3-1-214" class="i">+{
+</a><a href="#h3-1-215" id="h3-1-215" class="i">+    EFI_FILE *d = b_open(dir);
+</a><a href="#h3-1-216" id="h3-1-216" class="i">+    UINT64 info[64];
+</a><a href="#h3-1-217" id="h3-1-217" class="i">+    EFI_FILE_INFO *fi = (EFI_FILE_INFO *)info;
+</a><a href="#h3-1-218" id="h3-1-218" class="i">+    char name[128];
+</a><a href="#h3-1-219" id="h3-1-219" class="i">+    UINTN n, i;
+</a><a href="#h3-1-220" id="h3-1-220" class="i">+
+</a><a href="#h3-1-221" id="h3-1-221" class="i">+    if (!d) { put(&quot;ls: &quot;); put(dir); put(&quot;: not there\n&quot;); return; }
+</a><a href="#h3-1-222" id="h3-1-222" class="i">+    for (;;) {
+</a><a href="#h3-1-223" id="h3-1-223" class="i">+        n = sizeof info;
+</a><a href="#h3-1-224" id="h3-1-224" class="i">+        if (d-&gt;Read(d, &amp;n, info) != EFI_SUCCESS || n == 0) break;
+</a><a href="#h3-1-225" id="h3-1-225" class="i">+        for (i = 0; fi-&gt;FileName[i] &amp;&amp; i &lt; sizeof name - 1; i++) name[i] = (char)fi-&gt;FileName[i];
+</a><a href="#h3-1-226" id="h3-1-226" class="i">+        name[i] = 0;
+</a><a href="#h3-1-227" id="h3-1-227" class="i">+        if (b_eq(name, &quot;.&quot;) || b_eq(name, &quot;..&quot;)) continue;
+</a><a href="#h3-1-228" id="h3-1-228" class="i">+        put(name); put(fi-&gt;Attribute &amp; EFI_FILE_DIRECTORY ? &quot;/\n&quot; : &quot;\n&quot;);
+</a><a href="#h3-1-229" id="h3-1-229" class="i">+    }
+</a><a href="#h3-1-230" id="h3-1-230" class="i">+    d-&gt;Close(d);
+</a><a href="#h3-1-231" id="h3-1-231" class="i">+}
+</a><a href="#h3-1-232" id="h3-1-232" class="i">+
+</a><a href="#h3-1-233" id="h3-1-233" class="i">+static void shell(void)
+</a><a href="#h3-1-234" id="h3-1-234" class="i">+{
+</a><a href="#h3-1-235" id="h3-1-235" class="i">+    char line[B_LINE], *arg, *t;
+</a><a href="#h3-1-236" id="h3-1-236" class="i">+
+</a><a href="#h3-1-237" id="h3-1-237" class="i">+    put(&quot;mag-boot shell: ls [DIR], cat FILE, boot N, reboot, poweroff, exit\n&quot;);
+</a><a href="#h3-1-238" id="h3-1-238" class="i">+    for (;;) {
+</a><a href="#h3-1-239" id="h3-1-239" class="i">+        line[0] = 0;
+</a><a href="#h3-1-240" id="h3-1-240" class="i">+        if (!readline(&quot;mag-boot&gt; &quot;, line, sizeof line)) continue;
+</a><a href="#h3-1-241" id="h3-1-241" class="i">+        for (arg = line; *arg &amp;&amp; *arg != &#39; &#39;; arg++)
+</a><a href="#h3-1-242" id="h3-1-242" class="i">+            ;
+</a><a href="#h3-1-243" id="h3-1-243" class="i">+        if (*arg) *arg++ = 0;
+</a><a href="#h3-1-244" id="h3-1-244" class="i">+        if (b_eq(line, &quot;ls&quot;)) ls(arg);
+</a><a href="#h3-1-245" id="h3-1-245" class="i">+        else if (b_eq(line, &quot;cat&quot;)) { if ((t = b_slurp(arg))) { put(t); BS-&gt;FreePool(t); } else { put(&quot;cat: &quot;); put(arg); put(&quot;: not there\n&quot;); } }
+</a><a href="#h3-1-246" id="h3-1-246" class="i">+        else if (b_eq(line, &quot;boot&quot;)) { if (b_num(arg) &lt; nent) boot(&amp;ent[b_num(arg)]); }
+</a><a href="#h3-1-247" id="h3-1-247" class="i">+        else if (b_eq(line, &quot;reboot&quot;)) ST-&gt;RuntimeServices-&gt;ResetSystem(EFI_RESET_COLD, 0, 0, 0);
+</a><a href="#h3-1-248" id="h3-1-248" class="i">+        else if (b_eq(line, &quot;poweroff&quot;)) ST-&gt;RuntimeServices-&gt;ResetSystem(EFI_RESET_SHUTDOWN, 0, 0, 0);
+</a><a href="#h3-1-249" id="h3-1-249" class="i">+        else if (b_eq(line, &quot;exit&quot;)) return;
+</a><a href="#h3-1-250" id="h3-1-250" class="i">+        else if (*line) { put(line); put(&quot;: ls, cat, boot, reboot, poweroff, exit\n&quot;); }
+</a><a href="#h3-1-251" id="h3-1-251" class="i">+    }
+</a><a href="#h3-1-252" id="h3-1-252" class="i">+}
+</a><a href="#h3-1-253" id="h3-1-253" class="i">+
+</a><a href="#h3-1-254" id="h3-1-254" class="i">+static void menu(void)
+</a><a href="#h3-1-255" id="h3-1-255" class="i">+{
+</a><a href="#h3-1-256" id="h3-1-256" class="i">+    EFI_INPUT_KEY k;
+</a><a href="#h3-1-257" id="h3-1-257" class="i">+    long left = btimeout * 1000L;
+</a><a href="#h3-1-258" id="h3-1-258" class="i">+    int sel = bdefault, i;
+</a><a href="#h3-1-259" id="h3-1-259" class="i">+
+</a><a href="#h3-1-260" id="h3-1-260" class="i">+    if (btimeout == 0) boot(&amp;ent[sel]);
+</a><a href="#h3-1-261" id="h3-1-261" class="i">+    for (;;) {
+</a><a href="#h3-1-262" id="h3-1-262" class="i">+        ST-&gt;ConOut-&gt;ClearScreen(ST-&gt;ConOut);
+</a><a href="#h3-1-263" id="h3-1-263" class="i">+        put(&quot;mag-boot\n\n&quot;);
+</a><a href="#h3-1-264" id="h3-1-264" class="i">+        for (i = 0; i &lt; nent; i++) {
+</a><a href="#h3-1-265" id="h3-1-265" class="i">+            ST-&gt;ConOut-&gt;SetAttribute(ST-&gt;ConOut, i == sel ? EFI_WHITE | EFI_BG_BLUE : EFI_LIGHTGRAY);
+</a><a href="#h3-1-266" id="h3-1-266" class="i">+            put(i == sel ? &quot; &gt; &quot; : &quot;   &quot;); put(ent[i].title); put(&quot;\n&quot;);
+</a><a href="#h3-1-267" id="h3-1-267" class="i">+        }
+</a><a href="#h3-1-268" id="h3-1-268" class="i">+        ST-&gt;ConOut-&gt;SetAttribute(ST-&gt;ConOut, EFI_LIGHTGRAY);
+</a><a href="#h3-1-269" id="h3-1-269" class="i">+        put(&quot;\nenter boots, e edits the options, c is a shell\n&quot;);
+</a><a href="#h3-1-270" id="h3-1-270" class="i">+        if (left &gt; 0) { put(&quot;booting in &quot;); putnum((int)(left / 1000)); put(&quot;s\n&quot;); }
+</a><a href="#h3-1-271" id="h3-1-271" class="i">+        k = getkey(left &gt; 0 ? 1000 : -1);
+</a><a href="#h3-1-272" id="h3-1-272" class="i">+        if (!k.ScanCode &amp;&amp; !k.UnicodeChar) {
+</a><a href="#h3-1-273" id="h3-1-273" class="i">+            if ((left -= 1000) &lt;= 0) boot(&amp;ent[sel]);
+</a><a href="#h3-1-274" id="h3-1-274" class="i">+            continue;
+</a><a href="#h3-1-275" id="h3-1-275" class="i">+        }
+</a><a href="#h3-1-276" id="h3-1-276" class="i">+        left = 0;
+</a><a href="#h3-1-277" id="h3-1-277" class="i">+        if (k.ScanCode == SCAN_UP &amp;&amp; sel &gt; 0) sel--;
+</a><a href="#h3-1-278" id="h3-1-278" class="i">+        else if (k.ScanCode == SCAN_DOWN &amp;&amp; sel &lt; nent - 1) sel++;
+</a><a href="#h3-1-279" id="h3-1-279" class="i">+        else if (k.UnicodeChar == &#39;\r&#39;) boot(&amp;ent[sel]);
+</a><a href="#h3-1-280" id="h3-1-280" class="i">+        else if (k.UnicodeChar == &#39;e&#39;) { put(&quot;\n&quot;); if (readline(&quot;options: &quot;, ent[sel].opts, sizeof ent[sel].opts)) boot(&amp;ent[sel]); }
+</a><a href="#h3-1-281" id="h3-1-281" class="i">+        else if (k.UnicodeChar == &#39;c&#39;) { put(&quot;\n&quot;); shell(); }
+</a><a href="#h3-1-282" id="h3-1-282" class="i">+    }
+</a><a href="#h3-1-283" id="h3-1-283" class="i">+}
+</a><a href="#h3-1-284" id="h3-1-284" class="i">+
+</a><a href="#h3-1-285" id="h3-1-285" class="i">+EFI_STATUS EFIAPI efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *st)
+</a><a href="#h3-1-286" id="h3-1-286" class="i">+{
+</a><a href="#h3-1-287" id="h3-1-287" class="i">+    EFI_LOADED_IMAGE *li;
+</a><a href="#h3-1-288" id="h3-1-288" class="i">+    EFI_SIMPLE_FILE_SYSTEM *fs;
+</a><a href="#h3-1-289" id="h3-1-289" class="i">+
+</a><a href="#h3-1-290" id="h3-1-290" class="i">+    ST = st;
+</a><a href="#h3-1-291" id="h3-1-291" class="i">+    BS = st-&gt;BootServices;
+</a><a href="#h3-1-292" id="h3-1-292" class="i">+    self = image;
+</a><a href="#h3-1-293" id="h3-1-293" class="i">+    BS-&gt;SetWatchdogTimer(0, 0, 0, 0);
+</a><a href="#h3-1-294" id="h3-1-294" class="i">+    if (BS-&gt;HandleProtocol(image, &amp;EFI_LOADED_IMAGE_GUID, (void **)&amp;li) != EFI_SUCCESS ||
+</a><a href="#h3-1-295" id="h3-1-295" class="i">+        BS-&gt;HandleProtocol(li-&gt;DeviceHandle, &amp;EFI_SIMPLE_FILE_SYSTEM_GUID, (void **)&amp;fs) != EFI_SUCCESS ||
+</a><a href="#h3-1-296" id="h3-1-296" class="i">+        fs-&gt;OpenVolume(fs, &amp;vol) != EFI_SUCCESS) {
+</a><a href="#h3-1-297" id="h3-1-297" class="i">+        put(&quot;mag-boot: cannot read the boot partition\n&quot;);
+</a><a href="#h3-1-298" id="h3-1-298" class="i">+        BS-&gt;Stall(5000000);
+</a><a href="#h3-1-299" id="h3-1-299" class="i">+        return EFI_LOAD_ERROR;
+</a><a href="#h3-1-300" id="h3-1-300" class="i">+    }
+</a><a href="#h3-1-301" id="h3-1-301" class="i">+    readcfg();
+</a><a href="#h3-1-302" id="h3-1-302" class="i">+    if (bdefault &gt;= nent) bdefault = 0;
+</a><a href="#h3-1-303" id="h3-1-303" class="i">+    if (nent) menu();
+</a><a href="#h3-1-304" id="h3-1-304" class="i">+    shell();
+</a><a href="#h3-1-305" id="h3-1-305" class="i">+    return EFI_SUCCESS;
+</a><a href="#h3-1-306" id="h3-1-306" class="i">+}
+</a><a href="#h3-1-307" id="h3-1-307" class="i">+#endif /* MAG_EFI */
+</a></pre>
+</div>
+</body>
+</html>

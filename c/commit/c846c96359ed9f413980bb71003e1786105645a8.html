@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>amd64_get_fsbase and the rest, __res_getservers: Wine - c - the libc of Chamesle in one header, x86_64 and i386
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="c.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="c.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>c</h1><span class="desc">the libc of Chamesle in one header, x86_64 and i386
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/c">https://github.com/tortr-rs/c</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<pre><b>commit</b> <a href="../commit/c846c96359ed9f413980bb71003e1786105645a8.html">c846c96359ed9f413980bb71003e1786105645a8</a>
+<b>parent</b> <a href="../commit/f788bd513c575fa073d1839e59ba4c8441961667.html">f788bd513c575fa073d1839e59ba4c8441961667</a>
+<b>Author:</b> torter &lt;<a href="mailto:koubbamohamedrayan@gmail.com">koubbamohamedrayan@gmail.com</a>&gt;
+<b>Date:</b>   Fri, 25 Dec 2026 18:40:38 +0000
+
+amd64_get_fsbase and the rest, __res_getservers: Wine
+
+<b>Diffstat:</b>
+<table><tr><td class="M">M</td><td><a href="#h0">fbsd2.h</a></td><td> | </td><td class="num">30</td><td><span class="i">++++++++++++++++++++++++++++++</span><span class="d"></span></td></tr>
+</table></pre><pre>1 file changed, 30 insertions(+), 0 deletions(-)
+<hr/><b>diff --git a/<a id="h0" href="../file/fbsd2.h.html">fbsd2.h</a> b/<a href="../file/fbsd2.h.html">fbsd2.h</a></b>
+<a href="#h0-0" id="h0-0" class="h">@@ -296,6 +296,36 @@ unsigned __inet_addr(const char *s) { return inet_addr(s); }
+</a> int *__h_errno(void) { return &amp;h_errno; }
+ struct hostent *gethostbyname2(const char *n, int af) { return af == AF_INET ? gethostbyname(n) : 0; }
+ 
+<a href="#h0-0-3" id="h0-0-3" class="i">+/* the thread&#39;s segment bases, for Wine */
+</a><a href="#h0-0-4" id="h0-0-4" class="i">+int amd64_get_fsbase(void **p) { return fail(sys2(165, 128, (long)p)); }
+</a><a href="#h0-0-5" id="h0-0-5" class="i">+int amd64_set_fsbase(void *b) { return fail(sys2(165, 129, (long)&amp;b)); }
+</a><a href="#h0-0-6" id="h0-0-6" class="i">+int amd64_get_gsbase(void **p) { return fail(sys2(165, 130, (long)p)); }
+</a><a href="#h0-0-7" id="h0-0-7" class="i">+
+</a><a href="#h0-0-8" id="h0-0-8" class="i">+/* the name servers of resolv.conf, 128 bytes for each */
+</a><a href="#h0-0-9" id="h0-0-9" class="i">+int __res_getservers(void *st, char (*set)[128], int cnt)
+</a><a href="#h0-0-10" id="h0-0-10" class="i">+{
+</a><a href="#h0-0-11" id="h0-0-11" class="i">+    char b[4096], *l, *e;
+</a><a href="#h0-0-12" id="h0-0-12" class="i">+    int fd = open(&quot;/etc/resolv.conf&quot;, O_RDONLY | O_CLOEXEC), n = 0;
+</a><a href="#h0-0-13" id="h0-0-13" class="i">+    ssize_t r;
+</a><a href="#h0-0-14" id="h0-0-14" class="i">+    (void)st;
+</a><a href="#h0-0-15" id="h0-0-15" class="i">+    if (fd &lt; 0) return 0;
+</a><a href="#h0-0-16" id="h0-0-16" class="i">+    r = read(fd, b, sizeof b - 1);
+</a><a href="#h0-0-17" id="h0-0-17" class="i">+    close(fd);
+</a><a href="#h0-0-18" id="h0-0-18" class="i">+    b[r &gt; 0 ? r : 0] = 0;
+</a><a href="#h0-0-19" id="h0-0-19" class="i">+    for (l = b; l &amp;&amp; *l &amp;&amp; n &lt; cnt; l = e) {
+</a><a href="#h0-0-20" id="h0-0-20" class="i">+        struct sockaddr_in *s4 = (struct sockaddr_in *)set[n];
+</a><a href="#h0-0-21" id="h0-0-21" class="i">+        struct sockaddr_in6 *s6 = (struct sockaddr_in6 *)set[n];
+</a><a href="#h0-0-22" id="h0-0-22" class="i">+        if ((e = strchr(l, &#39;\n&#39;))) *e++ = 0;
+</a><a href="#h0-0-23" id="h0-0-23" class="i">+        if (strncmp(l, &quot;nameserver&quot;, 10) || (l[10] != &#39; &#39; &amp;&amp; l[10] != &#39;\t&#39;)) continue;
+</a><a href="#h0-0-24" id="h0-0-24" class="i">+        l += 11 + strspn(l + 11, &quot; \t&quot;);
+</a><a href="#h0-0-25" id="h0-0-25" class="i">+        l[strcspn(l, &quot; \t%#;&quot;)] = 0;
+</a><a href="#h0-0-26" id="h0-0-26" class="i">+        memset(set[n], 0, 128);
+</a><a href="#h0-0-27" id="h0-0-27" class="i">+        if (inet_pton(AF_INET, l, &amp;s4-&gt;sin_addr) == 1) { set[n][0] = 16; set[n][1] = 2; s4-&gt;sin_port = htons(53); n++; }
+</a><a href="#h0-0-28" id="h0-0-28" class="i">+        else if (inet_pton(AF_INET6, l, &amp;s6-&gt;sin6_addr) == 1) { set[n][0] = 28; set[n][1] = 28; s6-&gt;sin6_port = htons(53); n++; }
+</a><a href="#h0-0-29" id="h0-0-29" class="i">+    }
+</a><a href="#h0-0-30" id="h0-0-30" class="i">+    return n;
+</a><a href="#h0-0-31" id="h0-0-31" class="i">+}
+</a><a href="#h0-0-32" id="h0-0-32" class="i">+
+</a> /* hash tables of search.h */
+ static struct { char *key; void *data; } *hs_t;
+ static size_t hs_n;
+</pre>
+</div>
+</body>
+</html>

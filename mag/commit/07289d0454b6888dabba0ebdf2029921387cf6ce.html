@@ -1,0 +1,530 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>mag-boot on BIOS: the disk&#39;s first sector, int 13h, VESA, into 64-bit mode - mag - Chamesle&#39;s system management in one C file: packages, services, the init and the boot loader
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="mag.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="mag.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>mag</h1><span class="desc">Chamesle&#39;s system management in one C file: packages, services, the init and the boot loader
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/mag">https://github.com/tortr-rs/mag</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<pre><b>commit</b> <a href="../commit/07289d0454b6888dabba0ebdf2029921387cf6ce.html">07289d0454b6888dabba0ebdf2029921387cf6ce</a>
+<b>parent</b> <a href="../commit/562105419aaceb8799008311b36277d552bd66d7.html">562105419aaceb8799008311b36277d552bd66d7</a>
+<b>Author:</b> torter &lt;<a href="mailto:koubbamohamedrayan@gmail.com">koubbamohamedrayan@gmail.com</a>&gt;
+<b>Date:</b>   Fri, 25 Dec 2026 17:36:08 +0000
+
+mag-boot on BIOS: the disk&#39;s first sector, int 13h, VESA, into 64-bit mode
+
+<b>Diffstat:</b>
+<table><tr><td class="M">M</td><td><a href="#h0">build.sh</a></td><td> | </td><td class="num">20</td><td><span class="i">++++++++++++++++++++</span><span class="d"></span></td></tr>
+<tr><td class="M">M</td><td><a href="#h1">mag.c</a></td><td> | </td><td class="num">434</td><td><span class="i">+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++</span><span class="d">------------</span></td></tr>
+</table></pre><pre>2 files changed, 392 insertions(+), 62 deletions(-)
+<hr/><b>diff --git a/<a id="h0" href="../file/build.sh.html">build.sh</a> b/<a href="../file/build.sh.html">build.sh</a></b>
+<a href="#h0-0" id="h0-0" class="h">@@ -2,6 +2,7 @@
+</a> # builds mag for Noel with clang and lld, on c.h:
+ #   ./build.sh          mag for amd64          ./build.sh i386    mag for i386 (the T60)
+ #   ./build.sh efi      BOOTX64.EFI and BOOTIA32.EFI, mag-boot (mag.c -DMAG_EFI)
+<a href="#h0-0-3" id="h0-0-3" class="i">+#   ./build.sh bios     mag-boot.mbr, a disk&#39;s first sector, and mag-boot.bios, its freebsd-boot partition
+</a> set -e
+ cd &quot;$(dirname &quot;$0&quot;)&quot;
+ CC=${CC:-clang}
+<a href="#h0-1" id="h0-1" class="h">@@ -17,6 +18,25 @@ if [ &quot;$1&quot; = efi ]; then
+</a>     done
+     exit
+ fi
+<a href="#h0-1-3" id="h0-1-3" class="i">+if [ &quot;$1&quot; = bios ]; then
+</a><a href="#h0-1-4" id="h0-1-4" class="i">+    t=$(mktemp -d); trap &#39;rm -rf $t&#39; EXIT
+</a><a href="#h0-1-5" id="h0-1-5" class="i">+    cat &gt;$t/ld &lt;&lt;&#39;X&#39;
+</a><a href="#h0-1-6" id="h0-1-6" class="i">+SECTIONS {
+</a><a href="#h0-1-7" id="h0-1-7" class="i">+    .mbr 0x600 : AT(0) { *(.mbr) }
+</a><a href="#h0-1-8" id="h0-1-8" class="i">+    .start 0x7c00 : AT(0x200) { *(.start) *(.text*) *(.rodata*) *(.data*) }
+</a><a href="#h0-1-9" id="h0-1-9" class="i">+    .bss (NOLOAD) : { __bss_start = .; *(.bss*) *(COMMON) __bss_end = .; }
+</a><a href="#h0-1-10" id="h0-1-10" class="i">+    /DISCARD/ : { *(.comment) *(.note*) *(.eh_frame*) }
+</a><a href="#h0-1-11" id="h0-1-11" class="i">+}
+</a><a href="#h0-1-12" id="h0-1-12" class="i">+ASSERT(__bss_end &lt; 0x5f000, &quot;mag-boot does not fit under its stack&quot;)
+</a><a href="#h0-1-13" id="h0-1-13" class="i">+ASSERT(SIZEOF(.mbr) &lt;= 440, &quot;the first sector is full&quot;)
+</a><a href="#h0-1-14" id="h0-1-14" class="i">+X
+</a><a href="#h0-1-15" id="h0-1-15" class="i">+    $CC --target=i686-unknown-none-elf -DMAG_BIOS -std=gnu11 -Os -Wall -Wextra -Wno-unused-parameter -Wno-int-to-pointer-cast -Wno-pointer-to-int-cast \
+</a><a href="#h0-1-16" id="h0-1-16" class="i">+        -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -fno-asynchronous-unwind-tables -mno-sse -mno-mmx -mno-80387 -msoft-float -c -o $t/o mag.c
+</a><a href="#h0-1-17" id="h0-1-17" class="i">+    ld.lld -T $t/ld -e start16 -o $t/e $t/o
+</a><a href="#h0-1-18" id="h0-1-18" class="i">+    objcopy -O binary -j .mbr $t/e mag-boot.mbr; objcopy -O binary -j .start $t/e mag-boot.bios
+</a><a href="#h0-1-19" id="h0-1-19" class="i">+    truncate -s 510 mag-boot.mbr; printf &#39;\125\252&#39; &gt;&gt;mag-boot.mbr
+</a><a href="#h0-1-20" id="h0-1-20" class="i">+    exit
+</a><a href="#h0-1-21" id="h0-1-21" class="i">+fi
+</a> arch=x86_64
+ [ &quot;$1&quot; = i386 ] &amp;&amp; arch=i386 M32=-msse2
+ $CC --target=$arch-unknown-freebsd15.0 $M32 -std=gnu11 -O2 -Wall -Wextra -Wno-missing-field-initializers -Wno-deprecated-non-prototype \
+<b>diff --git a/<a id="h1" href="../file/mag.c.html">mag.c</a> b/<a href="../file/mag.c.html">mag.c</a></b>
+<a href="#h1-0" id="h1-0" class="h">@@ -11964,6 +11964,78 @@ static void run(void)
+</a>     menu();
+ }
+ 
+<a href="#h1-0-3" id="h1-0-3" class="i">+#ifndef MAG_BOOTTEST
+</a><a href="#h1-0-4" id="h1-0-4" class="i">+/* ---- what the kernel is told about the machine ---- */
+</a><a href="#h1-0-5" id="h1-0-5" class="i">+
+</a><a href="#h1-0-6" id="h1-0-6" class="i">+static void smbios_str(const u8 *s, int at, const char *name)
+</a><a href="#h1-0-7" id="h1-0-7" class="i">+{
+</a><a href="#h1-0-8" id="h1-0-8" class="i">+    const char *p = (const char *)s + s[1];
+</a><a href="#h1-0-9" id="h1-0-9" class="i">+    int k = at &lt; s[1] ? s[at] : 0;
+</a><a href="#h1-0-10" id="h1-0-10" class="i">+    if (!k) return;
+</a><a href="#h1-0-11" id="h1-0-11" class="i">+    while (--k &amp;&amp; *p) p += b_len(p) + 1;
+</a><a href="#h1-0-12" id="h1-0-12" class="i">+    if (*p) env_set(name, p);
+</a><a href="#h1-0-13" id="h1-0-13" class="i">+}
+</a><a href="#h1-0-14" id="h1-0-14" class="i">+
+</a><a href="#h1-0-15" id="h1-0-15" class="i">+static void smbios(const u8 *t, u32 len, int ver)
+</a><a href="#h1-0-16" id="h1-0-16" class="i">+{
+</a><a href="#h1-0-17" id="h1-0-17" class="i">+    static const struct { u8 type, at; const char *name; } s[] = {
+</a><a href="#h1-0-18" id="h1-0-18" class="i">+        { 0, 4, &quot;smbios.bios.vendor&quot; }, { 0, 5, &quot;smbios.bios.version&quot; }, { 0, 8, &quot;smbios.bios.reldate&quot; },
+</a><a href="#h1-0-19" id="h1-0-19" class="i">+        { 1, 4, &quot;smbios.system.maker&quot; }, { 1, 5, &quot;smbios.system.product&quot; }, { 1, 6, &quot;smbios.system.version&quot; }, { 1, 7, &quot;smbios.system.serial&quot; },
+</a><a href="#h1-0-20" id="h1-0-20" class="i">+        { 1, 0x19, &quot;smbios.system.sku&quot; }, { 1, 0x1a, &quot;smbios.system.family&quot; },
+</a><a href="#h1-0-21" id="h1-0-21" class="i">+        { 2, 4, &quot;smbios.planar.maker&quot; }, { 2, 5, &quot;smbios.planar.product&quot; }, { 2, 6, &quot;smbios.planar.version&quot; }, { 2, 7, &quot;smbios.planar.serial&quot; },
+</a><a href="#h1-0-22" id="h1-0-22" class="i">+        { 3, 4, &quot;smbios.chassis.maker&quot; }, { 3, 6, &quot;smbios.chassis.version&quot; }, { 3, 7, &quot;smbios.chassis.serial&quot; } };
+</a><a href="#h1-0-23" id="h1-0-23" class="i">+    const u8 *p = t, *e = t + len;
+</a><a href="#h1-0-24" id="h1-0-24" class="i">+    size_t i;
+</a><a href="#h1-0-25" id="h1-0-25" class="i">+    u32 seen = 0;
+</a><a href="#h1-0-26" id="h1-0-26" class="i">+    while (p + 4 &lt;= e &amp;&amp; p[1] &gt;= 4) {
+</a><a href="#h1-0-27" id="h1-0-27" class="i">+        const u8 *q;
+</a><a href="#h1-0-28" id="h1-0-28" class="i">+        if (p[0] &lt; 4 &amp;&amp; !(seen &gt;&gt; p[0] &amp; 1)) {
+</a><a href="#h1-0-29" id="h1-0-29" class="i">+            seen |= 1 &lt;&lt; p[0];
+</a><a href="#h1-0-30" id="h1-0-30" class="i">+            for (i = 0; i &lt; sizeof s / sizeof *s; i++) if (s[i].type == p[0]) smbios_str(p, s[i].at, s[i].name);
+</a><a href="#h1-0-31" id="h1-0-31" class="i">+            if (p[0] == 1 &amp;&amp; p[1] &gt;= 0x18) {
+</a><a href="#h1-0-32" id="h1-0-32" class="i">+                char b[40], *o = b;
+</a><a href="#h1-0-33" id="h1-0-33" class="i">+                const u8 *u = p + 8;
+</a><a href="#h1-0-34" id="h1-0-34" class="i">+                static const char w[] = { 3, 2, 1, 0, -1, 5, 4, -1, 7, 6, -1, 8, 9, -1, 10, 11, 12, 13, 14, 15 };
+</a><a href="#h1-0-35" id="h1-0-35" class="i">+                for (i = 0; i &lt; sizeof w; i++) if (w[i] &lt; 0) *o++ = &#39;-&#39;; else { b_hex(o, u[(int)w[i]], 2); o += 2; }
+</a><a href="#h1-0-36" id="h1-0-36" class="i">+                *o = 0;
+</a><a href="#h1-0-37" id="h1-0-37" class="i">+                env_set(&quot;smbios.system.uuid&quot;, b);
+</a><a href="#h1-0-38" id="h1-0-38" class="i">+            }
+</a><a href="#h1-0-39" id="h1-0-39" class="i">+        }
+</a><a href="#h1-0-40" id="h1-0-40" class="i">+        if (p[0] == 127) break;
+</a><a href="#h1-0-41" id="h1-0-41" class="i">+        for (q = p + p[1]; q + 1 &lt; e &amp;&amp; (q[0] || q[1]); q++) {}
+</a><a href="#h1-0-42" id="h1-0-42" class="i">+        p = q + 2;
+</a><a href="#h1-0-43" id="h1-0-43" class="i">+    }
+</a><a href="#h1-0-44" id="h1-0-44" class="i">+    { char b[16]; path3(b, sizeof b, b_dec(ver &gt;&gt; 8), &quot;.&quot;, b_dec(ver &amp; 255)); env_set(&quot;smbios.version&quot;, b); }
+</a><a href="#h1-0-45" id="h1-0-45" class="i">+}
+</a><a href="#h1-0-46" id="h1-0-46" class="i">+
+</a><a href="#h1-0-47" id="h1-0-47" class="i">+static void acpi(const u8 *r)
+</a><a href="#h1-0-48" id="h1-0-48" class="i">+{
+</a><a href="#h1-0-49" id="h1-0-49" class="i">+    char b[8];
+</a><a href="#h1-0-50" id="h1-0-50" class="i">+    env_hex(&quot;acpi.rsdp&quot;, (size_t)r);
+</a><a href="#h1-0-51" id="h1-0-51" class="i">+    env_set(&quot;acpi.revision&quot;, b_dec(r[15] ? r[15] : 1));
+</a><a href="#h1-0-52" id="h1-0-52" class="i">+    memcpy(b, r + 9, 6); b[6] = 0;
+</a><a href="#h1-0-53" id="h1-0-53" class="i">+    env_set(&quot;acpi.oem&quot;, b);
+</a><a href="#h1-0-54" id="h1-0-54" class="i">+    env_hex(&quot;acpi.rsdt&quot;, g32(r + 16));
+</a><a href="#h1-0-55" id="h1-0-55" class="i">+    if (r[15] &gt;= 2) { env_hex(&quot;acpi.xsdt&quot;, g64(r + 24)); env_set(&quot;acpi.xsdt_length&quot;, b_dec(g32(r + 20))); }
+</a><a href="#h1-0-56" id="h1-0-56" class="i">+}
+</a><a href="#h1-0-57" id="h1-0-57" class="i">+
+</a><a href="#h1-0-58" id="h1-0-58" class="i">+/* the kernel&#39;s first page tables, in nine pages of pt: 4 GB as they are, and the last 2 GB on the kernel. gives a small
+</a><a href="#h1-0-59" id="h1-0-59" class="i">+ * stack in the tenth, whose first half has room for code */
+</a><a href="#h1-0-60" id="h1-0-60" class="i">+static u64 *tables(u64 *t)
+</a><a href="#h1-0-61" id="h1-0-61" class="i">+{
+</a><a href="#h1-0-62" id="h1-0-62" class="i">+    u64 *p3l = t + 512, *p3u = t + 1024, *p2 = t + 1536, *p2u = t + 1536 + 2048;
+</a><a href="#h1-0-63" id="h1-0-63" class="i">+    int i;
+</a><a href="#h1-0-64" id="h1-0-64" class="i">+    t[0] = (size_t)p3l | 3; t[511] = (size_t)p3u | 3;
+</a><a href="#h1-0-65" id="h1-0-65" class="i">+    for (i = 0; i &lt; 4; i++) p3l[i] = (size_t)(p2 + 512 * i) | 3;
+</a><a href="#h1-0-66" id="h1-0-66" class="i">+    for (i = 0; i &lt; 2048; i++) p2[i] = (u64)i &lt;&lt; 21 | 0x83;
+</a><a href="#h1-0-67" id="h1-0-67" class="i">+    p3u[510] = (size_t)p2u | 3; p3u[511] = (size_t)(p2u + 512) | 3;
+</a><a href="#h1-0-68" id="h1-0-68" class="i">+    p2u[0] = 0x83;
+</a><a href="#h1-0-69" id="h1-0-69" class="i">+    for (i = 1; i &lt; 1024; i++) p2u[i] = ((u64)(size_t)stage + ((u64)(i - 1) &lt;&lt; 21)) | 0x83;
+</a><a href="#h1-0-70" id="h1-0-70" class="i">+    return t + 9 * 512 + 256;
+</a><a href="#h1-0-71" id="h1-0-71" class="i">+}
+</a><a href="#h1-0-72" id="h1-0-72" class="i">+
+</a><a href="#h1-0-73" id="h1-0-73" class="i">+#endif
+</a><a href="#h1-0-74" id="h1-0-74" class="i">+
+</a> #ifdef MAG_EFI
+ /* ---- UEFI ---- */
+ 
+<a href="#h1-1" id="h1-1" class="h">@@ -12230,15 +12302,8 @@ static u8 *machine_big(u8 *q, u8 *base) { md_put(&amp;q, 0x8000 | 0x1004, mmap, (u32
+</a> 
+ static void enter(u64 entry, u64 modulep, u64 kernend)
+ {
+<a href="#h1-1-3" id="h1-1-3" class="d">-    u64 *p3l = pt + 512, *p3u = pt + 1024, *p2 = pt + 1536, *p2u = pt + 1536 + 2048, *sp = pt + 9 * 512 + 256;
+</a><a href="#h1-1-4" id="h1-1-4" class="i">+    u64 *sp = tables(pt);
+</a>     u8 *code = (u8 *)(pt + 9 * 512);
+<a href="#h1-1-6" id="h1-1-6" class="d">-    int i;
+</a><a href="#h1-1-7" id="h1-1-7" class="d">-    pt[0] = (UINTN)p3l | 3; pt[511] = (UINTN)p3u | 3;
+</a><a href="#h1-1-8" id="h1-1-8" class="d">-    for (i = 0; i &lt; 4; i++) p3l[i] = (UINTN)(p2 + 512 * i) | 3;
+</a><a href="#h1-1-9" id="h1-1-9" class="d">-    for (i = 0; i &lt; 2048; i++) p2[i] = (u64)i &lt;&lt; 21 | 0x83;
+</a><a href="#h1-1-10" id="h1-1-10" class="d">-    p3u[510] = (UINTN)p2u | 3; p3u[511] = (UINTN)(p2u + 512) | 3;
+</a><a href="#h1-1-11" id="h1-1-11" class="d">-    p2u[0] = 0x83;
+</a><a href="#h1-1-12" id="h1-1-12" class="d">-    for (i = 1; i &lt; 1024; i++) p2u[i] = ((u64)(UINTN)stage + ((u64)(i - 1) &lt;&lt; 21)) | 0x83;
+</a>     sp[0] = entry; sp[1] = modulep &lt;&lt; 32; sp[2] = kernend;
+     /* cli; mov %rcx,%rsp; mov %rdx,%cr3; ret: from a page both page tables have in the same place */
+     memcpy(code, &quot;\xfa\x48\x89\xcc\x0f\x22\xda\xc3&quot;, 8);
+<a href="#h1-2" id="h1-2" class="h">@@ -12246,60 +12311,6 @@ static void enter(u64 entry, u64 modulep, u64 kernend)
+</a>     for (;;) {}
+ }
+ 
+<a href="#h1-2-3" id="h1-2-3" class="d">-/* ---- what the kernel is told about the machine ---- */
+</a><a href="#h1-2-4" id="h1-2-4" class="d">-
+</a><a href="#h1-2-5" id="h1-2-5" class="d">-static void smbios_str(const u8 *s, int at, const char *name)
+</a><a href="#h1-2-6" id="h1-2-6" class="d">-{
+</a><a href="#h1-2-7" id="h1-2-7" class="d">-    const char *p = (const char *)s + s[1];
+</a><a href="#h1-2-8" id="h1-2-8" class="d">-    int k = at &lt; s[1] ? s[at] : 0;
+</a><a href="#h1-2-9" id="h1-2-9" class="d">-    if (!k) return;
+</a><a href="#h1-2-10" id="h1-2-10" class="d">-    while (--k &amp;&amp; *p) p += b_len(p) + 1;
+</a><a href="#h1-2-11" id="h1-2-11" class="d">-    if (*p) env_set(name, p);
+</a><a href="#h1-2-12" id="h1-2-12" class="d">-}
+</a><a href="#h1-2-13" id="h1-2-13" class="d">-
+</a><a href="#h1-2-14" id="h1-2-14" class="d">-static void smbios(const u8 *t, u32 len, int ver)
+</a><a href="#h1-2-15" id="h1-2-15" class="d">-{
+</a><a href="#h1-2-16" id="h1-2-16" class="d">-    static const struct { u8 type, at; const char *name; } s[] = {
+</a><a href="#h1-2-17" id="h1-2-17" class="d">-        { 0, 4, &quot;smbios.bios.vendor&quot; }, { 0, 5, &quot;smbios.bios.version&quot; }, { 0, 8, &quot;smbios.bios.reldate&quot; },
+</a><a href="#h1-2-18" id="h1-2-18" class="d">-        { 1, 4, &quot;smbios.system.maker&quot; }, { 1, 5, &quot;smbios.system.product&quot; }, { 1, 6, &quot;smbios.system.version&quot; }, { 1, 7, &quot;smbios.system.serial&quot; },
+</a><a href="#h1-2-19" id="h1-2-19" class="d">-        { 1, 0x19, &quot;smbios.system.sku&quot; }, { 1, 0x1a, &quot;smbios.system.family&quot; },
+</a><a href="#h1-2-20" id="h1-2-20" class="d">-        { 2, 4, &quot;smbios.planar.maker&quot; }, { 2, 5, &quot;smbios.planar.product&quot; }, { 2, 6, &quot;smbios.planar.version&quot; }, { 2, 7, &quot;smbios.planar.serial&quot; },
+</a><a href="#h1-2-21" id="h1-2-21" class="d">-        { 3, 4, &quot;smbios.chassis.maker&quot; }, { 3, 6, &quot;smbios.chassis.version&quot; }, { 3, 7, &quot;smbios.chassis.serial&quot; } };
+</a><a href="#h1-2-22" id="h1-2-22" class="d">-    const u8 *p = t, *e = t + len;
+</a><a href="#h1-2-23" id="h1-2-23" class="d">-    size_t i;
+</a><a href="#h1-2-24" id="h1-2-24" class="d">-    u32 seen = 0;
+</a><a href="#h1-2-25" id="h1-2-25" class="d">-    while (p + 4 &lt;= e &amp;&amp; p[1] &gt;= 4) {
+</a><a href="#h1-2-26" id="h1-2-26" class="d">-        const u8 *q;
+</a><a href="#h1-2-27" id="h1-2-27" class="d">-        if (p[0] &lt; 4 &amp;&amp; !(seen &gt;&gt; p[0] &amp; 1)) {
+</a><a href="#h1-2-28" id="h1-2-28" class="d">-            seen |= 1 &lt;&lt; p[0];
+</a><a href="#h1-2-29" id="h1-2-29" class="d">-            for (i = 0; i &lt; sizeof s / sizeof *s; i++) if (s[i].type == p[0]) smbios_str(p, s[i].at, s[i].name);
+</a><a href="#h1-2-30" id="h1-2-30" class="d">-            if (p[0] == 1 &amp;&amp; p[1] &gt;= 0x18) {
+</a><a href="#h1-2-31" id="h1-2-31" class="d">-                char b[40], *o = b;
+</a><a href="#h1-2-32" id="h1-2-32" class="d">-                const u8 *u = p + 8;
+</a><a href="#h1-2-33" id="h1-2-33" class="d">-                static const char w[] = { 3, 2, 1, 0, -1, 5, 4, -1, 7, 6, -1, 8, 9, -1, 10, 11, 12, 13, 14, 15 };
+</a><a href="#h1-2-34" id="h1-2-34" class="d">-                for (i = 0; i &lt; sizeof w; i++) if (w[i] &lt; 0) *o++ = &#39;-&#39;; else { b_hex(o, u[(int)w[i]], 2); o += 2; }
+</a><a href="#h1-2-35" id="h1-2-35" class="d">-                *o = 0;
+</a><a href="#h1-2-36" id="h1-2-36" class="d">-                env_set(&quot;smbios.system.uuid&quot;, b);
+</a><a href="#h1-2-37" id="h1-2-37" class="d">-            }
+</a><a href="#h1-2-38" id="h1-2-38" class="d">-        }
+</a><a href="#h1-2-39" id="h1-2-39" class="d">-        if (p[0] == 127) break;
+</a><a href="#h1-2-40" id="h1-2-40" class="d">-        for (q = p + p[1]; q + 1 &lt; e &amp;&amp; (q[0] || q[1]); q++) {}
+</a><a href="#h1-2-41" id="h1-2-41" class="d">-        p = q + 2;
+</a><a href="#h1-2-42" id="h1-2-42" class="d">-    }
+</a><a href="#h1-2-43" id="h1-2-43" class="d">-    { char b[16]; path3(b, sizeof b, b_dec(ver &gt;&gt; 8), &quot;.&quot;, b_dec(ver &amp; 255)); env_set(&quot;smbios.version&quot;, b); }
+</a><a href="#h1-2-44" id="h1-2-44" class="d">-}
+</a><a href="#h1-2-45" id="h1-2-45" class="d">-
+</a><a href="#h1-2-46" id="h1-2-46" class="d">-static void acpi(const u8 *r)
+</a><a href="#h1-2-47" id="h1-2-47" class="d">-{
+</a><a href="#h1-2-48" id="h1-2-48" class="d">-    char b[8];
+</a><a href="#h1-2-49" id="h1-2-49" class="d">-    env_hex(&quot;acpi.rsdp&quot;, (UINTN)r);
+</a><a href="#h1-2-50" id="h1-2-50" class="d">-    env_set(&quot;acpi.revision&quot;, b_dec(r[15] ? r[15] : 1));
+</a><a href="#h1-2-51" id="h1-2-51" class="d">-    memcpy(b, r + 9, 6); b[6] = 0;
+</a><a href="#h1-2-52" id="h1-2-52" class="d">-    env_set(&quot;acpi.oem&quot;, b);
+</a><a href="#h1-2-53" id="h1-2-53" class="d">-    env_hex(&quot;acpi.rsdt&quot;, g32(r + 16));
+</a><a href="#h1-2-54" id="h1-2-54" class="d">-    if (r[15] &gt;= 2) { env_hex(&quot;acpi.xsdt&quot;, g64(r + 24)); env_set(&quot;acpi.xsdt_length&quot;, b_dec(g32(r + 20))); }
+</a><a href="#h1-2-55" id="h1-2-55" class="d">-}
+</a><a href="#h1-2-56" id="h1-2-56" class="d">-
+</a> static void machine_env(void)
+ {
+     static const EFI_GUID a2 = { 0x8868e871, 0xe4f1, 0x11d3, { 0xbc, 0x22, 0x00, 0x80, 0xc7, 0x3c, 0x88, 0x81 } }, a1 = { 0xeb9d2d30, 0x2d88, 0x11d3, { 0x9a, 0x16, 0x00, 0x90, 0x27, 0x3f, 0xc1, 0x4d } },
+<a href="#h1-3" id="h1-3" class="h">@@ -12335,4 +12346,303 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *st)
+</a>     return EFI_SUCCESS;
+ }
+ #endif /* MAG_EFI */
+<a href="#h1-3-3" id="h1-3-3" class="i">+
+</a><a href="#h1-3-4" id="h1-3-4" class="i">+#ifdef MAG_BIOS
+</a><a href="#h1-3-5" id="h1-3-5" class="i">+/* ---- BIOS ----
+</a><a href="#h1-3-6" id="h1-3-6" class="i">+ *
+</a><a href="#h1-3-7" id="h1-3-7" class="i">+ * two things in one image: the disk&#39;s first sector, which finds the freebsd-boot partition of the GPT and loads it at
+</a><a href="#h1-3-8" id="h1-3-8" class="i">+ * 0x7c00, and what is in that partition, this program. it runs in 32-bit mode without paging and drops to real mode
+</a><a href="#h1-3-9" id="h1-3-9" class="i">+ * for each BIOS call. below 1 MB: 0x7000 the real mode stack, 0x7c00 the program, 0x6fff0 its stack, 0x70000 a
+</a><a href="#h1-3-10" id="h1-3-10" class="i">+ * buffer the BIOS can reach */
+</a><a href="#h1-3-11" id="h1-3-11" class="i">+
+</a><a href="#h1-3-12" id="h1-3-12" class="i">+__asm__(
+</a><a href="#h1-3-13" id="h1-3-13" class="i">+&quot;.section .mbr,\&quot;awx\&quot;\n.code16\n&quot;
+</a><a href="#h1-3-14" id="h1-3-14" class="i">+&quot;   cli; xorw %ax,%ax; movw %ax,%ds; movw %ax,%es; movw %ax,%ss; movw $0x7c00,%sp; cld\n&quot;
+</a><a href="#h1-3-15" id="h1-3-15" class="i">+&quot;   movw $0x7c00,%si; movw $0x600,%di; movw $256,%cx; rep movsw; ljmp $0,$m1\n&quot;
+</a><a href="#h1-3-16" id="h1-3-16" class="i">+&quot;m1: sti; testb $0x80,%dl; jnz 1f; movb $0x80,%dl\n&quot;
+</a><a href="#h1-3-17" id="h1-3-17" class="i">+&quot;1:  movb %dl,0x5ff\n&quot;
+</a><a href="#h1-3-18" id="h1-3-18" class="i">+&quot;   movl $1,%ebx; movw $0x800,%di; call mread\n&quot;            /* the GPT&#39;s header */
+</a><a href="#h1-3-19" id="h1-3-19" class="i">+&quot;   cmpl $0x20494645,0x800; jne mfail\n&quot;                    /* &quot;EFI &quot; */
+</a><a href="#h1-3-20" id="h1-3-20" class="i">+&quot;   movl 0x848,%ebx; movl 0x850,%ebp\n&quot;                     /* where its entries are, how many */
+</a><a href="#h1-3-21" id="h1-3-21" class="i">+&quot;2:  movw $0x800,%di; pushw %di; call mread; popw %si; incl %ebx\n&quot;
+</a><a href="#h1-3-22" id="h1-3-22" class="i">+&quot;3:  cmpl $0x83bd6b9d,(%si); jne 4f; cmpl $0x11dc7f41,4(%si); je mfound\n&quot;
+</a><a href="#h1-3-23" id="h1-3-23" class="i">+&quot;4:  decl %ebp; jz mfail; addw $128,%si; cmpw $0xa00,%si; jb 3b; jmp 2b\n&quot;
+</a><a href="#h1-3-24" id="h1-3-24" class="i">+&quot;mfound: movl 32(%si),%ebx; movl 40(%si),%ebp; subl %ebx,%ebp; incl %ebp\n&quot;
+</a><a href="#h1-3-25" id="h1-3-25" class="i">+&quot;   cmpl $768,%ebp; jbe 5f; movl $768,%ebp\n&quot;               /* up to 0x67c00 */
+</a><a href="#h1-3-26" id="h1-3-26" class="i">+&quot;5:  movw $0x7c0,%ax\n&quot;
+</a><a href="#h1-3-27" id="h1-3-27" class="i">+&quot;6:  movw %ax,%es; pushw %ax; xorw %di,%di; call mreades; popw %ax; addw $32,%ax; incl %ebx; decl %ebp; jnz 6b\n&quot;
+</a><a href="#h1-3-28" id="h1-3-28" class="i">+&quot;   movb 0x5ff,%dl; ljmp $0,$0x7c00\n&quot;
+</a><a href="#h1-3-29" id="h1-3-29" class="i">+&quot;mread: pushw %ds; popw %es\n&quot;
+</a><a href="#h1-3-30" id="h1-3-30" class="i">+&quot;mreades: pushal; pushl $0; pushl %ebx; pushw %es; pushw %di; pushw $1; pushw $16; movw %sp,%si\n&quot;
+</a><a href="#h1-3-31" id="h1-3-31" class="i">+&quot;   movb $0x42,%ah; movb 0x5ff,%dl; int $0x13; jc mfail; addw $16,%sp; popal; ret\n&quot;
+</a><a href="#h1-3-32" id="h1-3-32" class="i">+&quot;mfail: movw $mmsg,%si\n&quot;
+</a><a href="#h1-3-33" id="h1-3-33" class="i">+&quot;7:  lodsb; testb %al,%al; jz 8f; movw $7,%bx; movb $0x0e,%ah; int $0x10; jmp 7b\n&quot;
+</a><a href="#h1-3-34" id="h1-3-34" class="i">+&quot;8:  hlt; jmp 8b\n&quot;
+</a><a href="#h1-3-35" id="h1-3-35" class="i">+&quot;mmsg: .asciz \&quot;mag-boot: this disk has no boot partition\&quot;\n&quot;
+</a><a href="#h1-3-36" id="h1-3-36" class="i">+
+</a><a href="#h1-3-37" id="h1-3-37" class="i">+&quot;.section .start,\&quot;awx\&quot;\n.code16\n.globl start16\n&quot;
+</a><a href="#h1-3-38" id="h1-3-38" class="i">+&quot;start16: cli; xorw %ax,%ax; movw %ax,%ds; movw %ax,%es; movw %ax,%ss; movw $0x7000,%sp; cld\n&quot;
+</a><a href="#h1-3-39" id="h1-3-39" class="i">+&quot;   movb %dl,b_drive\n&quot;
+</a><a href="#h1-3-40" id="h1-3-40" class="i">+&quot;   movw $0x2401,%ax; int $0x15; inb $0x92,%al; orb $2,%al; andb $0xfe,%al; outb %al,$0x92\n&quot;
+</a><a href="#h1-3-41" id="h1-3-41" class="i">+&quot;   cli; lgdt b_gdtr; movl %cr0,%eax; orl $1,%eax; movl %eax,%cr0; ljmpl $8,$1f\n&quot;
+</a><a href="#h1-3-42" id="h1-3-42" class="i">+&quot;.code32\n&quot;
+</a><a href="#h1-3-43" id="h1-3-43" class="i">+&quot;1:  movw $16,%ax; movw %ax,%ds; movw %ax,%es; movw %ax,%fs; movw %ax,%gs; movw %ax,%ss; movl $0x6fff0,%esp\n&quot;
+</a><a href="#h1-3-44" id="h1-3-44" class="i">+&quot;   movl $__bss_start,%edi; movl $__bss_end,%ecx; subl %edi,%ecx; xorl %eax,%eax; rep stosb\n&quot;
+</a><a href="#h1-3-45" id="h1-3-45" class="i">+&quot;   call bios_main\n&quot;
+</a><a href="#h1-3-46" id="h1-3-46" class="i">+&quot;2:  hlt; jmp 2b\n&quot;
+</a><a href="#h1-3-47" id="h1-3-47" class="i">+/* a BIOS call: the registers go in and come back in b_reg */
+</a><a href="#h1-3-48" id="h1-3-48" class="i">+&quot;.globl b_int\n&quot;
+</a><a href="#h1-3-49" id="h1-3-49" class="i">+&quot;b_int: pushal; pushfl; sidt b_idt; movl %esp,b_esp; ljmp $24,$1f\n&quot;
+</a><a href="#h1-3-50" id="h1-3-50" class="i">+&quot;.code16\n&quot;
+</a><a href="#h1-3-51" id="h1-3-51" class="i">+&quot;1:  movw $32,%ax; movw %ax,%ds; movw %ax,%es; movw %ax,%ss; movl %cr0,%eax; andl $0xfffffffe,%eax; movl %eax,%cr0; ljmp $0,$2f\n&quot;
+</a><a href="#h1-3-52" id="h1-3-52" class="i">+&quot;2:  xorw %ax,%ax; movw %ax,%ds; movw %ax,%es; movw %ax,%fs; movw %ax,%gs; movw %ax,%ss; movl $0x7000,%esp; lidt b_ivt\n&quot;
+</a><a href="#h1-3-53" id="h1-3-53" class="i">+&quot;   movb b_num_,%al; movb %al,3f+1\n&quot;
+</a><a href="#h1-3-54" id="h1-3-54" class="i">+&quot;   movw b_reg+24,%es; movl b_reg+4,%ebx; movl b_reg+8,%ecx; movl b_reg+12,%edx; movl b_reg+16,%esi; movl b_reg+20,%edi; movl b_reg,%eax\n&quot;
+</a><a href="#h1-3-55" id="h1-3-55" class="i">+&quot;   jmp 4f\n&quot;                   /* the processor has to see the new number */
+</a><a href="#h1-3-56" id="h1-3-56" class="i">+&quot;4:  sti\n&quot;
+</a><a href="#h1-3-57" id="h1-3-57" class="i">+&quot;3:  int $0\n&quot;
+</a><a href="#h1-3-58" id="h1-3-58" class="i">+&quot;   cli; pushfl; pushw %ds; pushw $0; popw %ds; movl %eax,b_reg; movl %ebx,b_reg+4; movl %ecx,b_reg+8; movl %edx,b_reg+12; movl %esi,b_reg+16; movl %edi,b_reg+20\n&quot;
+</a><a href="#h1-3-59" id="h1-3-59" class="i">+&quot;   movw %es,b_reg+24; popw %ax; popl %eax; movl %eax,b_reg+28; cld\n&quot;
+</a><a href="#h1-3-60" id="h1-3-60" class="i">+&quot;   lgdt b_gdtr; movl %cr0,%eax; orl $1,%eax; movl %eax,%cr0; ljmpl $8,$5f\n&quot;
+</a><a href="#h1-3-61" id="h1-3-61" class="i">+&quot;.code32\n&quot;
+</a><a href="#h1-3-62" id="h1-3-62" class="i">+&quot;5:  movw $16,%ax; movw %ax,%ds; movw %ax,%es; movw %ax,%fs; movw %ax,%gs; movw %ax,%ss; movl b_esp,%esp; lidt b_idt; popfl; popal; ret\n&quot;
+</a><a href="#h1-3-63" id="h1-3-63" class="i">+/* the kernel wants 64-bit mode: b_pt is its first page table, b_sp its first stack */
+</a><a href="#h1-3-64" id="h1-3-64" class="i">+&quot;.globl b_long\n&quot;
+</a><a href="#h1-3-65" id="h1-3-65" class="i">+&quot;b_long: cli; movl %cr4,%eax; orl $0x20,%eax; movl %eax,%cr4; movl b_pt,%eax; movl %eax,%cr3\n&quot;
+</a><a href="#h1-3-66" id="h1-3-66" class="i">+&quot;   movl $0xc0000080,%ecx; rdmsr; orl $0x100,%eax; wrmsr; movl %cr0,%eax; orl $0x80000000,%eax; movl %eax,%cr0\n&quot;
+</a><a href="#h1-3-67" id="h1-3-67" class="i">+&quot;   movl b_sp,%ebx; ljmp $40,$6f\n&quot;
+</a><a href="#h1-3-68" id="h1-3-68" class="i">+&quot;6:  .byte 0x89,0xdc,0xc3\n&quot;    /* mov %ebx,%esp; ret, in 64-bit mode */
+</a><a href="#h1-3-69" id="h1-3-69" class="i">+&quot;.globl b_drive, b_reg, b_num_, b_pt, b_sp\n&quot;
+</a><a href="#h1-3-70" id="h1-3-70" class="i">+&quot;b_drive: .byte 0\nb_num_: .byte 0\n.balign 4\nb_reg: .fill 8,4,0\nb_esp: .long 0\nb_pt: .long 0\nb_sp: .long 0\n&quot;
+</a><a href="#h1-3-71" id="h1-3-71" class="i">+&quot;b_ivt: .word 0x3ff\n.long 0\nb_idt: .word 0\n.long 0\n&quot;
+</a><a href="#h1-3-72" id="h1-3-72" class="i">+&quot;.balign 8\nb_gdt: .quad 0, 0x00cf9a000000ffff, 0x00cf92000000ffff, 0x00009a000000ffff, 0x000092000000ffff, 0x00af9a000000ffff\n&quot;
+</a><a href="#h1-3-73" id="h1-3-73" class="i">+&quot;b_gdtr: .word 47\n.long b_gdt\n&quot;
+</a><a href="#h1-3-74" id="h1-3-74" class="i">+&quot;.text\n&quot;);
+</a><a href="#h1-3-75" id="h1-3-75" class="i">+
+</a><a href="#h1-3-76" id="h1-3-76" class="i">+extern u8 b_drive, b_num_;
+</a><a href="#h1-3-77" id="h1-3-77" class="i">+extern u32 b_pt, b_sp;
+</a><a href="#h1-3-78" id="h1-3-78" class="i">+extern struct { u32 ax, bx, cx, dx, si, di, es, fl; } b_reg;
+</a><a href="#h1-3-79" id="h1-3-79" class="i">+void b_int(void);
+</a><a href="#h1-3-80" id="h1-3-80" class="i">+void b_long(void) __attribute__((noreturn));
+</a><a href="#h1-3-81" id="h1-3-81" class="i">+
+</a><a href="#h1-3-82" id="h1-3-82" class="i">+#define LOW ((u8 *)0x70000)
+</a><a href="#h1-3-83" id="h1-3-83" class="i">+static int bios(int n) { b_num_ = n; b_int(); return b_reg.fl &amp; 1; }
+</a><a href="#h1-3-84" id="h1-3-84" class="i">+
+</a><a href="#h1-3-85" id="h1-3-85" class="i">+static int attr = 7;
+</a><a href="#h1-3-86" id="h1-3-86" class="i">+static void put(const char *s)
+</a><a href="#h1-3-87" id="h1-3-87" class="i">+{
+</a><a href="#h1-3-88" id="h1-3-88" class="i">+    for (; *s; s++) {
+</a><a href="#h1-3-89" id="h1-3-89" class="i">+        if (*s == &#39;\n&#39;) { b_reg.ax = 0x0e0d; b_reg.bx = 7; bios(0x10); }
+</a><a href="#h1-3-90" id="h1-3-90" class="i">+        else if (attr != 7) { b_reg.ax = 0x0900 | (u8)*s; b_reg.bx = attr; b_reg.cx = 1; bios(0x10); }
+</a><a href="#h1-3-91" id="h1-3-91" class="i">+        b_reg.ax = 0x0e00 | (u8)*s; b_reg.bx = attr &amp; 0xff; bios(0x10);
+</a><a href="#h1-3-92" id="h1-3-92" class="i">+    }
+</a><a href="#h1-3-93" id="h1-3-93" class="i">+}
+</a><a href="#h1-3-94" id="h1-3-94" class="i">+static void color(int sel) { attr = sel ? 0x1f : 7; }
+</a><a href="#h1-3-95" id="h1-3-95" class="i">+static void cls(void) { attr = 7; b_reg.ax = 3; bios(0x10); }
+</a><a href="#h1-3-96" id="h1-3-96" class="i">+static u32 ticks(void) { b_reg.ax = 0; bios(0x1a); return b_reg.cx &lt;&lt; 16 | (b_reg.dx &amp; 0xffff); }
+</a><a href="#h1-3-97" id="h1-3-97" class="i">+
+</a><a href="#h1-3-98" id="h1-3-98" class="i">+static int getkey(long ms)
+</a><a href="#h1-3-99" id="h1-3-99" class="i">+{
+</a><a href="#h1-3-100" id="h1-3-100" class="i">+    u32 t0 = ticks();
+</a><a href="#h1-3-101" id="h1-3-101" class="i">+    for (;;) {
+</a><a href="#h1-3-102" id="h1-3-102" class="i">+        b_reg.ax = 0x100;
+</a><a href="#h1-3-103" id="h1-3-103" class="i">+        bios(0x16);
+</a><a href="#h1-3-104" id="h1-3-104" class="i">+        if (!(b_reg.fl &amp; 0x40)) {
+</a><a href="#h1-3-105" id="h1-3-105" class="i">+            int c, s;
+</a><a href="#h1-3-106" id="h1-3-106" class="i">+            b_reg.ax = 0;
+</a><a href="#h1-3-107" id="h1-3-107" class="i">+            bios(0x16);
+</a><a href="#h1-3-108" id="h1-3-108" class="i">+            c = b_reg.ax &amp; 0xff; s = b_reg.ax &gt;&gt; 8 &amp; 0xff;
+</a><a href="#h1-3-109" id="h1-3-109" class="i">+            if (c &amp;&amp; c != 0xe0) return c &lt; 128 ? c : &#39;?&#39;;
+</a><a href="#h1-3-110" id="h1-3-110" class="i">+            if (s == 0x48) return K_UP;
+</a><a href="#h1-3-111" id="h1-3-111" class="i">+            if (s == 0x50) return K_DOWN;
+</a><a href="#h1-3-112" id="h1-3-112" class="i">+            continue;
+</a><a href="#h1-3-113" id="h1-3-113" class="i">+        }
+</a><a href="#h1-3-114" id="h1-3-114" class="i">+        if (ms &gt;= 0) {
+</a><a href="#h1-3-115" id="h1-3-115" class="i">+            u32 t = ticks();
+</a><a href="#h1-3-116" id="h1-3-116" class="i">+            if (t &lt; t0) t0 = 0;         /* midnight */
+</a><a href="#h1-3-117" id="h1-3-117" class="i">+            if ((t - t0) * 55 &gt;= (u32)ms) return 0;
+</a><a href="#h1-3-118" id="h1-3-118" class="i">+        }
+</a><a href="#h1-3-119" id="h1-3-119" class="i">+    }
+</a><a href="#h1-3-120" id="h1-3-120" class="i">+}
+</a><a href="#h1-3-121" id="h1-3-121" class="i">+
+</a><a href="#h1-3-122" id="h1-3-122" class="i">+static void reboot(int off)
+</a><a href="#h1-3-123" id="h1-3-123" class="i">+{
+</a><a href="#h1-3-124" id="h1-3-124" class="i">+    if (off) { b_reg.ax = 0x5301; b_reg.bx = 0; bios(0x15); b_reg.ax = 0x530e; b_reg.bx = 0; b_reg.cx = 0x102; bios(0x15); b_reg.ax = 0x5307; b_reg.bx = 1; b_reg.cx = 3; bios(0x15); }
+</a><a href="#h1-3-125" id="h1-3-125" class="i">+    *(volatile u16 *)0x472 = 0x1234;
+</a><a href="#h1-3-126" id="h1-3-126" class="i">+    __asm__ volatile(&quot;outb %b0,$0x64&quot; :: &quot;a&quot;(0xfe));
+</a><a href="#h1-3-127" id="h1-3-127" class="i">+    for (;;) __asm__(&quot;hlt&quot;);
+</a><a href="#h1-3-128" id="h1-3-128" class="i">+}
+</a><a href="#h1-3-129" id="h1-3-129" class="i">+
+</a><a href="#h1-3-130" id="h1-3-130" class="i">+static int disk_io(struct disk *d, u64 lba, u32 n, void *buf)
+</a><a href="#h1-3-131" id="h1-3-131" class="i">+{
+</a><a href="#h1-3-132" id="h1-3-132" class="i">+    u8 *b = buf, *p = (u8 *)0x6000;     /* the packet, under the real mode stack */
+</a><a href="#h1-3-133" id="h1-3-133" class="i">+    while (n) {
+</a><a href="#h1-3-134" id="h1-3-134" class="i">+        u32 k = 0xf000u &gt;&gt; d-&gt;shift, try;
+</a><a href="#h1-3-135" id="h1-3-135" class="i">+        if (k &gt; n) k = n;
+</a><a href="#h1-3-136" id="h1-3-136" class="i">+        for (try = 0; ; try++) {
+</a><a href="#h1-3-137" id="h1-3-137" class="i">+            memset(p, 0, 16);
+</a><a href="#h1-3-138" id="h1-3-138" class="i">+            p[0] = 16; p[2] = (u8)k; p[6] = 0; p[7] = 0x70; memcpy(p + 8, &amp;lba, 8);
+</a><a href="#h1-3-139" id="h1-3-139" class="i">+            b_reg.ax = 0x4200; b_reg.dx = (u32)(size_t)d-&gt;h; b_reg.si = 0x6000;
+</a><a href="#h1-3-140" id="h1-3-140" class="i">+            if (!bios(0x13)) break;
+</a><a href="#h1-3-141" id="h1-3-141" class="i">+            if (try == 3) return -1;
+</a><a href="#h1-3-142" id="h1-3-142" class="i">+            b_reg.ax = 0; b_reg.dx = (u32)(size_t)d-&gt;h; bios(0x13);
+</a><a href="#h1-3-143" id="h1-3-143" class="i">+        }
+</a><a href="#h1-3-144" id="h1-3-144" class="i">+        memcpy(b, LOW, k &lt;&lt; d-&gt;shift);
+</a><a href="#h1-3-145" id="h1-3-145" class="i">+        b += k &lt;&lt; d-&gt;shift; lba += k; n -= k;
+</a><a href="#h1-3-146" id="h1-3-146" class="i">+    }
+</a><a href="#h1-3-147" id="h1-3-147" class="i">+    return 0;
+</a><a href="#h1-3-148" id="h1-3-148" class="i">+}
+</a><a href="#h1-3-149" id="h1-3-149" class="i">+
+</a><a href="#h1-3-150" id="h1-3-150" class="i">+static void find_disks(void)
+</a><a href="#h1-3-151" id="h1-3-151" class="i">+{
+</a><a href="#h1-3-152" id="h1-3-152" class="i">+    u8 *p = (u8 *)0x6000;
+</a><a href="#h1-3-153" id="h1-3-153" class="i">+    int i;
+</a><a href="#h1-3-154" id="h1-3-154" class="i">+    for (i = 0x80; i &lt; 0x90 &amp;&amp; ndisks &lt; B_MAXDISK; i++) {
+</a><a href="#h1-3-155" id="h1-3-155" class="i">+        struct disk *d = &amp;disks[ndisks];
+</a><a href="#h1-3-156" id="h1-3-156" class="i">+        u32 ss;
+</a><a href="#h1-3-157" id="h1-3-157" class="i">+        b_reg.ax = 0x4100; b_reg.bx = 0x55aa; b_reg.dx = i;
+</a><a href="#h1-3-158" id="h1-3-158" class="i">+        if (bios(0x13) || (b_reg.bx &amp; 0xffff) != 0xaa55) continue;
+</a><a href="#h1-3-159" id="h1-3-159" class="i">+        memset(p, 0, 80); p[0] = 30;
+</a><a href="#h1-3-160" id="h1-3-160" class="i">+        b_reg.ax = 0x4800; b_reg.dx = i; b_reg.si = 0x6000;
+</a><a href="#h1-3-161" id="h1-3-161" class="i">+        if (bios(0x13)) continue;
+</a><a href="#h1-3-162" id="h1-3-162" class="i">+        ss = g16(p + 24);
+</a><a href="#h1-3-163" id="h1-3-163" class="i">+        if (ss &lt; 512 || ss &gt; 4096 || ss &amp; (ss - 1)) ss = 512;
+</a><a href="#h1-3-164" id="h1-3-164" class="i">+        for (d-&gt;shift = 9; 1u &lt;&lt; d-&gt;shift &lt; ss; d-&gt;shift++) {}
+</a><a href="#h1-3-165" id="h1-3-165" class="i">+        d-&gt;h = (void *)i; d-&gt;n = g64(p + 16); d-&gt;unit = i;
+</a><a href="#h1-3-166" id="h1-3-166" class="i">+        if (!d-&gt;n) d-&gt;n = (u64)1 &lt;&lt; 48;
+</a><a href="#h1-3-167" id="h1-3-167" class="i">+        d-&gt;first = i == b_drive;
+</a><a href="#h1-3-168" id="h1-3-168" class="i">+        ndisks++;
+</a><a href="#h1-3-169" id="h1-3-169" class="i">+    }
+</a><a href="#h1-3-170" id="h1-3-170" class="i">+}
+</a><a href="#h1-3-171" id="h1-3-171" class="i">+
+</a><a href="#h1-3-172" id="h1-3-172" class="i">+/* memory: the kernel goes up from 2 MB in the piece that starts there, everything else comes down from its end */
+</a><a href="#h1-3-173" id="h1-3-173" class="i">+static u8 smap[64 * 20];
+</a><a href="#h1-3-174" id="h1-3-174" class="i">+static u32 nsmap, heap_lo;
+</a><a href="#h1-3-175" id="h1-3-175" class="i">+static void find_memory(void)
+</a><a href="#h1-3-176" id="h1-3-176" class="i">+{
+</a><a href="#h1-3-177" id="h1-3-177" class="i">+    u32 k = 0, i;
+</a><a href="#h1-3-178" id="h1-3-178" class="i">+    do {
+</a><a href="#h1-3-179" id="h1-3-179" class="i">+        b_reg.ax = 0xe820; b_reg.bx = k; b_reg.cx = 20; b_reg.dx = 0x534d4150; b_reg.es = 0; b_reg.di = 0x6000;
+</a><a href="#h1-3-180" id="h1-3-180" class="i">+        if (bios(0x15) || b_reg.ax != 0x534d4150) break;
+</a><a href="#h1-3-181" id="h1-3-181" class="i">+        memcpy(smap + 20 * nsmap++, (u8 *)0x6000, 20);
+</a><a href="#h1-3-182" id="h1-3-182" class="i">+        k = b_reg.bx;
+</a><a href="#h1-3-183" id="h1-3-183" class="i">+    } while (k &amp;&amp; nsmap &lt; 64);
+</a><a href="#h1-3-184" id="h1-3-184" class="i">+    for (i = 0; i &lt; nsmap; i++) {
+</a><a href="#h1-3-185" id="h1-3-185" class="i">+        u64 at = g64(smap + 20 * i), len = g64(smap + 20 * i + 8);
+</a><a href="#h1-3-186" id="h1-3-186" class="i">+        if (g32(smap + 20 * i + 16) != 1 || at &gt; X0 || at + len &lt;= X0) continue;
+</a><a href="#h1-3-187" id="h1-3-187" class="i">+        heap_lo = at + len &gt; 0xfff00000u ? 0xfff00000u : (u32)(at + len) &amp; ~4095u;
+</a><a href="#h1-3-188" id="h1-3-188" class="i">+    }
+</a><a href="#h1-3-189" id="h1-3-189" class="i">+}
+</a><a href="#h1-3-190" id="h1-3-190" class="i">+static u32 stage_hi;
+</a><a href="#h1-3-191" id="h1-3-191" class="i">+static void *balloc(u64 n)
+</a><a href="#h1-3-192" id="h1-3-192" class="i">+{
+</a><a href="#h1-3-193" id="h1-3-193" class="i">+    u32 k = (u32)up(n ? n : 1, n &lt; 4096 ? 16 : 4096), at;
+</a><a href="#h1-3-194" id="h1-3-194" class="i">+    if (n &gt;&gt; 31 || heap_lo &lt; (stage_hi ? stage_hi : (u32)X0) + k) return 0;
+</a><a href="#h1-3-195" id="h1-3-195" class="i">+    at = heap_lo - k;
+</a><a href="#h1-3-196" id="h1-3-196" class="i">+    if (n &gt;= 4096) at &amp;= ~4095u;
+</a><a href="#h1-3-197" id="h1-3-197" class="i">+    heap_lo = at;
+</a><a href="#h1-3-198" id="h1-3-198" class="i">+    return memset((void *)at, 0, (size_t)n);
+</a><a href="#h1-3-199" id="h1-3-199" class="i">+}
+</a><a href="#h1-3-200" id="h1-3-200" class="i">+static void bfree(void *p, u64 n) { if (p &amp;&amp; (u32)p == heap_lo) heap_lo += (u32)up(n ? n : 1, n &lt; 4096 ? 16 : 4096); }
+</a><a href="#h1-3-201" id="h1-3-201" class="i">+
+</a><a href="#h1-3-202" id="h1-3-202" class="i">+static u64 stage_alloc(u64 n)
+</a><a href="#h1-3-203" id="h1-3-203" class="i">+{
+</a><a href="#h1-3-204" id="h1-3-204" class="i">+    if (heap_lo &lt; (u32)X0 + n + 0x100000) return 0;
+</a><a href="#h1-3-205" id="h1-3-205" class="i">+    stage = (u8 *)(u32)X0;
+</a><a href="#h1-3-206" id="h1-3-206" class="i">+    stage_hi = (u32)(X0 + n);
+</a><a href="#h1-3-207" id="h1-3-207" class="i">+    return n;
+</a><a href="#h1-3-208" id="h1-3-208" class="i">+}
+</a><a href="#h1-3-209" id="h1-3-209" class="i">+
+</a><a href="#h1-3-210" id="h1-3-210" class="i">+static void logo(void)
+</a><a href="#h1-3-211" id="h1-3-211" class="i">+{
+</a><a href="#h1-3-212" id="h1-3-212" class="i">+    static const char *const c[] = { &quot;      ______________________&quot;, &quot;    /  ____________________/&quot;, &quot;  /  /  __________________/&quot;, &quot; /  /  / ________________/&quot;,
+</a><a href="#h1-3-213" id="h1-3-213" class="i">+        &quot;|  |  | |&quot;, &quot;|  |  | |&quot;, &quot; \\  \\  \\ ______________&quot;, &quot;  \\  \\  _______________/&quot;, &quot;    \\  ________________/&quot;, &quot;      \\_______________/&quot; };
+</a><a href="#h1-3-214" id="h1-3-214" class="i">+    int i;
+</a><a href="#h1-3-215" id="h1-3-215" class="i">+    for (i = 0; i &lt; 10; i++) { b_reg.ax = 0x200; b_reg.bx = 0; b_reg.dx = (i + 3) &lt;&lt; 8 | 48; bios(0x10); put(c[i]); }
+</a><a href="#h1-3-216" id="h1-3-216" class="i">+    b_reg.ax = 0x200; b_reg.bx = 0; b_reg.dx = 17 &lt;&lt; 8; bios(0x10);
+</a><a href="#h1-3-217" id="h1-3-217" class="i">+}
+</a><a href="#h1-3-218" id="h1-3-218" class="i">+
+</a><a href="#h1-3-219" id="h1-3-219" class="i">+static void chain(struct bentry *e) { (void)e; }
+</a><a href="#h1-3-220" id="h1-3-220" class="i">+
+</a><a href="#h1-3-221" id="h1-3-221" class="i">+/* a linear screen through VESA, as big as the monitor likes and at most 1920 wide; without one the kernel has VGA&#39;s */
+</a><a href="#h1-3-222" id="h1-3-222" class="i">+static void screen_md(struct bfile *k)
+</a><a href="#h1-3-223" id="h1-3-223" class="i">+{
+</a><a href="#h1-3-224" id="h1-3-224" class="i">+    struct { u64 addr, size; u32 h, w, stride, r, g, b, x, bpp; } fb;
+</a><a href="#h1-3-225" id="h1-3-225" class="i">+    static u16 modes[256];
+</a><a href="#h1-3-226" id="h1-3-226" class="i">+    u8 *v = LOW, *m = LOW + 1024;
+</a><a href="#h1-3-227" id="h1-3-227" class="i">+    u32 i, n, w, h, ww = 1024, wh = 768, best = 0, bw = 0;
+</a><a href="#h1-3-228" id="h1-3-228" class="i">+    const char *t = env_get(&quot;screen.textmode&quot;);
+</a><a href="#h1-3-229" id="h1-3-229" class="i">+    if (t &amp;&amp; *t == &#39;1&#39;) return;
+</a><a href="#h1-3-230" id="h1-3-230" class="i">+    memset(v, 0, 512); memcpy(v, &quot;VBE2&quot;, 4);
+</a><a href="#h1-3-231" id="h1-3-231" class="i">+    b_reg.ax = 0x4f00; b_reg.es = 0x7000; b_reg.di = 0; bios(0x10);
+</a><a href="#h1-3-232" id="h1-3-232" class="i">+    if ((b_reg.ax &amp; 0xffff) != 0x4f || memcmp(v, &quot;VESA&quot;, 4) || g16(v + 4) &lt; 0x200) return;
+</a><a href="#h1-3-233" id="h1-3-233" class="i">+    { u16 *l = (u16 *)((u32)g16(v + 16) * 16 + g16(v + 14)); for (n = 0; n &lt; 256 &amp;&amp; l[n] != 0xffff; n++) modes[n] = l[n]; }
+</a><a href="#h1-3-234" id="h1-3-234" class="i">+    memset(m, 0, 128);
+</a><a href="#h1-3-235" id="h1-3-235" class="i">+    b_reg.ax = 0x4f15; b_reg.bx = 1; b_reg.cx = b_reg.dx = 0; b_reg.es = 0x7000; b_reg.di = 1024; bios(0x10);
+</a><a href="#h1-3-236" id="h1-3-236" class="i">+    if ((b_reg.ax &amp; 0xffff) == 0x4f &amp;&amp; m[1] == 0xff &amp;&amp; m[54]) { ww = m[56] | (m[58] &amp; 0xf0) &lt;&lt; 4; wh = m[59] | (m[61] &amp; 0xf0) &lt;&lt; 4; }
+</a><a href="#h1-3-237" id="h1-3-237" class="i">+    if (ww &lt; 640 || ww &gt; 1920) { ww = 1024; wh = 768; }
+</a><a href="#h1-3-238" id="h1-3-238" class="i">+    for (i = 0; i &lt; n; i++) {
+</a><a href="#h1-3-239" id="h1-3-239" class="i">+        b_reg.ax = 0x4f01; b_reg.cx = modes[i]; b_reg.es = 0x7000; b_reg.di = 1024; bios(0x10);
+</a><a href="#h1-3-240" id="h1-3-240" class="i">+        if ((b_reg.ax &amp; 0xffff) != 0x4f || (g16(m) &amp; 0x99) != 0x99 || m[25] != 32 || m[27] != 6) continue;
+</a><a href="#h1-3-241" id="h1-3-241" class="i">+        w = g16(m + 18); h = g16(m + 20);
+</a><a href="#h1-3-242" id="h1-3-242" class="i">+        if (w &lt;= ww &amp;&amp; h &lt;= wh &amp;&amp; w * h &gt; bw) { bw = w * h; best = modes[i]; }
+</a><a href="#h1-3-243" id="h1-3-243" class="i">+    }
+</a><a href="#h1-3-244" id="h1-3-244" class="i">+    if (!best) return;
+</a><a href="#h1-3-245" id="h1-3-245" class="i">+    b_reg.ax = 0x4f01; b_reg.cx = best; b_reg.es = 0x7000; b_reg.di = 1024; bios(0x10);
+</a><a href="#h1-3-246" id="h1-3-246" class="i">+    memset(&amp;fb, 0, sizeof fb);
+</a><a href="#h1-3-247" id="h1-3-247" class="i">+    fb.addr = g32(m + 40); fb.w = g16(m + 18); fb.h = g16(m + 20); fb.bpp = 32;
+</a><a href="#h1-3-248" id="h1-3-248" class="i">+    n = g16(v + 4) &gt;= 0x300 &amp;&amp; g16(m + 50) ? g16(m + 50) : g16(m + 16);
+</a><a href="#h1-3-249" id="h1-3-249" class="i">+    fb.stride = n / 4; fb.size = (u64)n * fb.h;
+</a><a href="#h1-3-250" id="h1-3-250" class="i">+    fb.r = 0xffu &lt;&lt; m[32]; fb.g = 0xffu &lt;&lt; m[34]; fb.b = 0xffu &lt;&lt; m[36]; fb.x = ~(fb.r | fb.g | fb.b);
+</a><a href="#h1-3-251" id="h1-3-251" class="i">+    b_reg.ax = 0x4f02; b_reg.bx = best | 0x4000; bios(0x10);
+</a><a href="#h1-3-252" id="h1-3-252" class="i">+    if ((b_reg.ax &amp; 0xffff) == 0x4f) md_add(k, 0x1007, &amp;fb, sizeof fb);
+</a><a href="#h1-3-253" id="h1-3-253" class="i">+}
+</a><a href="#h1-3-254" id="h1-3-254" class="i">+
+</a><a href="#h1-3-255" id="h1-3-255" class="i">+static u64 *pt;
+</a><a href="#h1-3-256" id="h1-3-256" class="i">+static int machine_md(struct bfile *k)
+</a><a href="#h1-3-257" id="h1-3-257" class="i">+{
+</a><a href="#h1-3-258" id="h1-3-258" class="i">+    if (!pt &amp;&amp; !(pt = balloc(10 * 4096))) return -1;
+</a><a href="#h1-3-259" id="h1-3-259" class="i">+    screen_md(k);
+</a><a href="#h1-3-260" id="h1-3-260" class="i">+    return 0;
+</a><a href="#h1-3-261" id="h1-3-261" class="i">+}
+</a><a href="#h1-3-262" id="h1-3-262" class="i">+static u8 *machine_big(u8 *q, u8 *base) { md_put(&amp;q, 0x8000 | 0x1001, smap, nsmap * 20, base); return q; }
+</a><a href="#h1-3-263" id="h1-3-263" class="i">+
+</a><a href="#h1-3-264" id="h1-3-264" class="i">+static void enter(u64 entry, u64 modulep, u64 kernend)
+</a><a href="#h1-3-265" id="h1-3-265" class="i">+{
+</a><a href="#h1-3-266" id="h1-3-266" class="i">+    u64 *sp = tables(pt);
+</a><a href="#h1-3-267" id="h1-3-267" class="i">+    sp[0] = entry; sp[1] = modulep &lt;&lt; 32; sp[2] = kernend;
+</a><a href="#h1-3-268" id="h1-3-268" class="i">+    b_pt = (u32)pt; b_sp = (u32)sp;
+</a><a href="#h1-3-269" id="h1-3-269" class="i">+    b_long();
+</a><a href="#h1-3-270" id="h1-3-270" class="i">+}
+</a><a href="#h1-3-271" id="h1-3-271" class="i">+
+</a><a href="#h1-3-272" id="h1-3-272" class="i">+static void machine_env(void)
+</a><a href="#h1-3-273" id="h1-3-273" class="i">+{
+</a><a href="#h1-3-274" id="h1-3-274" class="i">+    u32 ebda = (u32)*(volatile u16 *)0x40e &lt;&lt; 4, a, i;
+</a><a href="#h1-3-275" id="h1-3-275" class="i">+    u8 s;
+</a><a href="#h1-3-276" id="h1-3-276" class="i">+    const u8 *r = 0;
+</a><a href="#h1-3-277" id="h1-3-277" class="i">+    for (a = ebda &gt;= 0x80000 &amp;&amp; ebda &lt; 0xa0000 ? ebda : 0xe0000; a &lt; 0x100000 &amp;&amp; !r; a += 16) {
+</a><a href="#h1-3-278" id="h1-3-278" class="i">+        if (a &gt;= ebda + 1024 &amp;&amp; a &lt; 0xe0000) a = 0xe0000;
+</a><a href="#h1-3-279" id="h1-3-279" class="i">+        if (memcmp((u8 *)a, &quot;RSD PTR &quot;, 8)) continue;
+</a><a href="#h1-3-280" id="h1-3-280" class="i">+        for (s = 0, i = 0; i &lt; 20; i++) s += ((u8 *)a)[i];
+</a><a href="#h1-3-281" id="h1-3-281" class="i">+        if (!s) r = (u8 *)a;
+</a><a href="#h1-3-282" id="h1-3-282" class="i">+    }
+</a><a href="#h1-3-283" id="h1-3-283" class="i">+    if (r) acpi(r);
+</a><a href="#h1-3-284" id="h1-3-284" class="i">+    for (a = 0xf0000; a &lt; 0x100000; a += 16)
+</a><a href="#h1-3-285" id="h1-3-285" class="i">+        if (!memcmp((u8 *)a, &quot;_SM_&quot;, 4)) { const u8 *m = (u8 *)a; env_hex(&quot;hint.smbios.0.mem&quot;, a); smbios((u8 *)g32(m + 0x18), g16(m + 0x16), m[6] &lt;&lt; 8 | m[7]); return; }
+</a><a href="#h1-3-286" id="h1-3-286" class="i">+    for (a = 0xf0000; a &lt; 0x100000; a += 16)
+</a><a href="#h1-3-287" id="h1-3-287" class="i">+        if (!memcmp((u8 *)a, &quot;_SM3_&quot;, 5)) { const u8 *m = (u8 *)a; env_hex(&quot;hint.smbios.0.mem&quot;, a); smbios((u8 *)(u32)g64(m + 0x10), g32(m + 0xc), m[7] &lt;&lt; 8 | m[8]); return; }
+</a><a href="#h1-3-288" id="h1-3-288" class="i">+}
+</a><a href="#h1-3-289" id="h1-3-289" class="i">+
+</a><a href="#h1-3-290" id="h1-3-290" class="i">+void bios_main(void)
+</a><a href="#h1-3-291" id="h1-3-291" class="i">+{
+</a><a href="#h1-3-292" id="h1-3-292" class="i">+    u32 a, b, c, d;
+</a><a href="#h1-3-293" id="h1-3-293" class="i">+    find_memory();
+</a><a href="#h1-3-294" id="h1-3-294" class="i">+    __asm__(&quot;cpuid&quot; : &quot;=a&quot;(a), &quot;=b&quot;(b), &quot;=c&quot;(c), &quot;=d&quot;(d) : &quot;a&quot;(0x80000000));
+</a><a href="#h1-3-295" id="h1-3-295" class="i">+    if (a &gt;= 0x80000001) __asm__(&quot;cpuid&quot; : &quot;=a&quot;(a), &quot;=b&quot;(b), &quot;=c&quot;(c), &quot;=d&quot;(d) : &quot;a&quot;(0x80000001)); else d = 0;
+</a><a href="#h1-3-296" id="h1-3-296" class="i">+    if (!(d &gt;&gt; 29 &amp; 1)) { put(&quot;mag-boot: this processor is 32-bit, and this Chamesle is for 64-bit ones\n&quot;); for (;;) __asm__(&quot;hlt&quot;); }
+</a><a href="#h1-3-297" id="h1-3-297" class="i">+    if (heap_lo &lt; 0x8000000) { put(&quot;mag-boot: not enough memory\n&quot;); for (;;) __asm__(&quot;hlt&quot;); }
+</a><a href="#h1-3-298" id="h1-3-298" class="i">+    find_disks();
+</a><a href="#h1-3-299" id="h1-3-299" class="i">+    run();
+</a><a href="#h1-3-300" id="h1-3-300" class="i">+}
+</a><a href="#h1-3-301" id="h1-3-301" class="i">+#endif /* MAG_BIOS */
+</a> #endif /* MAG_BOOT */
+</pre>
+</div>
+</body>
+</html>

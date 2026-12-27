@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>test.c - carbine - The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</title>
+<link rel="icon" type="image/png" href="../../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed" href="../../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed (tags)" href="../../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../../"><img src="../../logo.png" alt="" width="32" height="32" /></a></td><td><h1>carbine</h1><span class="desc">The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/carbine">https://github.com/tortr-rs/carbine</a></td></tr><tr><td></td><td>
+<a href="../../log.html">Log</a> | <a href="../../files.html">Files</a> | <a href="../../refs.html">Refs</a> | <a href="../../file/README.md.html">README</a> | <a href="../../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> test.c (6140B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> /*-
+<a href="#l2" class="line" id="l2">      2</a>  * SPDX-License-Identifier: BSD-2-Clause
+<a href="#l3" class="line" id="l3">      3</a>  *
+<a href="#l4" class="line" id="l4">      4</a>  * Copyright (c) 2026 The Chamesle Project
+<a href="#l5" class="line" id="l5">      5</a>  *
+<a href="#l6" class="line" id="l6">      6</a>  * The parser by itself: what it must do, then, with an argument, that many
+<a href="#l7" class="line" id="l7">      7</a>  * megabytes of noise.  Build it with -fsanitize=address,undefined for that.
+<a href="#l8" class="line" id="l8">      8</a>  */
+<a href="#l9" class="line" id="l9">      9</a> 
+<a href="#l10" class="line" id="l10">     10</a> #include &lt;err.h&gt;
+<a href="#l11" class="line" id="l11">     11</a> #include &lt;locale.h&gt;
+<a href="#l12" class="line" id="l12">     12</a> #include &lt;stdio.h&gt;
+<a href="#l13" class="line" id="l13">     13</a> #include &lt;stdlib.h&gt;
+<a href="#l14" class="line" id="l14">     14</a> #include &lt;string.h&gt;
+<a href="#l15" class="line" id="l15">     15</a> #include &lt;unistd.h&gt;
+<a href="#l16" class="line" id="l16">     16</a> #include &lt;glib.h&gt;
+<a href="#l17" class="line" id="l17">     17</a> 
+<a href="#l18" class="line" id="l18">     18</a> #include &quot;st.h&quot;
+<a href="#l19" class="line" id="l19">     19</a> 
+<a href="#l20" class="line" id="l20">     20</a> #define IS(x)	((x) ? (void)0 : errx(1, &quot;test.c:%d: %s&quot;, __LINE__, #x))
+<a href="#l21" class="line" id="l21">     21</a> 
+<a href="#l22" class="line" id="l22">     22</a> static uint32_t pal[NCOLOR];
+<a href="#l23" class="line" id="l23">     23</a> 
+<a href="#l24" class="line" id="l24">     24</a> static void put(Term *t, const char *s) { IS(twrite(t, s, strlen(s), 0) == (int)strlen(s)); }
+<a href="#l25" class="line" id="l25">     25</a> 
+<a href="#l26" class="line" id="l26">     26</a> static int
+<a href="#l27" class="line" id="l27">     27</a> line_is(Term *t, int y, const char *want)
+<a href="#l28" class="line" id="l28">     28</a> {
+<a href="#l29" class="line" id="l29">     29</a> 	char s[1024];
+<a href="#l30" class="line" id="l30">     30</a> 	size_t n = 0;
+<a href="#l31" class="line" id="l31">     31</a> 	int x;
+<a href="#l32" class="line" id="l32">     32</a> 
+<a href="#l33" class="line" id="l33">     33</a> 	for (x = 0; x &lt; tlinelen(t, y); x++)
+<a href="#l34" class="line" id="l34">     34</a> 		if (!(TLINEOF(t, y)[x].mode &amp; ATTR_WDUMMY))
+<a href="#l35" class="line" id="l35">     35</a> 			n += utf8encode(TLINEOF(t, y)[x].u, s + n);
+<a href="#l36" class="line" id="l36">     36</a> 	s[n] = 0;
+<a href="#l37" class="line" id="l37">     37</a> 	if (strcmp(s, want) != 0)
+<a href="#l38" class="line" id="l38">     38</a> 		warnx(&quot;line %d is \&quot;%s\&quot;, not \&quot;%s\&quot;&quot;, y, s, want);
+<a href="#l39" class="line" id="l39">     39</a> 	return strcmp(s, want) == 0;
+<a href="#l40" class="line" id="l40">     40</a> }
+<a href="#l41" class="line" id="l41">     41</a> 
+<a href="#l42" class="line" id="l42">     42</a> static void
+<a href="#l43" class="line" id="l43">     43</a> basics(void)
+<a href="#l44" class="line" id="l44">     44</a> {
+<a href="#l45" class="line" id="l45">     45</a> 	Term *t = tnew(20, 5, pal);
+<a href="#l46" class="line" id="l46">     46</a> 	char s[256], *p;
+<a href="#l47" class="line" id="l47">     47</a> 	int i, fd[2];
+<a href="#l48" class="line" id="l48">     48</a> 	Rune u[] = { &#39;o&#39;, &#39;n&#39;, &#39;e&#39; };
+<a href="#l49" class="line" id="l49">     49</a> 
+<a href="#l50" class="line" id="l50">     50</a> 	put(t, &quot;one\r\ntwo\033[1;31mred\033[0m\033[4;1Hfour&quot;);
+<a href="#l51" class="line" id="l51">     51</a> 	IS(line_is(t, 0, &quot;one&quot;) &amp;&amp; line_is(t, 1, &quot;twored&quot;) &amp;&amp; line_is(t, 3, &quot;four&quot;));
+<a href="#l52" class="line" id="l52">     52</a> 	IS(t-&gt;line[1][3].fg == 1 &amp;&amp; t-&gt;line[1][3].mode == ATTR_BOLD &amp;&amp; t-&gt;line[1][2].fg == defaultfg);
+<a href="#l53" class="line" id="l53">     53</a> 	put(t, &quot;\033[2J\033[H\033[38;2;1;2;3mx\033[48;5;200my\033[m&quot;);
+<a href="#l54" class="line" id="l54">     54</a> 	IS(tcolor(t, t-&gt;line[0][0].fg) == 0x010203 &amp;&amp; t-&gt;line[0][1].bg == 200);
+<a href="#l55" class="line" id="l55">     55</a> 	put(t, &quot;\033[2J\033[He\314\201 \346\227\245\346\234\254 \342\224\200&quot;);
+<a href="#l56" class="line" id="l56">     56</a> 	IS(line_is(t, 0, &quot;\303\251 \346\227\245\346\234\254 \342\224\200&quot;) &amp;&amp; t-&gt;c.x == 8);
+<a href="#l57" class="line" id="l57">     57</a> 
+<a href="#l58" class="line" id="l58">     58</a> 	/* wrapped lines, wider and back */
+<a href="#l59" class="line" id="l59">     59</a> 	put(t, &quot;\033c&quot;);
+<a href="#l60" class="line" id="l60">     60</a> 	put(t, &quot;0123456789abcdefghijklmnopqrstuvwxyz\r\n&quot;);
+<a href="#l61" class="line" id="l61">     61</a> 	for (i = 0; i &lt; 10; i++)
+<a href="#l62" class="line" id="l62">     62</a> 		put(t, &quot;line\r\n&quot;);
+<a href="#l63" class="line" id="l63">     63</a> 	put(t, &quot;end&quot;);
+<a href="#l64" class="line" id="l64">     64</a> 	IS(t-&gt;histn == 8 &amp;&amp; line_is(t, -8, &quot;0123456789abcdefghij&quot;) &amp;&amp; line_is(t, 4, &quot;end&quot;) &amp;&amp; t-&gt;c.x == 3);
+<a href="#l65" class="line" id="l65">     65</a> 	tresize(t, 40, 5);
+<a href="#l66" class="line" id="l66">     66</a> 	IS(t-&gt;histn == 7 &amp;&amp; line_is(t, -7, &quot;0123456789abcdefghijklmnopqrstuvwxyz&quot;) &amp;&amp; t-&gt;c.x == 3 &amp;&amp; t-&gt;c.y == 4);
+<a href="#l67" class="line" id="l67">     67</a> 	tresize(t, 10, 5);
+<a href="#l68" class="line" id="l68">     68</a> 	IS(t-&gt;histn == 10 &amp;&amp; line_is(t, -10, &quot;0123456789&quot;) &amp;&amp; line_is(t, -7, &quot;uvwxyz&quot;) &amp;&amp; line_is(t, 4, &quot;end&quot;));
+<a href="#l69" class="line" id="l69">     69</a> 	tresize(t, 20, 8);
+<a href="#l70" class="line" id="l70">     70</a> 	IS(t-&gt;histn == 5 &amp;&amp; line_is(t, 7, &quot;end&quot;) &amp;&amp; t-&gt;c.y == 7);
+<a href="#l71" class="line" id="l71">     71</a> 
+<a href="#l72" class="line" id="l72">     72</a> 	/* find, select, addresses */
+<a href="#l73" class="line" id="l73">     73</a> 	put(t, &quot;\r\none two one&quot;);
+<a href="#l74" class="line" id="l74">     74</a> 	IS(tfind(t, u, 3, 1) &amp;&amp; t-&gt;sel.nb.x == 8 &amp;&amp; tfind(t, u, 3, 1) &amp;&amp; t-&gt;sel.nb.x == 0);
+<a href="#l75" class="line" id="l75">     75</a> 	p = getsel(t);
+<a href="#l76" class="line" id="l76">     76</a> 	IS(p &amp;&amp; strcmp(p, &quot;one&quot;) == 0);
+<a href="#l77" class="line" id="l77">     77</a> 	free(p);
+<a href="#l78" class="line" id="l78">     78</a> 	put(t, &quot;\r\n(https://chamesle.org/a), http://b.c/\r\n&quot;);
+<a href="#l79" class="line" id="l79">     79</a> 	IS(t-&gt;c.y == 7 &amp;&amp; turl(t, 5, 5, s, sizeof s) &amp;&amp; strcmp(s, &quot;https://chamesle.org/a&quot;) == 0);
+<a href="#l80" class="line" id="l80">     80</a> 	IS(turl(t, 10, 6, s, sizeof s) &amp;&amp; strcmp(s, &quot;http://b.c/&quot;) == 0 &amp;&amp; !turl(t, 5, 6, s, sizeof s));
+<a href="#l81" class="line" id="l81">     81</a> 	selstart(t, 0, 4, SNAP_WORD);
+<a href="#l82" class="line" id="l82">     82</a> 	put(t, &quot;\r\n\r\n&quot;);
+<a href="#l83" class="line" id="l83">     83</a> 	p = getsel(t);
+<a href="#l84" class="line" id="l84">     84</a> 	IS(p &amp;&amp; strcmp(p, &quot;one&quot;) == 0);		/* it went up with its line */
+<a href="#l85" class="line" id="l85">     85</a> 	free(p);
+<a href="#l86" class="line" id="l86">     86</a> 
+<a href="#l87" class="line" id="l87">     87</a> 	/* the other screen leaves this one alone */
+<a href="#l88" class="line" id="l88">     88</a> 	i = t-&gt;histn;
+<a href="#l89" class="line" id="l89">     89</a> 	put(t, &quot;\033[?1049h\033[2J\033[Hvi\r\n\n\n\n\n\n\n\n\n\n&quot;);
+<a href="#l90" class="line" id="l90">     90</a> 	tresize(t, 12, 6);
+<a href="#l91" class="line" id="l91">     91</a> 	put(t, &quot;\033[?1049l&quot;);
+<a href="#l92" class="line" id="l92">     92</a> 	IS(t-&gt;histn &gt;= i &amp;&amp; !(t-&gt;mode &amp; MODE_ALTSCREEN));
+<a href="#l93" class="line" id="l93">     93</a> 
+<a href="#l94" class="line" id="l94">     94</a> 	/* what comes from outside is data */
+<a href="#l95" class="line" id="l95">     95</a> 	put(t, &quot;\033]0;ti\ntle\001\007&quot;);
+<a href="#l96" class="line" id="l96">     96</a> 	IS(strcmp(t-&gt;title, &quot;ti tle &quot;) == 0);
+<a href="#l97" class="line" id="l97">     97</a> 	put(t, &quot;\033]2;&quot;);
+<a href="#l98" class="line" id="l98">     98</a> 	for (i = 0; i &lt; 1000; i++)
+<a href="#l99" class="line" id="l99">     99</a> 		put(t, &quot;\342\202\254&quot;);
+<a href="#l100" class="line" id="l100">    100</a> 	put(t, &quot;\033\\&quot;);
+<a href="#l101" class="line" id="l101">    101</a> 	IS(strlen(t-&gt;title) &lt; sizeof t-&gt;title &amp;&amp; g_utf8_validate(t-&gt;title, -1, NULL));
+<a href="#l102" class="line" id="l102">    102</a> 	IS(pipe(fd) == 0);
+<a href="#l103" class="line" id="l103">    103</a> 	t-&gt;cmdfd = fd[1];
+<a href="#l104" class="line" id="l104">    104</a> 	put(t, &quot;\033]52;c;aGVsbG8=\007\033]52;c;?\007\033[6n&quot;);
+<a href="#l105" class="line" id="l105">    105</a> 	i = read(fd[0], s, sizeof s);
+<a href="#l106" class="line" id="l106">    106</a> 	IS(i == 6 &amp;&amp; s[0] == &#39;\033&#39; &amp;&amp; s[5] == &#39;R&#39;);	/* the place of the cursor, and nothing for 52 */
+<a href="#l107" class="line" id="l107">    107</a> 	put(t, &quot;\033]4;1;rgb:12/34/56\007\033]4;1;?\007&quot;);
+<a href="#l108" class="line" id="l108">    108</a> 	i = read(fd[0], s, sizeof s);
+<a href="#l109" class="line" id="l109">    109</a> 	IS(tcolor(t, 1) == 0x123456 &amp;&amp; i &gt; 0 &amp;&amp; memmem(s, i, &quot;1212/3434/5656&quot;, 14));
+<a href="#l110" class="line" id="l110">    110</a> 	close(fd[0]);
+<a href="#l111" class="line" id="l111">    111</a> 
+<a href="#l112" class="line" id="l112">    112</a> 	tclear(t);
+<a href="#l113" class="line" id="l113">    113</a> 	IS(t-&gt;histn == 0 &amp;&amp; t-&gt;c.y == 0);
+<a href="#l114" class="line" id="l114">    114</a> 	tfree(t);
+<a href="#l115" class="line" id="l115">    115</a> }
+<a href="#l116" class="line" id="l116">    116</a> 
+<a href="#l117" class="line" id="l117">    117</a> static uint32_t seed = 1;
+<a href="#l118" class="line" id="l118">    118</a> 
+<a href="#l119" class="line" id="l119">    119</a> static uint32_t
+<a href="#l120" class="line" id="l120">    120</a> rnd(uint32_t n)
+<a href="#l121" class="line" id="l121">    121</a> {
+<a href="#l122" class="line" id="l122">    122</a> 	seed ^= seed &lt;&lt; 13;
+<a href="#l123" class="line" id="l123">    123</a> 	seed ^= seed &gt;&gt; 17;
+<a href="#l124" class="line" id="l124">    124</a> 	seed ^= seed &lt;&lt; 5;
+<a href="#l125" class="line" id="l125">    125</a> 	return seed % n;
+<a href="#l126" class="line" id="l126">    126</a> }
+<a href="#l127" class="line" id="l127">    127</a> 
+<a href="#l128" class="line" id="l128">    128</a> static void
+<a href="#l129" class="line" id="l129">    129</a> noise(size_t mb)
+<a href="#l130" class="line" id="l130">    130</a> {
+<a href="#l131" class="line" id="l131">    131</a> 	static const char *const bits[] = { &quot;\033[&quot;, &quot;\033]&quot;, &quot;\033P&quot;, &quot;\033[?&quot;, &quot;\033#8&quot;, &quot;\033(0&quot;, &quot;\033(B&quot;, &quot;\033M&quot;, &quot;\033D&quot;,
+<a href="#l132" class="line" id="l132">    132</a> 	    &quot;\0337&quot;, &quot;\0338&quot;, &quot;\033c&quot;, &quot;\033%@&quot;, &quot;\033%G&quot;, &quot;\016&quot;, &quot;\017&quot;, &quot;\007&quot;, &quot;\033\\&quot;, &quot;\r\n&quot;, &quot;\033[?1049h&quot;, &quot;\033[?1049l&quot;,
+<a href="#l133" class="line" id="l133">    133</a> 	    &quot;\033[?6h&quot;, &quot;\033[4h&quot;, &quot;\033[4l&quot;, &quot;\033[12l&quot;, &quot;\033[20h&quot;, &quot;38;2;&quot;, &quot;38;5;&quot;, &quot;48;&quot;, &quot;65535&quot;, &quot;2147483647&quot;, &quot;-1&quot;, &quot;99999999999999&quot;,
+<a href="#l134" class="line" id="l134">    134</a> 	    &quot;;;;;;;;;;;;;;;;;38&quot;, &quot;\346\227\245&quot;, &quot;\360\237\230\200&quot;, &quot;\314\201&quot;, &quot;\033]4;1;&quot;, &quot;\033]104&quot;, &quot;\033]0;&quot;, &quot;rgb:f/f/f&quot; };
+<a href="#l135" class="line" id="l135">    135</a> 	static const char finals[] = &quot;@ABCDEFGHIJKLMPSTXZ`abcdefghlmnrstu q&quot;;
+<a href="#l136" class="line" id="l136">    136</a> 	static char buf[65536];
+<a href="#l137" class="line" id="l137">    137</a> 	Term *t = tnew(80, 24, pal);
+<a href="#l138" class="line" id="l138">    138</a> 	size_t done, n, k;
+<a href="#l139" class="line" id="l139">    139</a> 	Rune u[2];
+<a href="#l140" class="line" id="l140">    140</a> 	char s[300];
+<a href="#l141" class="line" id="l141">    141</a> 	int rest, used;
+<a href="#l142" class="line" id="l142">    142</a> 
+<a href="#l143" class="line" id="l143">    143</a> 	for (done = 0; done &lt; mb &lt;&lt; 20; done += n) {
+<a href="#l144" class="line" id="l144">    144</a> 		for (n = 0; n &lt; sizeof buf - 64; )
+<a href="#l145" class="line" id="l145">    145</a> 			if (rnd(4) == 0) {
+<a href="#l146" class="line" id="l146">    146</a> 				const char *b = bits[rnd(LEN(bits))];
+<a href="#l147" class="line" id="l147">    147</a> 				k = strlen(b);
+<a href="#l148" class="line" id="l148">    148</a> 				memcpy(buf + n, b, k);
+<a href="#l149" class="line" id="l149">    149</a> 				n += k;
+<a href="#l150" class="line" id="l150">    150</a> 			} else if (rnd(3) == 0)
+<a href="#l151" class="line" id="l151">    151</a> 				buf[n++] = finals[rnd(sizeof finals - 1)];
+<a href="#l152" class="line" id="l152">    152</a> 			else if (rnd(3) == 0)
+<a href="#l153" class="line" id="l153">    153</a> 				n += snprintf(buf + n, 8, &quot;%u;&quot;, rnd(300));
+<a href="#l154" class="line" id="l154">    154</a> 			else
+<a href="#l155" class="line" id="l155">    155</a> 				buf[n++] = rnd(8) ? &#39; &#39; + rnd(95) : rnd(256);
+<a href="#l156" class="line" id="l156">    156</a> 		for (used = 0; used &lt; (int)n; used += k) {
+<a href="#l157" class="line" id="l157">    157</a> 			k = rnd(4096) + 8;	/* the macros count twice */
+<a href="#l158" class="line" id="l158">    158</a> 			rest = twrite(t, buf + used, MIN(k, n - used), 0);
+<a href="#l159" class="line" id="l159">    159</a> 			k = MAX(rest, 1);
+<a href="#l160" class="line" id="l160">    160</a> 			if (rnd(4) == 0)
+<a href="#l161" class="line" id="l161">    161</a> 				tresize(t, 1 + rnd(rnd(8) ? 200 : 4), 1 + rnd(rnd(8) ? 70 : 3));
+<a href="#l162" class="line" id="l162">    162</a> 			if (rnd(4) == 0) {
+<a href="#l163" class="line" id="l163">    163</a> 				selstart(t, rnd(t-&gt;col), (int)rnd(t-&gt;row + (t-&gt;mode &amp; MODE_ALTSCREEN ? 0 : t-&gt;histn)) -
+<a href="#l164" class="line" id="l164">    164</a> 				    (t-&gt;mode &amp; MODE_ALTSCREEN ? 0 : t-&gt;histn), rnd(3));
+<a href="#l165" class="line" id="l165">    165</a> 				selextend(t, rnd(t-&gt;col), rnd(t-&gt;row), 1 + rnd(2), 0);
+<a href="#l166" class="line" id="l166">    166</a> 				if (rnd(64) == 0)
+<a href="#l167" class="line" id="l167">    167</a> 					free(getsel(t));
+<a href="#l168" class="line" id="l168">    168</a> 			}
+<a href="#l169" class="line" id="l169">    169</a> 			if (rnd(256) == 0) {
+<a href="#l170" class="line" id="l170">    170</a> 				u[0] = &#39;a&#39; + rnd(26);
+<a href="#l171" class="line" id="l171">    171</a> 				u[1] = &#39;a&#39; + rnd(26);
+<a href="#l172" class="line" id="l172">    172</a> 				tfind(t, u, 1 + rnd(2), rnd(2));
+<a href="#l173" class="line" id="l173">    173</a> 			}
+<a href="#l174" class="line" id="l174">    174</a> 			if (rnd(16) == 0)
+<a href="#l175" class="line" id="l175">    175</a> 				turl(t, rnd(t-&gt;col), rnd(t-&gt;row), s, sizeof s);
+<a href="#l176" class="line" id="l176">    176</a> 			if (rnd(4096) == 0)
+<a href="#l177" class="line" id="l177">    177</a> 				tclear(t);
+<a href="#l178" class="line" id="l178">    178</a> 		}
+<a href="#l179" class="line" id="l179">    179</a> 		IS(t-&gt;c.x &gt;= 0 &amp;&amp; t-&gt;c.x &lt; t-&gt;col &amp;&amp; t-&gt;c.y &gt;= 0 &amp;&amp; t-&gt;c.y &lt; t-&gt;row);
+<a href="#l180" class="line" id="l180">    180</a> 	}
+<a href="#l181" class="line" id="l181">    181</a> 	tfree(t);
+<a href="#l182" class="line" id="l182">    182</a> 	printf(&quot;%zu MB of noise: ok\n&quot;, mb);
+<a href="#l183" class="line" id="l183">    183</a> }
+<a href="#l184" class="line" id="l184">    184</a> 
+<a href="#l185" class="line" id="l185">    185</a> int
+<a href="#l186" class="line" id="l186">    186</a> main(int argc, char **argv)
+<a href="#l187" class="line" id="l187">    187</a> {
+<a href="#l188" class="line" id="l188">    188</a> 	if (setlocale(LC_CTYPE, &quot;C.UTF-8&quot;) == NULL)
+<a href="#l189" class="line" id="l189">    189</a> 		errx(1, &quot;no C.UTF-8&quot;);
+<a href="#l190" class="line" id="l190">    190</a> 	basics();
+<a href="#l191" class="line" id="l191">    191</a> 	puts(&quot;terminal: ok&quot;);
+<a href="#l192" class="line" id="l192">    192</a> 	if (argc &gt; 1)
+<a href="#l193" class="line" id="l193">    193</a> 		noise(atoi(argv[1]));
+<a href="#l194" class="line" id="l194">    194</a> 	return 0;
+<a href="#l195" class="line" id="l195">    195</a> }
+</pre>
+</div>
+</body>
+</html>

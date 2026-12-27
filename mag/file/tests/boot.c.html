@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>boot.c - mag - Chamesle&#39;s system management in one C file: packages, services, the init and the boot loader
+</title>
+<link rel="icon" type="image/png" href="../../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="mag.git Atom Feed" href="../../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="mag.git Atom Feed (tags)" href="../../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../../"><img src="../../logo.png" alt="" width="32" height="32" /></a></td><td><h1>mag</h1><span class="desc">Chamesle&#39;s system management in one C file: packages, services, the init and the boot loader
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/mag">https://github.com/tortr-rs/mag</a></td></tr><tr><td></td><td>
+<a href="../../log.html">Log</a> | <a href="../../files.html">Files</a> | <a href="../../refs.html">Refs</a> | <a href="../../file/README.md.html">README</a> | <a href="../../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> boot.c (2603B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> /* mag-boot&#39;s file systems, on a disk image: cc -o boot tests/boot.c; ./boot IMAGE [PATH...]
+<a href="#l2" class="line" id="l2">      2</a>  * finds Chamesle&#39;s partition as the loader does, and writes each PATH to standard output, or lists it */
+<a href="#l3" class="line" id="l3">      3</a> #define MAG_BOOTTEST
+<a href="#l4" class="line" id="l4">      4</a> #include &quot;../mag.c&quot;
+<a href="#l5" class="line" id="l5">      5</a> #include &lt;fcntl.h&gt;
+<a href="#l6" class="line" id="l6">      6</a> #include &lt;sys/stat.h&gt;
+<a href="#l7" class="line" id="l7">      7</a> ssize_t pread(int, void *, size_t, off_t);
+<a href="#l8" class="line" id="l8">      8</a> 
+<a href="#l9" class="line" id="l9">      9</a> static int fd;
+<a href="#l10" class="line" id="l10">     10</a> static void put(const char *s) { fputs(s, stderr); }
+<a href="#l11" class="line" id="l11">     11</a> static int getkey(long ms) { (void)ms; return 0; }
+<a href="#l12" class="line" id="l12">     12</a> static int disk_io(struct disk *d, u64 lba, u32 n, void *b) { return pread(fd, b, (size_t)n &lt;&lt; d-&gt;shift, lba &lt;&lt; d-&gt;shift) == (ssize_t)n &lt;&lt; d-&gt;shift ? 0 : -1; }
+<a href="#l13" class="line" id="l13">     13</a> static void *balloc(u64 n) { void *p = aligned_alloc(4096, up(n ? n : 1, 4096)); return p ? memset(p, 0, n) : 0; }
+<a href="#l14" class="line" id="l14">     14</a> static void bfree(void *p, u64 n) { (void)n; free(p); }
+<a href="#l15" class="line" id="l15">     15</a> static void cls(void) {}
+<a href="#l16" class="line" id="l16">     16</a> static void color(int s) { (void)s; }
+<a href="#l17" class="line" id="l17">     17</a> static void chain(struct bentry *e) { (void)e; }
+<a href="#l18" class="line" id="l18">     18</a> static void machine_env(void) {}
+<a href="#l19" class="line" id="l19">     19</a> static void reboot(int o) { exit(o); }
+<a href="#l20" class="line" id="l20">     20</a> static void logo(void) {}
+<a href="#l21" class="line" id="l21">     21</a> static void trace(const char *s, const char *t) { (void)s; (void)t; }
+<a href="#l22" class="line" id="l22">     22</a> static u64 stage_alloc(u64 n) { stage = aligned_alloc(0x200000, up(n, 0x200000)); return n; }
+<a href="#l23" class="line" id="l23">     23</a> static int machine_md(struct bfile *k) { (void)k; return 0; }
+<a href="#l24" class="line" id="l24">     24</a> static u8 *machine_big(u8 *q, u8 *b) { (void)b; return q; }
+<a href="#l25" class="line" id="l25">     25</a> static void enter(u64 e, u64 m, u64 k) { printf(&quot;entry %llx modulep %llx kernend %llx\n&quot;, (unsigned long long)e, (unsigned long long)m, (unsigned long long)k); exit(0); }
+<a href="#l26" class="line" id="l26">     26</a> 
+<a href="#l27" class="line" id="l27">     27</a> static int show(void *a, const char *n, int l, u64 i) { (void)a; (void)i; printf(&quot;%.*s\n&quot;, l, n); return 0; }
+<a href="#l28" class="line" id="l28">     28</a> 
+<a href="#l29" class="line" id="l29">     29</a> int main(int c, char **v)
+<a href="#l30" class="line" id="l30">     30</a> {
+<a href="#l31" class="line" id="l31">     31</a>     struct stat st;
+<a href="#l32" class="line" id="l32">     32</a>     struct node n;
+<a href="#l33" class="line" id="l33">     33</a>     int i;
+<a href="#l34" class="line" id="l34">     34</a>     (void)run;
+<a href="#l35" class="line" id="l35">     35</a>     if (c &lt; 2 || (fd = open(v[1], O_RDONLY)) &lt; 0 || fstat(fd, &amp;st)) return 2;
+<a href="#l36" class="line" id="l36">     36</a>     disks[0] = (struct disk){ 0, 9, st.st_size &gt;&gt; 9, 0, 1 };
+<a href="#l37" class="line" id="l37">     37</a>     ndisks = 1;
+<a href="#l38" class="line" id="l38">     38</a>     if (find_root()) { fputs(&quot;no root\n&quot;, stderr); return 1; }
+<a href="#l39" class="line" id="l39">     39</a>     fprintf(stderr, &quot;partition %d, kind %d, label %s, %s\n&quot;, root_part-&gt;num, root.kind, root.label, root.mountfrom);
+<a href="#l40" class="line" id="l40">     40</a>     if (c == 2) { read_conf(); for (i = 0; i &lt; nenv; i++) fprintf(stderr, &quot;%s\n&quot;, env[i]); for (i = 0; i &lt; nmods; i++) if (mods[i].load) fprintf(stderr, &quot;load %s %s %s\n&quot;, mods[i].name, mods[i].path, mods[i].type); start(); }
+<a href="#l41" class="line" id="l41">     41</a>     for (i = 2; i &lt; c; i++) {
+<a href="#l42" class="line" id="l42">     42</a>         u64 len;
+<a href="#l43" class="line" id="l43">     43</a>         u8 *b;
+<a href="#l44" class="line" id="l44">     44</a>         if (fs_walk(&amp;root, v[i], &amp;n)) { fprintf(stderr, &quot;%s: not there\n&quot;, v[i]); return 1; }
+<a href="#l45" class="line" id="l45">     45</a>         if ((n.mode &amp; N_FMT) == N_DIR) fs_dir(&amp;root, &amp;n, show, 0);
+<a href="#l46" class="line" id="l46">     46</a>         else if ((b = fs_slurp(&amp;root, v[i], &amp;len))) fwrite(b, 1, len, stdout);
+<a href="#l47" class="line" id="l47">     47</a>         else { fprintf(stderr, &quot;%s: cannot read\n&quot;, v[i]); return 1; }
+<a href="#l48" class="line" id="l48">     48</a>     }
+<a href="#l49" class="line" id="l49">     49</a>     return 0;
+<a href="#l50" class="line" id="l50">     50</a> }
+</pre>
+</div>
+</body>
+</html>

@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>handbook-install.body - chamesle - Chamesle: runs anything. A free operating system with its own kernel, tools and desktop
+</title>
+<link rel="icon" type="image/png" href="../../../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="chamesle.git Atom Feed" href="../../../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="chamesle.git Atom Feed (tags)" href="../../../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../../../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../../../"><img src="../../../logo.png" alt="" width="32" height="32" /></a></td><td><h1>chamesle</h1><span class="desc">Chamesle: runs anything. A free operating system with its own kernel, tools and desktop
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/chamesle">https://github.com/tortr-rs/chamesle</a></td></tr><tr><td></td><td>
+<a href="../../../log.html">Log</a> | <a href="../../../files.html">Files</a> | <a href="../../../refs.html">Refs</a> | <a href="../../../file/README.md.html">README</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> handbook-install.body (5911B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> &lt;!-- Handbook|Disks and booting|Partition tables, UEFI and BIOS, file systems, mag-boot and its menu, and rescuing a system from the stick. --&gt;
+<a href="#l2" class="line" id="l2">      2</a> &lt;h2&gt;Disks and booting&lt;/h2&gt;
+<a href="#l3" class="line" id="l3">      3</a> &lt;p&gt;&lt;i&gt;Disks, partitions, file systems and loaders: what they are, and how Chamesle sets them up. The steps are in
+<a href="#l4" class="line" id="l4">      4</a> &lt;a href=&quot;handbook-installing.html&quot;&gt;chapter 3&lt;/a&gt;.&lt;/i&gt;&lt;/p&gt;
+<a href="#l5" class="line" id="l5">      5</a> 
+<a href="#l6" class="line" id="l6">      6</a> &lt;h2 id=&quot;tables&quot;&gt;Disks and partition tables&lt;/h2&gt;
+<a href="#l7" class="line" id="l7">      7</a> &lt;p&gt;A disk is a row of blocks, nothing more. A partition table at its start cuts the row into partitions, and each holds
+<a href="#l8" class="line" id="l8">      8</a> one file system, or swap. There are two kinds of table:&lt;/p&gt;
+<a href="#l9" class="line" id="l9">      9</a> &lt;table class=&quot;grid&quot;&gt;
+<a href="#l10" class="line" id="l10">     10</a> &lt;tr&gt;&lt;th&gt;table&lt;/th&gt;&lt;th&gt;what it is&lt;/th&gt;&lt;th&gt;who starts from it&lt;/th&gt;&lt;/tr&gt;
+<a href="#l11" class="line" id="l11">     11</a> &lt;tr&gt;&lt;td&gt;GPT&lt;/td&gt;&lt;td&gt;the current one: 128 partitions, each with a type, disks past 2 TB, a copy at the end of the disk&lt;/td&gt;&lt;td&gt;UEFI, and BIOS with a small boot partition. Chamesle uses it always&lt;/td&gt;&lt;/tr&gt;
+<a href="#l12" class="line" id="l12">     12</a> &lt;tr&gt;&lt;td&gt;MBR&lt;/td&gt;&lt;td&gt;the old one: 4 partitions, 2 TB at most. FreeBSD calls them slices: &lt;code&gt;da0s1&lt;/code&gt;&lt;/td&gt;&lt;td&gt;BIOS; most sticks from the shop have it&lt;/td&gt;&lt;/tr&gt;
+<a href="#l13" class="line" id="l13">     13</a> &lt;/table&gt;
+<a href="#l14" class="line" id="l14">     14</a> &lt;pre&gt;gpart show                   the tables of every disk
+<a href="#l15" class="line" id="l15">     15</a> gpart show -l nda0           with names
+<a href="#l16" class="line" id="l16">     16</a> geom disk list               sizes and models&lt;/pre&gt;
+<a href="#l17" class="line" id="l17">     17</a> 
+<a href="#l18" class="line" id="l18">     18</a> &lt;h2 id=&quot;firmware&quot;&gt;UEFI and BIOS&lt;/h2&gt;
+<a href="#l19" class="line" id="l19">     19</a> &lt;p&gt;The firmware is what runs before anything on the disk. UEFI reads a FAT partition, the EFI partition, and starts a
+<a href="#l20" class="line" id="l20">     20</a> program from it. BIOS reads the first 512 bytes of the disk and jumps into them, and those load the rest. Machines from
+<a href="#l21" class="line" id="l21">     21</a> about 2012 on have UEFI. Chamesle&#39;s disks have both ways in.&lt;/p&gt;
+<a href="#l22" class="line" id="l22">     22</a> &lt;pre&gt;sysctl machdep.bootmethod    UEFI or BIOS: how this machine started
+<a href="#l23" class="line" id="l23">     23</a> doas efibootmgr              the firmware&#39;s boot list, on UEFI
+<a href="#l24" class="line" id="l24">     24</a> doas efibootmgr -n -b 0003   start entry 0003 next time, once&lt;/pre&gt;
+<a href="#l25" class="line" id="l25">     25</a> &lt;p&gt;Turn Secure Boot off in the firmware&#39;s settings before you start Chamesle.&lt;/p&gt;
+<a href="#l26" class="line" id="l26">     26</a> 
+<a href="#l27" class="line" id="l27">     27</a> &lt;h2 id=&quot;filesystems&quot;&gt;File systems&lt;/h2&gt;
+<a href="#l28" class="line" id="l28">     28</a> &lt;table class=&quot;grid&quot;&gt;
+<a href="#l29" class="line" id="l29">     29</a> &lt;tr&gt;&lt;th&gt;file system&lt;/th&gt;&lt;th&gt;what it is good at&lt;/th&gt;&lt;th&gt;on Chamesle&lt;/th&gt;&lt;/tr&gt;
+<a href="#l30" class="line" id="l30">     30</a> &lt;tr&gt;&lt;td&gt;UFS&lt;/td&gt;&lt;td&gt;the BSDs&#39; own, plain and proven. With soft updates and their journal it is right again seconds after a crash&lt;/td&gt;&lt;td&gt;choose it in the installer; the default&lt;/td&gt;&lt;/tr&gt;
+<a href="#l31" class="line" id="l31">     31</a> &lt;tr&gt;&lt;td&gt;ZFS&lt;/td&gt;&lt;td&gt;pools of disks, checksums on every block, snapshots, compression; likes memory&lt;/td&gt;&lt;td&gt;choose it in the installer, with 2 GB of memory or more; &lt;code&gt;zpool create&lt;/code&gt; for data disks&lt;/td&gt;&lt;/tr&gt;
+<a href="#l32" class="line" id="l32">     32</a> &lt;tr&gt;&lt;td&gt;FAT&lt;/td&gt;&lt;td&gt;what every system and every firmware reads&lt;/td&gt;&lt;td&gt;the EFI partition, sticks&lt;/td&gt;&lt;/tr&gt;
+<a href="#l33" class="line" id="l33">     33</a> &lt;tr&gt;&lt;td&gt;ext4&lt;/td&gt;&lt;td&gt;Linux&#39;s, so a Linux on the same machine can read and write it&lt;/td&gt;&lt;td&gt;choose it in the installer; without a journal&lt;/td&gt;&lt;/tr&gt;
+<a href="#l34" class="line" id="l34">     34</a> &lt;tr&gt;&lt;td&gt;NTFS, exFAT&lt;/td&gt;&lt;td&gt;Windows&#39; disks, big sticks&lt;/td&gt;&lt;td&gt;with a package (&lt;a href=&quot;handbook-base.html#s6-9&quot;&gt;6.9&lt;/a&gt;)&lt;/td&gt;&lt;/tr&gt;
+<a href="#l35" class="line" id="l35">     35</a> &lt;/table&gt;
+<a href="#l36" class="line" id="l36">     36</a> &lt;p&gt;A file system is made with &lt;code&gt;newfs&lt;/code&gt; (&lt;code&gt;mkfs&lt;/code&gt; on Linux), checked with &lt;code&gt;fsck&lt;/code&gt;, and mounted
+<a href="#l37" class="line" id="l37">     37</a> with &lt;code&gt;mount&lt;/code&gt;. A new data disk, from nothing:&lt;/p&gt;
+<a href="#l38" class="line" id="l38">     38</a> &lt;pre&gt;doas gpart create -s gpt ada1
+<a href="#l39" class="line" id="l39">     39</a> doas gpart add -t freebsd-ufs -a 1m ada1
+<a href="#l40" class="line" id="l40">     40</a> doas newfs -U -j -L data /dev/ada1p1
+<a href="#l41" class="line" id="l41">     41</a> doas mkdir /data
+<a href="#l42" class="line" id="l42">     42</a> doas mount /dev/ufs/data /data&lt;/pre&gt;
+<a href="#l43" class="line" id="l43">     43</a> 
+<a href="#l44" class="line" id="l44">     44</a> &lt;h2 id=&quot;loader&quot;&gt;mag-boot, the loader, and its menu&lt;/h2&gt;
+<a href="#l45" class="line" id="l45">     45</a> &lt;p&gt;The loader is mag&#39;s own: &lt;code&gt;mag-boot&lt;/code&gt;, about 80 KB, for UEFI and for BIOS. It finds the partition with Chamesle on
+<a href="#l46" class="line" id="l46">     46</a> it, UFS, ZFS or ext4, reads &lt;code&gt;/boot/loader.conf&lt;/code&gt;, loads the kernel with the modules named there, and jumps. In the menu:&lt;/p&gt;
+<a href="#l47" class="line" id="l47">     47</a> &lt;table class=&quot;grid&quot;&gt;
+<a href="#l48" class="line" id="l48">     48</a> &lt;tr&gt;&lt;th&gt;key&lt;/th&gt;&lt;th&gt;what it does&lt;/th&gt;&lt;/tr&gt;
+<a href="#l49" class="line" id="l49">     49</a> &lt;tr&gt;&lt;td&gt;1, Enter&lt;/td&gt;&lt;td&gt;start&lt;/td&gt;&lt;/tr&gt;
+<a href="#l50" class="line" id="l50">     50</a> &lt;tr&gt;&lt;td&gt;2&lt;/td&gt;&lt;td&gt;start in single user mode: a root shell and nothing else running&lt;/td&gt;&lt;/tr&gt;
+<a href="#l51" class="line" id="l51">     51</a> &lt;tr&gt;&lt;td&gt;3, Esc&lt;/td&gt;&lt;td&gt;the mag-boot prompt&lt;/td&gt;&lt;/tr&gt;
+<a href="#l52" class="line" id="l52">     52</a> &lt;tr&gt;&lt;td&gt;4&lt;/td&gt;&lt;td&gt;restart&lt;/td&gt;&lt;/tr&gt;
+<a href="#l53" class="line" id="l53">     53</a> &lt;tr&gt;&lt;td&gt;5&lt;/td&gt;&lt;td&gt;choose another kernel, of those in &lt;code&gt;/boot&lt;/code&gt;&lt;/td&gt;&lt;/tr&gt;
+<a href="#l54" class="line" id="l54">     54</a> &lt;tr&gt;&lt;td&gt;6&lt;/td&gt;&lt;td&gt;safe graphics: X uses the firmware&#39;s screen mode, for this start&lt;/td&gt;&lt;/tr&gt;
+<a href="#l55" class="line" id="l55">     55</a> &lt;tr&gt;&lt;td&gt;7&lt;/td&gt;&lt;td&gt;verbose: the kernel says more while it starts&lt;/td&gt;&lt;/tr&gt;
+<a href="#l56" class="line" id="l56">     56</a> &lt;/table&gt;
+<a href="#l57" class="line" id="l57">     57</a> &lt;p&gt;The arrow keys work too, and any key stops the countdown. At the prompt:&lt;/p&gt;
+<a href="#l58" class="line" id="l58">     58</a> &lt;pre&gt;show                         every setting
+<a href="#l59" class="line" id="l59">     59</a> set name=value               change one for this start
+<a href="#l60" class="line" id="l60">     60</a> ls /boot                     look around
+<a href="#l61" class="line" id="l61">     61</a> cat /boot/loader.conf        read a file
+<a href="#l62" class="line" id="l62">     62</a> lsdev                        the disks it sees
+<a href="#l63" class="line" id="l63">     63</a> boot                         go; boot noel.old for another kernel
+<a href="#l64" class="line" id="l64">     64</a> menu                         back&lt;/pre&gt;
+<a href="#l65" class="line" id="l65">     65</a> &lt;p&gt;What you &lt;code&gt;set&lt;/code&gt; there is forgotten after one start. To keep it, put it in &lt;code&gt;/boot/loader.conf&lt;/code&gt;.&lt;/p&gt;
+<a href="#l66" class="line" id="l66">     66</a> 
+<a href="#l67" class="line" id="l67">     67</a> &lt;h2 id=&quot;rescue&quot;&gt;Rescue from the stick&lt;/h2&gt;
+<a href="#l68" class="line" id="l68">     68</a> &lt;p&gt;When an installed system does not start, start the stick and step into it. &lt;code&gt;chroot&lt;/code&gt; runs a shell whose
+<a href="#l69" class="line" id="l69">     69</a> &lt;code&gt;/&lt;/code&gt; is the installed system, on the stick&#39;s kernel:&lt;/p&gt;
+<a href="#l70" class="line" id="l70">     70</a> &lt;pre&gt;gpart show                               find the freebsd-ufs partition
+<a href="#l71" class="line" id="l71">     71</a> fsck_ffs -y /dev/nda0p4
+<a href="#l72" class="line" id="l72">     72</a> mount /dev/nda0p4 /mnt
+<a href="#l73" class="line" id="l73">     73</a> mount -t devfs devfs /mnt/dev
+<a href="#l74" class="line" id="l74">     74</a> cp /etc/resolv.conf /mnt/etc/
+<a href="#l75" class="line" id="l75">     75</a> chroot /mnt /bin/sh&lt;/pre&gt;
+<a href="#l76" class="line" id="l76">     76</a> &lt;p&gt;Inside, things work as on the real system: &lt;code&gt;mag&lt;/code&gt; installs and removes, &lt;code&gt;passwd alice&lt;/code&gt; sets a new
+<a href="#l77" class="line" id="l77">     77</a> password, &lt;code&gt;vi /boot/loader.conf&lt;/code&gt; and &lt;code&gt;/etc/fstab&lt;/code&gt; fix what is wrong there. Leave with
+<a href="#l78" class="line" id="l78">     78</a> &lt;code&gt;exit&lt;/code&gt;, then&lt;/p&gt;
+<a href="#l79" class="line" id="l79">     79</a> &lt;pre&gt;umount /mnt/dev /mnt
+<a href="#l80" class="line" id="l80">     80</a> svc reboot&lt;/pre&gt;
+<a href="#l81" class="line" id="l81">     81</a> &lt;p&gt;On a disk with ZFS or ext4 the second and third line are, for ZFS (&lt;code&gt;zpool import&lt;/code&gt; alone lists the pools, the
+<a href="#l82" class="line" id="l82">     82</a> installer&#39;s are named &lt;code&gt;ch&lt;/code&gt; and eight digits):&lt;/p&gt;
+<a href="#l83" class="line" id="l83">     83</a> &lt;pre&gt;kldload zfs
+<a href="#l84" class="line" id="l84">     84</a> zpool import -f -N -R /mnt POOL
+<a href="#l85" class="line" id="l85">     85</a> zfs mount POOL/ROOT/default              at the end: zpool export POOL&lt;/pre&gt;
+<a href="#l86" class="line" id="l86">     86</a> &lt;p&gt;and for ext4:&lt;/p&gt;
+<a href="#l87" class="line" id="l87">     87</a> &lt;pre&gt;kldload ext2fs
+<a href="#l88" class="line" id="l88">     88</a> e2fsck -y /dev/nda0p4
+<a href="#l89" class="line" id="l89">     89</a> mount -t ext2fs /dev/nda0p4 /mnt&lt;/pre&gt;
+<a href="#l90" class="line" id="l90">     90</a> &lt;p&gt;To put the loader back, mount the EFI partition and copy &lt;code&gt;mag-boot.efi&lt;/code&gt; again, as in
+<a href="#l91" class="line" id="l91">     91</a> &lt;a href=&quot;handbook-installing.html#s3-5&quot;&gt;3.5&lt;/a&gt;; for BIOS, the &lt;code&gt;gpart bootcode&lt;/code&gt; line of
+<a href="#l92" class="line" id="l92">     92</a> &lt;a href=&quot;handbook-installing.html#s3-2&quot;&gt;3.2&lt;/a&gt;.&lt;/p&gt;
+</pre>
+</div>
+</body>
+</html>

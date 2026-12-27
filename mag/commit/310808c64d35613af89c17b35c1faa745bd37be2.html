@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>upgrades of the base from chamesle.org/repo - mag - Chamesle&#39;s system management in one C file: packages, services, the init and the boot loader
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="mag.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="mag.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>mag</h1><span class="desc">Chamesle&#39;s system management in one C file: packages, services, the init and the boot loader
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/mag">https://github.com/tortr-rs/mag</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<pre><b>commit</b> <a href="../commit/310808c64d35613af89c17b35c1faa745bd37be2.html">310808c64d35613af89c17b35c1faa745bd37be2</a>
+<b>parent</b> <a href="../commit/f184c1a821872204e2a5f321788f4a1875471a9e.html">f184c1a821872204e2a5f321788f4a1875471a9e</a>
+<b>Author:</b> torter &lt;<a href="mailto:koubbamohamedrayan@gmail.com">koubbamohamedrayan@gmail.com</a>&gt;
+<b>Date:</b>   Fri, 25 Dec 2026 23:16:47 +0000
+
+upgrades of the base from chamesle.org/repo
+
+<b>Diffstat:</b>
+<table><tr><td class="M">M</td><td><a href="#h0">mag.c</a></td><td> | </td><td class="num">65</td><td><span class="i">+++++++++++++++++++++++++++++++++++++++++++++++++++++</span><span class="d">------------</span></td></tr>
+</table></pre><pre>1 file changed, 53 insertions(+), 12 deletions(-)
+<hr/><b>diff --git a/<a id="h0" href="../file/mag.c.html">mag.c</a> b/<a href="../file/mag.c.html">mag.c</a></b>
+<a href="#h0-0" id="h0-0" class="h">@@ -2677,15 +2677,18 @@ static struct list db_read(const char *name, const char *what)
+</a>     return l;
+ }
+ 
+<a href="#h0-0-3" id="h0-0-3" class="i">+/* the base&#39;s packages: a rename can reach the disk before the file it names, and half an init starts nothing */
+</a><a href="#h0-0-4" id="h0-0-4" class="i">+static int durable;
+</a><a href="#h0-0-5" id="h0-0-5" class="i">+
+</a> static void db_put(const char *name, const char *what, const char *data, size_t n, mode_t mode)
+ {
+<a href="#h0-0-8" id="h0-0-8" class="d">-    char *d = dbdir(name), *f = fmt(&quot;%s/%s&quot;, d, what);
+</a><a href="#h0-0-9" id="h0-0-9" class="i">+    char *d = dbdir(name), *f = fmt(&quot;%s/%s&quot;, d, what), *tmp = fmt(&quot;%s.new&quot;, f);
+</a>     int fd;
+     mkpath(d, 0755);
+<a href="#h0-0-12" id="h0-0-12" class="d">-    unlink(f);
+</a><a href="#h0-0-13" id="h0-0-13" class="d">-    fd = open(f, O_WRONLY | O_CREAT | O_TRUNC, mode);
+</a><a href="#h0-0-14" id="h0-0-14" class="d">-    if (fd &lt; 0 || write(fd, data, n) != (ssize_t)n || close(fd) &lt; 0) die(&quot;cannot write %s: %s&quot;, f, strerror(errno));
+</a><a href="#h0-0-15" id="h0-0-15" class="d">-    free(d); free(f);
+</a><a href="#h0-0-16" id="h0-0-16" class="i">+    unlink(tmp);
+</a><a href="#h0-0-17" id="h0-0-17" class="i">+    fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, mode);
+</a><a href="#h0-0-18" id="h0-0-18" class="i">+    if (fd &lt; 0 || write(fd, data, n) != (ssize_t)n || (durable &amp;&amp; fsync(fd) &lt; 0) || close(fd) &lt; 0 || rename(tmp, f) &lt; 0) die(&quot;cannot write %s: %s&quot;, f, strerror(errno));
+</a><a href="#h0-0-19" id="h0-0-19" class="i">+    free(d); free(f); free(tmp);
+</a> }
+ 
+ static void db_put_file(const char *f, const char *text)
+<a href="#h0-1" id="h0-1" class="h">@@ -2802,11 +2805,20 @@ static int copy_into(const char *from, const char *to, const struct stat *st)
+</a>     close(in);
+     if (!geteuid()) fchown(out, st-&gt;st_uid, st-&gt;st_gid);
+     fchmod(out, st-&gt;st_mode &amp; 07777);
+<a href="#h0-1-3" id="h0-1-3" class="d">-    if (close(out) &lt; 0 || n &lt; 0 || rename(tmp, to) &lt; 0) { unlink(tmp); free(tmp); return -1; }
+</a><a href="#h0-1-4" id="h0-1-4" class="i">+    if ((durable &amp;&amp; fsync(out) &lt; 0) || close(out) &lt; 0 || n &lt; 0 || rename(tmp, to) &lt; 0) { unlink(tmp); free(tmp); return -1; }
+</a>     free(tmp);
+     return 0;
+ }
+ 
+<a href="#h0-1-9" id="h0-1-9" class="i">+static int same_link(const char *l, const char *tgt)
+</a><a href="#h0-1-10" id="h0-1-10" class="i">+{
+</a><a href="#h0-1-11" id="h0-1-11" class="i">+    char b[PATH_MAX];
+</a><a href="#h0-1-12" id="h0-1-12" class="i">+    ssize_t n = readlink(l, b, sizeof b - 1);
+</a><a href="#h0-1-13" id="h0-1-13" class="i">+    if (n &lt; 0) return 0;
+</a><a href="#h0-1-14" id="h0-1-14" class="i">+    b[n] = 0;
+</a><a href="#h0-1-15" id="h0-1-15" class="i">+    return !strcmp(b, tgt);
+</a><a href="#h0-1-16" id="h0-1-16" class="i">+}
+</a><a href="#h0-1-17" id="h0-1-17" class="i">+
+</a> /* from the stage to its place: moved, or copied when that is another filesystem */
+ static int move_into(const char *from, const char *to, const struct stat *st)
+ {
+<a href="#h0-2" id="h0-2" class="h">@@ -6435,7 +6447,7 @@ static char *pkg_url(const struct pkg *p)
+</a>     int k = kinds[p-&gt;repo];
+     char *b, *u;
+     if (k == DEB) { struct list w = words(repo_urls.v[p-&gt;repo]); u = fmt(&quot;%s/%s&quot;, w.v[0], p-&gt;file); list_free(&amp;w); return u; }
+<a href="#h0-2-3" id="h0-2-3" class="d">-    if (!strncmp(p-&gt;file ? p-&gt;file : &quot;&quot;, &quot;https://&quot;, 8)) return xstrdup(p-&gt;file);
+</a><a href="#h0-2-4" id="h0-2-4" class="i">+    if (!strncmp(p-&gt;file ? p-&gt;file : &quot;&quot;, &quot;https://&quot;, 8) || !strncmp(p-&gt;file ? p-&gt;file : &quot;&quot;, &quot;http://&quot;, 7)) return xstrdup(p-&gt;file);
+</a>     if (OTHER(k) || k == FREEBSD || k == own) return fmt(&quot;%s/%s&quot;, repo_urls.v[p-&gt;repo], p-&gt;file);
+     b = pac_base(p-&gt;repo);
+     u = k == PACMAN ? fmt(&quot;%s/%s&quot;, b, p-&gt;file) : fmt(&quot;%s/%s-%s.apk&quot;, b, p-&gt;name, p-&gt;ver);
+<a href="#h0-3" id="h0-3" class="h">@@ -6443,6 +6455,8 @@ static char *pkg_url(const struct pkg *p)
+</a>     return u;
+ }
+ 
+<a href="#h0-3-3" id="h0-3-3" class="i">+static int unpack_any(struct in *r, outfn *out, void *ctx);
+</a><a href="#h0-3-4" id="h0-3-4" class="i">+
+</a> /* the control part is checked against the index, the files against the control part, then they go into stage */
+ static int unpack(const struct pkg *p, const char *file, const char *stage, struct tar *ctl)
+ {
+<a href="#h0-4" id="h0-4" class="h">@@ -6480,7 +6494,7 @@ static int unpack(const struct pkg *p, const char *file, const char *stage, stru
+</a>     t.dir = stage;
+     in_open(r, fd, data);
+     do {
+<a href="#h0-4-3" id="h0-4-3" class="d">-        if (gunzip(r, tar_out, &amp;t) || t.bad) { say(&quot;%s: cannot unpack it&quot;, p-&gt;name); tar_free(&amp;t); goto out; }
+</a><a href="#h0-4-4" id="h0-4-4" class="i">+        if (unpack_any(r, tar_out, &amp;t) || t.bad) { say(&quot;%s: cannot unpack it&quot;, p-&gt;name); tar_free(&amp;t); goto out; }
+</a>     } while (!in_eof(r));
+     tar_free(&amp;t);
+     ok = 0;
+<a href="#h0-5" id="h0-5" class="h">@@ -6605,6 +6619,7 @@ static void install_one(struct pkg *p, int explicit, const struct list *planned)
+</a>     int (*un)(const struct pkg *, const char *, const char *, struct tar *) = kinds[p-&gt;repo] == PACMAN ? pac_unpack : kinds[p-&gt;repo] == DEB ? deb_unpack
+         : kinds[p-&gt;repo] == RPM ? rpm_unpack : kinds[p-&gt;repo] == FREEBSD || kinds[p-&gt;repo] == DFLY ? bsd_unpack
+         : kinds[p-&gt;repo] == GENTOO ? gpkg_unpack : kinds[p-&gt;repo] == PKGSRC || kinds[p-&gt;repo] == OPENBSD ? tgz_unpack : unpack;
+<a href="#h0-5-3" id="h0-5-3" class="i">+    durable = kinds[p-&gt;repo] == APK &amp;&amp; !*root;
+</a>     list_free(&amp;named);
+     named_sorted = 0;
+     for (i = 0; i &lt; 2; i++) { free(ids[i].name); ids[i].name = NULL; }
+<a href="#h0-6" id="h0-6" class="h">@@ -6676,6 +6691,12 @@ static void install_one(struct pkg *p, int explicit, const struct list *planned)
+</a>     else script_or_later(p-&gt;name, &quot;pre-install&quot;, p-&gt;ver, NULL);
+ 
+     sums = db_read(p-&gt;name, &quot;etcsums&quot;);
+<a href="#h0-6-3" id="h0-6-3" class="i">+    for (i = 0; durable &amp;&amp; i &lt; files.n; i++) {
+</a><a href="#h0-6-4" id="h0-6-4" class="i">+        char *f = fmt(&quot;%s/%s&quot;, stage, files.v[i]);
+</a><a href="#h0-6-5" id="h0-6-5" class="i">+        int fd = open(f, O_RDONLY | O_NOFOLLOW);
+</a><a href="#h0-6-6" id="h0-6-6" class="i">+        if (fd &gt;= 0) { if (fsync(fd) &lt; 0) die(&quot;cannot write %s: %s&quot;, f, strerror(errno)); close(fd); }
+</a><a href="#h0-6-7" id="h0-6-7" class="i">+        free(f);
+</a><a href="#h0-6-8" id="h0-6-8" class="i">+    }
+</a>     for (i = 0; i &lt; dirs.n; i++) {
+         char *from = fmt(&quot;%s/%s&quot;, stage, dirs.v[i]), *to = fmt(&quot;%s/%s&quot;, root, dirs.v[i]);
+         struct stat st;
+<a href="#h0-7" id="h0-7" class="h">@@ -6701,9 +6722,16 @@ static void install_one(struct pkg *p, int explicit, const struct list *planned)
+</a>             ssize_t n = readlink(from, tgt, sizeof tgt - 1);
+             if (n &lt; 0) die(&quot;cannot read link %s&quot;, from);
+             tgt[n] = 0;
+<a href="#h0-7-3" id="h0-7-3" class="d">-            unlink(to);
+</a><a href="#h0-7-4" id="h0-7-4" class="d">-            if (symlink(tgt, to) &lt; 0) { say(&quot;cannot link %s: %s&quot;, to, strerror(errno)); bad = 1; }
+</a><a href="#h0-7-5" id="h0-7-5" class="d">-            else if (!geteuid()) lchown(to, st.st_uid, st.st_gid);
+</a><a href="#h0-7-6" id="h0-7-6" class="i">+            if (!same_link(to, tgt)) {
+</a><a href="#h0-7-7" id="h0-7-7" class="i">+                char *tmp = fmt(&quot;%s.mag-new&quot;, to);
+</a><a href="#h0-7-8" id="h0-7-8" class="i">+                unlink(tmp);
+</a><a href="#h0-7-9" id="h0-7-9" class="i">+                if (symlink(tgt, tmp) &lt; 0) { say(&quot;cannot link %s: %s&quot;, to, strerror(errno)); bad = 1; }
+</a><a href="#h0-7-10" id="h0-7-10" class="i">+                else {
+</a><a href="#h0-7-11" id="h0-7-11" class="i">+                    if (!geteuid()) lchown(tmp, st.st_uid, st.st_gid);
+</a><a href="#h0-7-12" id="h0-7-12" class="i">+                    if (rename(tmp, to) &lt; 0) { say(&quot;cannot link %s: %s&quot;, to, strerror(errno)); unlink(tmp); bad = 1; }
+</a><a href="#h0-7-13" id="h0-7-13" class="i">+                }
+</a><a href="#h0-7-14" id="h0-7-14" class="i">+                free(tmp);
+</a><a href="#h0-7-15" id="h0-7-15" class="i">+            }
+</a>         } else if (in_etc(files.v[i]) &amp;&amp; exists(to) &amp;&amp; !same_file(from, to) &amp;&amp; !etc_untouched(&amp;sums, files.v[i], to)) {
+             char *alt = fmt(&quot;%s.new&quot;, to);
+             printf(&quot;==&gt; /%s is changed here, the new one is /%s.new\n&quot;, files.v[i], files.v[i]);
+<a href="#h0-8" id="h0-8" class="h">@@ -6753,11 +6781,24 @@ static void install_one(struct pkg *p, int explicit, const struct list *planned)
+</a>     list_free(&amp;w);
+     push(&amp;v, p-&gt;ver);
+     push(&amp;pr, p-&gt;prov ? p-&gt;prov : &quot;&quot;);
+<a href="#h0-8-3" id="h0-8-3" class="d">-    db_write(p-&gt;name, &quot;version&quot;, &amp;v);
+</a><a href="#h0-8-4" id="h0-8-4" class="i">+    if (durable) {
+</a><a href="#h0-8-5" id="h0-8-5" class="i">+        char *last = NULL;
+</a><a href="#h0-8-6" id="h0-8-6" class="i">+        for (i = 0; i &lt; files.n + dirs.n; i++) {
+</a><a href="#h0-8-7" id="h0-8-7" class="i">+            char *dir = i &lt; files.n ? fmt(&quot;%s/%s&quot;, root, files.v[i]) : fmt(&quot;%s/%s&quot;, root, dirs.v[i - files.n]), *sl = strrchr(dir, &#39;/&#39;);
+</a><a href="#h0-8-8" id="h0-8-8" class="i">+            if (i &lt; files.n) *(sl == dir ? sl + 1 : sl) = 0;
+</a><a href="#h0-8-9" id="h0-8-9" class="i">+            if (!last || strcmp(last, dir)) {
+</a><a href="#h0-8-10" id="h0-8-10" class="i">+                int fd = open(dir, O_RDONLY | O_DIRECTORY);
+</a><a href="#h0-8-11" id="h0-8-11" class="i">+                if (fd &gt;= 0) { if (fsync(fd) &lt; 0) die(&quot;cannot write %s: %s&quot;, dir, strerror(errno)); close(fd); }
+</a><a href="#h0-8-12" id="h0-8-12" class="i">+            }
+</a><a href="#h0-8-13" id="h0-8-13" class="i">+            free(last); last = dir;
+</a><a href="#h0-8-14" id="h0-8-14" class="i">+        }
+</a><a href="#h0-8-15" id="h0-8-15" class="i">+        free(last);
+</a><a href="#h0-8-16" id="h0-8-16" class="i">+    }
+</a>     db_write(p-&gt;name, &quot;deps&quot;, &amp;deps);
+     db_write(p-&gt;name, &quot;provides&quot;, &amp;pr);
+     db_write(p-&gt;name, &quot;files&quot;, &amp;files);
+     db_write(p-&gt;name, &quot;etcsums&quot;, &amp;newsums);
+<a href="#h0-8-21" id="h0-8-21" class="i">+    db_write(p-&gt;name, &quot;version&quot;, &amp;v);
+</a>     if ((trig = pkginfo(&amp;ctl, &quot;triggers&quot;))) db_put(p-&gt;name, &quot;triggers&quot;, trig, strlen(trig), 0644);
+     if (p-&gt;repl &amp;&amp; *p-&gt;repl) db_put(p-&gt;name, &quot;replaces&quot;, p-&gt;repl, strlen(p-&gt;repl), 0644);
+     else { char *d = dbdir(p-&gt;name), *f = fmt(&quot;%s/replaces&quot;, d); unlink(f); free(d); free(f); }
+</pre>
+</div>
+</body>
+</html>

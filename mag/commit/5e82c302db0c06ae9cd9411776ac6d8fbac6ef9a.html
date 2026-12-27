@@ -1,0 +1,668 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Noel: Linux distributions in /compat/NAME, NAME:PKG, mag run and launchers; FreeBSD packages&#39; scripts and triggers run - mag - Chamesle&#39;s system management in one C file: packages, services, the init and the boot loader
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="mag.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="mag.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>mag</h1><span class="desc">Chamesle&#39;s system management in one C file: packages, services, the init and the boot loader
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/mag">https://github.com/tortr-rs/mag</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<pre><b>commit</b> <a href="../commit/5e82c302db0c06ae9cd9411776ac6d8fbac6ef9a.html">5e82c302db0c06ae9cd9411776ac6d8fbac6ef9a</a>
+<b>parent</b> <a href="../commit/e636dc71915b79618942f365ac7e89cb8c6b7c44.html">e636dc71915b79618942f365ac7e89cb8c6b7c44</a>
+<b>Author:</b> torter &lt;<a href="mailto:koubbamohamedrayan@gmail.com">koubbamohamedrayan@gmail.com</a>&gt;
+<b>Date:</b>   Thu, 24 Dec 2026 23:21:28 +0000
+
+Noel: Linux distributions in /compat/NAME, NAME:PKG, mag run and launchers; FreeBSD packages&#39; scripts and triggers run
+
+<b>Diffstat:</b>
+<table><tr><td class="M">M</td><td><a href="#h0">README.md</a></td><td> | </td><td class="num">12</td><td><span class="i">+++++++++++</span><span class="d">-</span></td></tr>
+<tr><td class="M">M</td><td><a href="#h1">mag.c</a></td><td> | </td><td class="num">535</td><td><span class="i">++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++</span><span class="d">-------</span></td></tr>
+</table></pre><pre>2 files changed, 499 insertions(+), 48 deletions(-)
+<hr/><b>diff --git a/<a id="h0" href="../file/README.md.html">README.md</a> b/<a href="../file/README.md.html">README.md</a></b>
+<a href="#h0-0" id="h0-0" class="h">@@ -57,9 +57,19 @@ FreeBSD&#39;s packages install like a repo of mag&#39;s own, with their dependencies, wh
+</a>     freebsd https://pkg.freebsd.org/FreeBSD:15:amd64/latest
+ 
+ The packagesite is the index, and each package is checked against its sum there (blake2b-512, or sha256 on older
+<a href="#h0-0-3" id="h0-0-3" class="d">-sites). The scripts in a package are not run yet. The rest are listed for `search` and `info`; `mag fetch` gets an
+</a><a href="#h0-0-4" id="h0-0-4" class="i">+sites). Its scripts run, the Lua ones as the sh they amount to, and pkg&#39;s triggers after the last package. The rest are listed for `search` and `info`; `mag fetch` gets an
+</a> ebuild or a port&#39;s Makefile with its distfiles, checked against their sums.
+ 
+<a href="#h0-0-7" id="h0-0-7" class="i">+On Noel a Linux distribution&#39;s packages live in a root of their own, with its libc and its names: every
+</a><a href="#h0-0-8" id="h0-0-8" class="i">+`/compat/NAME` with an `etc/mag/repos` is one, which mag keeps along with / itself.
+</a><a href="#h0-0-9" id="h0-0-9" class="i">+
+</a><a href="#h0-0-10" id="h0-0-10" class="i">+    mag install arch:htop        from /compat/arch&#39;s repos, with its dependencies; htop gets a launcher in /usr/local/bin
+</a><a href="#h0-0-11" id="h0-0-11" class="i">+    mag run alpine sh            a program inside one, as you, with your /home and /tmp
+</a><a href="#h0-0-12" id="h0-0-12" class="i">+    mag mounts                   mounts what they see of the system (winchester does at boot)
+</a><a href="#h0-0-13" id="h0-0-13" class="i">+
+</a><a href="#h0-0-14" id="h0-0-14" class="i">+`mag update`, `upgrade`, `search` and `list` go through all of them. `mag run` needs security.bsd.unprivileged_chroot=1
+</a><a href="#h0-0-15" id="h0-0-15" class="i">+for anyone but root.
+</a><a href="#h0-0-16" id="h0-0-16" class="i">+
+</a> `MAG_ROOT` installs somewhere else than /, `MAG_ARCH` overrides the arch, `MAG_FETCH` is the download command.
+ 
+ winchester
+<b>diff --git a/<a id="h1" href="../file/mag.c.html">mag.c</a> b/<a href="../file/mag.c.html">mag.c</a></b>
+<a href="#h1-0" id="h1-0" class="h">@@ -4482,6 +4482,252 @@ static int bsd_sum_ok(const char *file, const char *want)
+</a>     return ok;
+ }
+ 
+<a href="#h1-0-3" id="h1-0-3" class="i">+/* a JSON string at s (on its quote) into o, without newlines unless raw; returns what follows it */
+</a><a href="#h1-0-4" id="h1-0-4" class="i">+static const char *js_text(const char *s, struct buf *o, int raw)
+</a><a href="#h1-0-5" id="h1-0-5" class="i">+{
+</a><a href="#h1-0-6" id="h1-0-6" class="i">+    o-&gt;n = 0;
+</a><a href="#h1-0-7" id="h1-0-7" class="i">+    buf_add(o, &quot;&quot;, 0);
+</a><a href="#h1-0-8" id="h1-0-8" class="i">+    for (s++; *s &amp;&amp; *s != &#39;&quot;&#39;; s++) {
+</a><a href="#h1-0-9" id="h1-0-9" class="i">+        char c = *s;
+</a><a href="#h1-0-10" id="h1-0-10" class="i">+        if (c == &#39;\\&#39; &amp;&amp; s[1]) {
+</a><a href="#h1-0-11" id="h1-0-11" class="i">+            c = *++s;
+</a><a href="#h1-0-12" id="h1-0-12" class="i">+            if (c == &#39;u&#39; &amp;&amp; isxdigit(s[1]) &amp;&amp; isxdigit(s[2]) &amp;&amp; isxdigit(s[3]) &amp;&amp; isxdigit(s[4])) {
+</a><a href="#h1-0-13" id="h1-0-13" class="i">+                char h[5] = { s[1], s[2], s[3], s[4], 0 }, u[3];
+</a><a href="#h1-0-14" id="h1-0-14" class="i">+                unsigned v = strtoul(h, NULL, 16);
+</a><a href="#h1-0-15" id="h1-0-15" class="i">+                s += 4;
+</a><a href="#h1-0-16" id="h1-0-16" class="i">+                if (v &lt; 0x80) { c = v &lt; 0x20 ? &#39; &#39; : v; buf_add(o, &amp;c, 1); }
+</a><a href="#h1-0-17" id="h1-0-17" class="i">+                else if (v &lt; 0x800) { u[0] = 0xc0 | v &gt;&gt; 6; u[1] = 0x80 | (v &amp; 63); buf_add(o, u, 2); }
+</a><a href="#h1-0-18" id="h1-0-18" class="i">+                else if (v &lt; 0xd800 || v &gt; 0xdfff) { u[0] = 0xe0 | v &gt;&gt; 12; u[1] = 0x80 | (v &gt;&gt; 6 &amp; 63); u[2] = 0x80 | (v &amp; 63); buf_add(o, u, 3); }
+</a><a href="#h1-0-19" id="h1-0-19" class="i">+                continue;
+</a><a href="#h1-0-20" id="h1-0-20" class="i">+            }
+</a><a href="#h1-0-21" id="h1-0-21" class="i">+            if (raw &amp;&amp; (c == &#39;n&#39; || c == &#39;t&#39;)) c = c == &#39;n&#39; ? &#39;\n&#39; : &#39;\t&#39;;
+</a><a href="#h1-0-22" id="h1-0-22" class="i">+            else if (c == &#39;n&#39; || c == &#39;t&#39; || c == &#39;r&#39; || c == &#39;b&#39; || c == &#39;f&#39;) c = &#39; &#39;;
+</a><a href="#h1-0-23" id="h1-0-23" class="i">+        }
+</a><a href="#h1-0-24" id="h1-0-24" class="i">+        if (!raw &amp;&amp; (c == &#39;\n&#39; || c == &#39;\r&#39;)) c = &#39; &#39;;
+</a><a href="#h1-0-25" id="h1-0-25" class="i">+        buf_add(o, &amp;c, 1);
+</a><a href="#h1-0-26" id="h1-0-26" class="i">+    }
+</a><a href="#h1-0-27" id="h1-0-27" class="i">+    return *s ? s + 1 : s;
+</a><a href="#h1-0-28" id="h1-0-28" class="i">+}
+</a><a href="#h1-0-29" id="h1-0-29" class="i">+
+</a><a href="#h1-0-30" id="h1-0-30" class="i">+static const char *js_str(const char *s, struct buf *o) { return js_text(s, o, 0); }
+</a><a href="#h1-0-31" id="h1-0-31" class="i">+
+</a><a href="#h1-0-32" id="h1-0-32" class="i">+static const char *js_ws(const char *s) { while (*s == &#39; &#39; || *s == &#39;\n&#39; || *s == &#39;\r&#39; || *s == &#39;\t&#39; || *s == &#39;,&#39;) s++; return s; }
+</a><a href="#h1-0-33" id="h1-0-33" class="i">+
+</a><a href="#h1-0-34" id="h1-0-34" class="i">+static const char *js_skip(const char *s)
+</a><a href="#h1-0-35" id="h1-0-35" class="i">+{
+</a><a href="#h1-0-36" id="h1-0-36" class="i">+    int depth = 0;
+</a><a href="#h1-0-37" id="h1-0-37" class="i">+    if (*s == &#39;&quot;&#39;) { for (s++; *s &amp;&amp; *s != &#39;&quot;&#39;; s++) if (*s == &#39;\\&#39; &amp;&amp; s[1]) s++; return *s ? s + 1 : s; }
+</a><a href="#h1-0-38" id="h1-0-38" class="i">+    if (*s == &#39;{&#39; || *s == &#39;[&#39;) {
+</a><a href="#h1-0-39" id="h1-0-39" class="i">+        for (; *s; s++) {
+</a><a href="#h1-0-40" id="h1-0-40" class="i">+            if (*s == &#39;&quot;&#39;) { s = js_skip(s) - 1; continue; }
+</a><a href="#h1-0-41" id="h1-0-41" class="i">+            if (*s == &#39;{&#39; || *s == &#39;[&#39;) depth++;
+</a><a href="#h1-0-42" id="h1-0-42" class="i">+            else if ((*s == &#39;}&#39; || *s == &#39;]&#39;) &amp;&amp; !--depth) return s + 1;
+</a><a href="#h1-0-43" id="h1-0-43" class="i">+        }
+</a><a href="#h1-0-44" id="h1-0-44" class="i">+        return s;
+</a><a href="#h1-0-45" id="h1-0-45" class="i">+    }
+</a><a href="#h1-0-46" id="h1-0-46" class="i">+    while (*s &amp;&amp; *s != &#39;,&#39; &amp;&amp; *s != &#39;}&#39; &amp;&amp; *s != &#39;]&#39; &amp;&amp; *s != &#39;\n&#39;) s++;
+</a><a href="#h1-0-47" id="h1-0-47" class="i">+    return s;
+</a><a href="#h1-0-48" id="h1-0-48" class="i">+}
+</a><a href="#h1-0-49" id="h1-0-49" class="i">+
+</a><a href="#h1-0-50" id="h1-0-50" class="i">+/* what a FreeBSD package runs around its install, from +MANIFEST, as sh scripts of mag&#39;s. &quot;scripts&quot; are sh already,
+</a><a href="#h1-0-51" id="h1-0-51" class="i">+ * url-encoded; &quot;lua_scripts&quot; come in a few shapes the ports framework writes, put in sh here */
+</a><a href="#h1-0-52" id="h1-0-52" class="i">+
+</a><a href="#h1-0-53" id="h1-0-53" class="i">+static int hexv(int c) { return isdigit(c) ? c - &#39;0&#39; : (c | 32) - &#39;a&#39; + 10; }
+</a><a href="#h1-0-54" id="h1-0-54" class="i">+
+</a><a href="#h1-0-55" id="h1-0-55" class="i">+static void buf_puts(struct buf *b, const char *s) { buf_add(b, s, strlen(s)); }
+</a><a href="#h1-0-56" id="h1-0-56" class="i">+
+</a><a href="#h1-0-57" id="h1-0-57" class="i">+/* the string in quotes after key in s, under /usr/local unless absolute; NULL if there is none */
+</a><a href="#h1-0-58" id="h1-0-58" class="i">+static char *lua_path(const char *s, const char *key)
+</a><a href="#h1-0-59" id="h1-0-59" class="i">+{
+</a><a href="#h1-0-60" id="h1-0-60" class="i">+    const char *q = strstr(s, key), *e;
+</a><a href="#h1-0-61" id="h1-0-61" class="i">+    if (!q || !(q = strchr(q, &#39;&quot;&#39;)) || !(e = strchr(++q, &#39;&quot;&#39;))) return NULL;
+</a><a href="#h1-0-62" id="h1-0-62" class="i">+    return fmt(&quot;%s%.*s&quot;, *q == &#39;/&#39; ? &quot;&quot; : &quot;/usr/local/&quot;, (int)(e - q), q);
+</a><a href="#h1-0-63" id="h1-0-63" class="i">+}
+</a><a href="#h1-0-64" id="h1-0-64" class="i">+
+</a><a href="#h1-0-65" id="h1-0-65" class="i">+/* the literal pkg.exec({&quot;a&quot;, &quot;b&quot;}) calls of s as commands; how many */
+</a><a href="#h1-0-66" id="h1-0-66" class="i">+static int lua_execs(const char *s, struct buf *out)
+</a><a href="#h1-0-67" id="h1-0-67" class="i">+{
+</a><a href="#h1-0-68" id="h1-0-68" class="i">+    int n = 0;
+</a><a href="#h1-0-69" id="h1-0-69" class="i">+    while ((s = strstr(s, &quot;pkg.exec({&quot;))) {
+</a><a href="#h1-0-70" id="h1-0-70" class="i">+        const char *e = strchr(s, &#39;}&#39;), *c;
+</a><a href="#h1-0-71" id="h1-0-71" class="i">+        struct buf l = { 0 };
+</a><a href="#h1-0-72" id="h1-0-72" class="i">+        int q = 0, bad = 0;
+</a><a href="#h1-0-73" id="h1-0-73" class="i">+        if (!e) break;
+</a><a href="#h1-0-74" id="h1-0-74" class="i">+        for (c = s + 10; c &lt; e; c++) {
+</a><a href="#h1-0-75" id="h1-0-75" class="i">+            if (*c == &#39;&quot;&#39;) { q = !q; buf_puts(&amp;l, q ? &quot;&#39;&quot; : &quot;&#39; &quot;); }
+</a><a href="#h1-0-76" id="h1-0-76" class="i">+            else if (q &amp;&amp; *c == &#39;\&#39;&#39;) bad = 1;
+</a><a href="#h1-0-77" id="h1-0-77" class="i">+            else if (q) buf_add(&amp;l, c, 1);
+</a><a href="#h1-0-78" id="h1-0-78" class="i">+            else if (!strchr(&quot;, \t\n&quot;, *c)) bad = 1;
+</a><a href="#h1-0-79" id="h1-0-79" class="i">+        }
+</a><a href="#h1-0-80" id="h1-0-80" class="i">+        if (!bad &amp;&amp; l.n) { buf_add(out, l.p, l.n); buf_puts(out, &quot;\n&quot;); n++; }
+</a><a href="#h1-0-81" id="h1-0-81" class="i">+        free(l.p);
+</a><a href="#h1-0-82" id="h1-0-82" class="i">+        s = e;
+</a><a href="#h1-0-83" id="h1-0-83" class="i">+    }
+</a><a href="#h1-0-84" id="h1-0-84" class="i">+    return n;
+</a><a href="#h1-0-85" id="h1-0-85" class="i">+}
+</a><a href="#h1-0-86" id="h1-0-86" class="i">+
+</a><a href="#h1-0-87" id="h1-0-87" class="i">+static void lua_sh(const char *pkg, const char *when, const char *s, struct buf *out)
+</a><a href="#h1-0-88" id="h1-0-88" class="i">+{
+</a><a href="#h1-0-89" id="h1-0-89" class="i">+    int post = !strcmp(when, &quot;post-install&quot;), pre = !strcmp(when, &quot;pre-deinstall&quot;);
+</a><a href="#h1-0-90" id="h1-0-90" class="i">+    char *a, *b, *l = NULL;
+</a><a href="#h1-0-91" id="h1-0-91" class="i">+    if (!strncmp(s, &quot;-- args: &quot;, 9)) {      /* @sample FILE [TARGET] */
+</a><a href="#h1-0-92" id="h1-0-92" class="i">+        struct list w;
+</a><a href="#h1-0-93" id="h1-0-93" class="i">+        char *line = xstrndup(s + 9, strcspn(s + 9, &quot;\n&quot;));
+</a><a href="#h1-0-94" id="h1-0-94" class="i">+        size_t n;
+</a><a href="#h1-0-95" id="h1-0-95" class="i">+        w = words(line);
+</a><a href="#h1-0-96" id="h1-0-96" class="i">+        free(line);
+</a><a href="#h1-0-97" id="h1-0-97" class="i">+        if (!w.n) return;
+</a><a href="#h1-0-98" id="h1-0-98" class="i">+        a = fmt(&quot;%s%s&quot;, *w.v[0] == &#39;/&#39; ? &quot;&quot; : &quot;/usr/local/&quot;, w.v[0]);
+</a><a href="#h1-0-99" id="h1-0-99" class="i">+        if (w.n &gt; 1) b = fmt(&quot;%s%s&quot;, *w.v[1] == &#39;/&#39; ? &quot;&quot; : &quot;/usr/local/&quot;, w.v[1]);
+</a><a href="#h1-0-100" id="h1-0-100" class="i">+        else { b = xstrdup(a); n = strlen(b); if (n &gt; 7 &amp;&amp; !strcmp(b + n - 7, &quot;.sample&quot;)) b[n - 7] = 0; }
+</a><a href="#h1-0-101" id="h1-0-101" class="i">+        if (post &amp;&amp; strcmp(a, b)) l = fmt(&quot;[ -e &#39;%s&#39; ] || cp -p &#39;%s&#39; &#39;%s&#39;\n&quot;, b, a, b);
+</a><a href="#h1-0-102" id="h1-0-102" class="i">+        else if (pre &amp;&amp; strcmp(a, b)) l = fmt(&quot;cmp -s &#39;%s&#39; &#39;%s&#39; &amp;&amp; rm -f &#39;%s&#39;\n&quot;, a, b, b);
+</a><a href="#h1-0-103" id="h1-0-103" class="i">+        list_free(&amp;w); free(a); free(b);
+</a><a href="#h1-0-104" id="h1-0-104" class="i">+    } else if ((a = lua_path(s, &quot;shell_path = pkg.prefixed_path(&quot;))) {     /* @shell */
+</a><a href="#h1-0-105" id="h1-0-105" class="i">+        if (post) l = fmt(&quot;grep -qx &#39;%s&#39; /etc/shells 2&gt;/dev/null || echo &#39;%s&#39; &gt;&gt;/etc/shells\n&quot;, a, a);
+</a><a href="#h1-0-106" id="h1-0-106" class="i">+        else if (pre) l = fmt(&quot;grep -vx &#39;%s&#39; /etc/shells &gt;/etc/shells.mag; cat /etc/shells.mag &gt;/etc/shells; rm -f /etc/shells.mag\n&quot;, a);
+</a><a href="#h1-0-107" id="h1-0-107" class="i">+        free(a);
+</a><a href="#h1-0-108" id="h1-0-108" class="i">+    } else if (strstr(s, &quot;\&quot;mkfontscale\&quot;&quot;) &amp;&amp; (a = lua_path(s, &quot;fontdir&quot;))) {      /* @fontsdir */
+</a><a href="#h1-0-109" id="h1-0-109" class="i">+        l = fmt(&quot;[ ! -d &#39;%s&#39; ] || { mkfontscale &#39;%s&#39;; mkfontdir &#39;%s&#39;; }\n&quot;, a, a, a);
+</a><a href="#h1-0-110" id="h1-0-110" class="i">+        free(a);
+</a><a href="#h1-0-111" id="h1-0-111" class="i">+    } else if (!lua_execs(s, out)) say(&quot;%s: its %s has a Lua step mag does not know, not run&quot;, pkg, when);
+</a><a href="#h1-0-112" id="h1-0-112" class="i">+    if (l) buf_puts(out, l);
+</a><a href="#h1-0-113" id="h1-0-113" class="i">+    free(l);
+</a><a href="#h1-0-114" id="h1-0-114" class="i">+}
+</a><a href="#h1-0-115" id="h1-0-115" class="i">+
+</a><a href="#h1-0-116" id="h1-0-116" class="i">+static void ctl_add(struct tar *t, const char *name, const struct buf *b)
+</a><a href="#h1-0-117" id="h1-0-117" class="i">+{
+</a><a href="#h1-0-118" id="h1-0-118" class="i">+    struct ent *e;
+</a><a href="#h1-0-119" id="h1-0-119" class="i">+    t-&gt;ents = xrealloc(t-&gt;ents, (t-&gt;nents + 1) * sizeof *t-&gt;ents);
+</a><a href="#h1-0-120" id="h1-0-120" class="i">+    e = &amp;t-&gt;ents[t-&gt;nents++];
+</a><a href="#h1-0-121" id="h1-0-121" class="i">+    e-&gt;name = fmt(&quot;.%s&quot;, name);
+</a><a href="#h1-0-122" id="h1-0-122" class="i">+    e-&gt;data = *b;
+</a><a href="#h1-0-123" id="h1-0-123" class="i">+}
+</a><a href="#h1-0-124" id="h1-0-124" class="i">+
+</a><a href="#h1-0-125" id="h1-0-125" class="i">+static void bsd_scripts(const char *pkg, const char *m, struct tar *ctl)
+</a><a href="#h1-0-126" id="h1-0-126" class="i">+{
+</a><a href="#h1-0-127" id="h1-0-127" class="i">+    static const char *const when[] = { &quot;pre-install&quot;, &quot;post-install&quot;, &quot;pre-deinstall&quot;, &quot;post-deinstall&quot; };
+</a><a href="#h1-0-128" id="h1-0-128" class="i">+    struct buf out[4] = { { 0 } }, k = { 0 }, v = { 0 };
+</a><a href="#h1-0-129" id="h1-0-129" class="i">+    int i;
+</a><a href="#h1-0-130" id="h1-0-130" class="i">+    m = js_ws(m);
+</a><a href="#h1-0-131" id="h1-0-131" class="i">+    if (*m != &#39;{&#39;) return;
+</a><a href="#h1-0-132" id="h1-0-132" class="i">+    for (m = js_ws(m + 1); *m == &#39;&quot;&#39;; m = js_ws(m)) {
+</a><a href="#h1-0-133" id="h1-0-133" class="i">+        int lua, w;
+</a><a href="#h1-0-134" id="h1-0-134" class="i">+        m = js_ws(js_str(m, &amp;k));
+</a><a href="#h1-0-135" id="h1-0-135" class="i">+        if (*m == &#39;:&#39;) m = js_ws(m + 1);
+</a><a href="#h1-0-136" id="h1-0-136" class="i">+        buf_add(&amp;k, &quot;&quot;, 1);
+</a><a href="#h1-0-137" id="h1-0-137" class="i">+        lua = !strcmp((char *)k.p, &quot;lua_scripts&quot;);
+</a><a href="#h1-0-138" id="h1-0-138" class="i">+        if ((!lua &amp;&amp; strcmp((char *)k.p, &quot;scripts&quot;)) || *m != &#39;{&#39;) { m = js_skip(m); continue; }
+</a><a href="#h1-0-139" id="h1-0-139" class="i">+        for (m = js_ws(m + 1); *m == &#39;&quot;&#39;; m = js_ws(m)) {
+</a><a href="#h1-0-140" id="h1-0-140" class="i">+            char name[32], *c, *d;
+</a><a href="#h1-0-141" id="h1-0-141" class="i">+            m = js_ws(js_str(m, &amp;k));
+</a><a href="#h1-0-142" id="h1-0-142" class="i">+            if (*m == &#39;:&#39;) m = js_ws(m + 1);
+</a><a href="#h1-0-143" id="h1-0-143" class="i">+            snprintf(name, sizeof name, &quot;%.*s&quot;, (int)k.n, (char *)k.p);
+</a><a href="#h1-0-144" id="h1-0-144" class="i">+            for (w = 0; w &lt; 4 &amp;&amp; strcmp(name, when[w]); w++) ;
+</a><a href="#h1-0-145" id="h1-0-145" class="i">+            if (lua &amp;&amp; *m == &#39;[&#39;) {
+</a><a href="#h1-0-146" id="h1-0-146" class="i">+                for (m = js_ws(m + 1); *m == &#39;&quot;&#39;; m = js_ws(m)) {
+</a><a href="#h1-0-147" id="h1-0-147" class="i">+                    m = js_text(m, &amp;v, 1);
+</a><a href="#h1-0-148" id="h1-0-148" class="i">+                    buf_add(&amp;v, &quot;&quot;, 1);
+</a><a href="#h1-0-149" id="h1-0-149" class="i">+                    if (w &lt; 4) lua_sh(pkg, name, (char *)v.p, &amp;out[w]);
+</a><a href="#h1-0-150" id="h1-0-150" class="i">+                }
+</a><a href="#h1-0-151" id="h1-0-151" class="i">+                if (*m == &#39;]&#39;) m++;
+</a><a href="#h1-0-152" id="h1-0-152" class="i">+                continue;
+</a><a href="#h1-0-153" id="h1-0-153" class="i">+            }
+</a><a href="#h1-0-154" id="h1-0-154" class="i">+            if (*m != &#39;&quot;&#39;) { m = js_skip(m); continue; }
+</a><a href="#h1-0-155" id="h1-0-155" class="i">+            m = js_text(m, &amp;v, 1);
+</a><a href="#h1-0-156" id="h1-0-156" class="i">+            buf_add(&amp;v, &quot;&quot;, 1);
+</a><a href="#h1-0-157" id="h1-0-157" class="i">+            for (c = d = (char *)v.p; *c; c++)
+</a><a href="#h1-0-158" id="h1-0-158" class="i">+                if (*c == &#39;%&#39; &amp;&amp; isxdigit((unsigned char)c[1]) &amp;&amp; isxdigit((unsigned char)c[2])) { *d++ = hexv(c[1]) &lt;&lt; 4 | hexv(c[2]); c += 2; }
+</a><a href="#h1-0-159" id="h1-0-159" class="i">+                else *d++ = *c;
+</a><a href="#h1-0-160" id="h1-0-160" class="i">+            *d = 0;
+</a><a href="#h1-0-161" id="h1-0-161" class="i">+            /* install and deinstall run before and after, with PRE-INSTALL and the like as $2 */
+</a><a href="#h1-0-162" id="h1-0-162" class="i">+            for (i = 0; i &lt; 4; i++) {
+</a><a href="#h1-0-163" id="h1-0-163" class="i">+                int both = !strcmp(name, i &lt; 2 ? &quot;install&quot; : &quot;deinstall&quot;);
+</a><a href="#h1-0-164" id="h1-0-164" class="i">+                if (i != w &amp;&amp; !both) continue;
+</a><a href="#h1-0-165" id="h1-0-165" class="i">+                buf_puts(&amp;out[i], &quot;(\n&quot;);
+</a><a href="#h1-0-166" id="h1-0-166" class="i">+                if (both) {
+</a><a href="#h1-0-167" id="h1-0-167" class="i">+                    char *set = fmt(&quot;set -- %s %s-%s\n&quot;, pkg, i % 2 ? &quot;POST&quot; : &quot;PRE&quot;, i &lt; 2 ? &quot;INSTALL&quot; : &quot;DEINSTALL&quot;);
+</a><a href="#h1-0-168" id="h1-0-168" class="i">+                    buf_puts(&amp;out[i], set);
+</a><a href="#h1-0-169" id="h1-0-169" class="i">+                    free(set);
+</a><a href="#h1-0-170" id="h1-0-170" class="i">+                }
+</a><a href="#h1-0-171" id="h1-0-171" class="i">+                buf_puts(&amp;out[i], (char *)v.p);
+</a><a href="#h1-0-172" id="h1-0-172" class="i">+                buf_puts(&amp;out[i], &quot;\n) || rc=$?\n&quot;);
+</a><a href="#h1-0-173" id="h1-0-173" class="i">+            }
+</a><a href="#h1-0-174" id="h1-0-174" class="i">+        }
+</a><a href="#h1-0-175" id="h1-0-175" class="i">+        if (*m == &#39;}&#39;) m++;
+</a><a href="#h1-0-176" id="h1-0-176" class="i">+    }
+</a><a href="#h1-0-177" id="h1-0-177" class="i">+    for (i = 0; i &lt; 4; i++) {
+</a><a href="#h1-0-178" id="h1-0-178" class="i">+        struct buf b = { 0 };
+</a><a href="#h1-0-179" id="h1-0-179" class="i">+        if (!out[i].n) continue;
+</a><a href="#h1-0-180" id="h1-0-180" class="i">+        buf_puts(&amp;b, &quot;#!/bin/sh\nexport PKG_PREFIX=/usr/local PKG_NAME=&quot;);
+</a><a href="#h1-0-181" id="h1-0-181" class="i">+        buf_puts(&amp;b, pkg);
+</a><a href="#h1-0-182" id="h1-0-182" class="i">+        buf_puts(&amp;b, &quot;\nrc=0\n&quot;);
+</a><a href="#h1-0-183" id="h1-0-183" class="i">+        buf_add(&amp;b, out[i].p, out[i].n);
+</a><a href="#h1-0-184" id="h1-0-184" class="i">+        buf_puts(&amp;b, &quot;exit $rc\n&quot;);
+</a><a href="#h1-0-185" id="h1-0-185" class="i">+        ctl_add(ctl, when[i], &amp;b);
+</a><a href="#h1-0-186" id="h1-0-186" class="i">+        if (i &lt; 2) {    /* an upgrade runs them again, as pkg does */
+</a><a href="#h1-0-187" id="h1-0-187" class="i">+            struct buf u = { 0 };
+</a><a href="#h1-0-188" id="h1-0-188" class="i">+            buf_add(&amp;u, b.p, b.n);
+</a><a href="#h1-0-189" id="h1-0-189" class="i">+            ctl_add(ctl, i ? &quot;post-upgrade&quot; : &quot;pre-upgrade&quot;, &amp;u);
+</a><a href="#h1-0-190" id="h1-0-190" class="i">+        }
+</a><a href="#h1-0-191" id="h1-0-191" class="i">+        free(out[i].p);
+</a><a href="#h1-0-192" id="h1-0-192" class="i">+    }
+</a><a href="#h1-0-193" id="h1-0-193" class="i">+    free(k.p); free(v.p);
+</a><a href="#h1-0-194" id="h1-0-194" class="i">+}
+</a><a href="#h1-0-195" id="h1-0-195" class="i">+
+</a><a href="#h1-0-196" id="h1-0-196" class="i">+/* pkg&#39;s triggers, /usr/local/share/pkg/triggers/NAME.ucl: a path to watch and what to exec when it changed */
+</a><a href="#h1-0-197" id="h1-0-197" class="i">+static void bsd_triggers(const struct list *changed)
+</a><a href="#h1-0-198" id="h1-0-198" class="i">+{
+</a><a href="#h1-0-199" id="h1-0-199" class="i">+    char *dir = fmt(&quot;%s/usr/local/share/pkg/triggers&quot;, root);
+</a><a href="#h1-0-200" id="h1-0-200" class="i">+    DIR *d = opendir(dir);
+</a><a href="#h1-0-201" id="h1-0-201" class="i">+    struct dirent *de;
+</a><a href="#h1-0-202" id="h1-0-202" class="i">+    struct buf out = { 0 };
+</a><a href="#h1-0-203" id="h1-0-203" class="i">+    int i;
+</a><a href="#h1-0-204" id="h1-0-204" class="i">+    while (d &amp;&amp; (de = readdir(d))) {
+</a><a href="#h1-0-205" id="h1-0-205" class="i">+        size_t n = strlen(de-&gt;d_name);
+</a><a href="#h1-0-206" id="h1-0-206" class="i">+        char *f, *t, *p, *e, *tr;
+</a><a href="#h1-0-207" id="h1-0-207" class="i">+        if (n &lt; 5 || strcmp(de-&gt;d_name + n - 4, &quot;.ucl&quot;)) continue;
+</a><a href="#h1-0-208" id="h1-0-208" class="i">+        f = fmt(&quot;%s/%s&quot;, dir, de-&gt;d_name);
+</a><a href="#h1-0-209" id="h1-0-209" class="i">+        t = slurp(f, NULL);
+</a><a href="#h1-0-210" id="h1-0-210" class="i">+        free(f);
+</a><a href="#h1-0-211" id="h1-0-211" class="i">+        if (!t) continue;
+</a><a href="#h1-0-212" id="h1-0-212" class="i">+        if ((tr = strstr(t, &quot;\ntrigger:&quot;)) &amp;&amp; !strncmp(t, &quot;path_glob: \&quot;*/share/icons/*\&quot;&quot;, 28)) {
+</a><a href="#h1-0-213" id="h1-0-213" class="i">+            for (i = 0; i &lt; changed-&gt;n; i++) {
+</a><a href="#h1-0-214" id="h1-0-214" class="i">+                char *ic = strstr(changed-&gt;v[i], &quot;/share/icons/&quot;), *l;
+</a><a href="#h1-0-215" id="h1-0-215" class="i">+                if (!ic || !ic[13] || strchr(ic + 13, &#39;/&#39;)) continue;
+</a><a href="#h1-0-216" id="h1-0-216" class="i">+                l = fmt(&quot;[ ! -f &#39;%s/index.theme&#39; ] || /usr/local/bin/gtk-update-icon-cache -q -t -f &#39;%s&#39;\n&quot;, changed-&gt;v[i], changed-&gt;v[i]);
+</a><a href="#h1-0-217" id="h1-0-217" class="i">+                buf_puts(&amp;out, l);
+</a><a href="#h1-0-218" id="h1-0-218" class="i">+                free(l);
+</a><a href="#h1-0-219" id="h1-0-219" class="i">+            }
+</a><a href="#h1-0-220" id="h1-0-220" class="i">+        } else if (tr &amp;&amp; !strncmp(t, &quot;path:&quot;, 5)) {
+</a><a href="#h1-0-221" id="h1-0-221" class="i">+            int hit = 0;
+</a><a href="#h1-0-222" id="h1-0-222" class="i">+            char *nl = strchr(t, &#39;\n&#39;);
+</a><a href="#h1-0-223" id="h1-0-223" class="i">+            if (nl) *nl = 0;
+</a><a href="#h1-0-224" id="h1-0-224" class="i">+            for (p = t + 5; *p &amp;&amp; !hit; p = e) {
+</a><a href="#h1-0-225" id="h1-0-225" class="i">+                while (*p &amp;&amp; *p != &#39;/&#39;) p++;
+</a><a href="#h1-0-226" id="h1-0-226" class="i">+                e = p + strcspn(p, &quot;\&quot;, ]\t&quot;);
+</a><a href="#h1-0-227" id="h1-0-227" class="i">+                for (i = 0; i &lt; changed-&gt;n &amp;&amp; e &gt; p; i++)
+</a><a href="#h1-0-228" id="h1-0-228" class="i">+                    if (!strncmp(changed-&gt;v[i], p, e - p) &amp;&amp; (!changed-&gt;v[i][e - p] || changed-&gt;v[i][e - p] == &#39;/&#39;)) hit = 1;
+</a><a href="#h1-0-229" id="h1-0-229" class="i">+            }
+</a><a href="#h1-0-230" id="h1-0-230" class="i">+            if (nl) *nl = &#39;\n&#39;;
+</a><a href="#h1-0-231" id="h1-0-231" class="i">+            if (hit) lua_execs(tr, &amp;out);
+</a><a href="#h1-0-232" id="h1-0-232" class="i">+        }
+</a><a href="#h1-0-233" id="h1-0-233" class="i">+        free(t);
+</a><a href="#h1-0-234" id="h1-0-234" class="i">+    }
+</a><a href="#h1-0-235" id="h1-0-235" class="i">+    if (d) closedir(d);
+</a><a href="#h1-0-236" id="h1-0-236" class="i">+    if (out.n) {
+</a><a href="#h1-0-237" id="h1-0-237" class="i">+        struct list no = { 0 };
+</a><a href="#h1-0-238" id="h1-0-238" class="i">+        struct buf b = { 0 };
+</a><a href="#h1-0-239" id="h1-0-239" class="i">+        buf_puts(&amp;b, &quot;#!/bin/sh\n&quot;);
+</a><a href="#h1-0-240" id="h1-0-240" class="i">+        buf_add(&amp;b, out.p, out.n);
+</a><a href="#h1-0-241" id="h1-0-241" class="i">+        db_put(&quot;.triggers&quot;, &quot;run&quot;, (char *)b.p, b.n, 0755);
+</a><a href="#h1-0-242" id="h1-0-242" class="i">+        script(&quot;.triggers&quot;, &quot;run&quot;, &amp;no);
+</a><a href="#h1-0-243" id="h1-0-243" class="i">+        { char *x = dbdir(&quot;.triggers&quot;); rmtree(x); free(x); }
+</a><a href="#h1-0-244" id="h1-0-244" class="i">+        free(b.p);
+</a><a href="#h1-0-245" id="h1-0-245" class="i">+    }
+</a><a href="#h1-0-246" id="h1-0-246" class="i">+    free(out.p); free(dir);
+</a><a href="#h1-0-247" id="h1-0-247" class="i">+}
+</a><a href="#h1-0-248" id="h1-0-248" class="i">+
+</a> static int bsd_unpack(const struct pkg *p, const char *file, const char *stage, struct tar *ctl)
+ {
+     static const char *const meta[] = { &quot;+COMPACT_MANIFEST&quot;, &quot;+MANIFEST&quot;, &quot;+MTREE_DIRS&quot;, &quot;+DISPLAY&quot; };
+<a href="#h1-1" id="h1-1" class="h">@@ -4499,6 +4745,9 @@ static int bsd_unpack(const struct pkg *p, const char *file, const char *stage, 
+</a>     t.dir = stage;
+     in_open(r, fd, 0);
+     do if (unpack_any(r, tar_out, &amp;t) || t.bad) { say(&quot;%s: cannot unpack it&quot;, p-&gt;name); goto out; } while (!in_eof(r));
+<a href="#h1-1-3" id="h1-1-3" class="i">+    f = fmt(&quot;%s/+MANIFEST&quot;, stage);
+</a><a href="#h1-1-4" id="h1-1-4" class="i">+    { char *m = slurp(f, NULL); if (m) bsd_scripts(p-&gt;name, m, ctl); free(m); }
+</a><a href="#h1-1-5" id="h1-1-5" class="i">+    free(f);
+</a>     for (i = 0; i &lt; 4; i++) { f = fmt(&quot;%s/%s&quot;, stage, meta[i]); unlink(f); free(f); }
+     ok = 0;
+ out:
+<a href="#h1-2" id="h1-2" class="h">@@ -4514,34 +4763,6 @@ static long id_of(const char *file, const char *name);
+</a> 
+ static void to_buf(void *ctx, const unsigned char *p, size_t n) { buf_add(ctx, p, n); }
+ 
+<a href="#h1-2-3" id="h1-2-3" class="d">-/* a JSON string at s (on its quote) into o, without newlines; returns what follows it */
+</a><a href="#h1-2-4" id="h1-2-4" class="d">-static const char *js_str(const char *s, struct buf *o)
+</a><a href="#h1-2-5" id="h1-2-5" class="d">-{
+</a><a href="#h1-2-6" id="h1-2-6" class="d">-    o-&gt;n = 0;
+</a><a href="#h1-2-7" id="h1-2-7" class="d">-    buf_add(o, &quot;&quot;, 0);
+</a><a href="#h1-2-8" id="h1-2-8" class="d">-    for (s++; *s &amp;&amp; *s != &#39;&quot;&#39;; s++) {
+</a><a href="#h1-2-9" id="h1-2-9" class="d">-        char c = *s;
+</a><a href="#h1-2-10" id="h1-2-10" class="d">-        if (c == &#39;\\&#39; &amp;&amp; s[1]) {
+</a><a href="#h1-2-11" id="h1-2-11" class="d">-            c = *++s;
+</a><a href="#h1-2-12" id="h1-2-12" class="d">-            if (c == &#39;u&#39; &amp;&amp; isxdigit(s[1]) &amp;&amp; isxdigit(s[2]) &amp;&amp; isxdigit(s[3]) &amp;&amp; isxdigit(s[4])) {
+</a><a href="#h1-2-13" id="h1-2-13" class="d">-                char h[5] = { s[1], s[2], s[3], s[4], 0 }, u[3];
+</a><a href="#h1-2-14" id="h1-2-14" class="d">-                unsigned v = strtoul(h, NULL, 16);
+</a><a href="#h1-2-15" id="h1-2-15" class="d">-                s += 4;
+</a><a href="#h1-2-16" id="h1-2-16" class="d">-                if (v &lt; 0x80) { c = v &lt; 0x20 ? &#39; &#39; : v; buf_add(o, &amp;c, 1); }
+</a><a href="#h1-2-17" id="h1-2-17" class="d">-                else if (v &lt; 0x800) { u[0] = 0xc0 | v &gt;&gt; 6; u[1] = 0x80 | (v &amp; 63); buf_add(o, u, 2); }
+</a><a href="#h1-2-18" id="h1-2-18" class="d">-                else if (v &lt; 0xd800 || v &gt; 0xdfff) { u[0] = 0xe0 | v &gt;&gt; 12; u[1] = 0x80 | (v &gt;&gt; 6 &amp; 63); u[2] = 0x80 | (v &amp; 63); buf_add(o, u, 3); }
+</a><a href="#h1-2-19" id="h1-2-19" class="d">-                continue;
+</a><a href="#h1-2-20" id="h1-2-20" class="d">-            }
+</a><a href="#h1-2-21" id="h1-2-21" class="d">-            if (c == &#39;n&#39; || c == &#39;t&#39; || c == &#39;r&#39; || c == &#39;b&#39; || c == &#39;f&#39;) c = &#39; &#39;;
+</a><a href="#h1-2-22" id="h1-2-22" class="d">-        }
+</a><a href="#h1-2-23" id="h1-2-23" class="d">-        if (c == &#39;\n&#39; || c == &#39;\r&#39;) c = &#39; &#39;;
+</a><a href="#h1-2-24" id="h1-2-24" class="d">-        buf_add(o, &amp;c, 1);
+</a><a href="#h1-2-25" id="h1-2-25" class="d">-    }
+</a><a href="#h1-2-26" id="h1-2-26" class="d">-    return *s ? s + 1 : s;
+</a><a href="#h1-2-27" id="h1-2-27" class="d">-}
+</a><a href="#h1-2-28" id="h1-2-28" class="d">-
+</a><a href="#h1-2-29" id="h1-2-29" class="d">-static const char *js_ws(const char *s) { while (*s == &#39; &#39; || *s == &#39;\n&#39; || *s == &#39;\r&#39; || *s == &#39;\t&#39; || *s == &#39;,&#39;) s++; return s; }
+</a><a href="#h1-2-30" id="h1-2-30" class="d">-
+</a> static int sync_aur(int i)
+ {
+     char *url = fmt(&quot;%s/packages-meta-ext-v1.json.gz&quot;, repo_urls.v[i]), *d = tree_dir(i), *gz = fmt(&quot;%s/meta.json.gz&quot;, d), *ix = fmt(&quot;%s/INDEX&quot;, d), *tmp = fmt(&quot;%s.new&quot;, ix);
+<a href="#h1-3" id="h1-3" class="h">@@ -5453,21 +5674,6 @@ out:
+</a> 
+ /* ---- FreeBSD and DragonFly: packagesite, a line of JSON a package ---- */
+ 
+<a href="#h1-3-3" id="h1-3-3" class="d">-static const char *js_skip(const char *s)
+</a><a href="#h1-3-4" id="h1-3-4" class="d">-{
+</a><a href="#h1-3-5" id="h1-3-5" class="d">-    int depth = 0;
+</a><a href="#h1-3-6" id="h1-3-6" class="d">-    if (*s == &#39;&quot;&#39;) { for (s++; *s &amp;&amp; *s != &#39;&quot;&#39;; s++) if (*s == &#39;\\&#39; &amp;&amp; s[1]) s++; return *s ? s + 1 : s; }
+</a><a href="#h1-3-7" id="h1-3-7" class="d">-    if (*s == &#39;{&#39; || *s == &#39;[&#39;) {
+</a><a href="#h1-3-8" id="h1-3-8" class="d">-        for (; *s; s++) {
+</a><a href="#h1-3-9" id="h1-3-9" class="d">-            if (*s == &#39;&quot;&#39;) { s = js_skip(s) - 1; continue; }
+</a><a href="#h1-3-10" id="h1-3-10" class="d">-            if (*s == &#39;{&#39; || *s == &#39;[&#39;) depth++;
+</a><a href="#h1-3-11" id="h1-3-11" class="d">-            else if ((*s == &#39;}&#39; || *s == &#39;]&#39;) &amp;&amp; !--depth) return s + 1;
+</a><a href="#h1-3-12" id="h1-3-12" class="d">-        }
+</a><a href="#h1-3-13" id="h1-3-13" class="d">-        return s;
+</a><a href="#h1-3-14" id="h1-3-14" class="d">-    }
+</a><a href="#h1-3-15" id="h1-3-15" class="d">-    while (*s &amp;&amp; *s != &#39;,&#39; &amp;&amp; *s != &#39;}&#39; &amp;&amp; *s != &#39;]&#39; &amp;&amp; *s != &#39;\n&#39;) s++;
+</a><a href="#h1-3-16" id="h1-3-16" class="d">-    return s;
+</a><a href="#h1-3-17" id="h1-3-17" class="d">-}
+</a> 
+ static void bsd_entry(struct buf *b, const char *line)
+ {
+<a href="#h1-4" id="h1-4" class="h">@@ -6253,7 +6459,7 @@ static int apply(const struct list *order, const struct list *want)
+</a>         if (!order-&gt;n &amp;&amp; changed_dirs.n) {
+             char *f = pending_file();
+             puts(&quot;running the triggers a run before this one did not get to&quot;);
+<a href="#h1-4-3" id="h1-4-3" class="d">-            triggers(&amp;changed_dirs);
+</a><a href="#h1-4-4" id="h1-4-4" class="i">+            triggers(&amp;changed_dirs), bsd_triggers(&amp;changed_dirs);
+</a>             unlink(f); free(f);
+         }
+     }
+<a href="#h1-5" id="h1-5" class="h">@@ -6312,7 +6518,7 @@ static int apply(const struct list *order, const struct list *want)
+</a>         pending_save();
+     }
+     run_waiting();
+<a href="#h1-5-3" id="h1-5-3" class="d">-    triggers(&amp;changed_dirs);
+</a><a href="#h1-5-4" id="h1-5-4" class="i">+    triggers(&amp;changed_dirs), bsd_triggers(&amp;changed_dirs);
+</a>     after_run();
+     {
+         char *f = pending_file();
+<a href="#h1-6" id="h1-6" class="h">@@ -6680,7 +6886,8 @@ static void usage(void)
+</a>          &quot;  -n  only say what would happen    -f  go on when files clash or something needs the package\n&quot;
+          &quot;  -y  do not ask before installing or removing\n&quot;
+          &quot;\n&quot;
+<a href="#h1-6-3" id="h1-6-3" class="d">-         &quot;on Noel mag works on / itself\n&quot;
+</a><a href="#h1-6-4" id="h1-6-4" class="i">+         &quot;on Noel mag works on / itself, and Linux distributions have a root each: with repos in /compat/NAME/etc/mag/repos,\n&quot;
+</a><a href="#h1-6-5" id="h1-6-5" class="i">+         &quot;mag install NAME:PKG installs there (arch:htop) and mag run NAME PROGRAM runs what has no launcher in /usr/local/bin\n&quot;
+</a>          &quot;/etc/mag/repos has one repo url a line, /etc/mag/keys the public keys they are signed with, /etc/mag/arch\n&quot;
+          &quot;which builds to get (written on the first install, the machine&#39;s own if it is not there). A line \&quot;crux URL\&quot; is a\n&quot;
+          &quot;CRUX port tree, like crux https://crux.nu/ports/crux-3.8/opt; its key, opt.pub, goes in /etc/mag/keys too.\n&quot;
+<a href="#h1-7" id="h1-7" class="h">@@ -6704,7 +6911,7 @@ static void usage(void)
+</a>          &quot;  openbsd URL                 cdn.openbsd.org/pub/OpenBSD/7.6/packages/amd64\n&quot;
+          &quot;A deb or rpm installs when it is asked for by name (deb:NAME picks the repo) or as a file (mag install ./x.deb),\n&quot;
+          &quot;alone: its dependencies are that system&#39;s names and its scripts are not run. FreeBSD&#39;s packages install like\n&quot;
+<a href="#h1-7-3" id="h1-7-3" class="d">-         &quot;any repo&#39;s, with their dependencies, checked against the packagesite&#39;s sums (their scripts are not run yet).\n&quot;
+</a><a href="#h1-7-4" id="h1-7-4" class="i">+         &quot;any repo&#39;s, with their dependencies, checked against the packagesite&#39;s sums; their scripts and triggers run too.\n&quot;
+</a>          &quot;The rest is listed for search and info; mag fetch gets the ebuild or the port&#39;s Makefile with its distfiles, checked against their sums.\n&quot;
+          &quot;MAG_ROOT installs somewhere else than /, MAG_ARCH overrides the arch, MAG_FETCH is the download command, which gets a file and an url (curl, else wget, else ftp; plain http:// mag fetches itself)&quot;);
+ }
+<a href="#h1-8" id="h1-8" class="h">@@ -6718,6 +6925,234 @@ static int called(const char *a0, const char *name)
+</a>     return l &gt;= n &amp;&amp; !strcmp(a0 + l - n, name) &amp;&amp; (l == n || a0[l - n - 1] == &#39;/&#39;);
+ }
+ 
+<a href="#h1-8-3" id="h1-8-3" class="i">+#ifdef __FreeBSD__
+</a><a href="#h1-8-4" id="h1-8-4" class="i">+/* ---- Noel: the Linux families, each a root of its own in /compat ----
+</a><a href="#h1-8-5" id="h1-8-5" class="i">+ *
+</a><a href="#h1-8-6" id="h1-8-6" class="i">+ * a Linux distribution&#39;s packages want its libc, its shell and its names, which FreeBSD&#39;s would clash with. so every
+</a><a href="#h1-8-7" id="h1-8-7" class="i">+ * /compat/NAME with an etc/mag/repos is a root mag keeps like any other: NAME:PKG installs there, update, upgrade,
+</a><a href="#h1-8-8" id="h1-8-8" class="i">+ * search and list go through them all, and a program gets a launcher in /usr/local/bin if that name is free. */
+</a><a href="#h1-8-9" id="h1-8-9" class="i">+
+</a><a href="#h1-8-10" id="h1-8-10" class="i">+static const char fam_mark[] = &quot;# made by mag for &quot;;
+</a><a href="#h1-8-11" id="h1-8-11" class="i">+
+</a><a href="#h1-8-12" id="h1-8-12" class="i">+static struct list families(void)
+</a><a href="#h1-8-13" id="h1-8-13" class="i">+{
+</a><a href="#h1-8-14" id="h1-8-14" class="i">+    struct list l = { 0 };
+</a><a href="#h1-8-15" id="h1-8-15" class="i">+    DIR *d = *root ? NULL : opendir(&quot;/compat&quot;);
+</a><a href="#h1-8-16" id="h1-8-16" class="i">+    struct dirent *e;
+</a><a href="#h1-8-17" id="h1-8-17" class="i">+    while (d &amp;&amp; (e = readdir(d))) {
+</a><a href="#h1-8-18" id="h1-8-18" class="i">+        char *f = fmt(&quot;/compat/%s/etc/mag/repos&quot;, e-&gt;d_name);
+</a><a href="#h1-8-19" id="h1-8-19" class="i">+        if (e-&gt;d_name[0] != &#39;.&#39; &amp;&amp; exists(f)) push(&amp;l, xstrdup(e-&gt;d_name));
+</a><a href="#h1-8-20" id="h1-8-20" class="i">+        free(f);
+</a><a href="#h1-8-21" id="h1-8-21" class="i">+    }
+</a><a href="#h1-8-22" id="h1-8-22" class="i">+    if (d) closedir(d);
+</a><a href="#h1-8-23" id="h1-8-23" class="i">+    qsort(l.v, l.n, sizeof *l.v, cmp_str);
+</a><a href="#h1-8-24" id="h1-8-24" class="i">+    return l;
+</a><a href="#h1-8-25" id="h1-8-25" class="i">+}
+</a><a href="#h1-8-26" id="h1-8-26" class="i">+
+</a><a href="#h1-8-27" id="h1-8-27" class="i">+/* the running mag&#39;s own file, kern.proc.pathname */
+</a><a href="#h1-8-28" id="h1-8-28" class="i">+static int self_path(char *b, size_t n)
+</a><a href="#h1-8-29" id="h1-8-29" class="i">+{
+</a><a href="#h1-8-30" id="h1-8-30" class="i">+    int mib[4] = { 1, 14, 12, -1 };
+</a><a href="#h1-8-31" id="h1-8-31" class="i">+    return sys6(202, (long)mib, 4, (long)b, (long)&amp;n, 0, 0) &lt; 0 ? -1 : (int)n;
+</a><a href="#h1-8-32" id="h1-8-32" class="i">+}
+</a><a href="#h1-8-33" id="h1-8-33" class="i">+
+</a><a href="#h1-8-34" id="h1-8-34" class="i">+/* mag itself on a family&#39;s root */
+</a><a href="#h1-8-35" id="h1-8-35" class="i">+static int fam_mag(const char *fam, const char *cmd, int n, char **a)
+</a><a href="#h1-8-36" id="h1-8-36" class="i">+{
+</a><a href="#h1-8-37" id="h1-8-37" class="i">+    char **av = xmalloc((n + 6) * sizeof *av), *r = fmt(&quot;/compat/%s&quot;, fam);
+</a><a href="#h1-8-38" id="h1-8-38" class="i">+    int k = 0, i;
+</a><a href="#h1-8-39" id="h1-8-39" class="i">+    pid_t pid;
+</a><a href="#h1-8-40" id="h1-8-40" class="i">+    av[k++] = xstrdup(&quot;mag&quot;);
+</a><a href="#h1-8-41" id="h1-8-41" class="i">+    if (yes) av[k++] = xstrdup(&quot;-y&quot;);
+</a><a href="#h1-8-42" id="h1-8-42" class="i">+    if (dry) av[k++] = xstrdup(&quot;-n&quot;);
+</a><a href="#h1-8-43" id="h1-8-43" class="i">+    if (force) av[k++] = xstrdup(&quot;-f&quot;);
+</a><a href="#h1-8-44" id="h1-8-44" class="i">+    av[k++] = xstrdup(cmd);
+</a><a href="#h1-8-45" id="h1-8-45" class="i">+    for (i = 0; i &lt; n; i++) av[k++] = a[i];
+</a><a href="#h1-8-46" id="h1-8-46" class="i">+    av[k] = NULL;
+</a><a href="#h1-8-47" id="h1-8-47" class="i">+    fflush(stdout);
+</a><a href="#h1-8-48" id="h1-8-48" class="i">+    if ((pid = fork()) &lt; 0) die(&quot;cannot fork&quot;);
+</a><a href="#h1-8-49" id="h1-8-49" class="i">+    if (!pid) {
+</a><a href="#h1-8-50" id="h1-8-50" class="i">+        char self[4096];
+</a><a href="#h1-8-51" id="h1-8-51" class="i">+        ssize_t l = self_path(self, sizeof self);
+</a><a href="#h1-8-52" id="h1-8-52" class="i">+        setenv(&quot;MAG_ROOT&quot;, r, 1);
+</a><a href="#h1-8-53" id="h1-8-53" class="i">+        if (l &gt; 0) execv(self, av);
+</a><a href="#h1-8-54" id="h1-8-54" class="i">+        execvp(&quot;mag&quot;, av);
+</a><a href="#h1-8-55" id="h1-8-55" class="i">+        _exit(127);
+</a><a href="#h1-8-56" id="h1-8-56" class="i">+    }
+</a><a href="#h1-8-57" id="h1-8-57" class="i">+    i = wait_for(pid);
+</a><a href="#h1-8-58" id="h1-8-58" class="i">+    free(av); free(r);
+</a><a href="#h1-8-59" id="h1-8-59" class="i">+    return i;
+</a><a href="#h1-8-60" id="h1-8-60" class="i">+}
+</a><a href="#h1-8-61" id="h1-8-61" class="i">+
+</a><a href="#h1-8-62" id="h1-8-62" class="i">+/* what a family&#39;s programs see of the system: devices, /proc, /home, /tmp, the names of its users */
+</a><a href="#h1-8-63" id="h1-8-63" class="i">+static int fam_mounts(void)
+</a><a href="#h1-8-64" id="h1-8-64" class="i">+{
+</a><a href="#h1-8-65" id="h1-8-65" class="i">+    static const char sh[] =
+</a><a href="#h1-8-66" id="h1-8-66" class="i">+        &quot;r=/compat/$1; m() { mount -p | awk -v d=\&quot;$1\&quot; &#39;$2 == d { f = 1 } END { exit !f }&#39;; }\n&quot;
+</a><a href="#h1-8-67" id="h1-8-67" class="i">+        &quot;for d in dev proc sys tmp home root etc run; do mkdir -p $r/$d; done\n&quot;
+</a><a href="#h1-8-68" id="h1-8-68" class="i">+        &quot;m $r/dev || mount -t nullfs /dev $r/dev\n&quot;
+</a><a href="#h1-8-69" id="h1-8-69" class="i">+        &quot;m $r/proc || mount -t linprocfs linprocfs $r/proc\n&quot;
+</a><a href="#h1-8-70" id="h1-8-70" class="i">+        &quot;m $r/sys || mount -t linsysfs linsysfs $r/sys\n&quot;
+</a><a href="#h1-8-71" id="h1-8-71" class="i">+        &quot;m $r/tmp || mount -t nullfs /tmp $r/tmp\n&quot;
+</a><a href="#h1-8-72" id="h1-8-72" class="i">+        &quot;m $r/root || mount -t nullfs /root $r/root\n&quot;
+</a><a href="#h1-8-73" id="h1-8-73" class="i">+        &quot;h=$(realpath /home); m $r/home || mount -t nullfs $h $r/home\n&quot;
+</a><a href="#h1-8-74" id="h1-8-74" class="i">+        &quot;mount -p | awk -v h=\&quot;$h/\&quot; &#39;index($2, h) == 1 { print $2 }&#39; | while read d; do\n&quot;
+</a><a href="#h1-8-75" id="h1-8-75" class="i">+        &quot;    t=$r/home/${d#$h/}; m $t || mount -t nullfs $d $t; done\n&quot;
+</a><a href="#h1-8-76" id="h1-8-76" class="i">+        &quot;cp /etc/resolv.conf /etc/hosts /etc/localtime $r/etc/ 2&gt;/dev/null\n&quot;
+</a><a href="#h1-8-77" id="h1-8-77" class="i">+        &quot;awk -F: &#39;$3 &gt;= 1000 &amp;&amp; $3 &lt; 65000&#39; /etc/passwd | while IFS= read -r l; do\n&quot;
+</a><a href="#h1-8-78" id="h1-8-78" class="i">+        &quot;    grep -q \&quot;^${l%%:*}:\&quot; $r/etc/passwd 2&gt;/dev/null || echo \&quot;$l\&quot; | sed &#39;s|:[^:]*$|:/bin/sh|&#39; &gt;&gt;$r/etc/passwd; done\n&quot;
+</a><a href="#h1-8-79" id="h1-8-79" class="i">+        &quot;exit 0\n&quot;;
+</a><a href="#h1-8-80" id="h1-8-80" class="i">+    struct list f = families();
+</a><a href="#h1-8-81" id="h1-8-81" class="i">+    int i, bad = 0;
+</a><a href="#h1-8-82" id="h1-8-82" class="i">+    for (i = 0; i &lt; f.n; i++) {
+</a><a href="#h1-8-83" id="h1-8-83" class="i">+        pid_t pid = fork();
+</a><a href="#h1-8-84" id="h1-8-84" class="i">+        if (!pid) {
+</a><a href="#h1-8-85" id="h1-8-85" class="i">+            setenv(&quot;PATH&quot;, &quot;/usr/bin:/bin:/usr/sbin:/sbin&quot;, 1);
+</a><a href="#h1-8-86" id="h1-8-86" class="i">+            execl(&quot;/bin/sh&quot;, &quot;sh&quot;, &quot;-c&quot;, sh, &quot;sh&quot;, f.v[i], (char *)0);
+</a><a href="#h1-8-87" id="h1-8-87" class="i">+            _exit(127);
+</a><a href="#h1-8-88" id="h1-8-88" class="i">+        }
+</a><a href="#h1-8-89" id="h1-8-89" class="i">+        bad |= wait_for(pid);
+</a><a href="#h1-8-90" id="h1-8-90" class="i">+    }
+</a><a href="#h1-8-91" id="h1-8-91" class="i">+    list_free(&amp;f);
+</a><a href="#h1-8-92" id="h1-8-92" class="i">+    return bad;
+</a><a href="#h1-8-93" id="h1-8-93" class="i">+}
+</a><a href="#h1-8-94" id="h1-8-94" class="i">+
+</a><a href="#h1-8-95" id="h1-8-95" class="i">+/* mag run NAME PROGRAM ARG...: inside a family&#39;s root, as whoever asks */
+</a><a href="#h1-8-96" id="h1-8-96" class="i">+static int fam_run(int n, char **a)
+</a><a href="#h1-8-97" id="h1-8-97" class="i">+{
+</a><a href="#h1-8-98" id="h1-8-98" class="i">+    char *r, cwd[4096];
+</a><a href="#h1-8-99" id="h1-8-99" class="i">+    int one = 1;
+</a><a href="#h1-8-100" id="h1-8-100" class="i">+    if (n &lt; 2) { say(&quot;run what? mag run NAME PROGRAM ARG...&quot;); return 1; }
+</a><a href="#h1-8-101" id="h1-8-101" class="i">+    r = fmt(&quot;/compat/%s&quot;, a[0]);
+</a><a href="#h1-8-102" id="h1-8-102" class="i">+    if (strchr(a[0], &#39;/&#39;) || !exists(r)) die(&quot;there is no /compat/%s&quot;, a[0]);
+</a><a href="#h1-8-103" id="h1-8-103" class="i">+    if (!getcwd(cwd, sizeof cwd)) strcpy(cwd, &quot;/&quot;);
+</a><a href="#h1-8-104" id="h1-8-104" class="i">+    /* a user may chroot once nothing setuid can work any more: PROC_NO_NEW_PRIVS_CTL, security.bsd.unprivileged_chroot */
+</a><a href="#h1-8-105" id="h1-8-105" class="i">+    if (geteuid()) sys4(544, 0, getpid(), 19, (long)&amp;one);
+</a><a href="#h1-8-106" id="h1-8-106" class="i">+    if (chroot(r) &lt; 0) die(&quot;chroot %s: %s%s&quot;, r, strerror(errno), geteuid() ? &quot; (security.bsd.unprivileged_chroot must be 1)&quot; : &quot;&quot;);
+</a><a href="#h1-8-107" id="h1-8-107" class="i">+    if (chdir(cwd) &lt; 0) chdir(&quot;/&quot;);
+</a><a href="#h1-8-108" id="h1-8-108" class="i">+    setenv(&quot;PATH&quot;, &quot;/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin&quot;, 1);
+</a><a href="#h1-8-109" id="h1-8-109" class="i">+    unsetenv(&quot;LD_LIBRARY_PATH&quot;);
+</a><a href="#h1-8-110" id="h1-8-110" class="i">+    execvp(a[1], a + 1);
+</a><a href="#h1-8-111" id="h1-8-111" class="i">+    fprintf(stderr, &quot;%s: %s: %s\n&quot;, prog, a[1], strerror(errno));
+</a><a href="#h1-8-112" id="h1-8-112" class="i">+    return errno == ENOENT ? 127 : 126;
+</a><a href="#h1-8-113" id="h1-8-113" class="i">+}
+</a><a href="#h1-8-114" id="h1-8-114" class="i">+
+</a><a href="#h1-8-115" id="h1-8-115" class="i">+static int on_path(const char *b)
+</a><a href="#h1-8-116" id="h1-8-116" class="i">+{
+</a><a href="#h1-8-117" id="h1-8-117" class="i">+    static const char *const d[] = { &quot;/bin&quot;, &quot;/sbin&quot;, &quot;/usr/bin&quot;, &quot;/usr/sbin&quot;, &quot;/usr/local/bin&quot;, &quot;/usr/local/sbin&quot;, &quot;/usr/chamesle/bin&quot; };
+</a><a href="#h1-8-118" id="h1-8-118" class="i">+    int i, r = 0;
+</a><a href="#h1-8-119" id="h1-8-119" class="i">+    for (i = 0; i &lt; 7 &amp;&amp; !r; i++) { char *f = fmt(&quot;%s/%s&quot;, d[i], b); struct stat st; r = lstat(f, &amp;st) == 0; free(f); }
+</a><a href="#h1-8-120" id="h1-8-120" class="i">+    return r;
+</a><a href="#h1-8-121" id="h1-8-121" class="i">+}
+</a><a href="#h1-8-122" id="h1-8-122" class="i">+
+</a><a href="#h1-8-123" id="h1-8-123" class="i">+/* launchers for the programs of what was asked for by name; the ones whose program is gone go too */
+</a><a href="#h1-8-124" id="h1-8-124" class="i">+static void fam_links(void)
+</a><a href="#h1-8-125" id="h1-8-125" class="i">+{
+</a><a href="#h1-8-126" id="h1-8-126" class="i">+    struct list f = families(), all;
+</a><a href="#h1-8-127" id="h1-8-127" class="i">+    DIR *d;
+</a><a href="#h1-8-128" id="h1-8-128" class="i">+    struct dirent *e;
+</a><a href="#h1-8-129" id="h1-8-129" class="i">+    int i, j, k;
+</a><a href="#h1-8-130" id="h1-8-130" class="i">+    if ((d = opendir(&quot;/usr/local/bin&quot;))) {
+</a><a href="#h1-8-131" id="h1-8-131" class="i">+        while ((e = readdir(d))) {
+</a><a href="#h1-8-132" id="h1-8-132" class="i">+            char *l = fmt(&quot;/usr/local/bin/%s&quot;, e-&gt;d_name), buf[512] = &quot;&quot;, *m, *x;
+</a><a href="#h1-8-133" id="h1-8-133" class="i">+            int fd = open(l, O_RDONLY);
+</a><a href="#h1-8-134" id="h1-8-134" class="i">+            ssize_t n = fd &lt; 0 ? 0 : read(fd, buf, sizeof buf - 1);
+</a><a href="#h1-8-135" id="h1-8-135" class="i">+            if (fd &gt;= 0) close(fd);
+</a><a href="#h1-8-136" id="h1-8-136" class="i">+            buf[n &gt; 0 ? n : 0] = 0;
+</a><a href="#h1-8-137" id="h1-8-137" class="i">+            if (n &gt; 0 &amp;&amp; (m = strstr(buf, fam_mark)) &amp;&amp; (x = strstr(buf, &quot;exec mag run &quot;))) {
+</a><a href="#h1-8-138" id="h1-8-138" class="i">+                char fam[64], prg[400], *t;
+</a><a href="#h1-8-139" id="h1-8-139" class="i">+                if (sscanf(x, &quot;exec mag run %63s %399s&quot;, fam, prg) == 2) {
+</a><a href="#h1-8-140" id="h1-8-140" class="i">+                    struct stat st;
+</a><a href="#h1-8-141" id="h1-8-141" class="i">+                    t = fmt(&quot;/compat/%s%s&quot;, fam, prg);
+</a><a href="#h1-8-142" id="h1-8-142" class="i">+                    if (lstat(t, &amp;st) &lt; 0) unlink(l);
+</a><a href="#h1-8-143" id="h1-8-143" class="i">+                    free(t);
+</a><a href="#h1-8-144" id="h1-8-144" class="i">+                }
+</a><a href="#h1-8-145" id="h1-8-145" class="i">+            }
+</a><a href="#h1-8-146" id="h1-8-146" class="i">+            free(l);
+</a><a href="#h1-8-147" id="h1-8-147" class="i">+        }
+</a><a href="#h1-8-148" id="h1-8-148" class="i">+        closedir(d);
+</a><a href="#h1-8-149" id="h1-8-149" class="i">+    }
+</a><a href="#h1-8-150" id="h1-8-150" class="i">+    for (i = 0; i &lt; f.n; i++) {
+</a><a href="#h1-8-151" id="h1-8-151" class="i">+        char *r = fmt(&quot;/compat/%s&quot;, f.v[i]);
+</a><a href="#h1-8-152" id="h1-8-152" class="i">+        root = r;
+</a><a href="#h1-8-153" id="h1-8-153" class="i">+        all = db_all();
+</a><a href="#h1-8-154" id="h1-8-154" class="i">+        for (j = 0; j &lt; all.n; j++) {
+</a><a href="#h1-8-155" id="h1-8-155" class="i">+            char *ex = db_get(all.v[j], &quot;explicit&quot;);
+</a><a href="#h1-8-156" id="h1-8-156" class="i">+            struct list fs;
+</a><a href="#h1-8-157" id="h1-8-157" class="i">+            if (!ex) continue;
+</a><a href="#h1-8-158" id="h1-8-158" class="i">+            free(ex);
+</a><a href="#h1-8-159" id="h1-8-159" class="i">+            fs = db_read(all.v[j], &quot;files&quot;);
+</a><a href="#h1-8-160" id="h1-8-160" class="i">+            for (k = 0; k &lt; fs.n; k++) {
+</a><a href="#h1-8-161" id="h1-8-161" class="i">+                const char *p = fs.v[k], *b = strrchr(p, &#39;/&#39;);
+</a><a href="#h1-8-162" id="h1-8-162" class="i">+                char *full, *l, *t;
+</a><a href="#h1-8-163" id="h1-8-163" class="i">+                struct stat st;
+</a><a href="#h1-8-164" id="h1-8-164" class="i">+                int bin = b &amp;&amp; (!strncmp(p, &quot;usr/bin/&quot;, 8) || !strncmp(p, &quot;bin/&quot;, 4) || !strncmp(p, &quot;usr/sbin/&quot;, 9) || !strncmp(p, &quot;sbin/&quot;, 5));
+</a><a href="#h1-8-165" id="h1-8-165" class="i">+                if (!bin || strchr(p + (p[0] == &#39;u&#39; ? 4 : 0), &#39;/&#39;) != b || on_path(b + 1)) continue;
+</a><a href="#h1-8-166" id="h1-8-166" class="i">+                full = fmt(&quot;%s/%s&quot;, r, p);
+</a><a href="#h1-8-167" id="h1-8-167" class="i">+                if (lstat(full, &amp;st) == 0 &amp;&amp; (S_ISLNK(st.st_mode) || (S_ISREG(st.st_mode) &amp;&amp; st.st_mode &amp; 0111))) {
+</a><a href="#h1-8-168" id="h1-8-168" class="i">+                    l = fmt(&quot;/usr/local/bin/%s&quot;, b + 1);
+</a><a href="#h1-8-169" id="h1-8-169" class="i">+                    t = fmt(&quot;#!/bin/sh\n%s%s:%s\nexec mag run %s /%s \&quot;$@\&quot;\n&quot;, fam_mark, f.v[i], all.v[j], f.v[i], p);
+</a><a href="#h1-8-170" id="h1-8-170" class="i">+                    int fd = open(l, O_WRONLY | O_CREAT | O_EXCL, 0755);
+</a><a href="#h1-8-171" id="h1-8-171" class="i">+                    if (fd &gt;= 0) { write(fd, t, strlen(t)); close(fd); printf(&quot;==&gt; %s runs from %s\n&quot;, b + 1, f.v[i]); }
+</a><a href="#h1-8-172" id="h1-8-172" class="i">+                    free(l); free(t);
+</a><a href="#h1-8-173" id="h1-8-173" class="i">+                }
+</a><a href="#h1-8-174" id="h1-8-174" class="i">+                free(full);
+</a><a href="#h1-8-175" id="h1-8-175" class="i">+            }
+</a><a href="#h1-8-176" id="h1-8-176" class="i">+            list_free(&amp;fs);
+</a><a href="#h1-8-177" id="h1-8-177" class="i">+        }
+</a><a href="#h1-8-178" id="h1-8-178" class="i">+        list_free(&amp;all);
+</a><a href="#h1-8-179" id="h1-8-179" class="i">+        root = &quot;&quot;;
+</a><a href="#h1-8-180" id="h1-8-180" class="i">+        free(r);
+</a><a href="#h1-8-181" id="h1-8-181" class="i">+    }
+</a><a href="#h1-8-182" id="h1-8-182" class="i">+    list_free(&amp;f);
+</a><a href="#h1-8-183" id="h1-8-183" class="i">+}
+</a><a href="#h1-8-184" id="h1-8-184" class="i">+
+</a><a href="#h1-8-185" id="h1-8-185" class="i">+/* the families&#39; share of a command. what is left of its arguments stays in a, *n of them; -1 if mag&#39;s own part goes on */
+</a><a href="#h1-8-186" id="h1-8-186" class="i">+static int fam_cmd(const char *cmd, int *n, char **a)
+</a><a href="#h1-8-187" id="h1-8-187" class="i">+{
+</a><a href="#h1-8-188" id="h1-8-188" class="i">+    struct list f;
+</a><a href="#h1-8-189" id="h1-8-189" class="i">+    int i, j, k = 0, rc = 0, had = 0;
+</a><a href="#h1-8-190" id="h1-8-190" class="i">+    if (*root) return -1;
+</a><a href="#h1-8-191" id="h1-8-191" class="i">+    if (!strcmp(cmd, &quot;run&quot;)) return fam_run(*n, a);
+</a><a href="#h1-8-192" id="h1-8-192" class="i">+    if (!strcmp(cmd, &quot;mounts&quot;)) return fam_mounts();
+</a><a href="#h1-8-193" id="h1-8-193" class="i">+    f = families();
+</a><a href="#h1-8-194" id="h1-8-194" class="i">+    for (i = 0; i &lt; f.n; i++) {
+</a><a href="#h1-8-195" id="h1-8-195" class="i">+        size_t l = strlen(f.v[i]);
+</a><a href="#h1-8-196" id="h1-8-196" class="i">+        char **mine = xmalloc((*n + 1) * sizeof *mine);
+</a><a href="#h1-8-197" id="h1-8-197" class="i">+        int m = 0;
+</a><a href="#h1-8-198" id="h1-8-198" class="i">+        for (j = k = 0; j &lt; *n; j++)
+</a><a href="#h1-8-199" id="h1-8-199" class="i">+            if (!strncmp(a[j], f.v[i], l) &amp;&amp; a[j][l] == &#39;:&#39; &amp;&amp; a[j][l + 1]) mine[m++] = a[j] + l + 1;
+</a><a href="#h1-8-200" id="h1-8-200" class="i">+            else a[k++] = a[j];
+</a><a href="#h1-8-201" id="h1-8-201" class="i">+        *n = k;
+</a><a href="#h1-8-202" id="h1-8-202" class="i">+        if (m) {
+</a><a href="#h1-8-203" id="h1-8-203" class="i">+            if (!had++ &amp;&amp; (!strcmp(cmd, &quot;install&quot;) || !strcmp(cmd, &quot;add&quot;) || !strcmp(cmd, &quot;build&quot;))) fam_mounts();
+</a><a href="#h1-8-204" id="h1-8-204" class="i">+            rc |= fam_mag(f.v[i], cmd, m, mine);
+</a><a href="#h1-8-205" id="h1-8-205" class="i">+        }
+</a><a href="#h1-8-206" id="h1-8-206" class="i">+        free(mine);
+</a><a href="#h1-8-207" id="h1-8-207" class="i">+    }
+</a><a href="#h1-8-208" id="h1-8-208" class="i">+    list_free(&amp;f);
+</a><a href="#h1-8-209" id="h1-8-209" class="i">+    if (had &amp;&amp; !dry &amp;&amp; strcmp(cmd, &quot;info&quot;) &amp;&amp; strcmp(cmd, &quot;files&quot;) &amp;&amp; strcmp(cmd, &quot;fetch&quot;)) fam_links();
+</a><a href="#h1-8-210" id="h1-8-210" class="i">+    return had &amp;&amp; !*n ? rc : -1;
+</a><a href="#h1-8-211" id="h1-8-211" class="i">+}
+</a><a href="#h1-8-212" id="h1-8-212" class="i">+
+</a><a href="#h1-8-213" id="h1-8-213" class="i">+/* after mag&#39;s own: update, upgrade, search and list go on through the families */
+</a><a href="#h1-8-214" id="h1-8-214" class="i">+static int fam_after(const char *cmd, int n, char **a)
+</a><a href="#h1-8-215" id="h1-8-215" class="i">+{
+</a><a href="#h1-8-216" id="h1-8-216" class="i">+    struct list f;
+</a><a href="#h1-8-217" id="h1-8-217" class="i">+    int i, rc = 0;
+</a><a href="#h1-8-218" id="h1-8-218" class="i">+    if (*root || (strcmp(cmd, &quot;update&quot;) &amp;&amp; strcmp(cmd, &quot;upgrade&quot;) &amp;&amp; strcmp(cmd, &quot;search&quot;) &amp;&amp; strcmp(cmd, &quot;list&quot;))) return 0;
+</a><a href="#h1-8-219" id="h1-8-219" class="i">+    f = families();
+</a><a href="#h1-8-220" id="h1-8-220" class="i">+    for (i = 0; i &lt; f.n; i++) {
+</a><a href="#h1-8-221" id="h1-8-221" class="i">+        if (strcmp(cmd, &quot;list&quot;)) printf(&quot;\n%s:\n&quot;, f.v[i]);
+</a><a href="#h1-8-222" id="h1-8-222" class="i">+        else { char *d = fmt(&quot;/compat/%s/var/lib/mag&quot;, f.v[i]); int e = exists(d); free(d); if (!e) continue; printf(&quot;\n%s:\n&quot;, f.v[i]); }
+</a><a href="#h1-8-223" id="h1-8-223" class="i">+        rc |= fam_mag(f.v[i], cmd, n, a) &amp;&amp; strcmp(cmd, &quot;search&quot;);
+</a><a href="#h1-8-224" id="h1-8-224" class="i">+    }
+</a><a href="#h1-8-225" id="h1-8-225" class="i">+    if (!dry &amp;&amp; !strcmp(cmd, &quot;upgrade&quot;) &amp;&amp; f.n) fam_links();
+</a><a href="#h1-8-226" id="h1-8-226" class="i">+    list_free(&amp;f);
+</a><a href="#h1-8-227" id="h1-8-227" class="i">+    return rc;
+</a><a href="#h1-8-228" id="h1-8-228" class="i">+}
+</a><a href="#h1-8-229" id="h1-8-229" class="i">+#endif
+</a><a href="#h1-8-230" id="h1-8-230" class="i">+
+</a> int main(int argc, char **argv)
+ {
+     const char *r = getenv(&quot;MAG_ROOT&quot;);
+<a href="#h1-9" id="h1-9" class="h">@@ -6758,6 +7193,9 @@ int main(int argc, char **argv)
+</a>         const char *cmd = argv[i++];
+         int n = argc - i;
+         char **a = argv + i;
+<a href="#h1-9-3" id="h1-9-3" class="i">+#ifdef __FreeBSD__
+</a><a href="#h1-9-4" id="h1-9-4" class="i">+        if ((rc = fam_cmd(cmd, &amp;n, a)) &gt;= 0) return rc;
+</a><a href="#h1-9-5" id="h1-9-5" class="i">+#endif
+</a>         if (strcmp(cmd, &quot;list&quot;) &amp;&amp; strcmp(cmd, &quot;files&quot;) &amp;&amp; strcmp(cmd, &quot;owns&quot;) &amp;&amp; strcmp(cmd, &quot;remove&quot;) &amp;&amp; strcmp(cmd, &quot;del&quot;)
+             &amp;&amp; strcmp(cmd, &quot;rdeps&quot;) &amp;&amp; strcmp(cmd, &quot;autoremove&quot;)) load_repos();
+         else {
+<a href="#h1-10" id="h1-10" class="h">@@ -6781,6 +7219,9 @@ int main(int argc, char **argv)
+</a>         else if (!strcmp(cmd, &quot;rdeps&quot;) &amp;&amp; n == 1) rc = cmd_deps(a[0], 1);
+         else if (!strcmp(cmd, &quot;fetch&quot;) &amp;&amp; n) rc = cmd_fetch(n, a);
+         else { say(&quot;&#39;%s&#39; with %d argument%s makes no sense, mag help says what there is&quot;, cmd, n, n == 1 ? &quot;&quot; : &quot;s&quot;); return 1; }
+<a href="#h1-10-3" id="h1-10-3" class="i">+#ifdef __FreeBSD__
+</a><a href="#h1-10-4" id="h1-10-4" class="i">+        rc |= fam_after(cmd, n, a);
+</a><a href="#h1-10-5" id="h1-10-5" class="i">+#endif
+</a>     }
+     fflush(stdout);
+     return rc;
+</pre>
+</div>
+</body>
+</html>

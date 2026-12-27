@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>FreeBSD ABI: wordexp, base64, MAC labels that are not there, and the odd ones FreeBSD&#39;s system tools ask for - c - the libc of Chamesle in one header, x86_64 and i386
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="c.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="c.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>c</h1><span class="desc">the libc of Chamesle in one header, x86_64 and i386
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/c">https://github.com/tortr-rs/c</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<pre><b>commit</b> <a href="../commit/96334f6817d41d02a0a69a72ef58119fca9ef04f.html">96334f6817d41d02a0a69a72ef58119fca9ef04f</a>
+<b>parent</b> <a href="../commit/8feee20f21beffe65dd430006752ccf01ca319c7.html">8feee20f21beffe65dd430006752ccf01ca319c7</a>
+<b>Author:</b> torter &lt;<a href="mailto:koubbamohamedrayan@gmail.com">koubbamohamedrayan@gmail.com</a>&gt;
+<b>Date:</b>   Fri, 25 Dec 2026 01:00:13 +0000
+
+FreeBSD ABI: wordexp, base64, MAC labels that are not there, and the odd ones FreeBSD&#39;s system tools ask for
+
+<b>Diffstat:</b>
+<table><tr><td class="M">M</td><td><a href="#h0">fbsd3.h</a></td><td> | </td><td class="num">147</td><td><span class="i">+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++</span><span class="d"></span></td></tr>
+</table></pre><pre>1 file changed, 147 insertions(+), 0 deletions(-)
+<hr/><b>diff --git a/<a id="h0" href="../file/fbsd3.h.html">fbsd3.h</a> b/<a href="../file/fbsd3.h.html">fbsd3.h</a></b>
+<a href="#h0-0" id="h0-0" class="h">@@ -488,3 +488,150 @@ int getnameinfo(const struct sockaddr *sa, socklen_t l, char *host, size_t hl, c
+</a>     }
+     return 0;
+ }
+<a href="#h0-0-3" id="h0-0-3" class="i">+
+</a><a href="#h0-0-4" id="h0-0-4" class="i">+/* ---- MAC labels: this libc has none, and says so ---- */
+</a><a href="#h0-0-5" id="h0-0-5" class="i">+
+</a><a href="#h0-0-6" id="h0-0-6" class="i">+#define MACNO(n) int n() { errno = ENOSYS; return -1; }
+</a><a href="#h0-0-7" id="h0-0-7" class="i">+MACNO(mac_prepare) MACNO(mac_prepare_type) MACNO(mac_prepare_ifnet_label) MACNO(mac_prepare_process_label) MACNO(mac_prepare_packet_label)
+</a><a href="#h0-0-8" id="h0-0-8" class="i">+MACNO(mac_get_pid) MACNO(mac_get_proc) MACNO(mac_get_peer) MACNO(mac_execve)
+</a><a href="#h0-0-9" id="h0-0-9" class="i">+
+</a><a href="#h0-0-10" id="h0-0-10" class="i">+/* ---- wordexp: tilde, $NAME and ${NAME}, quotes and globs. a command to run is refused, WRDE_CMDSUB ---- */
+</a><a href="#h0-0-11" id="h0-0-11" class="i">+
+</a><a href="#h0-0-12" id="h0-0-12" class="i">+struct wexp { size_t wordc; char **wordv; size_t offs; char *strings; size_t nbytes; };
+</a><a href="#h0-0-13" id="h0-0-13" class="i">+static int wx_add(struct wexp *w, char *s)
+</a><a href="#h0-0-14" id="h0-0-14" class="i">+{
+</a><a href="#h0-0-15" id="h0-0-15" class="i">+    char **v = realloc(w-&gt;wordv, (w-&gt;offs + w-&gt;wordc + 2) * sizeof *v);
+</a><a href="#h0-0-16" id="h0-0-16" class="i">+    size_t i;
+</a><a href="#h0-0-17" id="h0-0-17" class="i">+    if (!v) return 4;
+</a><a href="#h0-0-18" id="h0-0-18" class="i">+    if (!w-&gt;wordv) for (i = 0; i &lt; w-&gt;offs; i++) v[i] = 0;
+</a><a href="#h0-0-19" id="h0-0-19" class="i">+    w-&gt;wordv = v;
+</a><a href="#h0-0-20" id="h0-0-20" class="i">+    v[w-&gt;offs + w-&gt;wordc++] = s;
+</a><a href="#h0-0-21" id="h0-0-21" class="i">+    v[w-&gt;offs + w-&gt;wordc] = 0;
+</a><a href="#h0-0-22" id="h0-0-22" class="i">+    return 0;
+</a><a href="#h0-0-23" id="h0-0-23" class="i">+}
+</a><a href="#h0-0-24" id="h0-0-24" class="i">+void wordfree(struct wexp *w)
+</a><a href="#h0-0-25" id="h0-0-25" class="i">+{
+</a><a href="#h0-0-26" id="h0-0-26" class="i">+    size_t i;
+</a><a href="#h0-0-27" id="h0-0-27" class="i">+    for (i = 0; w-&gt;wordv &amp;&amp; i &lt; w-&gt;wordc; i++) free(w-&gt;wordv[w-&gt;offs + i]);
+</a><a href="#h0-0-28" id="h0-0-28" class="i">+    free(w-&gt;wordv); w-&gt;wordv = 0; w-&gt;wordc = 0;
+</a><a href="#h0-0-29" id="h0-0-29" class="i">+}
+</a><a href="#h0-0-30" id="h0-0-30" class="i">+int wordexp(const char *p, struct wexp *w, int fl)
+</a><a href="#h0-0-31" id="h0-0-31" class="i">+{
+</a><a href="#h0-0-32" id="h0-0-32" class="i">+    size_t cap = strlen(p) * 2 + 256, n = 0;
+</a><a href="#h0-0-33" id="h0-0-33" class="i">+    char *b = malloc(cap), *g = malloc(cap);        /* the word, and it as a pattern: what was quoted is escaped */
+</a><a href="#h0-0-34" id="h0-0-34" class="i">+    size_t gn = 0;
+</a><a href="#h0-0-35" id="h0-0-35" class="i">+    int in = 0, q = 0, magic = 0, err = 0, start = 1;
+</a><a href="#h0-0-36" id="h0-0-36" class="i">+    if (fl &amp; 8) wordfree(w);
+</a><a href="#h0-0-37" id="h0-0-37" class="i">+    if (!(fl &amp; 1)) { w-&gt;wordc = 0; w-&gt;wordv = 0; if (!(fl &amp; 2)) w-&gt;offs = 0; w-&gt;strings = 0; w-&gt;nbytes = 0; }
+</a><a href="#h0-0-38" id="h0-0-38" class="i">+    if (!b || !g) { free(b); free(g); return 4; }
+</a><a href="#h0-0-39" id="h0-0-39" class="i">+#define WPUT(c, lit) do { char c_ = (c); \
+</a><a href="#h0-0-40" id="h0-0-40" class="i">+        if (gn + 4 &gt; cap) { cap *= 2; b = realloc(b, cap); g = realloc(g, cap); if (!b || !g) return 4; } \
+</a><a href="#h0-0-41" id="h0-0-41" class="i">+        if ((lit) &amp;&amp; strchr(&quot;*?[]\\{}~&quot;, c_)) g[gn++] = &#39;\\&#39;; \
+</a><a href="#h0-0-42" id="h0-0-42" class="i">+        b[n++] = c_; g[gn++] = c_; in = 1; } while (0)
+</a><a href="#h0-0-43" id="h0-0-43" class="i">+    for (;; p++) {
+</a><a href="#h0-0-44" id="h0-0-44" class="i">+        if (!*p || (!q &amp;&amp; strchr(&quot; \t\n&quot;, *p))) {
+</a><a href="#h0-0-45" id="h0-0-45" class="i">+            if (in) {
+</a><a href="#h0-0-46" id="h0-0-46" class="i">+                b[n] = g[gn] = 0;
+</a><a href="#h0-0-47" id="h0-0-47" class="i">+                if (magic) {
+</a><a href="#h0-0-48" id="h0-0-48" class="i">+                    glob_t gl = { 0 };
+</a><a href="#h0-0-49" id="h0-0-49" class="i">+                    size_t i;
+</a><a href="#h0-0-50" id="h0-0-50" class="i">+                    if (!c_glob(g, 0, 0, &amp;gl) &amp;&amp; gl.gl_pathc) for (i = 0; i &lt; gl.gl_pathc &amp;&amp; !err; i++) err = wx_add(w, strdup(gl.gl_pathv[i]));
+</a><a href="#h0-0-51" id="h0-0-51" class="i">+                    else err = wx_add(w, strdup(b));
+</a><a href="#h0-0-52" id="h0-0-52" class="i">+                    c_globfree(&amp;gl);
+</a><a href="#h0-0-53" id="h0-0-53" class="i">+                } else err = wx_add(w, strdup(b));
+</a><a href="#h0-0-54" id="h0-0-54" class="i">+                if (err) break;
+</a><a href="#h0-0-55" id="h0-0-55" class="i">+            }
+</a><a href="#h0-0-56" id="h0-0-56" class="i">+            n = gn = 0; in = magic = 0; start = 1;
+</a><a href="#h0-0-57" id="h0-0-57" class="i">+            if (!*p) { if (q) err = 6; break; }
+</a><a href="#h0-0-58" id="h0-0-58" class="i">+            continue;
+</a><a href="#h0-0-59" id="h0-0-59" class="i">+        }
+</a><a href="#h0-0-60" id="h0-0-60" class="i">+        if (start &amp;&amp; !q &amp;&amp; *p == &#39;~&#39;) {
+</a><a href="#h0-0-61" id="h0-0-61" class="i">+            size_t l = strcspn(p + 1, &quot;/ \t\n\&quot;&#39;$\\&quot;);
+</a><a href="#h0-0-62" id="h0-0-62" class="i">+            const char *h = 0;
+</a><a href="#h0-0-63" id="h0-0-63" class="i">+            if (!l) h = getenv(&quot;HOME&quot;);
+</a><a href="#h0-0-64" id="h0-0-64" class="i">+            else { char u[64]; struct passwd *pw; snprintf(u, sizeof u, &quot;%.*s&quot;, (int)l, p + 1); if ((pw = getpwnam(u))) h = pw-&gt;pw_dir; }
+</a><a href="#h0-0-65" id="h0-0-65" class="i">+            start = 0;
+</a><a href="#h0-0-66" id="h0-0-66" class="i">+            if (h) { while (*h) WPUT(*h++, 1); p += l; continue; }
+</a><a href="#h0-0-67" id="h0-0-67" class="i">+        }
+</a><a href="#h0-0-68" id="h0-0-68" class="i">+        start = 0;
+</a><a href="#h0-0-69" id="h0-0-69" class="i">+        if (q != &#39;\&#39;&#39; &amp;&amp; *p == &#39;\\&#39; &amp;&amp; p[1]) {
+</a><a href="#h0-0-70" id="h0-0-70" class="i">+            p++;
+</a><a href="#h0-0-71" id="h0-0-71" class="i">+            if (q == &#39;&quot;&#39; &amp;&amp; !strchr(&quot;$`\&quot;\\\n&quot;, *p)) WPUT(&#39;\\&#39;, 1);
+</a><a href="#h0-0-72" id="h0-0-72" class="i">+            if (*p != &#39;\n&#39;) WPUT(*p, 1);
+</a><a href="#h0-0-73" id="h0-0-73" class="i">+        } else if (!q &amp;&amp; (*p == &#39;\&#39;&#39; || *p == &#39;&quot;&#39;)) { q = *p; in = 1; }
+</a><a href="#h0-0-74" id="h0-0-74" class="i">+        else if (q &amp;&amp; *p == q) q = 0;
+</a><a href="#h0-0-75" id="h0-0-75" class="i">+        else if (q != &#39;\&#39;&#39; &amp;&amp; (*p == &#39;`&#39; || (*p == &#39;$&#39; &amp;&amp; p[1] == &#39;(&#39;))) { err = 3; break; }
+</a><a href="#h0-0-76" id="h0-0-76" class="i">+        else if (q != &#39;\&#39;&#39; &amp;&amp; *p == &#39;$&#39; &amp;&amp; (p[1] == &#39;{&#39; || isalpha((unsigned char)p[1]) || p[1] == &#39;_&#39;)) {
+</a><a href="#h0-0-77" id="h0-0-77" class="i">+            char nm[128];
+</a><a href="#h0-0-78" id="h0-0-78" class="i">+            const char *s = p + 1 + (p[1] == &#39;{&#39;), *e = s, *v;
+</a><a href="#h0-0-79" id="h0-0-79" class="i">+            while (isalnum((unsigned char)*e) || *e == &#39;_&#39;) e++;
+</a><a href="#h0-0-80" id="h0-0-80" class="i">+            if (p[1] == &#39;{&#39; &amp;&amp; *e != &#39;}&#39;) { err = 6; break; }
+</a><a href="#h0-0-81" id="h0-0-81" class="i">+            snprintf(nm, sizeof nm, &quot;%.*s&quot;, (int)(e - s), s);
+</a><a href="#h0-0-82" id="h0-0-82" class="i">+            if (!(v = getenv(nm)) &amp;&amp; fl &amp; 0x20) { err = 2; break; }
+</a><a href="#h0-0-83" id="h0-0-83" class="i">+            for (; v &amp;&amp; *v; v++) {
+</a><a href="#h0-0-84" id="h0-0-84" class="i">+                if (!q &amp;&amp; strchr(&quot; \t\n&quot;, *v)) { if (in) { b[n] = 0; if ((err = wx_add(w, strdup(b)))) break; } n = gn = 0; in = 0; continue; }
+</a><a href="#h0-0-85" id="h0-0-85" class="i">+                WPUT(*v, q);
+</a><a href="#h0-0-86" id="h0-0-86" class="i">+            }
+</a><a href="#h0-0-87" id="h0-0-87" class="i">+            if (err) break;
+</a><a href="#h0-0-88" id="h0-0-88" class="i">+            p = p[1] == &#39;{&#39; ? e : e - 1;
+</a><a href="#h0-0-89" id="h0-0-89" class="i">+        } else if (!q &amp;&amp; strchr(&quot;|&amp;;&lt;&gt;(){}&quot;, *p)) { err = 1; break; }
+</a><a href="#h0-0-90" id="h0-0-90" class="i">+        else { if (!q &amp;&amp; strchr(&quot;*?[&quot;, *p)) magic = 1; WPUT(*p, q); }
+</a><a href="#h0-0-91" id="h0-0-91" class="i">+    }
+</a><a href="#h0-0-92" id="h0-0-92" class="i">+#undef WPUT
+</a><a href="#h0-0-93" id="h0-0-93" class="i">+    free(b); free(g);
+</a><a href="#h0-0-94" id="h0-0-94" class="i">+    if (!err &amp;&amp; !w-&gt;wordv) { w-&gt;wordv = calloc(w-&gt;offs + 1, sizeof(char *)); if (!w-&gt;wordv) err = 4; }
+</a><a href="#h0-0-95" id="h0-0-95" class="i">+    return err;
+</a><a href="#h0-0-96" id="h0-0-96" class="i">+}
+</a><a href="#h0-0-97" id="h0-0-97" class="i">+
+</a><a href="#h0-0-98" id="h0-0-98" class="i">+/* ---- the odd ones ---- */
+</a><a href="#h0-0-99" id="h0-0-99" class="i">+
+</a><a href="#h0-0-100" id="h0-0-100" class="i">+const char *const sys_siglist[33] = { &quot;Signal 0&quot;, &quot;Hangup&quot;, &quot;Interrupt&quot;, &quot;Quit&quot;, &quot;Illegal instruction&quot;, &quot;Trace/BPT trap&quot;, &quot;Abort trap&quot;, &quot;EMT trap&quot;,
+</a><a href="#h0-0-101" id="h0-0-101" class="i">+    &quot;Floating point exception&quot;, &quot;Killed&quot;, &quot;Bus error&quot;, &quot;Segmentation fault&quot;, &quot;Bad system call&quot;, &quot;Broken pipe&quot;, &quot;Alarm clock&quot;, &quot;Terminated&quot;,
+</a><a href="#h0-0-102" id="h0-0-102" class="i">+    &quot;Urgent I/O condition&quot;, &quot;Suspended (signal)&quot;, &quot;Suspended&quot;, &quot;Continued&quot;, &quot;Child exited&quot;, &quot;Stopped (tty input)&quot;, &quot;Stopped (tty output)&quot;,
+</a><a href="#h0-0-103" id="h0-0-103" class="i">+    &quot;I/O possible&quot;, &quot;Cputime limit exceeded&quot;, &quot;Filesize limit exceeded&quot;, &quot;Virtual timer expired&quot;, &quot;Profiling timer expired&quot;,
+</a><a href="#h0-0-104" id="h0-0-104" class="i">+    &quot;Window size changes&quot;, &quot;Information request&quot;, &quot;User defined signal 1&quot;, &quot;User defined signal 2&quot;, &quot;Unknown signal&quot; };
+</a><a href="#h0-0-105" id="h0-0-105" class="i">+void *getdiskbyname(const char *n) { (void)n; return 0; }
+</a><a href="#h0-0-106" id="h0-0-106" class="i">+void *dbopen(const char *f, int fl, int m, int t, const void *i) { (void)f; (void)fl; (void)m; (void)t; (void)i; errno = EOPNOTSUPP; return 0; }
+</a><a href="#h0-0-107" id="h0-0-107" class="i">+void *dbm_open(const char *f, int fl, int m) { (void)f; (void)fl; (void)m; errno = EOPNOTSUPP; return 0; }
+</a><a href="#h0-0-108" id="h0-0-108" class="i">+char *fdevname_r(int fd, char *b, int n) { struct { int len; void *buf; } a = { n, b }; return ioctl(fd, 0x80106678, &amp;a) &lt; 0 ? 0 : b; }     /* FIODGNAME */
+</a><a href="#h0-0-109" id="h0-0-109" class="i">+int getpwent_r(struct passwd *pw, char *b, size_t n, struct passwd **r)
+</a><a href="#h0-0-110" id="h0-0-110" class="i">+{
+</a><a href="#h0-0-111" id="h0-0-111" class="i">+    struct passwd *p = getpwent();
+</a><a href="#h0-0-112" id="h0-0-112" class="i">+    *r = 0;
+</a><a href="#h0-0-113" id="h0-0-113" class="i">+    return p ? copy_pw(p, pw, b, n, r) : 0;
+</a><a href="#h0-0-114" id="h0-0-114" class="i">+}
+</a><a href="#h0-0-115" id="h0-0-115" class="i">+void herror(const char *s) { static const char *const e[] = { &quot;Resolver Error 0 (no error)&quot;, &quot;Unknown host&quot;, &quot;Host name lookup failure&quot;, &quot;Unknown server error&quot;, &quot;No address associated with name&quot; }; fprintf(stderr, &quot;%s%s%s\n&quot;, s &amp;&amp; *s ? s : &quot;&quot;, s &amp;&amp; *s ? &quot;: &quot; : &quot;&quot;, e[h_errno &gt;= 0 &amp;&amp; h_errno &lt; 5 ? h_errno : 0]); }
+</a><a href="#h0-0-116" id="h0-0-116" class="i">+const char *__hstrerror(int e) { static const char *const m[] = { &quot;Resolver Error 0 (no error)&quot;, &quot;Unknown host&quot;, &quot;Host name lookup failure&quot;, &quot;Unknown server error&quot;, &quot;No address associated with name&quot; }; return m[e &gt;= 0 &amp;&amp; e &lt; 5 ? e : 0]; }
+</a><a href="#h0-0-117" id="h0-0-117" class="i">+unsigned __inet_makeaddr_(unsigned n, unsigned h) { return htonl((n &lt; 128 ? n &lt;&lt; 24 : n &lt; 65536 ? n &lt;&lt; 16 : n &lt; 1 &lt;&lt; 24 ? n &lt;&lt; 8 : n) | h); }
+</a><a href="#h0-0-118" id="h0-0-118" class="i">+int __b64_ntop(const unsigned char *s, size_t n, char *d, size_t dl)
+</a><a href="#h0-0-119" id="h0-0-119" class="i">+{
+</a><a href="#h0-0-120" id="h0-0-120" class="i">+    static const char t[] = &quot;ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/&quot;;
+</a><a href="#h0-0-121" id="h0-0-121" class="i">+    size_t o = 0;
+</a><a href="#h0-0-122" id="h0-0-122" class="i">+    for (; n; ) {
+</a><a href="#h0-0-123" id="h0-0-123" class="i">+        unsigned v = s[0] &lt;&lt; 16 | (n &gt; 1 ? s[1] &lt;&lt; 8 : 0) | (n &gt; 2 ? s[2] : 0);
+</a><a href="#h0-0-124" id="h0-0-124" class="i">+        if (o + 5 &gt; dl) return -1;
+</a><a href="#h0-0-125" id="h0-0-125" class="i">+        d[o++] = t[v &gt;&gt; 18]; d[o++] = t[v &gt;&gt; 12 &amp; 63]; d[o++] = n &gt; 1 ? t[v &gt;&gt; 6 &amp; 63] : &#39;=&#39;; d[o++] = n &gt; 2 ? t[v &amp; 63] : &#39;=&#39;;
+</a><a href="#h0-0-126" id="h0-0-126" class="i">+        s += n &lt; 3 ? n : 3; n -= n &lt; 3 ? n : 3;
+</a><a href="#h0-0-127" id="h0-0-127" class="i">+    }
+</a><a href="#h0-0-128" id="h0-0-128" class="i">+    if (o &gt;= dl) return -1;
+</a><a href="#h0-0-129" id="h0-0-129" class="i">+    d[o] = 0;
+</a><a href="#h0-0-130" id="h0-0-130" class="i">+    return o;
+</a><a href="#h0-0-131" id="h0-0-131" class="i">+}
+</a><a href="#h0-0-132" id="h0-0-132" class="i">+int __b64_pton(const char *s, unsigned char *d, size_t dl)
+</a><a href="#h0-0-133" id="h0-0-133" class="i">+{
+</a><a href="#h0-0-134" id="h0-0-134" class="i">+    static const char t[] = &quot;ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/&quot;;
+</a><a href="#h0-0-135" id="h0-0-135" class="i">+    unsigned v = 0;
+</a><a href="#h0-0-136" id="h0-0-136" class="i">+    int k = 0, pad = 0;
+</a><a href="#h0-0-137" id="h0-0-137" class="i">+    size_t o = 0;
+</a><a href="#h0-0-138" id="h0-0-138" class="i">+    for (; *s; s++) {
+</a><a href="#h0-0-139" id="h0-0-139" class="i">+        const char *p;
+</a><a href="#h0-0-140" id="h0-0-140" class="i">+        if (strchr(&quot; \t\r\n&quot;, *s)) continue;
+</a><a href="#h0-0-141" id="h0-0-141" class="i">+        if (*s == &#39;=&#39;) { pad++; continue; }
+</a><a href="#h0-0-142" id="h0-0-142" class="i">+        if (pad || !(p = strchr(t, *s))) return -1;
+</a><a href="#h0-0-143" id="h0-0-143" class="i">+        v = v &lt;&lt; 6 | (unsigned)(p - t);
+</a><a href="#h0-0-144" id="h0-0-144" class="i">+        if (++k % 4 == 1) continue;
+</a><a href="#h0-0-145" id="h0-0-145" class="i">+        if (d) { if (o &gt;= dl) return -1; d[o] = v &gt;&gt; (k % 4 == 2 ? 4 : k % 4 == 3 ? 2 : 0); }
+</a><a href="#h0-0-146" id="h0-0-146" class="i">+        o++;
+</a><a href="#h0-0-147" id="h0-0-147" class="i">+    }
+</a><a href="#h0-0-148" id="h0-0-148" class="i">+    return (k + pad) % 4 || pad &gt; 2 ? -1 : (int)o;
+</a><a href="#h0-0-149" id="h0-0-149" class="i">+}
+</a></pre>
+</div>
+</body>
+</html>

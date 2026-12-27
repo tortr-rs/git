@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>BSD packages: every gzip stream, and none that lacks a file of its list - mag - Chamesle&#39;s system management in one C file: packages, services, the init and the boot loader
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="mag.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="mag.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>mag</h1><span class="desc">Chamesle&#39;s system management in one C file: packages, services, the init and the boot loader
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/mag">https://github.com/tortr-rs/mag</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<pre><b>commit</b> <a href="../commit/7005ac71bd7b6ac06ba6943e7d706c354f0b23dc.html">7005ac71bd7b6ac06ba6943e7d706c354f0b23dc</a>
+<b>parent</b> <a href="../commit/47e00d240a543ea24e96fb7aa8fd7052c1cd5b70.html">47e00d240a543ea24e96fb7aa8fd7052c1cd5b70</a>
+<b>Author:</b> torter &lt;<a href="mailto:koubbamohamedrayan@gmail.com">koubbamohamedrayan@gmail.com</a>&gt;
+<b>Date:</b>   Fri, 25 Dec 2026 15:50:34 +0000
+
+BSD packages: every gzip stream, and none that lacks a file of its list
+
+<b>Diffstat:</b>
+<table><tr><td class="M">M</td><td><a href="#h0">mag.c</a></td><td> | </td><td class="num">23</td><td><span class="i">+++++++++++++++++++</span><span class="d">----</span></td></tr>
+</table></pre><pre>1 file changed, 19 insertions(+), 4 deletions(-)
+<hr/><b>diff --git a/<a id="h0" href="../file/mag.c.html">mag.c</a> b/<a href="../file/mag.c.html">mag.c</a></b>
+<a href="#h0-0" id="h0-0" class="h">@@ -6072,6 +6072,20 @@ out:
+</a> 
+ /* ---- the BSDs&#39; own packages: a .tgz whose +CONTENTS says where its files go ---- */
+ 
+<a href="#h0-0-3" id="h0-0-3" class="i">+/* OpenBSD&#39;s are several gzip streams one after the other */
+</a><a href="#h0-0-4" id="h0-0-4" class="i">+static int streams_unpack(const char *file, struct tar *t)
+</a><a href="#h0-0-5" id="h0-0-5" class="i">+{
+</a><a href="#h0-0-6" id="h0-0-6" class="i">+    int fd = open(file, O_RDONLY), bad;
+</a><a href="#h0-0-7" id="h0-0-7" class="i">+    struct in *r;
+</a><a href="#h0-0-8" id="h0-0-8" class="i">+    if (fd &lt; 0) return -1;
+</a><a href="#h0-0-9" id="h0-0-9" class="i">+    r = xmalloc(sizeof *r);
+</a><a href="#h0-0-10" id="h0-0-10" class="i">+    in_open(r, fd, 0);
+</a><a href="#h0-0-11" id="h0-0-11" class="i">+    do bad = unpack_any(r, tar_out, t); while (!bad &amp;&amp; !t-&gt;bad &amp;&amp; !in_eof(r));
+</a><a href="#h0-0-12" id="h0-0-12" class="i">+    free(r);
+</a><a href="#h0-0-13" id="h0-0-13" class="i">+    close(fd);
+</a><a href="#h0-0-14" id="h0-0-14" class="i">+    return bad || t-&gt;bad || t-&gt;left ? -1 : 0;
+</a><a href="#h0-0-15" id="h0-0-15" class="i">+}
+</a><a href="#h0-0-16" id="h0-0-16" class="i">+
+</a> static char *tar_text(const char *file, const char *name)
+ {
+     struct tar t;
+<a href="#h0-1" id="h0-1" class="h">@@ -6079,7 +6093,7 @@ static char *tar_text(const char *file, const char *name)
+</a>     char *s = NULL;
+     memset(&amp;t, 0, sizeof t);
+     t.keep = name;
+<a href="#h0-1-3" id="h0-1-3" class="d">-    if (!unpack_file(file, tar_out, &amp;t) &amp;&amp; (e = tar_find(&amp;t, name))) s = xstrndup((char *)e-&gt;data.p, e-&gt;data.n);
+</a><a href="#h0-1-4" id="h0-1-4" class="i">+    if (!streams_unpack(file, &amp;t) &amp;&amp; (e = tar_find(&amp;t, name))) s = xstrndup((char *)e-&gt;data.p, e-&gt;data.n);
+</a>     tar_free(&amp;t);
+     return s;
+ }
+<a href="#h0-2" id="h0-2" class="h">@@ -6126,7 +6140,7 @@ static int set_unpack(const char *name, const char *file, const char *stage)
+</a>     int i, bad;
+     memset(&amp;t, 0, sizeof t);
+     t.dir = stage;
+<a href="#h0-2-3" id="h0-2-3" class="d">-    bad = unpack_file(file, tar_out, &amp;t) || t.bad;
+</a><a href="#h0-2-4" id="h0-2-4" class="i">+    bad = streams_unpack(file, &amp;t);
+</a>     tar_free(&amp;t);
+     if (bad) { say(&quot;%s: cannot unpack it&quot;, name); return -1; }
+     for (i = 0; i &lt; 7; i++) { char *f = fmt(&quot;%s/%s&quot;, stage, no[i]); rmtree(f); free(f); }
+<a href="#h0-3" id="h0-3" class="h">@@ -6154,7 +6168,7 @@ static int tgz_unpack(const struct pkg *p, const char *file, const char *stage, 
+</a>     dir = fmt(&quot;%s%s&quot;, stage, pre);
+     mkpath(dir, 0755);
+     t.dir = dir;
+<a href="#h0-3-3" id="h0-3-3" class="d">-    if (unpack_file(file, tar_out, &amp;t) || t.bad) { say(&quot;%s: cannot unpack it&quot;, p-&gt;name); goto out; }
+</a><a href="#h0-3-4" id="h0-3-4" class="i">+    if (streams_unpack(file, &amp;t)) { say(&quot;%s: cannot unpack it&quot;, p-&gt;name); goto out; }
+</a>     if ((d = opendir(dir))) {
+         while ((e = readdir(d))) if (*e-&gt;d_name == &#39;+&#39;) { from = fmt(&quot;%s/%s&quot;, dir, e-&gt;d_name); if (lstat(from, &amp;st) == 0 &amp;&amp; S_ISREG(st.st_mode)) unlink(from); free(from); }
+         closedir(d);
+<a href="#h0-4" id="h0-4" class="h">@@ -6178,13 +6192,14 @@ static int tgz_unpack(const struct pkg *p, const char *file, const char *stage, 
+</a>                 &amp;&amp; strncmp(line, &quot;@shell&quot;, 6) &amp;&amp; strncmp(line, &quot;@file&quot;, 5) &amp;&amp; strncmp(line, &quot;@info&quot;, 5) &amp;&amp; strncmp(line, &quot;@rcscript&quot;, 9) &amp;&amp; strncmp(line, &quot;@static-lib&quot;, 11))) continue;
+             f++;
+         }
+<a href="#h0-4-3" id="h0-4-3" class="d">-        if (!*f || f[strlen(f) - 1] == &#39;/&#39;) continue;
+</a><a href="#h0-4-4" id="h0-4-4" class="i">+        if (!*f || *f == &#39;+&#39; || f[strlen(f) - 1] == &#39;/&#39;) continue;
+</a>         if (*f == &#39;/&#39;) f++;
+         from = fmt(&quot;%s/%s&quot;, dir, f);
+         if (strcmp(cwd, pre)) {
+             to = fmt(&quot;%s%s/%s&quot;, stage, !strcmp(cwd, &quot;/&quot;) ? &quot;&quot; : cwd, f);
+             if (lstat(from, &amp;st) == 0) { mkparent(to); rename(from, to); free(from); from = to; } else free(to);
+         }
+<a href="#h0-4-11" id="h0-4-11" class="i">+        if (lstat(from, &amp;st) &lt; 0) { say(&quot;%s: %s is not in the package&quot;, p-&gt;name, f); free(from); goto out; }
+</a>         free(last); last = from;
+     }
+     /* pkgsrc&#39;s: &quot;# FILE: /usr/pkg/etc/x c /usr/pkg/share/examples/x 0644&quot; */
+</pre>
+</div>
+</body>
+</html>

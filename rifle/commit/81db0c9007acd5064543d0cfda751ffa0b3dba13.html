@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Merge branch &#39;pkill-user&#39; into noel-os - rifle - Chamesle&#39;s system utils in one C file: the shell, the everyday commands, make, doas and net
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="rifle.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="rifle.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>rifle</h1><span class="desc">Chamesle&#39;s system utils in one C file: the shell, the everyday commands, make, doas and net
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/rifle">https://github.com/tortr-rs/rifle</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<pre><b>commit</b> <a href="../commit/81db0c9007acd5064543d0cfda751ffa0b3dba13.html">81db0c9007acd5064543d0cfda751ffa0b3dba13</a>
+<b>parent</b> <a href="../commit/c4ea85ab4f75edad9e2a40e19405a1b57fc0caa7.html">c4ea85ab4f75edad9e2a40e19405a1b57fc0caa7</a>
+<b>Author:</b> torter &lt;<a href="mailto:koubbamohamedrayan@gmail.com">koubbamohamedrayan@gmail.com</a>&gt;
+<b>Date:</b>   Sat, 26 Dec 2026 21:50:49 +0000
+
+Merge branch &#39;pkill-user&#39; into noel-os
+
+<b>Diffstat:</b>
+<table><tr><td class="M">M</td><td><a href="#h0">rifle.c</a></td><td> | </td><td class="num">115</td><td><span class="i">+++++++++++++++++++++++++++++++++++++++++++++++++++++</span><span class="d">--------------------------</span></td></tr>
+<tr><td class="M">M</td><td><a href="#h1">tests/cases</a></td><td> | </td><td class="num">6</td><td><span class="i">++++++</span><span class="d"></span></td></tr>
+</table></pre><pre>2 files changed, 84 insertions(+), 37 deletions(-)
+<hr/><b>diff --git a/<a id="h0" href="../file/rifle.c.html">rifle.c</a> b/<a href="../file/rifle.c.html">rifle.c</a></b>
+<a href="#h0-0" id="h0-0" class="h">@@ -15378,30 +15378,75 @@ static int t_pidof(int argc, char **argv)
+</a>     return finish_stdout() ? 1 : !found;
+ }
+ 
+<a href="#h0-0-3" id="h0-0-3" class="d">-/* shared matcher for pgrep/pkill: returns matching pids via a callback flag */
+</a><a href="#h0-0-4" id="h0-0-4" class="d">-static int proc_match(int argc, char **argv, int start, int full, int exact, int inv, const char *pat,
+</a><a href="#h0-0-5" id="h0-0-5" class="d">-                      void (*hit)(int pid, const char *comm, void *ctx), void *ctx)
+</a><a href="#h0-0-6" id="h0-0-6" class="i">+/* what pgrep and pkill select by: a pattern, the owners, or both */
+</a><a href="#h0-0-7" id="h0-0-7" class="i">+struct pm { int full, exact, inv, neu, nru; uid_t eu[64], ru[64]; const char *pat; };
+</a><a href="#h0-0-8" id="h0-0-8" class="i">+
+</a><a href="#h0-0-9" id="h0-0-9" class="i">+static int pm_users(char *list, uid_t *u)
+</a><a href="#h0-0-10" id="h0-0-10" class="i">+{
+</a><a href="#h0-0-11" id="h0-0-11" class="i">+    int n = 0;
+</a><a href="#h0-0-12" id="h0-0-12" class="i">+    char *p;
+</a><a href="#h0-0-13" id="h0-0-13" class="i">+    for (p = strtok(list, &quot;,&quot;); p; p = strtok(0, &quot;,&quot;)) {
+</a><a href="#h0-0-14" id="h0-0-14" class="i">+        if (n == 64) die(2, &quot;too many users&quot;);
+</a><a href="#h0-0-15" id="h0-0-15" class="i">+        if (lookup_user(p, &amp;u[n++])) die(2, &quot;unknown user &#39;%s&#39;&quot;, p);
+</a><a href="#h0-0-16" id="h0-0-16" class="i">+    }
+</a><a href="#h0-0-17" id="h0-0-17" class="i">+    if (!n) die(2, &quot;no user given&quot;);
+</a><a href="#h0-0-18" id="h0-0-18" class="i">+    return n;
+</a><a href="#h0-0-19" id="h0-0-19" class="i">+}
+</a><a href="#h0-0-20" id="h0-0-20" class="i">+
+</a><a href="#h0-0-21" id="h0-0-21" class="i">+/* the options after argv[i][1] that both have; an unknown one is refused: what it stood for would be taken as the pattern */
+</a><a href="#h0-0-22" id="h0-0-22" class="i">+static int pm_opts(struct pm *m, int argc, char **argv, int i, const char *own, int *got)
+</a><a href="#h0-0-23" id="h0-0-23" class="i">+{
+</a><a href="#h0-0-24" id="h0-0-24" class="i">+    char *o, *v;
+</a><a href="#h0-0-25" id="h0-0-25" class="i">+    const char *k;
+</a><a href="#h0-0-26" id="h0-0-26" class="i">+    for (o = argv[i] + 1; *o; o++) {
+</a><a href="#h0-0-27" id="h0-0-27" class="i">+        if (*o == &#39;f&#39;) m-&gt;full = 1;
+</a><a href="#h0-0-28" id="h0-0-28" class="i">+        else if (*o == &#39;x&#39;) m-&gt;exact = 1;
+</a><a href="#h0-0-29" id="h0-0-29" class="i">+        else if (*o == &#39;v&#39;) m-&gt;inv = 1;
+</a><a href="#h0-0-30" id="h0-0-30" class="i">+        else if (*o == &#39;u&#39; || *o == &#39;U&#39;) {
+</a><a href="#h0-0-31" id="h0-0-31" class="i">+            if (o[1]) v = o + 1;
+</a><a href="#h0-0-32" id="h0-0-32" class="i">+            else if (i + 1 &lt; argc) v = argv[++i];
+</a><a href="#h0-0-33" id="h0-0-33" class="i">+            else die(2, &quot;option -%c needs a user&quot;, *o);
+</a><a href="#h0-0-34" id="h0-0-34" class="i">+            if (*o == &#39;u&#39;) m-&gt;neu = pm_users(v, m-&gt;eu); else m-&gt;nru = pm_users(v, m-&gt;ru);
+</a><a href="#h0-0-35" id="h0-0-35" class="i">+            break;
+</a><a href="#h0-0-36" id="h0-0-36" class="i">+        } else if ((k = strchr(own, *o))) got[k - own] = 1;
+</a><a href="#h0-0-37" id="h0-0-37" class="i">+        else { say(&quot;unknown option -%c&quot;, *o); usage_error(); }
+</a><a href="#h0-0-38" id="h0-0-38" class="i">+    }
+</a><a href="#h0-0-39" id="h0-0-39" class="i">+    return i;
+</a><a href="#h0-0-40" id="h0-0-40" class="i">+}
+</a><a href="#h0-0-41" id="h0-0-41" class="i">+
+</a><a href="#h0-0-42" id="h0-0-42" class="i">+static int pm_owner(const struct pm *m, int pid)
+</a><a href="#h0-0-43" id="h0-0-43" class="i">+{
+</a><a href="#h0-0-44" id="h0-0-44" class="i">+    char st[2048], *p;
+</a><a href="#h0-0-45" id="h0-0-45" class="i">+    unsigned r, e;
+</a><a href="#h0-0-46" id="h0-0-46" class="i">+    int i;
+</a><a href="#h0-0-47" id="h0-0-47" class="i">+    if (!m-&gt;neu &amp;&amp; !m-&gt;nru) return 1;
+</a><a href="#h0-0-48" id="h0-0-48" class="i">+    if (proc_slurp(pid, &quot;status&quot;, st, sizeof st) &lt;= 0 || !(p = strstr(st, &quot;\nUid:&quot;))) return 0;
+</a><a href="#h0-0-49" id="h0-0-49" class="i">+    r = strtoul(p + 5, &amp;p, 10); e = strtoul(p, 0, 10);
+</a><a href="#h0-0-50" id="h0-0-50" class="i">+    for (i = 0; i &lt; m-&gt;neu &amp;&amp; m-&gt;eu[i] != e; i++) ;
+</a><a href="#h0-0-51" id="h0-0-51" class="i">+    if (m-&gt;neu &amp;&amp; i == m-&gt;neu) return 0;
+</a><a href="#h0-0-52" id="h0-0-52" class="i">+    for (i = 0; i &lt; m-&gt;nru &amp;&amp; m-&gt;ru[i] != r; i++) ;
+</a><a href="#h0-0-53" id="h0-0-53" class="i">+    return !m-&gt;nru || i &lt; m-&gt;nru;
+</a><a href="#h0-0-54" id="h0-0-54" class="i">+}
+</a><a href="#h0-0-55" id="h0-0-55" class="i">+
+</a><a href="#h0-0-56" id="h0-0-56" class="i">+static void proc_match(const struct pm *m, void (*hit)(int pid, const char *comm, void *ctx), void *ctx)
+</a> {
+     DIR *d;
+     struct dirent *e;
+<a href="#h0-0-60" id="h0-0-60" class="d">-    int self = getpid(), found = 0;
+</a><a href="#h0-0-61" id="h0-0-61" class="d">-    (void)argc; (void)argv; (void)start;
+</a><a href="#h0-0-62" id="h0-0-62" class="i">+    int self = getpid();
+</a>     if (!(d = opendir(&quot;/proc&quot;))) die(1, &quot;/proc: %s&quot;, strerror(errno));
+     while ((e = readdir(d))) {
+<a href="#h0-0-65" id="h0-0-65" class="d">-        int pid, m;
+</a><a href="#h0-0-66" id="h0-0-66" class="i">+        int pid, y;
+</a>         char comm[256], cmd[1024], *hay;
+         if (!isdigit((unsigned char)e-&gt;d_name[0])) continue;
+         pid = atoi(e-&gt;d_name);
+         if (pid == self) continue;
+         proc_comm(pid, comm, sizeof comm);
+<a href="#h0-0-72" id="h0-0-72" class="d">-        if (full) { proc_cmdline(pid, cmd, sizeof cmd, comm); hay = cmd; } else hay = comm;
+</a><a href="#h0-0-73" id="h0-0-73" class="i">+        if (m-&gt;full) { proc_cmdline(pid, cmd, sizeof cmd, comm); hay = cmd; } else hay = comm;
+</a>         if (!hay[0]) continue;
+<a href="#h0-0-75" id="h0-0-75" class="d">-        m = exact ? !strcmp(hay, pat) : (strstr(hay, pat) != NULL);
+</a><a href="#h0-0-76" id="h0-0-76" class="d">-        if (inv) m = !m;
+</a><a href="#h0-0-77" id="h0-0-77" class="d">-        if (m) { hit(pid, comm, ctx); found = 1; }
+</a><a href="#h0-0-78" id="h0-0-78" class="i">+        y = (!m-&gt;pat || (m-&gt;exact ? !strcmp(hay, m-&gt;pat) : strstr(hay, m-&gt;pat) != NULL)) &amp;&amp; pm_owner(m, pid);
+</a><a href="#h0-0-79" id="h0-0-79" class="i">+        if (y != m-&gt;inv) hit(pid, comm, ctx);
+</a>     }
+     closedir(d);
+<a href="#h0-0-82" id="h0-0-82" class="d">-    return found;
+</a> }
+ 
+ struct pg_ctx { int list, count, n; };
+<a href="#h0-1" id="h0-1" class="h">@@ -15416,21 +15461,18 @@ static void pg_hit(int pid, const char *comm, void *v)
+</a> 
+ static int t_pgrep(int argc, char **argv)
+ {
+<a href="#h0-1-3" id="h0-1-3" class="d">-    int i = 1, full = 0, exact = 0, inv = 0;
+</a><a href="#h0-1-4" id="h0-1-4" class="i">+    int i = 1, own[2] = { 0, 0 };
+</a><a href="#h0-1-5" id="h0-1-5" class="i">+    struct pm m = { 0 };
+</a>     struct pg_ctx c = { 0, 0, 0 };
+<a href="#h0-1-7" id="h0-1-7" class="d">-    for (; i &lt; argc; i++) {
+</a><a href="#h0-1-8" id="h0-1-8" class="d">-        char *a = argv[i];
+</a><a href="#h0-1-9" id="h0-1-9" class="d">-        if (!strcmp(a, &quot;--help&quot;)) { print_usage(); return 0; }
+</a><a href="#h0-1-10" id="h0-1-10" class="d">-        else if (!strcmp(a, &quot;-l&quot;)) c.list = 1;
+</a><a href="#h0-1-11" id="h0-1-11" class="d">-        else if (!strcmp(a, &quot;-f&quot;)) full = 1;
+</a><a href="#h0-1-12" id="h0-1-12" class="d">-        else if (!strcmp(a, &quot;-x&quot;)) exact = 1;
+</a><a href="#h0-1-13" id="h0-1-13" class="d">-        else if (!strcmp(a, &quot;-v&quot;)) inv = 1;
+</a><a href="#h0-1-14" id="h0-1-14" class="d">-        else if (!strcmp(a, &quot;-c&quot;)) c.count = 1;
+</a><a href="#h0-1-15" id="h0-1-15" class="d">-        else if (a[0] == &#39;-&#39; &amp;&amp; a[1]) ;
+</a><a href="#h0-1-16" id="h0-1-16" class="d">-        else break;
+</a><a href="#h0-1-17" id="h0-1-17" class="i">+    for (; i &lt; argc &amp;&amp; argv[i][0] == &#39;-&#39; &amp;&amp; argv[i][1]; i++) {
+</a><a href="#h0-1-18" id="h0-1-18" class="i">+        if (!strcmp(argv[i], &quot;--help&quot;)) { print_usage(); return 0; }
+</a><a href="#h0-1-19" id="h0-1-19" class="i">+        if (!strcmp(argv[i], &quot;--&quot;)) { i++; break; }
+</a><a href="#h0-1-20" id="h0-1-20" class="i">+        i = pm_opts(&amp;m, argc, argv, i, &quot;lc&quot;, own);
+</a>     }
+<a href="#h0-1-22" id="h0-1-22" class="d">-    if (i &gt;= argc) { say(&quot;no matching criteria specified&quot;); usage_error(); }
+</a><a href="#h0-1-23" id="h0-1-23" class="d">-    proc_match(argc, argv, i, full, exact, inv, argv[i], pg_hit, &amp;c);
+</a><a href="#h0-1-24" id="h0-1-24" class="i">+    c.list = own[0]; c.count = own[1];
+</a><a href="#h0-1-25" id="h0-1-25" class="i">+    m.pat = i &lt; argc ? argv[i] : 0;
+</a><a href="#h0-1-26" id="h0-1-26" class="i">+    if (!m.pat &amp;&amp; !m.neu &amp;&amp; !m.nru) { say(&quot;no matching criteria specified&quot;); usage_error(); }
+</a><a href="#h0-1-27" id="h0-1-27" class="i">+    proc_match(&amp;m, pg_hit, &amp;c);
+</a>     if (c.count) printf(&quot;%d\n&quot;, c.n);
+     return finish_stdout() ? 1 : (c.n ? 0 : 1);
+ }
+<a href="#h0-2" id="h0-2" class="h">@@ -15445,19 +15487,18 @@ static void pk_hit(int pid, const char *comm, void *v)
+</a> 
+ static int t_pkill(int argc, char **argv)
+ {
+<a href="#h0-2-3" id="h0-2-3" class="d">-    int i = 1, full = 0, exact = 0, inv = 0;
+</a><a href="#h0-2-4" id="h0-2-4" class="i">+    int i = 1, s;
+</a><a href="#h0-2-5" id="h0-2-5" class="i">+    struct pm m = { 0 };
+</a>     struct pk_ctx c = { SIGTERM, 0 };
+<a href="#h0-2-7" id="h0-2-7" class="d">-    for (; i &lt; argc; i++) {
+</a><a href="#h0-2-8" id="h0-2-8" class="d">-        char *a = argv[i];
+</a><a href="#h0-2-9" id="h0-2-9" class="d">-        if (!strcmp(a, &quot;--help&quot;)) { print_usage(); return 0; }
+</a><a href="#h0-2-10" id="h0-2-10" class="d">-        else if (!strcmp(a, &quot;-f&quot;)) full = 1;
+</a><a href="#h0-2-11" id="h0-2-11" class="d">-        else if (!strcmp(a, &quot;-x&quot;)) exact = 1;
+</a><a href="#h0-2-12" id="h0-2-12" class="d">-        else if (!strcmp(a, &quot;-v&quot;)) inv = 1;
+</a><a href="#h0-2-13" id="h0-2-13" class="d">-        else if (a[0] == &#39;-&#39; &amp;&amp; a[1]) { int s = sig_number(a + 1); if (s &gt;= 0) c.sig = s; }
+</a><a href="#h0-2-14" id="h0-2-14" class="d">-        else break;
+</a><a href="#h0-2-15" id="h0-2-15" class="i">+    for (; i &lt; argc &amp;&amp; argv[i][0] == &#39;-&#39; &amp;&amp; argv[i][1]; i++) {
+</a><a href="#h0-2-16" id="h0-2-16" class="i">+        if (!strcmp(argv[i], &quot;--help&quot;)) { print_usage(); return 0; }
+</a><a href="#h0-2-17" id="h0-2-17" class="i">+        if (!strcmp(argv[i], &quot;--&quot;)) { i++; break; }
+</a><a href="#h0-2-18" id="h0-2-18" class="i">+        if ((s = sig_number(argv[i] + 1)) &gt;= 0) c.sig = s;
+</a><a href="#h0-2-19" id="h0-2-19" class="i">+        else i = pm_opts(&amp;m, argc, argv, i, &quot;&quot;, 0);
+</a>     }
+<a href="#h0-2-21" id="h0-2-21" class="d">-    if (i &gt;= argc) { say(&quot;no matching criteria specified&quot;); usage_error(); }
+</a><a href="#h0-2-22" id="h0-2-22" class="d">-    proc_match(argc, argv, i, full, exact, inv, argv[i], pk_hit, &amp;c);
+</a><a href="#h0-2-23" id="h0-2-23" class="i">+    m.pat = i &lt; argc ? argv[i] : 0;
+</a><a href="#h0-2-24" id="h0-2-24" class="i">+    if (!m.pat &amp;&amp; !m.neu &amp;&amp; !m.nru) { say(&quot;no matching criteria specified&quot;); usage_error(); }
+</a><a href="#h0-2-25" id="h0-2-25" class="i">+    proc_match(&amp;m, pk_hit, &amp;c);
+</a>     return c.n ? 0 : 1;
+ }
+ 
+<a href="#h0-3" id="h0-3" class="h">@@ -24079,11 +24120,11 @@ static const struct applet applets[] = {
+</a>     { &quot;od&quot;, t_od, &quot;[OPTION]... [FILE]...&quot;, &quot;Write an unambiguous representation, octal bytes by default, of FILE to standard output.&quot; },
+     { &quot;paste&quot;, t_paste, &quot;[OPTION]... [FILE]...&quot;, &quot;Merge lines of files side by side.&quot; },
+     { &quot;pathchk&quot;, t_pathchk, &quot;[OPTION]... NAME...&quot;, &quot;Check whether file names are valid or portable.&quot; },
+<a href="#h0-3-3" id="h0-3-3" class="d">-    { &quot;pgrep&quot;, t_pgrep, &quot;[-lfxvc] PATTERN&quot;, &quot;Print the IDs of processes whose name matches PATTERN.&quot; },
+</a><a href="#h0-3-4" id="h0-3-4" class="i">+    { &quot;pgrep&quot;, t_pgrep, &quot;[-lfxvc] [-u USER,...] [-U USER,...] [PATTERN]&quot;, &quot;Print the IDs of processes whose name matches PATTERN, whose effective (-u) or real (-U) user is USER.&quot; },
+</a>     { &quot;pidof&quot;, t_pidof, &quot;[-s] [-o PID] NAME...&quot;, &quot;Print the IDs of running processes with the given name.&quot; },
+     { &quot;peek&quot;, t_peek, &quot;[FILE]...&quot;, &quot;Show FILEs a screen at a time.&quot; },
+     { &quot;pinky&quot;, t_pinky, &quot;[OPTION]... [USER]...&quot;, &quot;Print brief information about logged-in users.&quot; },
+<a href="#h0-3-8" id="h0-3-8" class="d">-    { &quot;pkill&quot;, t_pkill, &quot;[-SIGNAL] [-fxv] PATTERN&quot;, &quot;Signal processes whose name matches PATTERN.&quot; },
+</a><a href="#h0-3-9" id="h0-3-9" class="i">+    { &quot;pkill&quot;, t_pkill, &quot;[-SIGNAL] [-fxv] [-u USER,...] [-U USER,...] [PATTERN]&quot;, &quot;Signal processes whose name matches PATTERN, whose effective (-u) or real (-U) user is USER.&quot; },
+</a>     { &quot;pmap&quot;, t_pmap, &quot;PID...&quot;, &quot;Print the memory map of a process.&quot; },
+     { &quot;printenv&quot;, t_printenv, &quot;[OPTION]... [VARIABLE]...&quot;, &quot;Print the values of the given environment VARIABLEs, or all of them.&quot; },
+     { &quot;printf&quot;, t_printf, &quot;FORMAT [ARGUMENT]...&quot;, &quot;Print ARGUMENT(s) according to FORMAT.&quot; },
+<b>diff --git a/<a id="h1" href="../file/tests/cases.html">tests/cases</a> b/<a href="../file/tests/cases.html">tests/cases</a></b>
+<a href="#h1-0" id="h1-0" class="h">@@ -2128,3 +2128,9 @@ printf &#39;%s\n&#39; &#39;permit nopass &quot;nopass&quot;&#39; | sed &quot;s/USERX/$(id -un)/g; s/\\\\n/\\n/g
+</a> printf &#39;%s\n&#39; &#39;permit &quot;unterminated&#39; | sed &quot;s/USERX/$(id -un)/g; s/\\\\n/\\n/g&quot; &gt; c; $X doas -C c ls
+ printf &#39;%s\n&#39; &#39;permit nopass USERX\npermit USERX cmd ls&#39; | sed &quot;s/USERX/$(id -un)/g; s/\\\\n/\\n/g&quot; &gt; c; $X doas -C c ls
+ printf &#39;%s\n&#39; &#39;permit nopass USERX&#39; | sed &quot;s/USERX/$(id -un)/g; s/\\\\n/\\n/g&quot; &gt; c; $X doas -C c -s ls
+<a href="#h1-0-3" id="h1-0-3" class="i">+# pgrep and pkill by owner
+</a><a href="#h1-0-4" id="h1-0-4" class="i">+sleep 7.31 &amp; $X pgrep -u &quot;$(id -u)&quot; -f &#39;sleep 7.31&#39; | grep -cx $!; $X pgrep -U &quot;$(id -un)&quot; -f &#39;sleep 7.31&#39; | grep -cx $!; kill $!
+</a><a href="#h1-0-5" id="h1-0-5" class="i">+sleep 7.32 &amp; $X pgrep -u nobody,$(id -un) -f &#39;sleep 7.32&#39; | grep -cx $!; $X pgrep -u nobody -f &#39;sleep 7.32&#39;; echo $?; kill $!
+</a><a href="#h1-0-6" id="h1-0-6" class="i">+sleep 7.33 &amp; $X pkill -U nobody -fx &#39;sleep 7.33&#39;; echo $?; $X pkill -u nobody &#39;sleep&#39;; echo $?; kill -0 $! &amp;&amp; echo alive; $X pkill -KILL -u &quot;$(id -un)&quot; -fx &#39;sleep 7.33&#39;; echo $?; wait $!; echo $?
+</a><a href="#h1-0-7" id="h1-0-7" class="i">+$X pkill -u nosuchuser sleep 2&gt;/dev/null
+</a><a href="#h1-0-8" id="h1-0-8" class="i">+$X pgrep -u 2&gt;/dev/null
+</a></pre>
+</div>
+</body>
+</html>

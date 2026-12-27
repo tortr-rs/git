@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>carbine: the look in one file; swc: xdg_output done only before version 3 - carbine - The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>carbine</h1><span class="desc">The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/carbine">https://github.com/tortr-rs/carbine</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<pre><b>commit</b> <a href="../commit/c6143cafe78c47570f06b7054ab72b991559a799.html">c6143cafe78c47570f06b7054ab72b991559a799</a>
+<b>parent</b> <a href="../commit/5984f448d6bb8a6cc20e31ce0fb3c727b74e6a58.html">5984f448d6bb8a6cc20e31ce0fb3c727b74e6a58</a>
+<b>Author:</b> torter &lt;<a href="mailto:koubbamohamedrayan@gmail.com">koubbamohamedrayan@gmail.com</a>&gt;
+<b>Date:</b>   Sat, 26 Dec 2026 21:40:56 +0000
+
+carbine: the look in one file; swc: xdg_output done only before version 3
+
+<b>Diffstat:</b>
+<table><tr><td class="M">M</td><td><a href="#h0">swc/libswc/compositor.c</a></td><td> | </td><td class="num">42</td><td><span class="i">++++++++++++++++++++++++</span><span class="d">------------------</span></td></tr>
+<tr><td class="M">M</td><td><a href="#h1">swc/libswc/swc.h</a></td><td> | </td><td class="num">5</td><td><span class="i">+++++</span><span class="d"></span></td></tr>
+<tr><td class="M">M</td><td><a href="#h2">swc/libswc/xdg_output.c</a></td><td> | </td><td class="num">5</td><td><span class="i">++++</span><span class="d">-</span></td></tr>
+<tr><td class="M">M</td><td><a href="#h3">wm/carbine.h</a></td><td> | </td><td class="num">3</td><td><span class="i">++</span><span class="d">-</span></td></tr>
+<tr><td class="M">M</td><td><a href="#h4">wm/frame.c</a></td><td> | </td><td class="num">105</td><td><span class="i">++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++</span><span class="d">-------------</span></td></tr>
+<tr><td class="M">M</td><td><a href="#h5">wm/main.c</a></td><td> | </td><td class="num">42</td><td><span class="i">+</span><span class="d">-----------------------------------------</span></td></tr>
+</table></pre><pre>6 files changed, 124 insertions(+), 78 deletions(-)
+<hr/><b>diff --git a/<a id="h0" href="../file/swc/libswc/compositor.c.html">swc/libswc/compositor.c</a> b/<a href="../file/swc/libswc/compositor.c.html">swc/libswc/compositor.c</a></b>
+<a href="#h0-0" id="h0-0" class="h">@@ -50,8 +50,6 @@
+</a> #include &lt;wld/wld.h&gt;
+ #include &lt;xkbcommon/xkbcommon-keysyms.h&gt;
+ 
+<a href="#h0-0-3" id="h0-0-3" class="d">-#define SHADOW 28 /* how far it reaches */
+</a><a href="#h0-0-4" id="h0-0-4" class="d">-#define SHADOW_DOWN 9
+</a> #define RING 4
+ #define EDGE 6 /* where a window can be resized from outside */
+ 
+<a href="#h0-1" id="h0-1" class="h">@@ -96,6 +94,7 @@ static struct {
+</a> 
+ 	pixman_image_t *background, *overlay;
+ 	pixman_image_t *shadow, *shadow_row, *shadow_column;
+<a href="#h0-1-3" id="h0-1-3" class="i">+	int shadow_reach, shadow_down;
+</a> 	int32_t overlay_x, overlay_y;
+ 	struct swc_rectangle cursor;
+ 	struct swc_frame_stats stats;
+<a href="#h0-2" id="h0-2" class="h">@@ -230,19 +229,25 @@ damage_all(void)
+</a> 
+ /* The shadow of any rectangle is made of the corners and edges of this one. The
+  * edges are single lines of it, repeated. */
+<a href="#h0-2-3" id="h0-2-3" class="d">-static bool
+</a><a href="#h0-2-4" id="h0-2-4" class="d">-shadow_initialize(void)
+</a><a href="#h0-2-5" id="h0-2-5" class="i">+EXPORT void
+</a><a href="#h0-2-6" id="h0-2-6" class="i">+swc_set_shadow(int reach, int down)
+</a> {
+<a href="#h0-2-8" id="h0-2-8" class="d">-	int c = 2 * SHADOW, n = 2 * c + 1, x, y, stride;
+</a><a href="#h0-2-9" id="h0-2-9" class="d">-	double f[4 * SHADOW + 1], s = SHADOW / 2.6 * M_SQRT2;
+</a><a href="#h0-2-10" id="h0-2-10" class="i">+	int c, n, x, y, stride;
+</a><a href="#h0-2-11" id="h0-2-11" class="i">+	double f[4 * 64 + 1], s;
+</a> 	uint8_t *p;
+ 
+<a href="#h0-2-14" id="h0-2-14" class="d">-	compositor.shadow = pixman_image_create_bits(PIXMAN_a8, n, n, NULL, 0);
+</a><a href="#h0-2-15" id="h0-2-15" class="d">-	if (!compositor.shadow) {
+</a><a href="#h0-2-16" id="h0-2-16" class="d">-		return false;
+</a><a href="#h0-2-17" id="h0-2-17" class="i">+	reach = MAX(MIN(reach, 64), 2) &amp; ~1; /* a8 images start at whole words */
+</a><a href="#h0-2-18" id="h0-2-18" class="i">+	c = 2 * reach;
+</a><a href="#h0-2-19" id="h0-2-19" class="i">+	n = 2 * c + 1;
+</a><a href="#h0-2-20" id="h0-2-20" class="i">+	s = reach / 2.6 * M_SQRT2;
+</a><a href="#h0-2-21" id="h0-2-21" class="i">+	if (!(compositor.shadow =
+</a><a href="#h0-2-22" id="h0-2-22" class="i">+	          pixman_image_create_bits(PIXMAN_a8, n, n, NULL, 0))) {
+</a><a href="#h0-2-23" id="h0-2-23" class="i">+		return;
+</a> 	}
+<a href="#h0-2-25" id="h0-2-25" class="i">+	compositor.shadow_reach = reach;
+</a><a href="#h0-2-26" id="h0-2-26" class="i">+	compositor.shadow_down = down;
+</a> 	for (x = 0; x &lt; n; ++x) {
+<a href="#h0-2-28" id="h0-2-28" class="d">-		f[x] = (erf((x - SHADOW + .5) / s) - erf((x - 3 * SHADOW - .5) / s)) / 2;
+</a><a href="#h0-2-29" id="h0-2-29" class="i">+		f[x] = (erf((x - reach + .5) / s) - erf((x - 3 * reach - .5) / s)) / 2;
+</a> 	}
+ 	p = (uint8_t *)pixman_image_get_data(compositor.shadow);
+ 	stride = pixman_image_get_stride(compositor.shadow);
+<a href="#h0-3" id="h0-3" class="h">@@ -257,21 +262,20 @@ shadow_initialize(void)
+</a> 	    PIXMAN_a8, 1, n, (uint32_t *)(p + c), stride);
+ 	pixman_image_set_repeat(compositor.shadow_row, PIXMAN_REPEAT_NORMAL);
+ 	pixman_image_set_repeat(compositor.shadow_column, PIXMAN_REPEAT_NORMAL);
+<a href="#h0-3-3" id="h0-3-3" class="d">-	return true;
+</a> }
+ 
+ static void
+ paint_shadow(pixman_image_t *dst, const struct swc_rectangle *r, int strength)
+ {
+<a href="#h0-3-9" id="h0-3-9" class="d">-	int c = 2 * SHADOW, i, j;
+</a><a href="#h0-3-10" id="h0-3-10" class="i">+	int reach = compositor.shadow_reach, c = 2 * reach, i, j;
+</a> 	int w = (int)r-&gt;width - c, h = (int)r-&gt;height - c;
+<a href="#h0-3-12" id="h0-3-12" class="d">-	int x[] = {r-&gt;x - SHADOW, r-&gt;x + SHADOW, r-&gt;x + SHADOW + w};
+</a><a href="#h0-3-13" id="h0-3-13" class="d">-	int y[] = {r-&gt;y - SHADOW, r-&gt;y + SHADOW, r-&gt;y + SHADOW + h};
+</a><a href="#h0-3-14" id="h0-3-14" class="i">+	int x[] = {r-&gt;x - reach, r-&gt;x + reach, r-&gt;x + reach + w};
+</a><a href="#h0-3-15" id="h0-3-15" class="i">+	int y[] = {r-&gt;y - reach, r-&gt;y + reach, r-&gt;y + reach + h};
+</a> 	int src[] = {0, c, c + 1}, sw[] = {c, w, c}, sh[] = {c, h, c};
+ 	pixman_color_t color = {.alpha = strength * 257};
+ 	pixman_image_t *black, *mask;
+ 
+<a href="#h0-3-20" id="h0-3-20" class="d">-	if (w &lt; 1 || h &lt; 1 || !(black = pixman_image_create_solid_fill(&amp;color))) {
+</a><a href="#h0-3-21" id="h0-3-21" class="i">+	if (!compositor.shadow || w &lt; 1 || h &lt; 1 || !(black = pixman_image_create_solid_fill(&amp;color))) {
+</a> 		return;
+ 	}
+ 	for (j = 0; j &lt; 3; ++j) {
+<a href="#h0-4" id="h0-4" class="h">@@ -284,7 +288,7 @@ paint_shadow(pixman_image_t *dst, const struct swc_rectangle *r, int strength)
+</a> 			                : compositor.shadow;
+ 			pixman_image_composite32(PIXMAN_OP_OVER, black, mask, dst, 0, 0,
+ 			                         i == 1 ? 0 : src[i], j == 1 ? 0 : src[j],
+<a href="#h0-4-3" id="h0-4-3" class="d">-			                         x[i], y[j] + SHADOW_DOWN, sw[i], sh[j]);
+</a><a href="#h0-4-4" id="h0-4-4" class="i">+			                         x[i], y[j] + compositor.shadow_down, sw[i], sh[j]);
+</a> 		}
+ 	}
+ 	pixman_image_unref(black);
+<a href="#h0-5" id="h0-5" class="h">@@ -679,7 +683,9 @@ update_extents(struct compositor_view *view)
+</a> 		return;
+ 	}
+ 	o = placed(root, outer_rectangle(root));
+<a href="#h0-5-3" id="h0-5-3" class="d">-	m = view-&gt;look.shadow ? SHADOW + SHADOW_DOWN : view-&gt;look.ring ? RING : 0;
+</a><a href="#h0-5-4" id="h0-5-4" class="i">+	m = view-&gt;look.shadow ? compositor.shadow_reach + compositor.shadow_down
+</a><a href="#h0-5-5" id="h0-5-5" class="i">+	    : view-&gt;look.ring ? RING
+</a><a href="#h0-5-6" id="h0-5-6" class="i">+	                      : 0;
+</a> 	view-&gt;extents.x1 = MIN(view-&gt;extents.x1, o.x - m);
+ 	view-&gt;extents.y1 = MIN(view-&gt;extents.y1, o.y - m);
+ 	view-&gt;extents.x2 = MAX(view-&gt;extents.x2, o.x + (int)o.width + m);
+<a href="#h0-6" id="h0-6" class="h">@@ -1368,7 +1374,7 @@ compositor_initialize(void)
+</a> 
+ 	compositor.global = wl_global_create(swc.display, &amp;wl_compositor_interface,
+ 	                                     4, NULL, &amp;bind_compositor);
+<a href="#h0-6-3" id="h0-6-3" class="d">-	if (!compositor.global || !shadow_initialize()) {
+</a><a href="#h0-6-4" id="h0-6-4" class="i">+	if (!compositor.global) {
+</a> 		return false;
+ 	}
+ 	pixman_region32_init(&amp;compositor.damage);
+<b>diff --git a/<a id="h1" href="../file/swc/libswc/swc.h.html">swc/libswc/swc.h</a> b/<a href="../file/swc/libswc/swc.h.html">swc/libswc/swc.h</a></b>
+<a href="#h1-0" id="h1-0" class="h">@@ -305,6 +305,11 @@ swc_window_get_geometry(const struct swc_window *window,
+</a> pid_t
+ swc_window_get_pid(struct swc_window *window);
+ 
+<a href="#h1-0-3" id="h1-0-3" class="i">+/* How far shadows reach beyond a window, and how far down they are moved. To be
+</a><a href="#h1-0-4" id="h1-0-4" class="i">+ * called once; there are none before. */
+</a><a href="#h1-0-5" id="h1-0-5" class="i">+void
+</a><a href="#h1-0-6" id="h1-0-6" class="i">+swc_set_shadow(int reach, int down);
+</a><a href="#h1-0-7" id="h1-0-7" class="i">+
+</a> /* Draw frame above the contents, and a shadow (0-255) around both. NULL and 0
+  * for windows that draw their own. */
+ void
+<b>diff --git a/<a id="h2" href="../file/swc/libswc/xdg_output.c.html">swc/libswc/xdg_output.c</a> b/<a href="../file/swc/libswc/xdg_output.c.html">swc/libswc/xdg_output.c</a></b>
+<a href="#h2-0" id="h2-0" class="h">@@ -53,7 +53,10 @@ get_output(struct wl_client *client, struct wl_resource *resource, uint32_t id, 
+</a> 		zxdg_output_v1_send_name(resource, output-&gt;name);
+ 		zxdg_output_v1_send_description(resource, output-&gt;name);
+ 	}
+<a href="#h2-0-3" id="h2-0-3" class="d">-	zxdg_output_v1_send_done(resource);
+</a><a href="#h2-0-4" id="h2-0-4" class="i">+	/* from version 3 on wl_output.done stands for both */
+</a><a href="#h2-0-5" id="h2-0-5" class="i">+	if (wl_resource_get_version(resource) &lt; 3) {
+</a><a href="#h2-0-6" id="h2-0-6" class="i">+		zxdg_output_v1_send_done(resource);
+</a><a href="#h2-0-7" id="h2-0-7" class="i">+	}
+</a> 
+ 	wl_output_resource =
+ 	    wl_resource_find_for_client(&amp;output-&gt;resources, client);
+<b>diff --git a/<a id="h3" href="../file/wm/carbine.h.html">wm/carbine.h</a> b/<a href="../file/wm/carbine.h.html">wm/carbine.h</a></b>
+<a href="#h3-0" id="h3-0" class="h">@@ -15,7 +15,6 @@
+</a> #undef MIN
+ #define MAX(a, b)	((a) &gt; (b) ? (a) : (b))
+ #define MIN(a, b)	((a) &lt; (b) ? (a) : (b))
+<a href="#h3-0-3" id="h3-0-3" class="d">-#define TITLE		28		/* height of a title bar */
+</a> 
+ struct win;
+ 
+<a href="#h3-1" id="h3-1" class="h">@@ -101,6 +100,8 @@ bool	motion(uint32_t, int32_t, int32_t);
+</a> bool	button(uint32_t, uint32_t, uint32_t);
+ 
+ /* frame.c */
+<a href="#h3-1-3" id="h3-1-3" class="i">+extern const int TITLE;
+</a><a href="#h3-1-4" id="h3-1-4" class="i">+void	look_init(void);
+</a> void	frame_draw(struct win *);
+ void	frame_free(struct win *);
+ int	frame_hit(struct win *, int, int);
+<b>diff --git a/<a id="h4" href="../file/wm/frame.c.html">wm/frame.c</a> b/<a href="../file/wm/frame.c.html">wm/frame.c</a></b>
+<a href="#h4-0" id="h4-0" class="h">@@ -4,18 +4,43 @@
+</a>  * Copyright (c) 2026 The Chamesle Project
+  */
+ 
+<a href="#h4-0-3" id="h4-0-3" class="d">-/* What the compositor draws itself: title bars, labels, the app switcher. */
+</a><a href="#h4-0-4" id="h4-0-4" class="i">+/* What the compositor draws itself: title bars, shadows, background, labels, the
+</a><a href="#h4-0-5" id="h4-0-5" class="i">+ * app switcher. Everything about the look is in this file. */
+</a> #include &lt;pango/pangocairo.h&gt;
+ #include &lt;math.h&gt;
+<a href="#h4-0-8" id="h4-0-8" class="i">+#include &lt;stdio.h&gt;
+</a><a href="#h4-0-9" id="h4-0-9" class="i">+#include &lt;stdlib.h&gt;
+</a> #include &lt;string.h&gt;
+ 
+ #include &quot;carbine.h&quot;
+ #include &quot;kit.h&quot;
+ 
+<a href="#h4-0-15" id="h4-0-15" class="d">-#define RADIUS 9
+</a><a href="#h4-0-16" id="h4-0-16" class="i">+const int TITLE = 28;			/* height of a title bar */
+</a><a href="#h4-0-17" id="h4-0-17" class="i">+#define RADIUS 9			/* of its corners, 12 at most */
+</a><a href="#h4-0-18" id="h4-0-18" class="i">+#define FONT &quot;Sans Medium 10&quot;
+</a><a href="#h4-0-19" id="h4-0-19" class="i">+
+</a> #define BALL 6				/* radius of a button */
+ #define FIRST 16			/* centre of the first */
+<a href="#h4-0-22" id="h4-0-22" class="d">-#define STEP 20
+</a><a href="#h4-0-23" id="h4-0-23" class="i">+#define STEP 20				/* from one to the next */
+</a><a href="#h4-0-24" id="h4-0-24" class="i">+static const uint32_t balls[] = { 0xff3333, 0x3b5bff, 0x00bf63 };
+</a><a href="#h4-0-25" id="h4-0-25" class="i">+				/* close, minimise, zoom */
+</a><a href="#h4-0-26" id="h4-0-26" class="i">+#define BALL_OFF 0xd0d2d8
+</a><a href="#h4-0-27" id="h4-0-27" class="i">+#define SYMBOL 0xffffff
+</a><a href="#h4-0-28" id="h4-0-28" class="i">+
+</a><a href="#h4-0-29" id="h4-0-29" class="i">+/* the other windows, and the one in front */
+</a><a href="#h4-0-30" id="h4-0-30" class="i">+static const uint32_t face[] = { 0xf7f7f8, 0xf2f2f4 };
+</a><a href="#h4-0-31" id="h4-0-31" class="i">+static const uint32_t ink[] = { 0x7b7e88, 0x22242a };
+</a><a href="#h4-0-32" id="h4-0-32" class="i">+static const int dark[] = { 60, 120 };	/* the shadow, 0 to 255 */
+</a><a href="#h4-0-33" id="h4-0-33" class="i">+
+</a><a href="#h4-0-34" id="h4-0-34" class="i">+#define SHADOW 28			/* how far it reaches, 64 at most */
+</a><a href="#h4-0-35" id="h4-0-35" class="i">+#define SHADOW_DOWN 9
+</a><a href="#h4-0-36" id="h4-0-36" class="i">+
+</a><a href="#h4-0-37" id="h4-0-37" class="i">+#define BACK_TOP 0x737d8c
+</a><a href="#h4-0-38" id="h4-0-38" class="i">+#define BACK_BOTTOM 0xb8bfc9
+</a><a href="#h4-0-39" id="h4-0-39" class="i">+
+</a><a href="#h4-0-40" id="h4-0-40" class="i">+#define PANEL 0x22242a			/* labels and the switcher */
+</a><a href="#h4-0-41" id="h4-0-41" class="i">+#define PANEL_FONT &quot;Sans Medium 11&quot;
+</a><a href="#h4-0-42" id="h4-0-42" class="i">+#define PANEL_INK 0xffffff
+</a> 
+ static cairo_surface_t *over;
+ static struct swc_picture overpic;
+<a href="#h4-1" id="h4-1" class="h">@@ -27,6 +52,53 @@ colour(cairo_t *cr, uint32_t c, double a)
+</a> 	    (c &amp; 255) / 255., a);
+ }
+ 
+<a href="#h4-1-3" id="h4-1-3" class="i">+static void
+</a><a href="#h4-1-4" id="h4-1-4" class="i">+stop(cairo_pattern_t *g, double at, uint32_t c)
+</a><a href="#h4-1-5" id="h4-1-5" class="i">+{
+</a><a href="#h4-1-6" id="h4-1-6" class="i">+	cairo_pattern_add_color_stop_rgb(g, at, (c &gt;&gt; 16 &amp; 255) / 255.,
+</a><a href="#h4-1-7" id="h4-1-7" class="i">+	    (c &gt;&gt; 8 &amp; 255) / 255., (c &amp; 255) / 255.);
+</a><a href="#h4-1-8" id="h4-1-8" class="i">+}
+</a><a href="#h4-1-9" id="h4-1-9" class="i">+
+</a><a href="#h4-1-10" id="h4-1-10" class="i">+/* Shadows and background: $CARBINE_BACKGROUND, a PNG, to cover the screen; or a soft grey. */
+</a><a href="#h4-1-11" id="h4-1-11" class="i">+void
+</a><a href="#h4-1-12" id="h4-1-12" class="i">+look_init(void)
+</a><a href="#h4-1-13" id="h4-1-13" class="i">+{
+</a><a href="#h4-1-14" id="h4-1-14" class="i">+	static struct swc_picture p;
+</a><a href="#h4-1-15" id="h4-1-15" class="i">+	const char *file = getenv(&quot;CARBINE_BACKGROUND&quot;);
+</a><a href="#h4-1-16" id="h4-1-16" class="i">+	int w = screen-&gt;geometry.width, h = screen-&gt;geometry.height;
+</a><a href="#h4-1-17" id="h4-1-17" class="i">+	cairo_surface_t *s = cairo_image_surface_create(CAIRO_FORMAT_RGB24, w, h), *im;
+</a><a href="#h4-1-18" id="h4-1-18" class="i">+	cairo_t *cr = cairo_create(s);
+</a><a href="#h4-1-19" id="h4-1-19" class="i">+	cairo_pattern_t *g;
+</a><a href="#h4-1-20" id="h4-1-20" class="i">+	double iw, ih, k;
+</a><a href="#h4-1-21" id="h4-1-21" class="i">+
+</a><a href="#h4-1-22" id="h4-1-22" class="i">+	g = cairo_pattern_create_linear(0, 0, 0, h);
+</a><a href="#h4-1-23" id="h4-1-23" class="i">+	stop(g, 0, BACK_TOP);
+</a><a href="#h4-1-24" id="h4-1-24" class="i">+	stop(g, 1, BACK_BOTTOM);
+</a><a href="#h4-1-25" id="h4-1-25" class="i">+	cairo_set_source(cr, g);
+</a><a href="#h4-1-26" id="h4-1-26" class="i">+	cairo_paint(cr);
+</a><a href="#h4-1-27" id="h4-1-27" class="i">+	cairo_pattern_destroy(g);
+</a><a href="#h4-1-28" id="h4-1-28" class="i">+	if (file) {
+</a><a href="#h4-1-29" id="h4-1-29" class="i">+		im = cairo_image_surface_create_from_png(file);
+</a><a href="#h4-1-30" id="h4-1-30" class="i">+		if (cairo_surface_status(im) == CAIRO_STATUS_SUCCESS) {
+</a><a href="#h4-1-31" id="h4-1-31" class="i">+			iw = cairo_image_surface_get_width(im);
+</a><a href="#h4-1-32" id="h4-1-32" class="i">+			ih = cairo_image_surface_get_height(im);
+</a><a href="#h4-1-33" id="h4-1-33" class="i">+			k = MAX(w / iw, h / ih);
+</a><a href="#h4-1-34" id="h4-1-34" class="i">+			cairo_translate(cr, (w - iw * k) / 2, (h - ih * k) / 2);
+</a><a href="#h4-1-35" id="h4-1-35" class="i">+			cairo_scale(cr, k, k);
+</a><a href="#h4-1-36" id="h4-1-36" class="i">+			cairo_set_source_surface(cr, im, 0, 0);
+</a><a href="#h4-1-37" id="h4-1-37" class="i">+			cairo_paint(cr);
+</a><a href="#h4-1-38" id="h4-1-38" class="i">+		} else
+</a><a href="#h4-1-39" id="h4-1-39" class="i">+			fprintf(stderr, &quot;carbine: %s: not a PNG\n&quot;, file);
+</a><a href="#h4-1-40" id="h4-1-40" class="i">+		cairo_surface_destroy(im);
+</a><a href="#h4-1-41" id="h4-1-41" class="i">+	}
+</a><a href="#h4-1-42" id="h4-1-42" class="i">+	cairo_destroy(cr);
+</a><a href="#h4-1-43" id="h4-1-43" class="i">+	cairo_surface_flush(s);
+</a><a href="#h4-1-44" id="h4-1-44" class="i">+	p = (struct swc_picture){ w, h, cairo_image_surface_get_stride(s),
+</a><a href="#h4-1-45" id="h4-1-45" class="i">+	    (uint32_t *)cairo_image_surface_get_data(s) };
+</a><a href="#h4-1-46" id="h4-1-46" class="i">+	swc_set_background(&amp;p);
+</a><a href="#h4-1-47" id="h4-1-47" class="i">+	swc_set_shadow(SHADOW, SHADOW_DOWN);
+</a><a href="#h4-1-48" id="h4-1-48" class="i">+}
+</a><a href="#h4-1-49" id="h4-1-49" class="i">+
+</a> static PangoLayout *
+ text(cairo_t *cr, const char *font, const char *s, int width)
+ {
+<a href="#h4-2" id="h4-2" class="h">@@ -91,7 +163,6 @@ frame_free(struct win *w)
+</a> void
+ frame_draw(struct win *w)
+ {
+<a href="#h4-2-3" id="h4-2-3" class="d">-	static const uint32_t balls[] = { 0xff3333, 0x3b5bff, 0x00bf63 };
+</a> 	struct swc_rectangle g;
+ 	struct swc_picture p;
+ 	PangoLayout *l;
+<a href="#h4-3" id="h4-3" class="h">@@ -120,13 +191,13 @@ frame_draw(struct win *w)
+</a> 	cairo_line_to(cr, g.width, TITLE);
+ 	cairo_line_to(cr, 0, TITLE);
+ 	cairo_close_path(cr);
+<a href="#h4-3-3" id="h4-3-3" class="d">-	colour(cr, active ? 0xf2f2f4 : 0xf7f7f8, 1);
+</a><a href="#h4-3-4" id="h4-3-4" class="i">+	colour(cr, face[active], 1);
+</a> 	cairo_fill(cr);
+ 
+ 	for (b = 0; b &lt; B_LAST; b++) {
+ 		x = FIRST + b * STEP;
+ 		cairo_arc(cr, x, y, BALL, 0, 2 * M_PI);
+<a href="#h4-3-10" id="h4-3-10" class="d">-		colour(cr, active || hot == w ? balls[b] : 0xd0d2d8, 1);
+</a><a href="#h4-3-11" id="h4-3-11" class="i">+		colour(cr, active || hot == w ? balls[b] : BALL_OFF, 1);
+</a> 		cairo_fill(cr);
+ 		if (hot != w)
+ 			continue;
+<a href="#h4-4" id="h4-4" class="h">@@ -135,22 +206,22 @@ frame_draw(struct win *w)
+</a> 			colour(cr, 0, .25);
+ 			cairo_fill(cr);
+ 		}
+<a href="#h4-4-3" id="h4-4-3" class="d">-		colour(cr, 0xffffff, 1);
+</a><a href="#h4-4-4" id="h4-4-4" class="i">+		colour(cr, SYMBOL, 1);
+</a> 		symbol(cr, b, x, y);
+ 	}
+ 
+ 	b = FIRST + B_LAST * STEP;
+ 	if ((int)g.width &gt; 2 * b + 20) {
+<a href="#h4-4-10" id="h4-4-10" class="d">-		l = text(cr, &quot;Sans Medium 10&quot;, win_title(w), g.width - 2 * b);
+</a><a href="#h4-4-11" id="h4-4-11" class="i">+		l = text(cr, FONT, win_title(w), g.width - 2 * b);
+</a> 		pango_layout_get_pixel_size(l, NULL, &amp;th);
+<a href="#h4-4-13" id="h4-4-13" class="d">-		colour(cr, active ? 0x22242a : 0x7b7e88, 1);
+</a><a href="#h4-4-14" id="h4-4-14" class="i">+		colour(cr, ink[active], 1);
+</a> 		cairo_move_to(cr, b, (TITLE - th) / 2);
+ 		pango_cairo_show_layout(cr, l);
+ 		g_object_unref(l);
+ 	}
+ 	cairo_destroy(cr);
+ 	picture(w-&gt;bar, &amp;p);
+<a href="#h4-4-21" id="h4-4-21" class="d">-	swc_window_set_frame(w-&gt;swc, &amp;p, active ? 120 : 60);
+</a><a href="#h4-4-22" id="h4-4-22" class="i">+	swc_window_set_frame(w-&gt;swc, &amp;p, dark[active]);
+</a> }
+ 
+ /* The button at x, y on the screen. */
+<a href="#h4-5" id="h4-5" class="h">@@ -207,14 +278,14 @@ void
+</a> label(const char *s, const struct swc_rectangle *r)
+ {
+ 	cairo_t *cr = overlay(320, 32);
+<a href="#h4-5-3" id="h4-5-3" class="d">-	PangoLayout *l = text(cr, &quot;Sans Medium 11&quot;, s, 296);
+</a><a href="#h4-5-4" id="h4-5-4" class="i">+	PangoLayout *l = text(cr, PANEL_FONT, s, 296);
+</a> 	int tw, th;
+ 
+ 	pango_layout_get_pixel_size(l, &amp;tw, &amp;th);
+ 	rounded(cr, (296 - tw) / 2, 0, tw + 24, 32, 10);
+<a href="#h4-5-9" id="h4-5-9" class="d">-	colour(cr, 0x22242a, .85);
+</a><a href="#h4-5-10" id="h4-5-10" class="i">+	colour(cr, PANEL, .85);
+</a> 	cairo_fill(cr);
+<a href="#h4-5-12" id="h4-5-12" class="d">-	colour(cr, 0xffffff, 1);
+</a><a href="#h4-5-13" id="h4-5-13" class="i">+	colour(cr, PANEL_INK, 1);
+</a> 	cairo_move_to(cr, 12, (32 - th) / 2);
+ 	pango_cairo_show_layout(cr, l);
+ 	g_object_unref(l);
+<a href="#h4-6" id="h4-6" class="h">@@ -245,7 +316,7 @@ switcher(struct app *chosen)
+</a> 	w = n * CELL + 2 * PAD;
+ 	cr = overlay(w, h);
+ 	rounded(cr, 0, 0, w, h, 18);
+<a href="#h4-6-3" id="h4-6-3" class="d">-	colour(cr, 0x22242a, .8);
+</a><a href="#h4-6-4" id="h4-6-4" class="i">+	colour(cr, PANEL, .8);
+</a> 	cairo_fill(cr);
+ 	i = -skip;
+ 	wl_list_for_each(a, &amp;apps, link) {
+<a href="#h4-7" id="h4-7" class="h">@@ -255,10 +326,10 @@ switcher(struct app *chosen)
+</a> 			continue;
+ 		if (a == chosen) {
+ 			rounded(cr, x, PAD, CELL, CELL, 14);
+<a href="#h4-7-3" id="h4-7-3" class="d">-			colour(cr, 0xffffff, .22);
+</a><a href="#h4-7-4" id="h4-7-4" class="i">+			colour(cr, PANEL_INK, .22);
+</a> 			cairo_fill(cr);
+<a href="#h4-7-6" id="h4-7-6" class="d">-			l = text(cr, &quot;Sans Medium 11&quot;, a-&gt;name, CELL);
+</a><a href="#h4-7-7" id="h4-7-7" class="d">-			colour(cr, 0xffffff, 1);
+</a><a href="#h4-7-8" id="h4-7-8" class="i">+			l = text(cr, PANEL_FONT, a-&gt;name, CELL);
+</a><a href="#h4-7-9" id="h4-7-9" class="i">+			colour(cr, PANEL_INK, 1);
+</a> 			cairo_move_to(cr, x, PAD + CELL + 6);
+ 			pango_cairo_show_layout(cr, l);
+ 			g_object_unref(l);
+<b>diff --git a/<a id="h5" href="../file/wm/main.c.html">wm/main.c</a> b/<a href="../file/wm/main.c.html">wm/main.c</a></b>
+<a href="#h5-0" id="h5-0" class="h">@@ -8,7 +8,6 @@
+</a> #include &lt;sys/sysctl.h&gt;
+ #include &lt;sys/wait.h&gt;
+ #include &lt;X11/Xcursor/Xcursor.h&gt;
+<a href="#h5-0-3" id="h5-0-3" class="d">-#include &lt;cairo.h&gt;
+</a> #include &lt;errno.h&gt;
+ #include &lt;fcntl.h&gt;
+ #include &lt;libinput.h&gt;
+<a href="#h5-1" id="h5-1" class="h">@@ -184,45 +183,6 @@ client_cursor(const char *name)
+</a> 	swc_set_cursor(load(name));
+ }
+ 
+<a href="#h5-1-3" id="h5-1-3" class="d">-/* $CARBINE_BACKGROUND, a PNG, to cover the screen; or a soft grey. */
+</a><a href="#h5-1-4" id="h5-1-4" class="d">-static void
+</a><a href="#h5-1-5" id="h5-1-5" class="d">-background(void)
+</a><a href="#h5-1-6" id="h5-1-6" class="d">-{
+</a><a href="#h5-1-7" id="h5-1-7" class="d">-	static struct swc_picture p;
+</a><a href="#h5-1-8" id="h5-1-8" class="d">-	const char *file = getenv(&quot;CARBINE_BACKGROUND&quot;);
+</a><a href="#h5-1-9" id="h5-1-9" class="d">-	int w = screen-&gt;geometry.width, h = screen-&gt;geometry.height;
+</a><a href="#h5-1-10" id="h5-1-10" class="d">-	cairo_surface_t *s = cairo_image_surface_create(CAIRO_FORMAT_RGB24, w, h), *im;
+</a><a href="#h5-1-11" id="h5-1-11" class="d">-	cairo_t *cr = cairo_create(s);
+</a><a href="#h5-1-12" id="h5-1-12" class="d">-	cairo_pattern_t *g;
+</a><a href="#h5-1-13" id="h5-1-13" class="d">-	double iw, ih, k;
+</a><a href="#h5-1-14" id="h5-1-14" class="d">-
+</a><a href="#h5-1-15" id="h5-1-15" class="d">-	g = cairo_pattern_create_linear(0, 0, 0, h);
+</a><a href="#h5-1-16" id="h5-1-16" class="d">-	cairo_pattern_add_color_stop_rgb(g, 0, .45, .49, .55);
+</a><a href="#h5-1-17" id="h5-1-17" class="d">-	cairo_pattern_add_color_stop_rgb(g, 1, .72, .75, .79);
+</a><a href="#h5-1-18" id="h5-1-18" class="d">-	cairo_set_source(cr, g);
+</a><a href="#h5-1-19" id="h5-1-19" class="d">-	cairo_paint(cr);
+</a><a href="#h5-1-20" id="h5-1-20" class="d">-	cairo_pattern_destroy(g);
+</a><a href="#h5-1-21" id="h5-1-21" class="d">-	if (file) {
+</a><a href="#h5-1-22" id="h5-1-22" class="d">-		im = cairo_image_surface_create_from_png(file);
+</a><a href="#h5-1-23" id="h5-1-23" class="d">-		if (cairo_surface_status(im) == CAIRO_STATUS_SUCCESS) {
+</a><a href="#h5-1-24" id="h5-1-24" class="d">-			iw = cairo_image_surface_get_width(im);
+</a><a href="#h5-1-25" id="h5-1-25" class="d">-			ih = cairo_image_surface_get_height(im);
+</a><a href="#h5-1-26" id="h5-1-26" class="d">-			k = MAX(w / iw, h / ih);
+</a><a href="#h5-1-27" id="h5-1-27" class="d">-			cairo_translate(cr, (w - iw * k) / 2, (h - ih * k) / 2);
+</a><a href="#h5-1-28" id="h5-1-28" class="d">-			cairo_scale(cr, k, k);
+</a><a href="#h5-1-29" id="h5-1-29" class="d">-			cairo_set_source_surface(cr, im, 0, 0);
+</a><a href="#h5-1-30" id="h5-1-30" class="d">-			cairo_paint(cr);
+</a><a href="#h5-1-31" id="h5-1-31" class="d">-		} else
+</a><a href="#h5-1-32" id="h5-1-32" class="d">-			fprintf(stderr, &quot;carbine: %s: not a PNG\n&quot;, file);
+</a><a href="#h5-1-33" id="h5-1-33" class="d">-		cairo_surface_destroy(im);
+</a><a href="#h5-1-34" id="h5-1-34" class="d">-	}
+</a><a href="#h5-1-35" id="h5-1-35" class="d">-	cairo_destroy(cr);
+</a><a href="#h5-1-36" id="h5-1-36" class="d">-	cairo_surface_flush(s);
+</a><a href="#h5-1-37" id="h5-1-37" class="d">-	p = (struct swc_picture){ w, h, cairo_image_surface_get_stride(s),
+</a><a href="#h5-1-38" id="h5-1-38" class="d">-	    (uint32_t *)cairo_image_surface_get_data(s) };
+</a><a href="#h5-1-39" id="h5-1-39" class="d">-	swc_set_background(&amp;p);
+</a><a href="#h5-1-40" id="h5-1-40" class="d">-}
+</a><a href="#h5-1-41" id="h5-1-41" class="d">-
+</a> static void
+ new_screen(struct swc_screen *s)
+ {
+<a href="#h5-2" id="h5-2" class="h">@@ -299,7 +259,7 @@ main(int argc, char *argv[])
+</a> 	fprintf(stderr, &quot;carbine: WAYLAND_DISPLAY=%s DISPLAY=%s\n&quot;, sock,
+ 	    getenv(&quot;DISPLAY&quot;) ? getenv(&quot;DISPLAY&quot;) : &quot;&quot;);
+ 	swc_set_default_cursor(load(&quot;default&quot;));
+<a href="#h5-2-3" id="h5-2-3" class="d">-	background();
+</a><a href="#h5-2-4" id="h5-2-4" class="i">+	look_init();
+</a> 	for (i = 0; i &lt; nitems(parts); i++) {
+ 		parts[i].timer = wl_event_loop_add_timer(loop, start, &amp;parts[i]);
+ 		start(&amp;parts[i]);
+</pre>
+</div>
+</body>
+</html>

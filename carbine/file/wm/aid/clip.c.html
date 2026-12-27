@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>clip.c - carbine - The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</title>
+<link rel="icon" type="image/png" href="../../../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed" href="../../../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed (tags)" href="../../../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../../../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../../../"><img src="../../../logo.png" alt="" width="32" height="32" /></a></td><td><h1>carbine</h1><span class="desc">The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/carbine">https://github.com/tortr-rs/carbine</a></td></tr><tr><td></td><td>
+<a href="../../../log.html">Log</a> | <a href="../../../files.html">Files</a> | <a href="../../../refs.html">Refs</a> | <a href="../../../file/README.md.html">README</a> | <a href="../../../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> clip.c (15304B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> /*-
+<a href="#l2" class="line" id="l2">      2</a>  * SPDX-License-Identifier: BSD-2-Clause
+<a href="#l3" class="line" id="l3">      3</a>  *
+<a href="#l4" class="line" id="l4">      4</a>  * clip x|w clipboard|primary|drag own TYPE FILE [BYTES]	copy; die after BYTES, or never answer if -1
+<a href="#l5" class="line" id="l5">      5</a>  * clip x|w clipboard|primary|drag get TYPE [BYTES]	paste to stdout; die after BYTES
+<a href="#l6" class="line" id="l6">      6</a>  * For wm/test: an X11 or Wayland program that copies or pastes one thing.  With drag it has a window, titled drag
+<a href="#l7" class="line" id="l7">      7</a>  * or drop, and anything dragged from the one or dropped on the other is that thing.
+<a href="#l8" class="line" id="l8">      8</a>  */
+<a href="#l9" class="line" id="l9">      9</a> 
+<a href="#l10" class="line" id="l10">     10</a> #include &lt;sys/mman.h&gt;
+<a href="#l11" class="line" id="l11">     11</a> #include &lt;err.h&gt;
+<a href="#l12" class="line" id="l12">     12</a> #include &lt;fcntl.h&gt;
+<a href="#l13" class="line" id="l13">     13</a> #include &lt;poll.h&gt;
+<a href="#l14" class="line" id="l14">     14</a> #include &lt;signal.h&gt;
+<a href="#l15" class="line" id="l15">     15</a> #include &lt;stdio.h&gt;
+<a href="#l16" class="line" id="l16">     16</a> #include &lt;stdlib.h&gt;
+<a href="#l17" class="line" id="l17">     17</a> #include &lt;string.h&gt;
+<a href="#l18" class="line" id="l18">     18</a> #include &lt;unistd.h&gt;
+<a href="#l19" class="line" id="l19">     19</a> #include &lt;wayland-client.h&gt;
+<a href="#l20" class="line" id="l20">     20</a> #include &lt;xcb/xcb.h&gt;
+<a href="#l21" class="line" id="l21">     21</a> 
+<a href="#l22" class="line" id="l22">     22</a> #include &quot;primary-selection-unstable-v1-client-protocol.h&quot;
+<a href="#l23" class="line" id="l23">     23</a> #include &quot;xdg-decoration-unstable-v1-client-protocol.h&quot;
+<a href="#l24" class="line" id="l24">     24</a> #include &quot;xdg-shell-client-protocol.h&quot;
+<a href="#l25" class="line" id="l25">     25</a> 
+<a href="#l26" class="line" id="l26">     26</a> #define PIECE	100000		/* not what the compositor uses */
+<a href="#l27" class="line" id="l27">     27</a> 
+<a href="#l28" class="line" id="l28">     28</a> static const char *type;
+<a href="#l29" class="line" id="l29">     29</a> static char *data;
+<a href="#l30" class="line" id="l30">     30</a> static size_t len;
+<a href="#l31" class="line" id="l31">     31</a> static long limit;
+<a href="#l32" class="line" id="l32">     32</a> static int primary, drag, own;
+<a href="#l33" class="line" id="l33">     33</a> 
+<a href="#l34" class="line" id="l34">     34</a> /* got some; dies when that was enough */
+<a href="#l35" class="line" id="l35">     35</a> static void
+<a href="#l36" class="line" id="l36">     36</a> out(const void *p, size_t n)
+<a href="#l37" class="line" id="l37">     37</a> {
+<a href="#l38" class="line" id="l38">     38</a> 	static size_t all;
+<a href="#l39" class="line" id="l39">     39</a> 
+<a href="#l40" class="line" id="l40">     40</a> 	fwrite(p, 1, n, stdout);
+<a href="#l41" class="line" id="l41">     41</a> 	all += n;
+<a href="#l42" class="line" id="l42">     42</a> 	if (limit &amp;&amp; all &gt;= (size_t)limit)
+<a href="#l43" class="line" id="l43">     43</a> 		_exit(fflush(stdout));
+<a href="#l44" class="line" id="l44">     44</a> }
+<a href="#l45" class="line" id="l45">     45</a> 
+<a href="#l46" class="line" id="l46">     46</a> /* X11 */
+<a href="#l47" class="line" id="l47">     47</a> 
+<a href="#l48" class="line" id="l48">     48</a> static xcb_connection_t *c;
+<a href="#l49" class="line" id="l49">     49</a> static xcb_window_t win;
+<a href="#l50" class="line" id="l50">     50</a> 
+<a href="#l51" class="line" id="l51">     51</a> static xcb_atom_t
+<a href="#l52" class="line" id="l52">     52</a> atom(const char *s)
+<a href="#l53" class="line" id="l53">     53</a> {
+<a href="#l54" class="line" id="l54">     54</a> 	xcb_intern_atom_reply_t *r = xcb_intern_atom_reply(c, xcb_intern_atom(c, 0, strlen(s), s), NULL);
+<a href="#l55" class="line" id="l55">     55</a> 
+<a href="#l56" class="line" id="l56">     56</a> 	return r-&gt;atom;
+<a href="#l57" class="line" id="l57">     57</a> }
+<a href="#l58" class="line" id="l58">     58</a> 
+<a href="#l59" class="line" id="l59">     59</a> static void
+<a href="#l60" class="line" id="l60">     60</a> put(xcb_window_t to, xcb_atom_t prop, xcb_atom_t t, size_t *at)
+<a href="#l61" class="line" id="l61">     61</a> {
+<a href="#l62" class="line" id="l62">     62</a> 	size_t n = len - *at &lt; PIECE ? len - *at : PIECE;
+<a href="#l63" class="line" id="l63">     63</a> 
+<a href="#l64" class="line" id="l64">     64</a> 	if (limit &amp;&amp; *at &gt;= (size_t)limit)
+<a href="#l65" class="line" id="l65">     65</a> 		_exit(0);
+<a href="#l66" class="line" id="l66">     66</a> 	xcb_change_property(c, XCB_PROP_MODE_REPLACE, to, prop, t, 8, n, data + *at);
+<a href="#l67" class="line" id="l67">     67</a> 	*at += n;
+<a href="#l68" class="line" id="l68">     68</a> }
+<a href="#l69" class="line" id="l69">     69</a> 
+<a href="#l70" class="line" id="l70">     70</a> static void
+<a href="#l71" class="line" id="l71">     71</a> x_serve(xcb_selection_request_event_t *e)
+<a href="#l72" class="line" id="l72">     72</a> {
+<a href="#l73" class="line" id="l73">     73</a> 	static struct { xcb_window_t to; xcb_atom_t prop, type; size_t at; } v[8];
+<a href="#l74" class="line" id="l74">     74</a> 	static int nv;
+<a href="#l75" class="line" id="l75">     75</a> 	union { xcb_selection_notify_event_t e; char b[32]; } u = { .b = { 0 } };
+<a href="#l76" class="line" id="l76">     76</a> 	xcb_atom_t targets[2] = { atom(&quot;TARGETS&quot;), atom(type) };
+<a href="#l77" class="line" id="l77">     77</a> 	uint32_t n = len, mask = XCB_EVENT_MASK_PROPERTY_CHANGE;
+<a href="#l78" class="line" id="l78">     78</a> 	xcb_generic_event_t *ev;
+<a href="#l79" class="line" id="l79">     79</a> 	xcb_property_notify_event_t *p;
+<a href="#l80" class="line" id="l80">     80</a> 	int i;
+<a href="#l81" class="line" id="l81">     81</a> 
+<a href="#l82" class="line" id="l82">     82</a> 	if (limit &lt; 0 &amp;&amp; e-&gt;target != targets[0])
+<a href="#l83" class="line" id="l83">     83</a> 		return;
+<a href="#l84" class="line" id="l84">     84</a> 	u.e = (xcb_selection_notify_event_t){ .response_type = XCB_SELECTION_NOTIFY, .time = e-&gt;time,
+<a href="#l85" class="line" id="l85">     85</a> 	    .requestor = e-&gt;requestor, .selection = e-&gt;selection, .target = e-&gt;target, .property = e-&gt;property };
+<a href="#l86" class="line" id="l86">     86</a> 	if (e-&gt;target == targets[0])
+<a href="#l87" class="line" id="l87">     87</a> 		xcb_change_property(c, 0, e-&gt;requestor, e-&gt;property, XCB_ATOM_ATOM, 32, 2, targets);
+<a href="#l88" class="line" id="l88">     88</a> 	else if (e-&gt;target != targets[1])
+<a href="#l89" class="line" id="l89">     89</a> 		u.e.property = 0;
+<a href="#l90" class="line" id="l90">     90</a> 	else if (len &lt;= PIECE)
+<a href="#l91" class="line" id="l91">     91</a> 		put(e-&gt;requestor, e-&gt;property, e-&gt;target, &amp;(size_t){ 0 });
+<a href="#l92" class="line" id="l92">     92</a> 	else {
+<a href="#l93" class="line" id="l93">     93</a> 		xcb_change_window_attributes(c, e-&gt;requestor, XCB_CW_EVENT_MASK, &amp;mask);
+<a href="#l94" class="line" id="l94">     94</a> 		xcb_change_property(c, 0, e-&gt;requestor, e-&gt;property, atom(&quot;INCR&quot;), 32, 1, &amp;n);
+<a href="#l95" class="line" id="l95">     95</a> 		v[nv].to = e-&gt;requestor;
+<a href="#l96" class="line" id="l96">     96</a> 		v[nv].prop = e-&gt;property;
+<a href="#l97" class="line" id="l97">     97</a> 		v[nv].type = e-&gt;target;
+<a href="#l98" class="line" id="l98">     98</a> 		v[nv++].at = 0;
+<a href="#l99" class="line" id="l99">     99</a> 	}
+<a href="#l100" class="line" id="l100">    100</a> 	xcb_send_event(c, 0, e-&gt;requestor, 0, u.b);
+<a href="#l101" class="line" id="l101">    101</a> 	xcb_flush(c);
+<a href="#l102" class="line" id="l102">    102</a> 	/* here until all are served */
+<a href="#l103" class="line" id="l103">    103</a> 	while (nv &amp;&amp; (ev = xcb_wait_for_event(c))) {
+<a href="#l104" class="line" id="l104">    104</a> 		p = (void *)ev;
+<a href="#l105" class="line" id="l105">    105</a> 		if ((ev-&gt;response_type &amp; 0x7f) == XCB_SELECTION_REQUEST)
+<a href="#l106" class="line" id="l106">    106</a> 			x_serve((void *)ev);
+<a href="#l107" class="line" id="l107">    107</a> 		else if ((ev-&gt;response_type &amp; 0x7f) == XCB_PROPERTY_NOTIFY &amp;&amp; p-&gt;state == XCB_PROPERTY_DELETE)
+<a href="#l108" class="line" id="l108">    108</a> 			for (i = 0; i &lt; nv; i++)
+<a href="#l109" class="line" id="l109">    109</a> 				if (v[i].to == p-&gt;window &amp;&amp; v[i].prop == p-&gt;atom) {
+<a href="#l110" class="line" id="l110">    110</a> 					size_t was = v[i].at;
+<a href="#l111" class="line" id="l111">    111</a> 
+<a href="#l112" class="line" id="l112">    112</a> 					put(v[i].to, v[i].prop, v[i].type, &amp;v[i].at);
+<a href="#l113" class="line" id="l113">    113</a> 					if (v[i].at == was)
+<a href="#l114" class="line" id="l114">    114</a> 						v[i] = v[--nv];
+<a href="#l115" class="line" id="l115">    115</a> 					xcb_flush(c);
+<a href="#l116" class="line" id="l116">    116</a> 					break;
+<a href="#l117" class="line" id="l117">    117</a> 				}
+<a href="#l118" class="line" id="l118">    118</a> 		free(ev);
+<a href="#l119" class="line" id="l119">    119</a> 	}
+<a href="#l120" class="line" id="l120">    120</a> }
+<a href="#l121" class="line" id="l121">    121</a> 
+<a href="#l122" class="line" id="l122">    122</a> static int
+<a href="#l123" class="line" id="l123">    123</a> x_get(xcb_atom_t prop, int *incr)
+<a href="#l124" class="line" id="l124">    124</a> {
+<a href="#l125" class="line" id="l125">    125</a> 	xcb_get_property_reply_t *r;
+<a href="#l126" class="line" id="l126">    126</a> 	int n;
+<a href="#l127" class="line" id="l127">    127</a> 
+<a href="#l128" class="line" id="l128">    128</a> 	r = xcb_get_property_reply(c, xcb_get_property(c, 1, win, prop, 0, 0, 1 &lt;&lt; 22), NULL);
+<a href="#l129" class="line" id="l129">    129</a> 	if (r == NULL)
+<a href="#l130" class="line" id="l130">    130</a> 		errx(1, &quot;no property&quot;);
+<a href="#l131" class="line" id="l131">    131</a> 	if (r-&gt;type == atom(&quot;INCR&quot;))
+<a href="#l132" class="line" id="l132">    132</a> 		return *incr = 1;
+<a href="#l133" class="line" id="l133">    133</a> 	n = xcb_get_property_value_length(r);
+<a href="#l134" class="line" id="l134">    134</a> 	out(xcb_get_property_value(r), n);
+<a href="#l135" class="line" id="l135">    135</a> 	free(r);
+<a href="#l136" class="line" id="l136">    136</a> 	return n;
+<a href="#l137" class="line" id="l137">    137</a> }
+<a href="#l138" class="line" id="l138">    138</a> 
+<a href="#l139" class="line" id="l139">    139</a> static xcb_window_t from;	/* or to */
+<a href="#l140" class="line" id="l140">    140</a> 
+<a href="#l141" class="line" id="l141">    141</a> static void
+<a href="#l142" class="line" id="l142">    142</a> tell(xcb_window_t w, const char *what, const uint32_t *l)
+<a href="#l143" class="line" id="l143">    143</a> {
+<a href="#l144" class="line" id="l144">    144</a> 	xcb_client_message_event_t e = { .response_type = XCB_CLIENT_MESSAGE, .format = 32, .window = w, .type = atom(what) };
+<a href="#l145" class="line" id="l145">    145</a> 
+<a href="#l146" class="line" id="l146">    146</a> 	memcpy(e.data.data32, l, 20);
+<a href="#l147" class="line" id="l147">    147</a> 	xcb_send_event(c, 0, w, 0, (char *)&amp;e);
+<a href="#l148" class="line" id="l148">    148</a> 	xcb_flush(c);
+<a href="#l149" class="line" id="l149">    149</a> }
+<a href="#l150" class="line" id="l150">    150</a> 
+<a href="#l151" class="line" id="l151">    151</a> static int
+<a href="#l152" class="line" id="l152">    152</a> aware(xcb_window_t w)
+<a href="#l153" class="line" id="l153">    153</a> {
+<a href="#l154" class="line" id="l154">    154</a> 	xcb_get_property_reply_t *r = xcb_get_property_reply(c, xcb_get_property(c, 0, w, atom(&quot;XdndAware&quot;), 0, 0, 1), NULL);
+<a href="#l155" class="line" id="l155">    155</a> 
+<a href="#l156" class="line" id="l156">    156</a> 	return r &amp;&amp; xcb_get_property_value_length(r) == 4;
+<a href="#l157" class="line" id="l157">    157</a> }
+<a href="#l158" class="line" id="l158">    158</a> 
+<a href="#l159" class="line" id="l159">    159</a> static void
+<a href="#l160" class="line" id="l160">    160</a> x_drag(xcb_window_t root, xcb_generic_event_t *e)
+<a href="#l161" class="line" id="l161">    161</a> {
+<a href="#l162" class="line" id="l162">    162</a> 	static int accepted;
+<a href="#l163" class="line" id="l163">    163</a> 	xcb_client_message_event_t *m = (void *)e;
+<a href="#l164" class="line" id="l164">    164</a> 	xcb_motion_notify_event_t *v = (void *)e;
+<a href="#l165" class="line" id="l165">    165</a> 	xcb_translate_coordinates_reply_t *r;
+<a href="#l166" class="line" id="l166">    166</a> 	uint32_t *l = m-&gt;data.data32;
+<a href="#l167" class="line" id="l167">    167</a> 
+<a href="#l168" class="line" id="l168">    168</a> 	switch (e-&gt;response_type &amp; 0x7f) {
+<a href="#l169" class="line" id="l169">    169</a> 	case XCB_CLIENT_MESSAGE:
+<a href="#l170" class="line" id="l170">    170</a> 		if (m-&gt;type == atom(&quot;XdndStatus&quot;))
+<a href="#l171" class="line" id="l171">    171</a> 			accepted = l[1] &amp; 1;
+<a href="#l172" class="line" id="l172">    172</a> 		else if (m-&gt;type == atom(&quot;XdndFinished&quot;)) {
+<a href="#l173" class="line" id="l173">    173</a> 			fprintf(stderr, &quot;finished %d\n&quot;, l[1]);
+<a href="#l174" class="line" id="l174">    174</a> 			_exit(0);
+<a href="#l175" class="line" id="l175">    175</a> 		} else if (m-&gt;type == atom(&quot;XdndPosition&quot;))
+<a href="#l176" class="line" id="l176">    176</a> 			tell(from = l[0], &quot;XdndStatus&quot;, (uint32_t[5]){ win, 1, 0, 0, l[4] });
+<a href="#l177" class="line" id="l177">    177</a> 		else if (m-&gt;type == atom(&quot;XdndDrop&quot;))
+<a href="#l178" class="line" id="l178">    178</a> 			xcb_convert_selection(c, win, atom(&quot;XdndSelection&quot;), atom(type), atom(&quot;CLIP&quot;), l[2]);
+<a href="#l179" class="line" id="l179">    179</a> 		break;
+<a href="#l180" class="line" id="l180">    180</a> 	case XCB_BUTTON_PRESS:
+<a href="#l181" class="line" id="l181">    181</a> 		if (own)
+<a href="#l182" class="line" id="l182">    182</a> 			xcb_set_selection_owner(c, win, atom(&quot;XdndSelection&quot;), v-&gt;time);
+<a href="#l183" class="line" id="l183">    183</a> 		break;
+<a href="#l184" class="line" id="l184">    184</a> 	case XCB_MOTION_NOTIFY:
+<a href="#l185" class="line" id="l185">    185</a> 		r = xcb_translate_coordinates_reply(c, xcb_translate_coordinates(c, root, root, v-&gt;root_x, v-&gt;root_y), NULL);
+<a href="#l186" class="line" id="l186">    186</a> 		if (r-&gt;child != from) {
+<a href="#l187" class="line" id="l187">    187</a> 			if (from)
+<a href="#l188" class="line" id="l188">    188</a> 				tell(from, &quot;XdndLeave&quot;, (uint32_t[5]){ win });
+<a href="#l189" class="line" id="l189">    189</a> 			accepted = 0;
+<a href="#l190" class="line" id="l190">    190</a> 			if ((from = r-&gt;child &amp;&amp; aware(r-&gt;child) ? r-&gt;child : 0))
+<a href="#l191" class="line" id="l191">    191</a> 				tell(from, &quot;XdndEnter&quot;, (uint32_t[5]){ win, 5 &lt;&lt; 24, atom(type) });
+<a href="#l192" class="line" id="l192">    192</a> 		}
+<a href="#l193" class="line" id="l193">    193</a> 		if (from)
+<a href="#l194" class="line" id="l194">    194</a> 			tell(from, &quot;XdndPosition&quot;, (uint32_t[5]){ win, 0, v-&gt;root_x &lt;&lt; 16 | v-&gt;root_y, v-&gt;time, atom(&quot;XdndActionCopy&quot;) });
+<a href="#l195" class="line" id="l195">    195</a> 		break;
+<a href="#l196" class="line" id="l196">    196</a> 	case XCB_BUTTON_RELEASE:
+<a href="#l197" class="line" id="l197">    197</a> 		if (from)
+<a href="#l198" class="line" id="l198">    198</a> 			tell(from, accepted ? &quot;XdndDrop&quot; : &quot;XdndLeave&quot;, (uint32_t[5]){ win, 0, v-&gt;time });
+<a href="#l199" class="line" id="l199">    199</a> 		if (!accepted)
+<a href="#l200" class="line" id="l200">    200</a> 			errx(3, &quot;nobody wants it&quot;);
+<a href="#l201" class="line" id="l201">    201</a> 		break;
+<a href="#l202" class="line" id="l202">    202</a> 	}
+<a href="#l203" class="line" id="l203">    203</a> 	xcb_flush(c);
+<a href="#l204" class="line" id="l204">    204</a> }
+<a href="#l205" class="line" id="l205">    205</a> 
+<a href="#l206" class="line" id="l206">    206</a> static void
+<a href="#l207" class="line" id="l207">    207</a> x11(void)
+<a href="#l208" class="line" id="l208">    208</a> {
+<a href="#l209" class="line" id="l209">    209</a> 	xcb_atom_t sel, prop;
+<a href="#l210" class="line" id="l210">    210</a> 	xcb_screen_t *s;
+<a href="#l211" class="line" id="l211">    211</a> 	xcb_generic_event_t *e;
+<a href="#l212" class="line" id="l212">    212</a> 	xcb_property_notify_event_t *p;
+<a href="#l213" class="line" id="l213">    213</a> 	uint32_t mask = XCB_EVENT_MASK_PROPERTY_CHANGE;
+<a href="#l214" class="line" id="l214">    214</a> 	int incr = 0;
+<a href="#l215" class="line" id="l215">    215</a> 
+<a href="#l216" class="line" id="l216">    216</a> 	c = xcb_connect(NULL, NULL);
+<a href="#l217" class="line" id="l217">    217</a> 	if (xcb_connection_has_error(c))
+<a href="#l218" class="line" id="l218">    218</a> 		errx(1, &quot;no X11 display&quot;);
+<a href="#l219" class="line" id="l219">    219</a> 	s = xcb_setup_roots_iterator(xcb_get_setup(c)).data;
+<a href="#l220" class="line" id="l220">    220</a> 	win = xcb_generate_id(c);
+<a href="#l221" class="line" id="l221">    221</a> 	sel = atom(drag ? &quot;XdndSelection&quot; : primary ? &quot;PRIMARY&quot; : &quot;CLIPBOARD&quot;);
+<a href="#l222" class="line" id="l222">    222</a> 	prop = atom(&quot;CLIP&quot;);
+<a href="#l223" class="line" id="l223">    223</a> 	if (drag) {
+<a href="#l224" class="line" id="l224">    224</a> 		mask |= XCB_EVENT_MASK_BUTTON_PRESS | XCB_EVENT_MASK_BUTTON_RELEASE | XCB_EVENT_MASK_BUTTON_MOTION;
+<a href="#l225" class="line" id="l225">    225</a> 		xcb_create_window(c, XCB_COPY_FROM_PARENT, win, s-&gt;root, 0, 0, 200, 100, 0, XCB_WINDOW_CLASS_INPUT_OUTPUT, 0,
+<a href="#l226" class="line" id="l226">    226</a> 		    XCB_CW_BACK_PIXEL | XCB_CW_EVENT_MASK, (uint32_t[]){ s-&gt;white_pixel, mask });
+<a href="#l227" class="line" id="l227">    227</a> 		xcb_change_property(c, 0, win, XCB_ATOM_WM_NAME, XCB_ATOM_STRING, 8, 4, own ? &quot;drag&quot; : &quot;drop&quot;);
+<a href="#l228" class="line" id="l228">    228</a> 		if (!own)
+<a href="#l229" class="line" id="l229">    229</a> 			xcb_change_property(c, 0, win, atom(&quot;XdndAware&quot;), XCB_ATOM_ATOM, 32, 1, &amp;(uint32_t){ 5 });
+<a href="#l230" class="line" id="l230">    230</a> 		xcb_map_window(c, win);
+<a href="#l231" class="line" id="l231">    231</a> 	} else
+<a href="#l232" class="line" id="l232">    232</a> 		xcb_create_window(c, 0, win, s-&gt;root, 0, 0, 1, 1, 0, XCB_WINDOW_CLASS_INPUT_ONLY, 0, XCB_CW_EVENT_MASK, &amp;mask);
+<a href="#l233" class="line" id="l233">    233</a> 	if (drag)
+<a href="#l234" class="line" id="l234">    234</a> 		;
+<a href="#l235" class="line" id="l235">    235</a> 	else if (own)
+<a href="#l236" class="line" id="l236">    236</a> 		xcb_set_selection_owner(c, win, sel, 0);
+<a href="#l237" class="line" id="l237">    237</a> 	else
+<a href="#l238" class="line" id="l238">    238</a> 		xcb_convert_selection(c, win, sel, atom(type), prop, 0);
+<a href="#l239" class="line" id="l239">    239</a> 	xcb_flush(c);
+<a href="#l240" class="line" id="l240">    240</a> 	while ((e = xcb_wait_for_event(c))) {
+<a href="#l241" class="line" id="l241">    241</a> 		p = (void *)e;
+<a href="#l242" class="line" id="l242">    242</a> 		if (drag)
+<a href="#l243" class="line" id="l243">    243</a> 			x_drag(s-&gt;root, e);
+<a href="#l244" class="line" id="l244">    244</a> 		switch (e-&gt;response_type &amp; 0x7f) {
+<a href="#l245" class="line" id="l245">    245</a> 		case XCB_SELECTION_REQUEST:
+<a href="#l246" class="line" id="l246">    246</a> 			x_serve((void *)e);
+<a href="#l247" class="line" id="l247">    247</a> 			break;
+<a href="#l248" class="line" id="l248">    248</a> 		case XCB_SELECTION_CLEAR:
+<a href="#l249" class="line" id="l249">    249</a> 			return;
+<a href="#l250" class="line" id="l250">    250</a> 		case XCB_SELECTION_NOTIFY:
+<a href="#l251" class="line" id="l251">    251</a> 			if (((xcb_selection_notify_event_t *)e)-&gt;property == 0)
+<a href="#l252" class="line" id="l252">    252</a> 				errx(2, &quot;refused&quot;);
+<a href="#l253" class="line" id="l253">    253</a> 			x_get(prop, &amp;incr);
+<a href="#l254" class="line" id="l254">    254</a> 			if (!incr)
+<a href="#l255" class="line" id="l255">    255</a> 				goto out;
+<a href="#l256" class="line" id="l256">    256</a> 			break;
+<a href="#l257" class="line" id="l257">    257</a> 		case XCB_PROPERTY_NOTIFY:
+<a href="#l258" class="line" id="l258">    258</a> 			if (incr &amp;&amp; p-&gt;atom == prop &amp;&amp; p-&gt;state == XCB_PROPERTY_NEW_VALUE &amp;&amp; x_get(prop, &amp;incr) == 0)
+<a href="#l259" class="line" id="l259">    259</a> 				goto out;
+<a href="#l260" class="line" id="l260">    260</a> 			break;
+<a href="#l261" class="line" id="l261">    261</a> 		}
+<a href="#l262" class="line" id="l262">    262</a> 		free(e);
+<a href="#l263" class="line" id="l263">    263</a> 	}
+<a href="#l264" class="line" id="l264">    264</a> 	return;
+<a href="#l265" class="line" id="l265">    265</a> out:
+<a href="#l266" class="line" id="l266">    266</a> 	if (drag)
+<a href="#l267" class="line" id="l267">    267</a> 		tell(from, &quot;XdndFinished&quot;, (uint32_t[5]){ win, 1, atom(&quot;XdndActionCopy&quot;) });
+<a href="#l268" class="line" id="l268">    268</a> }
+<a href="#l269" class="line" id="l269">    269</a> 
+<a href="#l270" class="line" id="l270">    270</a> /* Wayland */
+<a href="#l271" class="line" id="l271">    271</a> 
+<a href="#l272" class="line" id="l272">    272</a> static struct wl_display *d;
+<a href="#l273" class="line" id="l273">    273</a> static struct wl_compositor *comp;
+<a href="#l274" class="line" id="l274">    274</a> static struct wl_shm *shm;
+<a href="#l275" class="line" id="l275">    275</a> static struct wl_seat *seat;
+<a href="#l276" class="line" id="l276">    276</a> static struct xdg_wm_base *base;
+<a href="#l277" class="line" id="l277">    277</a> static struct zxdg_decoration_manager_v1 *deco;
+<a href="#l278" class="line" id="l278">    278</a> static struct wl_data_device_manager *man;
+<a href="#l279" class="line" id="l279">    279</a> static struct zwp_primary_selection_device_manager_v1 *pman;
+<a href="#l280" class="line" id="l280">    280</a> static struct wl_surface *surf;
+<a href="#l281" class="line" id="l281">    281</a> static struct wl_data_device *device;
+<a href="#l282" class="line" id="l282">    282</a> static int done;
+<a href="#l283" class="line" id="l283">    283</a> 
+<a href="#l284" class="line" id="l284">    284</a> static void
+<a href="#l285" class="line" id="l285">    285</a> w_send(int fd)
+<a href="#l286" class="line" id="l286">    286</a> {
+<a href="#l287" class="line" id="l287">    287</a> 	size_t n = limit &gt; 0 ? (size_t)limit : len, at = 0;
+<a href="#l288" class="line" id="l288">    288</a> 	ssize_t r;
+<a href="#l289" class="line" id="l289">    289</a> 
+<a href="#l290" class="line" id="l290">    290</a> 	if (limit &lt; 0)
+<a href="#l291" class="line" id="l291">    291</a> 		return;		/* and keeps it open */
+<a href="#l292" class="line" id="l292">    292</a> 	while (at &lt; n &amp;&amp; (r = write(fd, data + at, n - at)) &gt; 0)
+<a href="#l293" class="line" id="l293">    293</a> 		at += r;
+<a href="#l294" class="line" id="l294">    294</a> 	close(fd);
+<a href="#l295" class="line" id="l295">    295</a> 	if (limit)
+<a href="#l296" class="line" id="l296">    296</a> 		_exit(0);
+<a href="#l297" class="line" id="l297">    297</a> }
+<a href="#l298" class="line" id="l298">    298</a> 
+<a href="#l299" class="line" id="l299">    299</a> static void src_target(void *u, struct wl_data_source *s, const char *t) {}
+<a href="#l300" class="line" id="l300">    300</a> static void src_send(void *u, struct wl_data_source *s, const char *t, int fd) { w_send(fd); }
+<a href="#l301" class="line" id="l301">    301</a> static void src_cancelled(void *u, struct wl_data_source *s) { done = 1; }
+<a href="#l302" class="line" id="l302">    302</a> static void src_dropped(void *u, struct wl_data_source *s) {}
+<a href="#l303" class="line" id="l303">    303</a> static void src_finished(void *u, struct wl_data_source *s) { fprintf(stderr, &quot;finished 1\n&quot;); done = 1; }
+<a href="#l304" class="line" id="l304">    304</a> static void src_action(void *u, struct wl_data_source *s, uint32_t a) {}
+<a href="#l305" class="line" id="l305">    305</a> static const struct wl_data_source_listener src = { src_target, src_send, src_cancelled, src_dropped, src_finished, src_action };
+<a href="#l306" class="line" id="l306">    306</a> static void psrc_send(void *u, struct zwp_primary_selection_source_v1 *s, const char *t, int fd) { w_send(fd); }
+<a href="#l307" class="line" id="l307">    307</a> static void psrc_cancelled(void *u, struct zwp_primary_selection_source_v1 *s) { done = 1; }
+<a href="#l308" class="line" id="l308">    308</a> static const struct zwp_primary_selection_source_v1_listener psrc = { psrc_send, psrc_cancelled };
+<a href="#l309" class="line" id="l309">    309</a> 
+<a href="#l310" class="line" id="l310">    310</a> static void
+<a href="#l311" class="line" id="l311">    311</a> w_get(void *offer)
+<a href="#l312" class="line" id="l312">    312</a> {
+<a href="#l313" class="line" id="l313">    313</a> 	char buf[8192];
+<a href="#l314" class="line" id="l314">    314</a> 	ssize_t n;
+<a href="#l315" class="line" id="l315">    315</a> 	int fd[2];
+<a href="#l316" class="line" id="l316">    316</a> 
+<a href="#l317" class="line" id="l317">    317</a> 	if (offer == NULL)
+<a href="#l318" class="line" id="l318">    318</a> 		errx(2, &quot;nothing to paste&quot;);
+<a href="#l319" class="line" id="l319">    319</a> 	pipe2(fd, O_CLOEXEC);
+<a href="#l320" class="line" id="l320">    320</a> 	if (primary)
+<a href="#l321" class="line" id="l321">    321</a> 		zwp_primary_selection_offer_v1_receive(offer, type, fd[1]);
+<a href="#l322" class="line" id="l322">    322</a> 	else
+<a href="#l323" class="line" id="l323">    323</a> 		wl_data_offer_receive(offer, type, fd[1]);
+<a href="#l324" class="line" id="l324">    324</a> 	wl_display_flush(d);
+<a href="#l325" class="line" id="l325">    325</a> 	close(fd[1]);
+<a href="#l326" class="line" id="l326">    326</a> 	while ((n = read(fd[0], buf, sizeof buf)) &gt; 0)
+<a href="#l327" class="line" id="l327">    327</a> 		out(buf, n);
+<a href="#l328" class="line" id="l328">    328</a> 	done = 1;
+<a href="#l329" class="line" id="l329">    329</a> }
+<a href="#l330" class="line" id="l330">    330</a> 
+<a href="#l331" class="line" id="l331">    331</a> static struct wl_data_offer *over;
+<a href="#l332" class="line" id="l332">    332</a> 
+<a href="#l333" class="line" id="l333">    333</a> static void offered(void *u, struct wl_data_device *v, struct wl_data_offer *o) {}
+<a href="#l334" class="line" id="l334">    334</a> static void
+<a href="#l335" class="line" id="l335">    335</a> enter(void *u, struct wl_data_device *v, uint32_t n, struct wl_surface *s, wl_fixed_t x, wl_fixed_t y, struct wl_data_offer *o)
+<a href="#l336" class="line" id="l336">    336</a> {
+<a href="#l337" class="line" id="l337">    337</a> 	if ((over = o) == NULL || own)
+<a href="#l338" class="line" id="l338">    338</a> 		return;
+<a href="#l339" class="line" id="l339">    339</a> 	wl_data_offer_accept(o, n, type);
+<a href="#l340" class="line" id="l340">    340</a> 	wl_data_offer_set_actions(o, 1, 1);
+<a href="#l341" class="line" id="l341">    341</a> }
+<a href="#l342" class="line" id="l342">    342</a> static void leave(void *u, struct wl_data_device *v) { over = NULL; }
+<a href="#l343" class="line" id="l343">    343</a> static void motion(void *u, struct wl_data_device *v, uint32_t t, wl_fixed_t x, wl_fixed_t y) {}
+<a href="#l344" class="line" id="l344">    344</a> static void
+<a href="#l345" class="line" id="l345">    345</a> drop(void *u, struct wl_data_device *v)
+<a href="#l346" class="line" id="l346">    346</a> {
+<a href="#l347" class="line" id="l347">    347</a> 	w_get(over);
+<a href="#l348" class="line" id="l348">    348</a> 	wl_data_offer_finish(over);
+<a href="#l349" class="line" id="l349">    349</a> 	wl_display_roundtrip(d);
+<a href="#l350" class="line" id="l350">    350</a> }
+<a href="#l351" class="line" id="l351">    351</a> 
+<a href="#l352" class="line" id="l352">    352</a> static void penter(void *u, struct wl_pointer *p, uint32_t n, struct wl_surface *s, wl_fixed_t x, wl_fixed_t y) {}
+<a href="#l353" class="line" id="l353">    353</a> static void pleave(void *u, struct wl_pointer *p, uint32_t n, struct wl_surface *s) {}
+<a href="#l354" class="line" id="l354">    354</a> static void pmotion(void *u, struct wl_pointer *p, uint32_t t, wl_fixed_t x, wl_fixed_t y) {}
+<a href="#l355" class="line" id="l355">    355</a> static void
+<a href="#l356" class="line" id="l356">    356</a> pbutton(void *u, struct wl_pointer *p, uint32_t n, uint32_t t, uint32_t b, uint32_t down)
+<a href="#l357" class="line" id="l357">    357</a> {
+<a href="#l358" class="line" id="l358">    358</a> 	struct wl_data_source *s;
+<a href="#l359" class="line" id="l359">    359</a> 
+<a href="#l360" class="line" id="l360">    360</a> 	if (!down || !own)
+<a href="#l361" class="line" id="l361">    361</a> 		return;
+<a href="#l362" class="line" id="l362">    362</a> 	s = wl_data_device_manager_create_data_source(man);
+<a href="#l363" class="line" id="l363">    363</a> 	wl_data_source_add_listener(s, &amp;src, NULL);
+<a href="#l364" class="line" id="l364">    364</a> 	wl_data_source_offer(s, type);
+<a href="#l365" class="line" id="l365">    365</a> 	wl_data_source_set_actions(s, 1);
+<a href="#l366" class="line" id="l366">    366</a> 	wl_data_device_start_drag(device, s, surf, NULL, n);
+<a href="#l367" class="line" id="l367">    367</a> }
+<a href="#l368" class="line" id="l368">    368</a> static void paxis(void *u, struct wl_pointer *p, uint32_t t, uint32_t a, wl_fixed_t v) {}
+<a href="#l369" class="line" id="l369">    369</a> static const struct wl_pointer_listener ptr = { penter, pleave, pmotion, pbutton, paxis };
+<a href="#l370" class="line" id="l370">    370</a> 
+<a href="#l371" class="line" id="l371">    371</a> static void selection(void *u, struct wl_data_device *v, struct wl_data_offer *o) { if (!own &amp;&amp; !primary &amp;&amp; !drag) w_get(o); }
+<a href="#l372" class="line" id="l372">    372</a> static const struct wl_data_device_listener dev = { offered, enter, leave, motion, drop, selection };
+<a href="#l373" class="line" id="l373">    373</a> static void poffered(void *u, struct zwp_primary_selection_device_v1 *v, struct zwp_primary_selection_offer_v1 *o) {}
+<a href="#l374" class="line" id="l374">    374</a> static void
+<a href="#l375" class="line" id="l375">    375</a> pselection(void *u, struct zwp_primary_selection_device_v1 *v, struct zwp_primary_selection_offer_v1 *o)
+<a href="#l376" class="line" id="l376">    376</a> {
+<a href="#l377" class="line" id="l377">    377</a> 	if (!own &amp;&amp; primary)
+<a href="#l378" class="line" id="l378">    378</a> 		w_get(o);
+<a href="#l379" class="line" id="l379">    379</a> }
+<a href="#l380" class="line" id="l380">    380</a> static const struct zwp_primary_selection_device_v1_listener pdev = { poffered, pselection };
+<a href="#l381" class="line" id="l381">    381</a> 
+<a href="#l382" class="line" id="l382">    382</a> static void
+<a href="#l383" class="line" id="l383">    383</a> configured(void *u, struct xdg_surface *x, uint32_t n)
+<a href="#l384" class="line" id="l384">    384</a> {
+<a href="#l385" class="line" id="l385">    385</a> 	struct wl_buffer *b;
+<a href="#l386" class="line" id="l386">    386</a> 	int fd = shm_open(SHM_ANON, O_RDWR, 0600);
+<a href="#l387" class="line" id="l387">    387</a> 
+<a href="#l388" class="line" id="l388">    388</a> 	xdg_surface_ack_configure(x, n);
+<a href="#l389" class="line" id="l389">    389</a> 	ftruncate(fd, 200 * 100 * 4);
+<a href="#l390" class="line" id="l390">    390</a> 	b = wl_shm_pool_create_buffer(wl_shm_create_pool(shm, fd, 200 * 100 * 4), 0, 200, 100, 200 * 4,
+<a href="#l391" class="line" id="l391">    391</a> 	    WL_SHM_FORMAT_XRGB8888);
+<a href="#l392" class="line" id="l392">    392</a> 	close(fd);
+<a href="#l393" class="line" id="l393">    393</a> 	wl_surface_attach(surf, b, 0, 0);
+<a href="#l394" class="line" id="l394">    394</a> 	wl_surface_commit(surf);
+<a href="#l395" class="line" id="l395">    395</a> }
+<a href="#l396" class="line" id="l396">    396</a> static const struct xdg_surface_listener xsurf = { configured };
+<a href="#l397" class="line" id="l397">    397</a> 
+<a href="#l398" class="line" id="l398">    398</a> static void
+<a href="#l399" class="line" id="l399">    399</a> global(void *u, struct wl_registry *r, uint32_t n, const char *i, uint32_t v)
+<a href="#l400" class="line" id="l400">    400</a> {
+<a href="#l401" class="line" id="l401">    401</a> #define BIND(p, t) if (strcmp(i, t.name) == 0) p = wl_registry_bind(r, n, &amp;t, v &lt; 3 ? v : 3)
+<a href="#l402" class="line" id="l402">    402</a> 	BIND(comp, wl_compositor_interface);
+<a href="#l403" class="line" id="l403">    403</a> 	BIND(shm, wl_shm_interface);
+<a href="#l404" class="line" id="l404">    404</a> 	BIND(seat, wl_seat_interface);
+<a href="#l405" class="line" id="l405">    405</a> 	BIND(base, xdg_wm_base_interface);
+<a href="#l406" class="line" id="l406">    406</a> 	BIND(deco, zxdg_decoration_manager_v1_interface);
+<a href="#l407" class="line" id="l407">    407</a> 	BIND(man, wl_data_device_manager_interface);
+<a href="#l408" class="line" id="l408">    408</a> 	BIND(pman, zwp_primary_selection_device_manager_v1_interface);
+<a href="#l409" class="line" id="l409">    409</a> }
+<a href="#l410" class="line" id="l410">    410</a> static void gone(void *u, struct wl_registry *r, uint32_t n) {}
+<a href="#l411" class="line" id="l411">    411</a> static const struct wl_registry_listener reg = { global, gone };
+<a href="#l412" class="line" id="l412">    412</a> 
+<a href="#l413" class="line" id="l413">    413</a> static void
+<a href="#l414" class="line" id="l414">    414</a> wayland(void)
+<a href="#l415" class="line" id="l415">    415</a> {
+<a href="#l416" class="line" id="l416">    416</a> 	struct wl_data_device *v;
+<a href="#l417" class="line" id="l417">    417</a> 	struct zwp_primary_selection_device_v1 *pv;
+<a href="#l418" class="line" id="l418">    418</a> 	struct wl_data_source *s;
+<a href="#l419" class="line" id="l419">    419</a> 	struct zwp_primary_selection_source_v1 *ps;
+<a href="#l420" class="line" id="l420">    420</a> 	struct xdg_surface *x;
+<a href="#l421" class="line" id="l421">    421</a> 	struct xdg_toplevel *top;
+<a href="#l422" class="line" id="l422">    422</a> 
+<a href="#l423" class="line" id="l423">    423</a> 	if ((d = wl_display_connect(NULL)) == NULL)
+<a href="#l424" class="line" id="l424">    424</a> 		errx(1, &quot;no Wayland display&quot;);
+<a href="#l425" class="line" id="l425">    425</a> 	wl_registry_add_listener(wl_display_get_registry(d), &amp;reg, NULL);
+<a href="#l426" class="line" id="l426">    426</a> 	wl_display_roundtrip(d);
+<a href="#l427" class="line" id="l427">    427</a> 	v = wl_data_device_manager_get_data_device(man, seat);
+<a href="#l428" class="line" id="l428">    428</a> 	pv = zwp_primary_selection_device_manager_v1_get_device(pman, seat);
+<a href="#l429" class="line" id="l429">    429</a> 	if (own &amp;&amp; primary) {
+<a href="#l430" class="line" id="l430">    430</a> 		ps = zwp_primary_selection_device_manager_v1_create_source(pman);
+<a href="#l431" class="line" id="l431">    431</a> 		zwp_primary_selection_source_v1_add_listener(ps, &amp;psrc, NULL);
+<a href="#l432" class="line" id="l432">    432</a> 		zwp_primary_selection_source_v1_offer(ps, type);
+<a href="#l433" class="line" id="l433">    433</a> 		zwp_primary_selection_device_v1_set_selection(pv, ps, 0);
+<a href="#l434" class="line" id="l434">    434</a> 	} else if (own &amp;&amp; !drag) {
+<a href="#l435" class="line" id="l435">    435</a> 		s = wl_data_device_manager_create_data_source(man);
+<a href="#l436" class="line" id="l436">    436</a> 		wl_data_source_add_listener(s, &amp;src, NULL);
+<a href="#l437" class="line" id="l437">    437</a> 		wl_data_source_offer(s, type);
+<a href="#l438" class="line" id="l438">    438</a> 		wl_data_device_set_selection(v, s, 0);
+<a href="#l439" class="line" id="l439">    439</a> 	} else {	/* only the focus is told */
+<a href="#l440" class="line" id="l440">    440</a> 		wl_data_device_add_listener(v, &amp;dev, NULL);
+<a href="#l441" class="line" id="l441">    441</a> 		zwp_primary_selection_device_v1_add_listener(pv, &amp;pdev, NULL);
+<a href="#l442" class="line" id="l442">    442</a> 		surf = wl_compositor_create_surface(comp);
+<a href="#l443" class="line" id="l443">    443</a> 		x = xdg_wm_base_get_xdg_surface(base, surf);
+<a href="#l444" class="line" id="l444">    444</a> 		xdg_surface_add_listener(x, &amp;xsurf, NULL);
+<a href="#l445" class="line" id="l445">    445</a> 		top = xdg_surface_get_toplevel(x);
+<a href="#l446" class="line" id="l446">    446</a> 		zxdg_toplevel_decoration_v1_set_mode(zxdg_decoration_manager_v1_get_toplevel_decoration(deco, top), 2);
+<a href="#l447" class="line" id="l447">    447</a> 		xdg_toplevel_set_title(top, !drag ? &quot;clip&quot; : own ? &quot;drag&quot; : &quot;drop&quot;);
+<a href="#l448" class="line" id="l448">    448</a> 		device = v;
+<a href="#l449" class="line" id="l449">    449</a> 		if (drag)
+<a href="#l450" class="line" id="l450">    450</a> 			wl_pointer_add_listener(wl_seat_get_pointer(seat), &amp;ptr, NULL);
+<a href="#l451" class="line" id="l451">    451</a> 		wl_surface_commit(surf);
+<a href="#l452" class="line" id="l452">    452</a> 	}
+<a href="#l453" class="line" id="l453">    453</a> 	while (!done &amp;&amp; wl_display_dispatch(d) &gt;= 0)
+<a href="#l454" class="line" id="l454">    454</a> 		;
+<a href="#l455" class="line" id="l455">    455</a> }
+<a href="#l456" class="line" id="l456">    456</a> 
+<a href="#l457" class="line" id="l457">    457</a> int
+<a href="#l458" class="line" id="l458">    458</a> main(int argc, char **argv)
+<a href="#l459" class="line" id="l459">    459</a> {
+<a href="#l460" class="line" id="l460">    460</a> 	FILE *f;
+<a href="#l461" class="line" id="l461">    461</a> 
+<a href="#l462" class="line" id="l462">    462</a> 	if (argc &lt; 5)
+<a href="#l463" class="line" id="l463">    463</a> 		errx(1, &quot;see the source&quot;);
+<a href="#l464" class="line" id="l464">    464</a> 	signal(SIGPIPE, SIG_IGN);
+<a href="#l465" class="line" id="l465">    465</a> 	primary = strcmp(argv[2], &quot;primary&quot;) == 0;
+<a href="#l466" class="line" id="l466">    466</a> 	drag = strcmp(argv[2], &quot;drag&quot;) == 0;
+<a href="#l467" class="line" id="l467">    467</a> 	own = strcmp(argv[3], &quot;own&quot;) == 0;
+<a href="#l468" class="line" id="l468">    468</a> 	type = argv[4];
+<a href="#l469" class="line" id="l469">    469</a> 	if (own) {
+<a href="#l470" class="line" id="l470">    470</a> 		if ((f = fopen(argv[5], &quot;r&quot;)) == NULL)
+<a href="#l471" class="line" id="l471">    471</a> 			err(1, &quot;%s&quot;, argv[5]);
+<a href="#l472" class="line" id="l472">    472</a> 		fseek(f, 0, SEEK_END);
+<a href="#l473" class="line" id="l473">    473</a> 		len = ftell(f);
+<a href="#l474" class="line" id="l474">    474</a> 		rewind(f);
+<a href="#l475" class="line" id="l475">    475</a> 		data = malloc(len + 1);
+<a href="#l476" class="line" id="l476">    476</a> 		fread(data, 1, len, f);
+<a href="#l477" class="line" id="l477">    477</a> 	}
+<a href="#l478" class="line" id="l478">    478</a> 	if (argc &gt; 5 + own)
+<a href="#l479" class="line" id="l479">    479</a> 		limit = atol(argv[5 + own]);
+<a href="#l480" class="line" id="l480">    480</a> 	(*argv[1] == &#39;x&#39; ? x11 : wayland)();
+<a href="#l481" class="line" id="l481">    481</a> 	return fflush(stdout) != 0;
+<a href="#l482" class="line" id="l482">    482</a> }
+</pre>
+</div>
+</body>
+</html>

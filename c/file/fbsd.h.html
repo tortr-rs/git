@@ -1,0 +1,1216 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>fbsd.h - c - the libc of Chamesle in one header, x86_64 and i386
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="c.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="c.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>c</h1><span class="desc">the libc of Chamesle in one header, x86_64 and i386
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/c">https://github.com/tortr-rs/c</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> fbsd.h (55608B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> /* fbsd.h: what freebsd programs want beyond c.h, so libc-chamesle.so can be libc.so.7,
+<a href="#l2" class="line" id="l2">      2</a>  * libthr.so.3, libm.so.5 and ld-elf.so.1. versioned refs (stat@FBSD_1.5) bind to the plain name. */
+<a href="#l3" class="line" id="l3">      3</a> 
+<a href="#l4" class="line" id="l4">      4</a> int *__error(void) { return __errno_location(); }
+<a href="#l5" class="line" id="l5">      5</a> 
+<a href="#l6" class="line" id="l6">      6</a> /* ---- start ---- */
+<a href="#l7" class="line" id="l7">      7</a> 
+<a href="#l8" class="line" id="l8">      8</a> long __stack_chk_guard[8];
+<a href="#l9" class="line" id="l9">      9</a> static void stack_guard(const unsigned char *c, size_t n)
+<a href="#l10" class="line" id="l10">     10</a> {
+<a href="#l11" class="line" id="l11">     11</a>     if (!c) return;
+<a href="#l12" class="line" id="l12">     12</a>     if (n &gt; sizeof __stack_chk_guard) n = sizeof __stack_chk_guard;
+<a href="#l13" class="line" id="l13">     13</a>     memcpy(__stack_chk_guard, c, n);
+<a href="#l14" class="line" id="l14">     14</a> }
+<a href="#l15" class="line" id="l15">     15</a> 
+<a href="#l16" class="line" id="l16">     16</a> int __libc_start1(int argc, char **argv, char **env, void (*cleanup)(void), int (*main)(int, char **, char **))
+<a href="#l17" class="line" id="l17">     17</a> {
+<a href="#l18" class="line" id="l18">     18</a>     char *sl;
+<a href="#l19" class="line" id="l19">     19</a>     environ = env;
+<a href="#l20" class="line" id="l20">     20</a>     sl = argv[0] ? strrchr(argv[0], &#39;/&#39;) : 0;
+<a href="#l21" class="line" id="l21">     21</a>     __progname = sl ? sl + 1 : argv[0];
+<a href="#l22" class="line" id="l22">     22</a>     if (cleanup) atexit(cleanup);
+<a href="#l23" class="line" id="l23">     23</a>     exit(main(argc, argv, env));
+<a href="#l24" class="line" id="l24">     24</a> }
+<a href="#l25" class="line" id="l25">     25</a> int __libc_start1_gcc(int argc, char **argv, char **env, void (*cleanup)(void), int (*main)(int, char **, char **)) { return __libc_start1(argc, argv, env, cleanup, main); }
+<a href="#l26" class="line" id="l26">     26</a> void _init_tls(void) {}
+<a href="#l27" class="line" id="l27">     27</a> const char *getprogname(void) { return __progname; }
+<a href="#l28" class="line" id="l28">     28</a> void setprogname(const char *p) { const char *s = strrchr(p, &#39;/&#39;); __progname = (char *)(s ? s + 1 : p); }
+<a href="#l29" class="line" id="l29">     29</a> 
+<a href="#l30" class="line" id="l30">     30</a> void __assert(const char *fn, const char *file, int line, const char *e)
+<a href="#l31" class="line" id="l31">     31</a> {
+<a href="#l32" class="line" id="l32">     32</a>     if (fn) fprintf(stderr, &quot;Assertion failed: (%s), function %s, file %s, line %d.\n&quot;, e, fn, file, line);
+<a href="#l33" class="line" id="l33">     33</a>     else fprintf(stderr, &quot;Assertion failed: (%s), file %s, line %d.\n&quot;, e, file, line);
+<a href="#l34" class="line" id="l34">     34</a>     abort();
+<a href="#l35" class="line" id="l35">     35</a> }
+<a href="#l36" class="line" id="l36">     36</a> 
+<a href="#l37" class="line" id="l37">     37</a> int elf_aux_info(int k, void *b, int n)
+<a href="#l38" class="line" id="l38">     38</a> {
+<a href="#l39" class="line" id="l39">     39</a>     long *a;
+<a href="#l40" class="line" id="l40">     40</a>     if (!auxv_p || n &lt; 0) return EINVAL;
+<a href="#l41" class="line" id="l41">     41</a>     for (a = auxv_p; a[0]; a += 2) if (a[0] == k) {
+<a href="#l42" class="line" id="l42">     42</a>         if (k == AT_EXECPATH) { if (!a[1]) return ENOENT; snprintf(b, n, &quot;%s&quot;, (char *)a[1]); return 0; }
+<a href="#l43" class="line" id="l43">     43</a>         if (n == 4) *(int *)b = a[1];
+<a href="#l44" class="line" id="l44">     44</a>         else if (n == 8) *(long *)b = a[1];
+<a href="#l45" class="line" id="l45">     45</a>         else return EINVAL;
+<a href="#l46" class="line" id="l46">     46</a>         return 0;
+<a href="#l47" class="line" id="l47">     47</a>     }
+<a href="#l48" class="line" id="l48">     48</a>     return ENOENT;
+<a href="#l49" class="line" id="l49">     49</a> }
+<a href="#l50" class="line" id="l50">     50</a> int _elf_aux_info(int k, void *b, int n) { return elf_aux_info(k, b, n); }
+<a href="#l51" class="line" id="l51">     51</a> 
+<a href="#l52" class="line" id="l52">     52</a> /* ---- stdio ---- */
+<a href="#l53" class="line" id="l53">     53</a> 
+<a href="#l54" class="line" id="l54">     54</a> int __isthreaded = 1;       /* no stdio.h inlines */
+<a href="#l55" class="line" id="l55">     55</a> FILE *__stdinp = &amp;files_std[0], *__stdoutp = &amp;files_std[1], *__stderrp = &amp;files_std[2];
+<a href="#l56" class="line" id="l56">     56</a> int __srget(FILE *f) { f-&gt;b_r = 0; return fgetc(f); }
+<a href="#l57" class="line" id="l57">     57</a> int __swbuf(int c, FILE *f) { f-&gt;b_w = 0; return fputc(c, f); }
+<a href="#l58" class="line" id="l58">     58</a> int __sfeof_(FILE *f) { return feof(f); }
+<a href="#l59" class="line" id="l59">     59</a> 
+<a href="#l60" class="line" id="l60">     60</a> /* ---- ctype: C locale _RuneLocale ---- */
+<a href="#l61" class="line" id="l61">     61</a> 
+<a href="#l62" class="line" id="l62">     62</a> typedef struct { int min, max, map; unsigned long *types; } rune_entry;
+<a href="#l63" class="line" id="l63">     63</a> typedef struct { int n; rune_entry *r; } rune_range;
+<a href="#l64" class="line" id="l64">     64</a> typedef struct {
+<a href="#l65" class="line" id="l65">     65</a>     char magic[8], encoding[32];
+<a href="#l66" class="line" id="l66">     66</a>     int (*sgetrune)(const char *, size_t, char const **);
+<a href="#l67" class="line" id="l67">     67</a>     int (*sputrune)(int, char *, size_t, char **);
+<a href="#l68" class="line" id="l68">     68</a>     int invalid;
+<a href="#l69" class="line" id="l69">     69</a>     unsigned long type[256];
+<a href="#l70" class="line" id="l70">     70</a>     int lower[256], upper[256];
+<a href="#l71" class="line" id="l71">     71</a>     rune_range type_ext, lower_ext, upper_ext;
+<a href="#l72" class="line" id="l72">     72</a>     void *var;
+<a href="#l73" class="line" id="l73">     73</a>     int varlen;
+<a href="#l74" class="line" id="l74">     74</a> } rune_locale;
+<a href="#l75" class="line" id="l75">     75</a> #define RT_A 0x100L
+<a href="#l76" class="line" id="l76">     76</a> #define RT_C 0x200L
+<a href="#l77" class="line" id="l77">     77</a> #define RT_D 0x400L
+<a href="#l78" class="line" id="l78">     78</a> #define RT_G 0x800L
+<a href="#l79" class="line" id="l79">     79</a> #define RT_L 0x1000L
+<a href="#l80" class="line" id="l80">     80</a> #define RT_P 0x2000L
+<a href="#l81" class="line" id="l81">     81</a> #define RT_S 0x4000L
+<a href="#l82" class="line" id="l82">     82</a> #define RT_U 0x8000L
+<a href="#l83" class="line" id="l83">     83</a> #define RT_X 0x10000L
+<a href="#l84" class="line" id="l84">     84</a> #define RT_B 0x20000L
+<a href="#l85" class="line" id="l85">     85</a> #define RT_R 0x40000L
+<a href="#l86" class="line" id="l86">     86</a> #define RT_SW1 0x40000000L
+<a href="#l87" class="line" id="l87">     87</a> 
+<a href="#l88" class="line" id="l88">     88</a> rune_locale _DefaultRuneLocale = { &quot;RuneMagi&quot;, &quot;NONE&quot;, 0, 0, 0xfffd };
+<a href="#l89" class="line" id="l89">     89</a> const rune_locale *_CurrentRuneLocale = &amp;_DefaultRuneLocale;
+<a href="#l90" class="line" id="l90">     90</a> __thread const rune_locale *_ThreadRuneLocale;
+<a href="#l91" class="line" id="l91">     91</a> int __mb_sb_limit = 128;
+<a href="#l92" class="line" id="l92">     92</a> int __mb_cur_max = 1;
+<a href="#l93" class="line" id="l93">     93</a> static void rune_fill(void)
+<a href="#l94" class="line" id="l94">     94</a> {
+<a href="#l95" class="line" id="l95">     95</a>     int c;
+<a href="#l96" class="line" id="l96">     96</a>     for (c = 0; c &lt; 256; c++) {
+<a href="#l97" class="line" id="l97">     97</a>         unsigned long m = 0;
+<a href="#l98" class="line" id="l98">     98</a>         if (c &lt; 128) {
+<a href="#l99" class="line" id="l99">     99</a>             if (isupper(c)) m |= RT_U | RT_A; if (islower(c)) m |= RT_L | RT_A; if (isdigit(c)) m |= RT_D;
+<a href="#l100" class="line" id="l100">    100</a>             if (isxdigit(c)) m |= RT_X; if (isspace(c)) m |= RT_S; if (isprint(c)) m |= RT_R | RT_SW1; if (isgraph(c)) m |= RT_G;
+<a href="#l101" class="line" id="l101">    101</a>             if (c == &#39; &#39; || c == &#39;\t&#39;) m |= RT_B; if (iscntrl(c)) m |= RT_C; if (ispunct(c)) m |= RT_P;
+<a href="#l102" class="line" id="l102">    102</a>         }
+<a href="#l103" class="line" id="l103">    103</a>         _DefaultRuneLocale.type[c] = m;
+<a href="#l104" class="line" id="l104">    104</a>         _DefaultRuneLocale.lower[c] = c &gt;= &#39;A&#39; &amp;&amp; c &lt;= &#39;Z&#39; ? c + 32 : c;
+<a href="#l105" class="line" id="l105">    105</a>         _DefaultRuneLocale.upper[c] = c &gt;= &#39;a&#39; &amp;&amp; c &lt;= &#39;z&#39; ? c - 32 : c;
+<a href="#l106" class="line" id="l106">    106</a>     }
+<a href="#l107" class="line" id="l107">    107</a> }
+<a href="#l108" class="line" id="l108">    108</a> unsigned long ___runetype(int c) { return c &gt;= 0 &amp;&amp; c &lt; 256 ? _DefaultRuneLocale.type[c] : 0; }
+<a href="#l109" class="line" id="l109">    109</a> int ___tolower(int c) { return c &gt;= &#39;A&#39; &amp;&amp; c &lt;= &#39;Z&#39; ? c + 32 : c; }
+<a href="#l110" class="line" id="l110">    110</a> int ___toupper(int c) { return c &gt;= &#39;a&#39; &amp;&amp; c &lt;= &#39;z&#39; ? c - 32 : c; }
+<a href="#l111" class="line" id="l111">    111</a> size_t ___mb_cur_max(void) { return 1; }
+<a href="#l112" class="line" id="l112">    112</a> const rune_locale *__getCurrentRuneLocale(void) { return _ThreadRuneLocale ? _ThreadRuneLocale : _CurrentRuneLocale; }
+<a href="#l113" class="line" id="l113">    113</a> int __maskrune(int c, unsigned long f) { return ___runetype(c) &amp; f; }
+<a href="#l114" class="line" id="l114">    114</a> int __sbmaskrune(int c, unsigned long f) { return c &gt;= 0 &amp;&amp; c &lt; __mb_sb_limit ? _DefaultRuneLocale.type[c] &amp; f : 0; }
+<a href="#l115" class="line" id="l115">    115</a> int __istype(int c, unsigned long f) { return !!__maskrune(c, f); }
+<a href="#l116" class="line" id="l116">    116</a> int __sbistype(int c, unsigned long f) { return !!__sbmaskrune(c, f); }
+<a href="#l117" class="line" id="l117">    117</a> int __isctype(int c, unsigned long f) { return c &gt;= 0 &amp;&amp; c &lt; 128 &amp;&amp; (_DefaultRuneLocale.type[c] &amp; f); }
+<a href="#l118" class="line" id="l118">    118</a> int __toupper(int c) { return ___toupper(c); }
+<a href="#l119" class="line" id="l119">    119</a> int __tolower(int c) { return ___tolower(c); }
+<a href="#l120" class="line" id="l120">    120</a> int __sbtoupper(int c) { return ___toupper(c); }
+<a href="#l121" class="line" id="l121">    121</a> int __sbtolower(int c) { return ___tolower(c); }
+<a href="#l122" class="line" id="l122">    122</a> int __wcwidth(int c) { return c &lt; 32 ? -1 : c &lt; 127 ? 1 : wcwidth(c); }
+<a href="#l123" class="line" id="l123">    123</a> 
+<a href="#l124" class="line" id="l124">    124</a> /* ---- err.h ---- */
+<a href="#l125" class="line" id="l125">    125</a> 
+<a href="#l126" class="line" id="l126">    126</a> static void verr_(int code, int e, const char *fmt, va_list ap)
+<a href="#l127" class="line" id="l127">    127</a> {
+<a href="#l128" class="line" id="l128">    128</a>     fprintf(stderr, &quot;%s: &quot;, __progname ? __progname : &quot;&quot;);
+<a href="#l129" class="line" id="l129">    129</a>     if (fmt) { vfprintf(stderr, fmt, ap); if (code != -1) fputs(&quot;: &quot;, stderr); }
+<a href="#l130" class="line" id="l130">    130</a>     if (code != -1) fputs(strerror(code), stderr);
+<a href="#l131" class="line" id="l131">    131</a>     fputc(&#39;\n&#39;, stderr);
+<a href="#l132" class="line" id="l132">    132</a>     (void)e;
+<a href="#l133" class="line" id="l133">    133</a> }
+<a href="#l134" class="line" id="l134">    134</a> void vwarn(const char *fmt, va_list ap) { verr_(errno, 0, fmt, ap); }
+<a href="#l135" class="line" id="l135">    135</a> void vwarnc(int c, const char *fmt, va_list ap) { verr_(c, 0, fmt, ap); }
+<a href="#l136" class="line" id="l136">    136</a> void vwarnx(const char *fmt, va_list ap) { verr_(-1, 0, fmt, ap); }
+<a href="#l137" class="line" id="l137">    137</a> void warn(const char *fmt, ...) { va_list ap; int e = errno; va_start(ap, fmt); verr_(e, 0, fmt, ap); va_end(ap); }
+<a href="#l138" class="line" id="l138">    138</a> void warnc(int c, const char *fmt, ...) { va_list ap; va_start(ap, fmt); verr_(c, 0, fmt, ap); va_end(ap); }
+<a href="#l139" class="line" id="l139">    139</a> void warnx(const char *fmt, ...) { va_list ap; va_start(ap, fmt); verr_(-1, 0, fmt, ap); va_end(ap); }
+<a href="#l140" class="line" id="l140">    140</a> __attribute__((noreturn)) void verr(int x, const char *fmt, va_list ap) { verr_(errno, 0, fmt, ap); exit(x); }
+<a href="#l141" class="line" id="l141">    141</a> __attribute__((noreturn)) void verrc(int x, int c, const char *fmt, va_list ap) { verr_(c, 0, fmt, ap); exit(x); }
+<a href="#l142" class="line" id="l142">    142</a> __attribute__((noreturn)) void verrx(int x, const char *fmt, va_list ap) { verr_(-1, 0, fmt, ap); exit(x); }
+<a href="#l143" class="line" id="l143">    143</a> __attribute__((noreturn)) void err(int x, const char *fmt, ...) { va_list ap; int e = errno; va_start(ap, fmt); verr_(e, 0, fmt, ap); va_end(ap); exit(x); }
+<a href="#l144" class="line" id="l144">    144</a> __attribute__((noreturn)) void errc(int x, int c, const char *fmt, ...) { va_list ap; va_start(ap, fmt); verr_(c, 0, fmt, ap); va_end(ap); exit(x); }
+<a href="#l145" class="line" id="l145">    145</a> __attribute__((noreturn)) void errx(int x, const char *fmt, ...) { va_list ap; va_start(ap, fmt); verr_(-1, 0, fmt, ap); va_end(ap); exit(x); }
+<a href="#l146" class="line" id="l146">    146</a> void err_set_exit(void (*f)(int)) { (void)f; }
+<a href="#l147" class="line" id="l147">    147</a> 
+<a href="#l148" class="line" id="l148">    148</a> /* ---- capsicum: always yes ---- */
+<a href="#l149" class="line" id="l149">    149</a> 
+<a href="#l150" class="line" id="l150">    150</a> int cap_enter(void) { return 0; }
+<a href="#l151" class="line" id="l151">    151</a> int cap_getmode(unsigned *m) { *m = 0; return 0; }
+<a href="#l152" class="line" id="l152">    152</a> int cap_sandboxed(void) { return 0; }
+<a href="#l153" class="line" id="l153">    153</a> void *__cap_rights_init(int v, void *r, ...) { (void)v; memset(r, 0, 16); return r; }
+<a href="#l154" class="line" id="l154">    154</a> void *__cap_rights_set(void *r, ...) { return r; }
+<a href="#l155" class="line" id="l155">    155</a> void *__cap_rights_clear(void *r, ...) { return r; }
+<a href="#l156" class="line" id="l156">    156</a> int __cap_rights_is_set(const void *r, ...) { (void)r; return 1; }
+<a href="#l157" class="line" id="l157">    157</a> int cap_rights_limit(int fd, const void *r) { (void)fd; (void)r; return 0; }
+<a href="#l158" class="line" id="l158">    158</a> int cap_ioctls_limit(int fd, const unsigned long *c, size_t n) { (void)fd; (void)c; (void)n; return 0; }
+<a href="#l159" class="line" id="l159">    159</a> int cap_fcntls_limit(int fd, unsigned r) { (void)fd; (void)r; return 0; }
+<a href="#l160" class="line" id="l160">    160</a> 
+<a href="#l161" class="line" id="l161">    161</a> /* ---- bsd odds and ends ---- */
+<a href="#l162" class="line" id="l162">    162</a> 
+<a href="#l163" class="line" id="l163">    163</a> int issetugid(void) { return sys0(253); }
+<a href="#l164" class="line" id="l164">    164</a> void *reallocf(void *p, size_t n) { void *q = realloc(p, n); if (!q &amp;&amp; n) free(p); return q; }
+<a href="#l165" class="line" id="l165">    165</a> int memset_s(void *p, size_t pl, int c, size_t n) { volatile unsigned char *v = p; if (n &gt; pl) n = pl; while (n--) *v++ = c; return 0; }
+<a href="#l166" class="line" id="l166">    166</a> long long strtoq(const char *s, char **e, int b) { return strtoll(s, e, b); }
+<a href="#l167" class="line" id="l167">    167</a> unsigned long long strtouq(const char *s, char **e, int b) { return strtoull(s, e, b); }
+<a href="#l168" class="line" id="l168">    168</a> long long strtonum(const char *s, long long lo, long long hi, const char **es)
+<a href="#l169" class="line" id="l169">    169</a> {
+<a href="#l170" class="line" id="l170">    170</a>     char *e;
+<a href="#l171" class="line" id="l171">    171</a>     long long v;
+<a href="#l172" class="line" id="l172">    172</a>     int se = errno;
+<a href="#l173" class="line" id="l173">    173</a>     if (es) *es = 0;
+<a href="#l174" class="line" id="l174">    174</a>     if (lo &gt; hi) { errno = EINVAL; if (es) *es = &quot;invalid&quot;; return 0; }
+<a href="#l175" class="line" id="l175">    175</a>     errno = 0;
+<a href="#l176" class="line" id="l176">    176</a>     v = strtoll(s, &amp;e, 10);
+<a href="#l177" class="line" id="l177">    177</a>     if (e == s || *e) { errno = EINVAL; if (es) *es = &quot;invalid&quot;; return 0; }
+<a href="#l178" class="line" id="l178">    178</a>     if (v &lt; lo || errno == ERANGE) { errno = ERANGE; if (es) *es = &quot;too small&quot;; return 0; }
+<a href="#l179" class="line" id="l179">    179</a>     if (v &gt; hi) { errno = ERANGE; if (es) *es = &quot;too large&quot;; return 0; }
+<a href="#l180" class="line" id="l180">    180</a>     errno = se;
+<a href="#l181" class="line" id="l181">    181</a>     return v;
+<a href="#l182" class="line" id="l182">    182</a> }
+<a href="#l183" class="line" id="l183">    183</a> char *fgetln(FILE *f, size_t *len)
+<a href="#l184" class="line" id="l184">    184</a> {
+<a href="#l185" class="line" id="l185">    185</a>     static char *b;
+<a href="#l186" class="line" id="l186">    186</a>     static size_t cap;
+<a href="#l187" class="line" id="l187">    187</a>     ssize_t n = getline(&amp;b, &amp;cap, f);
+<a href="#l188" class="line" id="l188">    188</a>     if (n &lt;= 0) return 0;
+<a href="#l189" class="line" id="l189">    189</a>     *len = n;
+<a href="#l190" class="line" id="l190">    190</a>     return b;
+<a href="#l191" class="line" id="l191">    191</a> }
+<a href="#l192" class="line" id="l192">    192</a> void strmode(mode_t m, char *p)
+<a href="#l193" class="line" id="l193">    193</a> {
+<a href="#l194" class="line" id="l194">    194</a>     static const char t[] = &quot;?pc?d?b?-?l?s?w?&quot;;
+<a href="#l195" class="line" id="l195">    195</a>     *p++ = t[(m &gt;&gt; 12) &amp; 15];
+<a href="#l196" class="line" id="l196">    196</a>     *p++ = m &amp; 0400 ? &#39;r&#39; : &#39;-&#39;; *p++ = m &amp; 0200 ? &#39;w&#39; : &#39;-&#39;;
+<a href="#l197" class="line" id="l197">    197</a>     *p++ = m &amp; 04000 ? (m &amp; 0100 ? &#39;s&#39; : &#39;S&#39;) : (m &amp; 0100 ? &#39;x&#39; : &#39;-&#39;);
+<a href="#l198" class="line" id="l198">    198</a>     *p++ = m &amp; 040 ? &#39;r&#39; : &#39;-&#39;; *p++ = m &amp; 020 ? &#39;w&#39; : &#39;-&#39;;
+<a href="#l199" class="line" id="l199">    199</a>     *p++ = m &amp; 02000 ? (m &amp; 010 ? &#39;s&#39; : &#39;S&#39;) : (m &amp; 010 ? &#39;x&#39; : &#39;-&#39;);
+<a href="#l200" class="line" id="l200">    200</a>     *p++ = m &amp; 04 ? &#39;r&#39; : &#39;-&#39;; *p++ = m &amp; 02 ? &#39;w&#39; : &#39;-&#39;;
+<a href="#l201" class="line" id="l201">    201</a>     *p++ = m &amp; 01000 ? (m &amp; 01 ? &#39;t&#39; : &#39;T&#39;) : (m &amp; 01 ? &#39;x&#39; : &#39;-&#39;);
+<a href="#l202" class="line" id="l202">    202</a>     *p++ = &#39; &#39;; *p = 0;
+<a href="#l203" class="line" id="l203">    203</a> }
+<a href="#l204" class="line" id="l204">    204</a> const char *user_from_uid(uid_t u, int nouser)
+<a href="#l205" class="line" id="l205">    205</a> {
+<a href="#l206" class="line" id="l206">    206</a>     static char b[16];
+<a href="#l207" class="line" id="l207">    207</a>     struct passwd *pw = getpwuid(u);
+<a href="#l208" class="line" id="l208">    208</a>     if (pw) return pw-&gt;pw_name;
+<a href="#l209" class="line" id="l209">    209</a>     if (nouser) return 0;
+<a href="#l210" class="line" id="l210">    210</a>     snprintf(b, sizeof b, &quot;%u&quot;, u);
+<a href="#l211" class="line" id="l211">    211</a>     return b;
+<a href="#l212" class="line" id="l212">    212</a> }
+<a href="#l213" class="line" id="l213">    213</a> const char *group_from_gid(gid_t g, int nogroup)
+<a href="#l214" class="line" id="l214">    214</a> {
+<a href="#l215" class="line" id="l215">    215</a>     static char b[16];
+<a href="#l216" class="line" id="l216">    216</a>     struct group *gr = getgrgid(g);
+<a href="#l217" class="line" id="l217">    217</a>     if (gr) return gr-&gt;gr_name;
+<a href="#l218" class="line" id="l218">    218</a>     if (nogroup) return 0;
+<a href="#l219" class="line" id="l219">    219</a>     snprintf(b, sizeof b, &quot;%u&quot;, g);
+<a href="#l220" class="line" id="l220">    220</a>     return b;
+<a href="#l221" class="line" id="l221">    221</a> }
+<a href="#l222" class="line" id="l222">    222</a> int uid_from_user(const char *n, uid_t *u) { struct passwd *pw = getpwnam(n); if (!pw) return -1; *u = pw-&gt;pw_uid; return 0; }
+<a href="#l223" class="line" id="l223">    223</a> int gid_from_group(const char *n, gid_t *g) { struct group *gr = getgrnam(n); if (!gr) return -1; *g = gr-&gt;gr_gid; return 0; }
+<a href="#l224" class="line" id="l224">    224</a> char *getbsize(int *hl, long *bs)
+<a href="#l225" class="line" id="l225">    225</a> {
+<a href="#l226" class="line" id="l226">    226</a>     static char h[32];
+<a href="#l227" class="line" id="l227">    227</a>     const char *e = getenv(&quot;BLOCKSIZE&quot;);
+<a href="#l228" class="line" id="l228">    228</a>     long n = 512, mul = 1;
+<a href="#l229" class="line" id="l229">    229</a>     char *end;
+<a href="#l230" class="line" id="l230">    230</a>     if (e &amp;&amp; *e) {
+<a href="#l231" class="line" id="l231">    231</a>         n = strtol(e, &amp;end, 10);
+<a href="#l232" class="line" id="l232">    232</a>         if (end == e) n = 1;
+<a href="#l233" class="line" id="l233">    233</a>         if (*end == &#39;k&#39; || *end == &#39;K&#39;) mul = 1024; else if (*end == &#39;m&#39; || *end == &#39;M&#39;) mul = 1048576; else if (*end == &#39;g&#39; || *end == &#39;G&#39;) mul = 1073741824;
+<a href="#l234" class="line" id="l234">    234</a>         if (n &lt; 1) n = 1;
+<a href="#l235" class="line" id="l235">    235</a>         n *= mul;
+<a href="#l236" class="line" id="l236">    236</a>         if (n &lt; 512) n = 512;
+<a href="#l237" class="line" id="l237">    237</a>     }
+<a href="#l238" class="line" id="l238">    238</a>     if (n % 1073741824 == 0) *hl = snprintf(h, sizeof h, &quot;%ldG-blocks&quot;, n / 1073741824);
+<a href="#l239" class="line" id="l239">    239</a>     else if (n % 1048576 == 0) *hl = snprintf(h, sizeof h, &quot;%ldM-blocks&quot;, n / 1048576);
+<a href="#l240" class="line" id="l240">    240</a>     else if (n % 1024 == 0) *hl = snprintf(h, sizeof h, &quot;%ldK-blocks&quot;, n / 1024);
+<a href="#l241" class="line" id="l241">    241</a>     else *hl = snprintf(h, sizeof h, &quot;%ld-blocks&quot;, n);
+<a href="#l242" class="line" id="l242">    242</a>     *bs = n;
+<a href="#l243" class="line" id="l243">    243</a>     return h;
+<a href="#l244" class="line" id="l244">    244</a> }
+<a href="#l245" class="line" id="l245">    245</a> static const struct { unsigned long f; const char *n; } fflag_names[] = {
+<a href="#l246" class="line" id="l246">    246</a>     { 0x00010000, &quot;arch&quot; }, { 0x00020000, &quot;schg&quot; }, { 0x00040000, &quot;sappnd&quot; }, { 0x00080000, &quot;sunlnk&quot; }, { 0x00100000, &quot;snapshot&quot; },
+<a href="#l247" class="line" id="l247">    247</a>     { 0x00000001, &quot;nodump&quot; }, { 0x00000002, &quot;uchg&quot; }, { 0x00000004, &quot;uappnd&quot; }, { 0x00000008, &quot;opaque&quot; }, { 0x00000010, &quot;uunlnk&quot; },
+<a href="#l248" class="line" id="l248">    248</a>     { 0x00000020, &quot;system&quot; }, { 0x00000040, &quot;sparse&quot; }, { 0x00000080, &quot;offline&quot; }, { 0x00000100, &quot;reparse&quot; }, { 0x00000200, &quot;uarch&quot; },
+<a href="#l249" class="line" id="l249">    249</a>     { 0x00000400, &quot;readonly&quot; }, { 0x00008000, &quot;hidden&quot; } };
+<a href="#l250" class="line" id="l250">    250</a> char *fflagstostr(unsigned long f)
+<a href="#l251" class="line" id="l251">    251</a> {
+<a href="#l252" class="line" id="l252">    252</a>     char *s = malloc(256);
+<a href="#l253" class="line" id="l253">    253</a>     size_t i;
+<a href="#l254" class="line" id="l254">    254</a>     if (!s) return 0;
+<a href="#l255" class="line" id="l255">    255</a>     *s = 0;
+<a href="#l256" class="line" id="l256">    256</a>     for (i = 0; i &lt; sizeof fflag_names / sizeof *fflag_names; i++)
+<a href="#l257" class="line" id="l257">    257</a>         if (f &amp; fflag_names[i].f) { if (*s) strcat(s, &quot;,&quot;); strcat(s, fflag_names[i].n); }
+<a href="#l258" class="line" id="l258">    258</a>     return s;
+<a href="#l259" class="line" id="l259">    259</a> }
+<a href="#l260" class="line" id="l260">    260</a> long lpathconf(const char *p, int n) { if (n == 59 || n == 64) return 0; return fail(sys2(513, p, n)); }   /* no ACLs */
+<a href="#l261" class="line" id="l261">    261</a> int fchflags(int fd, unsigned long f) { return fail(sys2(35, fd, f)); }
+<a href="#l262" class="line" id="l262">    262</a> int chflags(const char *p, unsigned long f) { return fail(sys2(34, p, f)); }
+<a href="#l263" class="line" id="l263">    263</a> int lchflags(const char *p, unsigned long f) { return fail(sys2(391, p, f)); }
+<a href="#l264" class="line" id="l264">    264</a> int chflagsat(int d, const char *p, unsigned long f, int fl) { return fail(sys4(540, d, p, f, fl)); }
+<a href="#l265" class="line" id="l265">    265</a> int lchmod(const char *p, mode_t m) { return fail(sys4(SYS_fchmodat, -100, p, m, 0x200)); }
+<a href="#l266" class="line" id="l266">    266</a> int lutimes(const char *p, const struct timeval *t) { return fail(sys2(276, p, t)); }
+<a href="#l267" class="line" id="l267">    267</a> int futimes(int fd, const struct timeval *t) { return fail(sys2(206, fd, t)); }
+<a href="#l268" class="line" id="l268">    268</a> int futimesat(int d, const char *p, const struct timeval *t) { return fail(sys3(494, d, p, t)); }
+<a href="#l269" class="line" id="l269">    269</a> /* Java&#39;s os.name is this, and Java programs look it up in a list of systems: they do not know Noel, they do know FreeBSD */
+<a href="#l270" class="line" id="l270">    270</a> static int from_java(const void *pc)
+<a href="#l271" class="line" id="l271">    271</a> {
+<a href="#l272" class="line" id="l272">    272</a>     Dl_info i;
+<a href="#l273" class="line" id="l273">    273</a>     const char *s;
+<a href="#l274" class="line" id="l274">    274</a>     return dladdr(pc, &amp;i) &amp;&amp; i.dli_fname &amp;&amp; !strcmp((s = strrchr(i.dli_fname, &#39;/&#39;)) ? s + 1 : i.dli_fname, &quot;libjava.so&quot;);
+<a href="#l275" class="line" id="l275">    275</a> }
+<a href="#l276" class="line" id="l276">    276</a> __attribute__((noinline)) int __xuname(int n, void *b)
+<a href="#l277" class="line" id="l277">    277</a> {
+<a href="#l278" class="line" id="l278">    278</a>     struct utsname u;
+<a href="#l279" class="line" id="l279">    279</a>     const char *const f[] = { u.sysname, u.nodename, u.release, u.version, u.machine };
+<a href="#l280" class="line" id="l280">    280</a>     int i;
+<a href="#l281" class="line" id="l281">    281</a>     if (c_uname(&amp;u) &lt; 0) return -1;
+<a href="#l282" class="line" id="l282">    282</a>     for (i = 0; i &lt; 5; i++) strlcpy((char *)b + i * n, f[i], n);
+<a href="#l283" class="line" id="l283">    283</a>     if (from_java(__builtin_return_address(0))) strlcpy(b, &quot;FreeBSD&quot;, n);
+<a href="#l284" class="line" id="l284">    284</a>     return 0;
+<a href="#l285" class="line" id="l285">    285</a> }
+<a href="#l286" class="line" id="l286">    286</a> int uname(void *b) { return __xuname(32, b); }
+<a href="#l287" class="line" id="l287">    287</a> int getfsstat(struct statfs *b, long sz, int mode) { return fail(sys3(557, b, sz, mode)); }
+<a href="#l288" class="line" id="l288">    288</a> int getmntinfo(struct statfs **out, int mode)
+<a href="#l289" class="line" id="l289">    289</a> {
+<a href="#l290" class="line" id="l290">    290</a>     static struct statfs *b;
+<a href="#l291" class="line" id="l291">    291</a>     static long cap;
+<a href="#l292" class="line" id="l292">    292</a>     int n = getfsstat(0, 0, 2);
+<a href="#l293" class="line" id="l293">    293</a>     if (n &lt; 0) return 0;
+<a href="#l294" class="line" id="l294">    294</a>     if ((n + 1) * (long)sizeof *b &gt; cap) { free(b); cap = (n + 8) * sizeof *b; if (!(b = malloc(cap))) { cap = 0; return 0; } }
+<a href="#l295" class="line" id="l295">    295</a>     if ((n = getfsstat(b, cap, mode)) &lt; 0) return 0;
+<a href="#l296" class="line" id="l296">    296</a>     *out = b;
+<a href="#l297" class="line" id="l297">    297</a>     return n;
+<a href="#l298" class="line" id="l298">    298</a> }
+<a href="#l299" class="line" id="l299">    299</a> /* RPP_ECHO_ON 1, REQUIRE_TTY 2, FORCELOWER 4, FORCEUPPER 8, SEVENBIT 16, STDIN 32. ISIG is off while it reads: ^C
+<a href="#l300" class="line" id="l300">    300</a>  * gives the terminal its echo back first */
+<a href="#l301" class="line" id="l301">    301</a> char *readpassphrase(const char *prompt, char *b, size_t n, int fl)
+<a href="#l302" class="line" id="l302">    302</a> {
+<a href="#l303" class="line" id="l303">    303</a>     int fd = fl &amp; 32 ? -1 : open(&quot;/dev/tty&quot;, O_RDWR | O_CLOEXEC), in = fd &lt; 0 ? 0 : fd, out = fd &lt; 0 ? 2 : fd, tty, sig = 0;
+<a href="#l304" class="line" id="l304">    304</a>     struct termios was, t;
+<a href="#l305" class="line" id="l305">    305</a>     size_t i = 0;
+<a href="#l306" class="line" id="l306">    306</a>     ssize_t r;
+<a href="#l307" class="line" id="l307">    307</a>     char c;
+<a href="#l308" class="line" id="l308">    308</a>     if (!n || (fd &lt; 0 &amp;&amp; (fl &amp; 2))) { errno = n ? ENOTTY : EINVAL; return 0; }
+<a href="#l309" class="line" id="l309">    309</a>     if ((tty = tcgetattr(in, &amp;was) == 0)) {
+<a href="#l310" class="line" id="l310">    310</a>         t = was;
+<a href="#l311" class="line" id="l311">    311</a>         t.c_lflag &amp;= ~ISIG;
+<a href="#l312" class="line" id="l312">    312</a>         t.c_cc[1] = 3; t.c_cc[2] = 28;      /* VEOL, VEOL2: they end the line, so read sees them */
+<a href="#l313" class="line" id="l313">    313</a>         if (!(fl &amp; 1)) t.c_lflag &amp;= ~(ECHO | ECHONL);
+<a href="#l314" class="line" id="l314">    314</a>         tcsetattr(in, TCSAFLUSH, &amp;t);
+<a href="#l315" class="line" id="l315">    315</a>     }
+<a href="#l316" class="line" id="l316">    316</a>     write(out, prompt, strlen(prompt));
+<a href="#l317" class="line" id="l317">    317</a>     while ((r = read(in, &amp;c, 1)) == 1 &amp;&amp; c != &#39;\n&#39; &amp;&amp; c != &#39;\r&#39;) {
+<a href="#l318" class="line" id="l318">    318</a>         if (tty &amp;&amp; c == 3) { sig = SIGINT; break; }
+<a href="#l319" class="line" id="l319">    319</a>         if (tty &amp;&amp; c == 28) { sig = SIGQUIT; break; }
+<a href="#l320" class="line" id="l320">    320</a>         if (fl &amp; 16) c &amp;= 0x7f;
+<a href="#l321" class="line" id="l321">    321</a>         if (fl &amp; 4) c = tolower((unsigned char)c);
+<a href="#l322" class="line" id="l322">    322</a>         if (fl &amp; 8) c = toupper((unsigned char)c);
+<a href="#l323" class="line" id="l323">    323</a>         if (i + 1 &lt; n) b[i++] = c;
+<a href="#l324" class="line" id="l324">    324</a>     }
+<a href="#l325" class="line" id="l325">    325</a>     b[i] = 0;
+<a href="#l326" class="line" id="l326">    326</a>     if (tty) {
+<a href="#l327" class="line" id="l327">    327</a>         if (!(fl &amp; 1)) write(out, &quot;\n&quot;, 1);
+<a href="#l328" class="line" id="l328">    328</a>         tcsetattr(in, TCSAFLUSH, &amp;was);
+<a href="#l329" class="line" id="l329">    329</a>     }
+<a href="#l330" class="line" id="l330">    330</a>     if (fd &gt;= 0) close(fd);
+<a href="#l331" class="line" id="l331">    331</a>     if (sig) { memset(b, 0, n); kill(getpid(), sig); errno = EINTR; return 0; }
+<a href="#l332" class="line" id="l332">    332</a>     return r &lt; 0 ? 0 : b;
+<a href="#l333" class="line" id="l333">    333</a> }
+<a href="#l334" class="line" id="l334">    334</a> int getgrgid_r(gid_t g, struct group *gr, char *b, size_t s, struct group **r)
+<a href="#l335" class="line" id="l335">    335</a> {
+<a href="#l336" class="line" id="l336">    336</a>     struct group *src = getgrgid(g);
+<a href="#l337" class="line" id="l337">    337</a>     *r = 0;
+<a href="#l338" class="line" id="l338">    338</a>     if (!src) return 0;
+<a href="#l339" class="line" id="l339">    339</a>     return getgrnam_r(src-&gt;gr_name, gr, b, s, r);
+<a href="#l340" class="line" id="l340">    340</a> }
+<a href="#l341" class="line" id="l341">    341</a> int *wmemmove(int *d, const int *s, size_t n) { return memmove(d, s, n * sizeof *d); }
+<a href="#l342" class="line" id="l342">    342</a> int __isinf(double x) { return __builtin_isinf(x); }
+<a href="#l343" class="line" id="l343">    343</a> int __isinff(float x) { return __builtin_isinf(x); }
+<a href="#l344" class="line" id="l344">    344</a> int __isinfl(long double x) { return __builtin_isinf(x); }
+<a href="#l345" class="line" id="l345">    345</a> int __isnan(double x) { return __builtin_isnan(x); }
+<a href="#l346" class="line" id="l346">    346</a> int __isnormal(double x) { return __builtin_isnormal(x); }
+<a href="#l347" class="line" id="l347">    347</a> int __isnormalf(float x) { return __builtin_isnormal(x); }
+<a href="#l348" class="line" id="l348">    348</a> int __isfinite(double x) { return __builtin_isfinite(x); }
+<a href="#l349" class="line" id="l349">    349</a> int __fpclassifyd(double x) { return __builtin_fpclassify(0x02, 0x01, 0x04, 0x08, 0x10, x); }
+<a href="#l350" class="line" id="l350">    350</a> int __flt_rounds(void) { return 1; }
+<a href="#l351" class="line" id="l351">    351</a> int __signbit(double x) { return __builtin_signbit(x); }
+<a href="#l352" class="line" id="l352">    352</a> int _umtx_op(void *o, int op, unsigned long v, void *a, void *b) { return fail(sys6(SYS__umtx_op, (long)o, op, v, (long)a, (long)b, 0)); }
+<a href="#l353" class="line" id="l353">    353</a> int sysctl(const int *name, unsigned n, void *o, size_t *ol, const void *in, size_t il) { return fail(sys6(SYS___sysctl, (long)name, n, (long)o, (long)ol, (long)in, il)); }
+<a href="#l354" class="line" id="l354">    354</a> int sysctlbyname(const char *nm, void *o, size_t *ol, const void *in, size_t il) { return fail(sys6(SYS___sysctlbyname, (long)nm, strlen(nm), (long)o, (long)ol, (long)in, il)); }
+<a href="#l355" class="line" id="l355">    355</a> int sysctlnametomib(const char *nm, int *mib, size_t *n)
+<a href="#l356" class="line" id="l356">    356</a> {
+<a href="#l357" class="line" id="l357">    357</a>     int q[2] = { 0, 3 };
+<a href="#l358" class="line" id="l358">    358</a>     *n *= sizeof(int);
+<a href="#l359" class="line" id="l359">    359</a>     if (sysctl(q, 2, mib, n, nm, strlen(nm)) &lt; 0) return -1;
+<a href="#l360" class="line" id="l360">    360</a>     *n /= sizeof(int);
+<a href="#l361" class="line" id="l361">    361</a>     return 0;
+<a href="#l362" class="line" id="l362">    362</a> }
+<a href="#l363" class="line" id="l363">    363</a> int eventfd(unsigned v, int f)
+<a href="#l364" class="line" id="l364">    364</a> {
+<a href="#l365" class="line" id="l365">    365</a>     struct { unsigned v; int f; } r = { v, f };
+<a href="#l366" class="line" id="l366">    366</a>     return fail(sys3(577, 1, &amp;r, sizeof r));   /* __specialfd(SPECIALFD_EVENTFD) */
+<a href="#l367" class="line" id="l367">    367</a> }
+<a href="#l368" class="line" id="l368">    368</a> int eventfd_read(int fd, uint64_t *v) { return read(fd, v, 8) == 8 ? 0 : -1; }
+<a href="#l369" class="line" id="l369">    369</a> int eventfd_write(int fd, uint64_t v) { return write(fd, &amp;v, 8) == 8 ? 0 : -1; }
+<a href="#l370" class="line" id="l370">    370</a> ssize_t extattr_get_fd(int fd, int ns, const char *n, void *d, size_t s) { return fail(sys5(372, fd, ns, n, d, s)); }
+<a href="#l371" class="line" id="l371">    371</a> ssize_t extattr_set_fd(int fd, int ns, const char *n, const void *d, size_t s) { return fail(sys5(371, fd, ns, n, d, s)); }
+<a href="#l372" class="line" id="l372">    372</a> ssize_t extattr_get_file(const char *p, int ns, const char *n, void *d, size_t s) { return fail(sys5(357, p, ns, n, d, s)); }
+<a href="#l373" class="line" id="l373">    373</a> ssize_t extattr_set_file(const char *p, int ns, const char *n, const void *d, size_t s) { return fail(sys5(356, p, ns, n, d, s)); }
+<a href="#l374" class="line" id="l374">    374</a> ssize_t extattr_get_link(const char *p, int ns, const char *n, void *d, size_t s) { return fail(sys5(413, p, ns, n, d, s)); }
+<a href="#l375" class="line" id="l375">    375</a> ssize_t extattr_set_link(const char *p, int ns, const char *n, const void *d, size_t s) { return fail(sys5(412, p, ns, n, d, s)); }
+<a href="#l376" class="line" id="l376">    376</a> ssize_t extattr_list_fd(int fd, int ns, void *d, size_t s) { return fail(sys4(437, fd, ns, d, s)); }
+<a href="#l377" class="line" id="l377">    377</a> ssize_t extattr_list_file(const char *p, int ns, void *d, size_t s) { return fail(sys4(438, p, ns, d, s)); }
+<a href="#l378" class="line" id="l378">    378</a> ssize_t extattr_list_link(const char *p, int ns, void *d, size_t s) { return fail(sys4(439, p, ns, d, s)); }
+<a href="#l379" class="line" id="l379">    379</a> 
+<a href="#l380" class="line" id="l380">    380</a> /* no ACLs, no MAC */
+<a href="#l381" class="line" id="l381">    381</a> void *acl_get_link_np(const char *p, int t) { (void)p; (void)t; errno = EOPNOTSUPP; return 0; }
+<a href="#l382" class="line" id="l382">    382</a> void *acl_get_file(const char *p, int t) { (void)p; (void)t; errno = EOPNOTSUPP; return 0; }
+<a href="#l383" class="line" id="l383">    383</a> void *acl_get_fd_np(int fd, int t) { (void)fd; (void)t; errno = EOPNOTSUPP; return 0; }
+<a href="#l384" class="line" id="l384">    384</a> int acl_free(void *a) { (void)a; return 0; }
+<a href="#l385" class="line" id="l385">    385</a> int acl_is_trivial_np(const void *a, int *t) { (void)a; *t = 1; return 0; }
+<a href="#l386" class="line" id="l386">    386</a> void *acl_init(int n) { (void)n; errno = EOPNOTSUPP; return 0; }
+<a href="#l387" class="line" id="l387">    387</a> int mac_prepare_file_label(void **l) { (void)l; errno = ENOSYS; return -1; }
+<a href="#l388" class="line" id="l388">    388</a> int mac_get_file(const char *p, void *l) { (void)p; (void)l; errno = ENOSYS; return -1; }
+<a href="#l389" class="line" id="l389">    389</a> int mac_get_link(const char *p, void *l) { (void)p; (void)l; errno = ENOSYS; return -1; }
+<a href="#l390" class="line" id="l390">    390</a> int mac_to_text(void *l, char **t) { (void)l; (void)t; errno = ENOSYS; return -1; }
+<a href="#l391" class="line" id="l391">    391</a> int mac_free(void *l) { (void)l; return 0; }
+<a href="#l392" class="line" id="l392">    392</a> int mac_is_present(const char *p) { (void)p; return 0; }
+<a href="#l393" class="line" id="l393">    393</a> 
+<a href="#l394" class="line" id="l394">    394</a> 
+<a href="#l395" class="line" id="l395">    395</a> /* ---- fts: no chdir, fts_accpath is the full path ---- */
+<a href="#l396" class="line" id="l396">    396</a> 
+<a href="#l397" class="line" id="l397">    397</a> typedef struct ftsent_ {
+<a href="#l398" class="line" id="l398">    398</a>     struct ftsent_ *cycle, *parent, *link;
+<a href="#l399" class="line" id="l399">    399</a>     long long number;
+<a href="#l400" class="line" id="l400">    400</a>     void *pointer;
+<a href="#l401" class="line" id="l401">    401</a>     char *accpath, *path;
+<a href="#l402" class="line" id="l402">    402</a>     int err, symfd;
+<a href="#l403" class="line" id="l403">    403</a>     size_t pathlen, namelen;
+<a href="#l404" class="line" id="l404">    404</a>     ino_t ino;
+<a href="#l405" class="line" id="l405">    405</a>     dev_t dev;
+<a href="#l406" class="line" id="l406">    406</a>     nlink_t nlink;
+<a href="#l407" class="line" id="l407">    407</a>     long level;
+<a href="#l408" class="line" id="l408">    408</a>     int info;
+<a href="#l409" class="line" id="l409">    409</a>     unsigned flags;
+<a href="#l410" class="line" id="l410">    410</a>     int instr;
+<a href="#l411" class="line" id="l411">    411</a>     struct stat *statp;
+<a href="#l412" class="line" id="l412">    412</a>     char *name;
+<a href="#l413" class="line" id="l413">    413</a>     void *fts;
+<a href="#l414" class="line" id="l414">    414</a>     struct stat st;
+<a href="#l415" class="line" id="l415">    415</a>     struct ftsent_ *kids;
+<a href="#l416" class="line" id="l416">    416</a>     int done;
+<a href="#l417" class="line" id="l417">    417</a> } ftsent_;
+<a href="#l418" class="line" id="l418">    418</a> typedef struct {
+<a href="#l419" class="line" id="l419">    419</a>     ftsent_ *cur, *child, **array;
+<a href="#l420" class="line" id="l420">    420</a>     dev_t dev;
+<a href="#l421" class="line" id="l421">    421</a>     char *path;
+<a href="#l422" class="line" id="l422">    422</a>     int rfd;
+<a href="#l423" class="line" id="l423">    423</a>     size_t pathlen, nitems;
+<a href="#l424" class="line" id="l424">    424</a>     int (*compar)(const ftsent_ *const *, const ftsent_ *const *);
+<a href="#l425" class="line" id="l425">    425</a>     int options;
+<a href="#l426" class="line" id="l426">    426</a>     void *clientptr;
+<a href="#l427" class="line" id="l427">    427</a>     ftsent_ *roots, root_parent;
+<a href="#l428" class="line" id="l428">    428</a> } fts_;
+<a href="#l429" class="line" id="l429">    429</a> 
+<a href="#l430" class="line" id="l430">    430</a> static ftsent_ *fts_ent(fts_ *t, ftsent_ *par, const char *path, const char *name, long level)
+<a href="#l431" class="line" id="l431">    431</a> {
+<a href="#l432" class="line" id="l432">    432</a>     size_t pl = strlen(path), nl = strlen(name);
+<a href="#l433" class="line" id="l433">    433</a>     ftsent_ *p = calloc(1, sizeof *p + pl + 1 + nl + 1);
+<a href="#l434" class="line" id="l434">    434</a>     if (!p) return 0;
+<a href="#l435" class="line" id="l435">    435</a>     p-&gt;path = p-&gt;accpath = (char *)(p + 1);
+<a href="#l436" class="line" id="l436">    436</a>     memcpy(p-&gt;path, path, pl + 1);
+<a href="#l437" class="line" id="l437">    437</a>     p-&gt;name = p-&gt;path + pl + 1;
+<a href="#l438" class="line" id="l438">    438</a>     memcpy(p-&gt;name, name, nl + 1);
+<a href="#l439" class="line" id="l439">    439</a>     p-&gt;pathlen = pl; p-&gt;namelen = nl;
+<a href="#l440" class="line" id="l440">    440</a>     p-&gt;parent = par; p-&gt;level = level; p-&gt;fts = t; p-&gt;statp = &amp;p-&gt;st; p-&gt;instr = 3; p-&gt;symfd = -1;
+<a href="#l441" class="line" id="l441">    441</a>     return p;
+<a href="#l442" class="line" id="l442">    442</a> }
+<a href="#l443" class="line" id="l443">    443</a> static void fts_info_(fts_ *t, ftsent_ *p, int follow)
+<a href="#l444" class="line" id="l444">    444</a> {
+<a href="#l445" class="line" id="l445">    445</a>     int r;
+<a href="#l446" class="line" id="l446">    446</a>     if (t-&gt;options &amp; 0x8 &amp;&amp; p-&gt;level &gt; 0) { p-&gt;info = 11; return; }
+<a href="#l447" class="line" id="l447">    447</a>     r = follow ? stat(p-&gt;accpath, &amp;p-&gt;st) : lstat(p-&gt;accpath, &amp;p-&gt;st);
+<a href="#l448" class="line" id="l448">    448</a>     if (r &lt; 0 &amp;&amp; follow &amp;&amp; lstat(p-&gt;accpath, &amp;p-&gt;st) == 0) { p-&gt;info = 13; errno = 0; goto ids; }
+<a href="#l449" class="line" id="l449">    449</a>     if (r &lt; 0) { p-&gt;info = 10; p-&gt;err = errno; memset(&amp;p-&gt;st, 0, sizeof p-&gt;st); return; }
+<a href="#l450" class="line" id="l450">    450</a>     if (S_ISDIR(p-&gt;st.st_mode)) p-&gt;info = p-&gt;level &gt; 0 &amp;&amp; (!strcmp(p-&gt;name, &quot;.&quot;) || !strcmp(p-&gt;name, &quot;..&quot;)) ? 5 : 1;
+<a href="#l451" class="line" id="l451">    451</a>     else if (S_ISLNK(p-&gt;st.st_mode)) p-&gt;info = 12;
+<a href="#l452" class="line" id="l452">    452</a>     else if (S_ISREG(p-&gt;st.st_mode)) p-&gt;info = 8;
+<a href="#l453" class="line" id="l453">    453</a>     else p-&gt;info = 3;
+<a href="#l454" class="line" id="l454">    454</a> ids:
+<a href="#l455" class="line" id="l455">    455</a>     p-&gt;ino = p-&gt;st.st_ino; p-&gt;dev = p-&gt;st.st_dev; p-&gt;nlink = p-&gt;st.st_nlink;
+<a href="#l456" class="line" id="l456">    456</a> }
+<a href="#l457" class="line" id="l457">    457</a> static ftsent_ *fts_sort_(fts_ *t, ftsent_ *head)
+<a href="#l458" class="line" id="l458">    458</a> {
+<a href="#l459" class="line" id="l459">    459</a>     size_t n = 0, i;
+<a href="#l460" class="line" id="l460">    460</a>     ftsent_ *p, **a;
+<a href="#l461" class="line" id="l461">    461</a>     if (!t-&gt;compar || !head) return head;
+<a href="#l462" class="line" id="l462">    462</a>     for (p = head; p; p = p-&gt;link) n++;
+<a href="#l463" class="line" id="l463">    463</a>     if (!(a = malloc(n * sizeof *a))) return head;
+<a href="#l464" class="line" id="l464">    464</a>     for (i = 0, p = head; p; p = p-&gt;link) a[i++] = p;
+<a href="#l465" class="line" id="l465">    465</a>     qsort(a, n, sizeof *a, (int (*)(const void *, const void *))t-&gt;compar);
+<a href="#l466" class="line" id="l466">    466</a>     for (i = 0; i + 1 &lt; n; i++) a[i]-&gt;link = a[i + 1];
+<a href="#l467" class="line" id="l467">    467</a>     a[n - 1]-&gt;link = 0;
+<a href="#l468" class="line" id="l468">    468</a>     head = a[0];
+<a href="#l469" class="line" id="l469">    469</a>     free(a);
+<a href="#l470" class="line" id="l470">    470</a>     return head;
+<a href="#l471" class="line" id="l471">    471</a> }
+<a href="#l472" class="line" id="l472">    472</a> static void fts_free_(ftsent_ *p) { while (p) { ftsent_ *n = p-&gt;link; fts_free_(p-&gt;kids); free(p); p = n; } }
+<a href="#l473" class="line" id="l473">    473</a> static ftsent_ *fts_build_(fts_ *t, ftsent_ *dir)
+<a href="#l474" class="line" id="l474">    474</a> {
+<a href="#l475" class="line" id="l475">    475</a>     DIR *d;
+<a href="#l476" class="line" id="l476">    476</a>     struct dirent *e;
+<a href="#l477" class="line" id="l477">    477</a>     ftsent_ *head = 0, **tail = &amp;head;
+<a href="#l478" class="line" id="l478">    478</a>     char buf[4096];
+<a href="#l479" class="line" id="l479">    479</a>     if (!(d = opendir(dir-&gt;accpath))) { dir-&gt;info = 4; dir-&gt;err = errno; return 0; }
+<a href="#l480" class="line" id="l480">    480</a>     while ((e = readdir(d))) {
+<a href="#l481" class="line" id="l481">    481</a>         ftsent_ *p;
+<a href="#l482" class="line" id="l482">    482</a>         if (!(t-&gt;options &amp; 0x20) &amp;&amp; (!strcmp(e-&gt;d_name, &quot;.&quot;) || !strcmp(e-&gt;d_name, &quot;..&quot;))) continue;
+<a href="#l483" class="line" id="l483">    483</a>         snprintf(buf, sizeof buf, &quot;%s%s%s&quot;, dir-&gt;path, dir-&gt;pathlen &amp;&amp; dir-&gt;path[dir-&gt;pathlen - 1] == &#39;/&#39; ? &quot;&quot; : &quot;/&quot;, e-&gt;d_name);
+<a href="#l484" class="line" id="l484">    484</a>         if (!(p = fts_ent(t, dir, buf, e-&gt;d_name, dir-&gt;level + 1))) break;
+<a href="#l485" class="line" id="l485">    485</a>         fts_info_(t, p, t-&gt;options &amp; 0x2);
+<a href="#l486" class="line" id="l486">    486</a>         *tail = p; tail = &amp;p-&gt;link;
+<a href="#l487" class="line" id="l487">    487</a>     }
+<a href="#l488" class="line" id="l488">    488</a>     closedir(d);
+<a href="#l489" class="line" id="l489">    489</a>     return fts_sort_(t, head);
+<a href="#l490" class="line" id="l490">    490</a> }
+<a href="#l491" class="line" id="l491">    491</a> fts_ *fts_open(char *const *argv, int opts, int (*compar)(const ftsent_ *const *, const ftsent_ *const *))
+<a href="#l492" class="line" id="l492">    492</a> {
+<a href="#l493" class="line" id="l493">    493</a>     fts_ *t = calloc(1, sizeof *t);
+<a href="#l494" class="line" id="l494">    494</a>     ftsent_ **tail;
+<a href="#l495" class="line" id="l495">    495</a>     int i;
+<a href="#l496" class="line" id="l496">    496</a>     if (!t) return 0;
+<a href="#l497" class="line" id="l497">    497</a>     t-&gt;options = opts; t-&gt;compar = compar;
+<a href="#l498" class="line" id="l498">    498</a>     t-&gt;root_parent.level = -1; t-&gt;root_parent.path = t-&gt;root_parent.accpath = t-&gt;root_parent.name = &quot;&quot;;
+<a href="#l499" class="line" id="l499">    499</a>     tail = &amp;t-&gt;roots;
+<a href="#l500" class="line" id="l500">    500</a>     for (i = 0; argv[i]; i++) {
+<a href="#l501" class="line" id="l501">    501</a>         ftsent_ *p = fts_ent(t, &amp;t-&gt;root_parent, argv[i], argv[i], 0);
+<a href="#l502" class="line" id="l502">    502</a>         if (!p) break;
+<a href="#l503" class="line" id="l503">    503</a>         fts_info_(t, p, opts &amp; 0x403 ? 1 : 0);
+<a href="#l504" class="line" id="l504">    504</a>         if (opts &amp; 0x400 &amp;&amp; p-&gt;info != 1 &amp;&amp; p-&gt;info != 13) fts_info_(t, p, 0);
+<a href="#l505" class="line" id="l505">    505</a>         *tail = p; tail = &amp;p-&gt;link;
+<a href="#l506" class="line" id="l506">    506</a>     }
+<a href="#l507" class="line" id="l507">    507</a>     t-&gt;roots = fts_sort_(t, t-&gt;roots);
+<a href="#l508" class="line" id="l508">    508</a>     t-&gt;root_parent.kids = t-&gt;roots;
+<a href="#l509" class="line" id="l509">    509</a>     return t;
+<a href="#l510" class="line" id="l510">    510</a> }
+<a href="#l511" class="line" id="l511">    511</a> fts_ *fts_open_b(char *const *argv, int opts, void *b) { (void)b; return fts_open(argv, opts, 0); }
+<a href="#l512" class="line" id="l512">    512</a> ftsent_ *fts_children(fts_ *t, int opts)
+<a href="#l513" class="line" id="l513">    513</a> {
+<a href="#l514" class="line" id="l514">    514</a>     ftsent_ *p = t-&gt;cur;
+<a href="#l515" class="line" id="l515">    515</a>     (void)opts;
+<a href="#l516" class="line" id="l516">    516</a>     errno = 0;
+<a href="#l517" class="line" id="l517">    517</a>     if (!p) return t-&gt;roots;
+<a href="#l518" class="line" id="l518">    518</a>     if (p-&gt;info != 1) return 0;
+<a href="#l519" class="line" id="l519">    519</a>     if (!p-&gt;kids &amp;&amp; !p-&gt;done) { p-&gt;kids = fts_build_(t, p); p-&gt;done = 1; }
+<a href="#l520" class="line" id="l520">    520</a>     return p-&gt;kids;
+<a href="#l521" class="line" id="l521">    521</a> }
+<a href="#l522" class="line" id="l522">    522</a> static int fts_down_(fts_ *t, ftsent_ *p)
+<a href="#l523" class="line" id="l523">    523</a> {
+<a href="#l524" class="line" id="l524">    524</a>     if (p-&gt;info != 1 || p-&gt;instr == 4) return 0;
+<a href="#l525" class="line" id="l525">    525</a>     if (t-&gt;options &amp; 0x40 &amp;&amp; p-&gt;level &gt; 0 &amp;&amp; p-&gt;dev != t-&gt;roots-&gt;dev) return 0;
+<a href="#l526" class="line" id="l526">    526</a>     return 1;
+<a href="#l527" class="line" id="l527">    527</a> }
+<a href="#l528" class="line" id="l528">    528</a> static ftsent_ *fts_next_(fts_ *t)
+<a href="#l529" class="line" id="l529">    529</a> {
+<a href="#l530" class="line" id="l530">    530</a>     ftsent_ *p = t-&gt;cur;
+<a href="#l531" class="line" id="l531">    531</a>     if (!p) { if (!(p = t-&gt;roots)) return 0; t-&gt;cur = p; goto pre; }
+<a href="#l532" class="line" id="l532">    532</a>     if (p-&gt;instr == 2 &amp;&amp; (p-&gt;info == 12 || p-&gt;info == 13)) { p-&gt;instr = 3; fts_info_(t, p, 1); goto pre; }
+<a href="#l533" class="line" id="l533">    533</a>     if (p-&gt;info != 6 &amp;&amp; fts_down_(t, p)) {
+<a href="#l534" class="line" id="l534">    534</a>         if (!p-&gt;kids &amp;&amp; !p-&gt;done) { p-&gt;kids = fts_build_(t, p); p-&gt;done = 1; }
+<a href="#l535" class="line" id="l535">    535</a>         if (p-&gt;info == 4) return p;
+<a href="#l536" class="line" id="l536">    536</a>         if (p-&gt;kids) { t-&gt;cur = p = p-&gt;kids; goto pre; }
+<a href="#l537" class="line" id="l537">    537</a>         p-&gt;info = 6;
+<a href="#l538" class="line" id="l538">    538</a>         return p;
+<a href="#l539" class="line" id="l539">    539</a>     }
+<a href="#l540" class="line" id="l540">    540</a>     for (;;) {
+<a href="#l541" class="line" id="l541">    541</a>         if (p-&gt;link) { t-&gt;cur = p = p-&gt;link; goto pre; }
+<a href="#l542" class="line" id="l542">    542</a>         p = p-&gt;parent;
+<a href="#l543" class="line" id="l543">    543</a>         if (!p || p-&gt;level &lt; 0) { t-&gt;cur = p ? p : t-&gt;cur; return 0; }
+<a href="#l544" class="line" id="l544">    544</a>         t-&gt;cur = p;
+<a href="#l545" class="line" id="l545">    545</a>         fts_free_(p-&gt;kids);
+<a href="#l546" class="line" id="l546">    546</a>         p-&gt;kids = 0;
+<a href="#l547" class="line" id="l547">    547</a>         p-&gt;info = 6;
+<a href="#l548" class="line" id="l548">    548</a>         return p;
+<a href="#l549" class="line" id="l549">    549</a>     }
+<a href="#l550" class="line" id="l550">    550</a> pre:
+<a href="#l551" class="line" id="l551">    551</a>     p-&gt;instr = 3;
+<a href="#l552" class="line" id="l552">    552</a>     return p;
+<a href="#l553" class="line" id="l553">    553</a> }
+<a href="#l554" class="line" id="l554">    554</a> /* no more is not an error, whatever a call on the way left in errno */
+<a href="#l555" class="line" id="l555">    555</a> ftsent_ *fts_read(fts_ *t)
+<a href="#l556" class="line" id="l556">    556</a> {
+<a href="#l557" class="line" id="l557">    557</a>     ftsent_ *p = fts_next_(t);
+<a href="#l558" class="line" id="l558">    558</a>     if (!p) { errno = 0; return 0; }
+<a href="#l559" class="line" id="l559">    559</a>     t-&gt;path = p-&gt;path; t-&gt;pathlen = p-&gt;pathlen;     /* kldxref reads them */
+<a href="#l560" class="line" id="l560">    560</a>     return p;
+<a href="#l561" class="line" id="l561">    561</a> }
+<a href="#l562" class="line" id="l562">    562</a> int fts_set(fts_ *t, ftsent_ *p, int instr) { (void)t; if (instr &lt; 0 || instr &gt; 4) { errno = EINVAL; return -1; } p-&gt;instr = instr; return 0; }
+<a href="#l563" class="line" id="l563">    563</a> void fts_set_clientptr(fts_ *t, void *c) { t-&gt;clientptr = c; }
+<a href="#l564" class="line" id="l564">    564</a> void *fts_get_clientptr(fts_ *t) { return t-&gt;clientptr; }
+<a href="#l565" class="line" id="l565">    565</a> fts_ *fts_get_stream(ftsent_ *p) { return p-&gt;fts; }
+<a href="#l566" class="line" id="l566">    566</a> int fts_close(fts_ *t) { fts_free_(t-&gt;roots); free(t); return 0; }
+<a href="#l567" class="line" id="l567">    567</a> 
+<a href="#l568" class="line" id="l568">    568</a> /* ---- for libutil, libkvm ---- */
+<a href="#l569" class="line" id="l569">    569</a> 
+<a href="#l570" class="line" id="l570">    570</a> int cpuset(int *id) { return fail(sys1(484, id)); }
+<a href="#l571" class="line" id="l571">    571</a> int cpuset_getaffinity(int l, int w, long long id, size_t n, void *m) { return fail(sys5(487, l, w, id, n, m)); }
+<a href="#l572" class="line" id="l572">    572</a> int cpuset_setaffinity(int l, int w, long long id, size_t n, const void *m) { return fail(sys5(488, l, w, id, n, m)); }
+<a href="#l573" class="line" id="l573">    573</a> int cpuset_getdomain(int l, int w, long long id, size_t n, void *m, int *p) { return fail(sys6(561, l, w, id, n, (long)m, (long)p)); }
+<a href="#l574" class="line" id="l574">    574</a> int cpuset_setdomain(int l, int w, long long id, size_t n, const void *m, int p) { return fail(sys6(562, l, w, id, n, (long)m, p)); }
+<a href="#l575" class="line" id="l575">    575</a> int kldload(const char *f) { return fail(sys1(304, f)); }
+<a href="#l576" class="line" id="l576">    576</a> int kldunload(int id) { return fail(sys1(305, id)); }
+<a href="#l577" class="line" id="l577">    577</a> int kldfind(const char *f) { return fail(sys1(306, f)); }
+<a href="#l578" class="line" id="l578">    578</a> int kldnext(int id) { return fail(sys1(307, id)); }
+<a href="#l579" class="line" id="l579">    579</a> int kldstat(int id, void *s) { return fail(sys2(308, id, s)); }
+<a href="#l580" class="line" id="l580">    580</a> int kldfirstmod(int id) { return fail(sys1(309, id)); }
+<a href="#l581" class="line" id="l581">    581</a> int kldsym(int id, int cmd, void *d) { return fail(sys3(337, id, cmd, d)); }
+<a href="#l582" class="line" id="l582">    582</a> int modnext(int id) { return fail(sys1(300, id)); }
+<a href="#l583" class="line" id="l583">    583</a> int modfnext(int id) { return fail(sys1(302, id)); }
+<a href="#l584" class="line" id="l584">    584</a> int modstat(int id, void *s) { return fail(sys2(301, id, s)); }
+<a href="#l585" class="line" id="l585">    585</a> int modfind(const char *n) { return fail(sys1(303, n)); }
+<a href="#l586" class="line" id="l586">    586</a> int setlogin(const char *n) { return fail(sys1(50, n)); }
+<a href="#l587" class="line" id="l587">    587</a> int setloginclass(const char *n) { return fail(sys1(524, n)); }
+<a href="#l588" class="line" id="l588">    588</a> int rtprio(int f, pid_t p, void *r) { return fail(sys3(166, f, p, r)); }
+<a href="#l589" class="line" id="l589">    589</a> int nmount(void *iov, unsigned n, int fl) { return fail(sys3(378, iov, n, fl)); }
+<a href="#l590" class="line" id="l590">    590</a> int funlinkat(int d, const char *p, int fd, int fl) { return fail(sys4(568, d, p, fd, fl)); }
+<a href="#l591" class="line" id="l591">    591</a> int quotactl(const char *p, int c, int id, void *a) { return fail(sys4(148, p, c, id, a)); }
+<a href="#l592" class="line" id="l592">    592</a> int tcsetsid(int fd, pid_t p) { if (p != getsid(0)) { errno = EINVAL; return -1; } return ioctl(fd, 0x20007461, 0); }   /* TIOCSCTTY */
+<a href="#l593" class="line" id="l593">    593</a> int mac_from_text(void **l, const char *t) { (void)l; (void)t; errno = ENOSYS; return -1; }
+<a href="#l594" class="line" id="l594">    594</a> int mac_set_proc(const void *l) { (void)l; errno = ENOSYS; return -1; }
+<a href="#l595" class="line" id="l595">    595</a> char *__inet_ntoa(struct in_addr a) { return inet_ntoa(a); }
+<a href="#l596" class="line" id="l596">    596</a> const char *__inet_ntop(int af, const void *s, char *d, socklen_t n) { return inet_ntop(af, s, d, n); }
+<a href="#l597" class="line" id="l597">    597</a> int __inet_pton(int af, const char *s, void *d) { return inet_pton(af, s, d); }
+<a href="#l598" class="line" id="l598">    598</a> 
+<a href="#l599" class="line" id="l599">    599</a> /* ---- capability files, login.conf and gettytab: name|name:cap:cap=str:cap#num:tc=other: ---- */
+<a href="#l600" class="line" id="l600">    600</a> 
+<a href="#l601" class="line" id="l601">    601</a> static char *cget_set;
+<a href="#l602" class="line" id="l602">    602</a> int cgetset(const char *e) { free(cget_set); cget_set = e ? strdup(e) : 0; return 0; }
+<a href="#l603" class="line" id="l603">    603</a> int cgetclose(void) { return 0; }
+<a href="#l604" class="line" id="l604">    604</a> int cgetmatch(const char *b, const char *n)
+<a href="#l605" class="line" id="l605">    605</a> {
+<a href="#l606" class="line" id="l606">    606</a>     size_t l = strlen(n);
+<a href="#l607" class="line" id="l607">    607</a>     if (!l) return -1;
+<a href="#l608" class="line" id="l608">    608</a>     for (;;) {
+<a href="#l609" class="line" id="l609">    609</a>         if (!strncmp(b, n, l) &amp;&amp; (b[l] == &#39;|&#39; || b[l] == &#39;:&#39; || !b[l])) return 0;
+<a href="#l610" class="line" id="l610">    610</a>         b += strcspn(b, &quot;|:&quot;);
+<a href="#l611" class="line" id="l611">    611</a>         if (*b++ != &#39;|&#39;) return -1;
+<a href="#l612" class="line" id="l612">    612</a>     }
+<a href="#l613" class="line" id="l613">    613</a> }
+<a href="#l614" class="line" id="l614">    614</a> /* the entry of n in the text files of db, its lines joined, or 0 */
+<a href="#l615" class="line" id="l615">    615</a> static char *cget_find(char **db, const char *n)
+<a href="#l616" class="line" id="l616">    616</a> {
+<a href="#l617" class="line" id="l617">    617</a>     int i;
+<a href="#l618" class="line" id="l618">    618</a>     if (cget_set &amp;&amp; !cgetmatch(cget_set, n)) return strdup(cget_set);
+<a href="#l619" class="line" id="l619">    619</a>     for (i = 0; db[i]; i++) {
+<a href="#l620" class="line" id="l620">    620</a>         FILE *f = fopen(db[i], &quot;r&quot;);
+<a href="#l621" class="line" id="l621">    621</a>         char *l = 0, *e = 0;
+<a href="#l622" class="line" id="l622">    622</a>         size_t cap = 0, el = 0;
+<a href="#l623" class="line" id="l623">    623</a>         ssize_t k;
+<a href="#l624" class="line" id="l624">    624</a>         while (f &amp;&amp; (k = getline(&amp;l, &amp;cap, f)) &gt; 0) {
+<a href="#l625" class="line" id="l625">    625</a>             char *q = l;
+<a href="#l626" class="line" id="l626">    626</a>             int more;
+<a href="#l627" class="line" id="l627">    627</a>             if (l[k - 1] == &#39;\n&#39;) l[--k] = 0;
+<a href="#l628" class="line" id="l628">    628</a>             if (!el &amp;&amp; (*l == &#39;#&#39; || !l[strspn(l, &quot; \t&quot;)])) continue;
+<a href="#l629" class="line" id="l629">    629</a>             if ((more = k &amp;&amp; l[k - 1] == &#39;\\&#39;)) l[--k] = 0;
+<a href="#l630" class="line" id="l630">    630</a>             if (el) q += strspn(q, &quot; \t&quot;);
+<a href="#l631" class="line" id="l631">    631</a>             k = strlen(q);
+<a href="#l632" class="line" id="l632">    632</a>             e = realloc(e, el + k + 1);
+<a href="#l633" class="line" id="l633">    633</a>             memcpy(e + el, q, k + 1); el += k;
+<a href="#l634" class="line" id="l634">    634</a>             if (more) continue;
+<a href="#l635" class="line" id="l635">    635</a>             if (!cgetmatch(e, n)) { free(l); fclose(f); return e; }
+<a href="#l636" class="line" id="l636">    636</a>             el = 0;
+<a href="#l637" class="line" id="l637">    637</a>         }
+<a href="#l638" class="line" id="l638">    638</a>         free(l); free(e);
+<a href="#l639" class="line" id="l639">    639</a>         if (f) fclose(f);
+<a href="#l640" class="line" id="l640">    640</a>     }
+<a href="#l641" class="line" id="l641">    641</a>     return 0;
+<a href="#l642" class="line" id="l642">    642</a> }
+<a href="#l643" class="line" id="l643">    643</a> static int cget_ent(char **out, char **db, const char *n, int depth)
+<a href="#l644" class="line" id="l644">    644</a> {
+<a href="#l645" class="line" id="l645">    645</a>     char *e, *t;
+<a href="#l646" class="line" id="l646">    646</a>     int bad = 0;
+<a href="#l647" class="line" id="l647">    647</a>     if (depth &gt; 32) return -3;
+<a href="#l648" class="line" id="l648">    648</a>     if (!(e = cget_find(db, n))) return -1;
+<a href="#l649" class="line" id="l649">    649</a>     while ((t = strstr(e, &quot;:tc=&quot;))) {       /* its text goes where the tc was */
+<a href="#l650" class="line" id="l650">    650</a>         size_t nl = strcspn(t + 4, &quot;:&quot;), at = t - e, xl;
+<a href="#l651" class="line" id="l651">    651</a>         char *nm = strndup(t + 4, nl), *x = 0, *xb, *r;
+<a href="#l652" class="line" id="l652">    652</a>         int k = cget_ent(&amp;x, db, nm, depth + 1);
+<a href="#l653" class="line" id="l653">    653</a>         free(nm);
+<a href="#l654" class="line" id="l654">    654</a>         if (k &lt; -1) { free(e); return k; }
+<a href="#l655" class="line" id="l655">    655</a>         if (k) bad = 1;
+<a href="#l656" class="line" id="l656">    656</a>         xb = x ? strchr(x, &#39;:&#39;) : 0;
+<a href="#l657" class="line" id="l657">    657</a>         if (!xb) xb = &quot;:&quot;;
+<a href="#l658" class="line" id="l658">    658</a>         xl = strlen(xb);
+<a href="#l659" class="line" id="l659">    659</a>         r = malloc(at + xl + strlen(t + 4 + nl) + 1);
+<a href="#l660" class="line" id="l660">    660</a>         memcpy(r, e, at); memcpy(r + at, xb, xl);
+<a href="#l661" class="line" id="l661">    661</a>         strcpy(r + at + xl, t + 4 + nl);
+<a href="#l662" class="line" id="l662">    662</a>         free(x); free(e); e = r;
+<a href="#l663" class="line" id="l663">    663</a>     }
+<a href="#l664" class="line" id="l664">    664</a>     *out = e;
+<a href="#l665" class="line" id="l665">    665</a>     return bad;
+<a href="#l666" class="line" id="l666">    666</a> }
+<a href="#l667" class="line" id="l667">    667</a> int cgetent(char **b, char **db, const char *n) { return cget_ent(b, db, n, 0); }
+<a href="#l668" class="line" id="l668">    668</a> char *cgetcap(char *b, const char *c, int t)
+<a href="#l669" class="line" id="l669">    669</a> {
+<a href="#l670" class="line" id="l670">    670</a>     size_t l = strlen(c);
+<a href="#l671" class="line" id="l671">    671</a>     for (;;) {
+<a href="#l672" class="line" id="l672">    672</a>         b += strcspn(b, &quot;:&quot;);
+<a href="#l673" class="line" id="l673">    673</a>         if (!*b) return 0;
+<a href="#l674" class="line" id="l674">    674</a>         b++;
+<a href="#l675" class="line" id="l675">    675</a>         if (strncmp(b, c, l)) continue;
+<a href="#l676" class="line" id="l676">    676</a>         if (b[l] == &#39;@&#39;) return 0;
+<a href="#l677" class="line" id="l677">    677</a>         if (t == &#39;:&#39; ? b[l] == &#39;:&#39; || !b[l] : b[l] == t) return b + l + (t != &#39;:&#39;);
+<a href="#l678" class="line" id="l678">    678</a>     }
+<a href="#l679" class="line" id="l679">    679</a> }
+<a href="#l680" class="line" id="l680">    680</a> int cgetnum(char *b, const char *c, long *n)
+<a href="#l681" class="line" id="l681">    681</a> {
+<a href="#l682" class="line" id="l682">    682</a>     char *p = cgetcap(b, c, &#39;#&#39;);
+<a href="#l683" class="line" id="l683">    683</a>     if (!p || !isdigit((unsigned char)*p)) return -1;
+<a href="#l684" class="line" id="l684">    684</a>     *n = strtol(p, 0, 0);
+<a href="#l685" class="line" id="l685">    685</a>     return 0;
+<a href="#l686" class="line" id="l686">    686</a> }
+<a href="#l687" class="line" id="l687">    687</a> static int cget_str(char *b, const char *c, char **s, int raw)
+<a href="#l688" class="line" id="l688">    688</a> {
+<a href="#l689" class="line" id="l689">    689</a>     char *p = cgetcap(b, c, &#39;=&#39;), *r, *w;
+<a href="#l690" class="line" id="l690">    690</a>     if (!p) return -1;
+<a href="#l691" class="line" id="l691">    691</a>     if (!(w = r = malloc(strcspn(p, &quot;:&quot;) + 1))) return -2;
+<a href="#l692" class="line" id="l692">    692</a>     for (; *p &amp;&amp; *p != &#39;:&#39;; p++) {
+<a href="#l693" class="line" id="l693">    693</a>         if (raw) *w++ = *p;
+<a href="#l694" class="line" id="l694">    694</a>         else if (*p == &#39;^&#39; &amp;&amp; p[1]) { p++; *w++ = *p == &#39;?&#39; ? 0177 : *p &amp; 037; }
+<a href="#l695" class="line" id="l695">    695</a>         else if (*p == &#39;\\&#39; &amp;&amp; p[1]) {
+<a href="#l696" class="line" id="l696">    696</a>             static const char from[] = &quot;bBtTnNfFrReEcC&quot;, to[] = &quot;\b\b\t\t\n\n\f\f\r\r\033\033::&quot;;
+<a href="#l697" class="line" id="l697">    697</a>             const char *q;
+<a href="#l698" class="line" id="l698">    698</a>             p++;
+<a href="#l699" class="line" id="l699">    699</a>             if (*p &gt;= &#39;0&#39; &amp;&amp; *p &lt;= &#39;7&#39;) { int v = 0, k; for (k = 0; k &lt; 3 &amp;&amp; *p &gt;= &#39;0&#39; &amp;&amp; *p &lt;= &#39;7&#39;; k++) v = v * 8 + *p++ - &#39;0&#39;; p--; *w++ = v; }
+<a href="#l700" class="line" id="l700">    700</a>             else *w++ = (q = strchr(from, *p)) ? to[q - from] : *p;
+<a href="#l701" class="line" id="l701">    701</a>         } else *w++ = *p;
+<a href="#l702" class="line" id="l702">    702</a>     }
+<a href="#l703" class="line" id="l703">    703</a>     *w = 0; *s = r;
+<a href="#l704" class="line" id="l704">    704</a>     return w - r;
+<a href="#l705" class="line" id="l705">    705</a> }
+<a href="#l706" class="line" id="l706">    706</a> int cgetstr(char *b, const char *c, char **s) { return cget_str(b, c, s, 0); }
+<a href="#l707" class="line" id="l707">    707</a> int cgetustr(char *b, const char *c, char **s) { return cget_str(b, c, s, 1); }
+<a href="#l708" class="line" id="l708">    708</a> 
+<a href="#l709" class="line" id="l709">    709</a> /* ---- the interfaces, from the routing table&#39;s sysctl ---- */
+<a href="#l710" class="line" id="l710">    710</a> 
+<a href="#l711" class="line" id="l711">    711</a> struct ifaddrs_ { struct ifaddrs_ *next; char *name; unsigned flags; void *addr, *mask, *dst, *data; };
+<a href="#l712" class="line" id="l712">    712</a> void freeifaddrs(struct ifaddrs_ *a) { while (a) { struct ifaddrs_ *n = a-&gt;next; free(a); a = n; } }
+<a href="#l713" class="line" id="l713">    713</a> int getifaddrs(struct ifaddrs_ **out)
+<a href="#l714" class="line" id="l714">    714</a> {
+<a href="#l715" class="line" id="l715">    715</a>     int mib[6] = { 4, 17, 0, 0, 5, 0 };     /* CTL_NET, PF_ROUTE, NET_RT_IFLISTL */
+<a href="#l716" class="line" id="l716">    716</a>     size_t n = 0;
+<a href="#l717" class="line" id="l717">    717</a>     char *b = 0, *p, name[32] = &quot;&quot;;
+<a href="#l718" class="line" id="l718">    718</a>     unsigned fl = 0;
+<a href="#l719" class="line" id="l719">    719</a>     struct ifaddrs_ **tail = out;
+<a href="#l720" class="line" id="l720">    720</a>     *out = 0;
+<a href="#l721" class="line" id="l721">    721</a>     for (;;) {
+<a href="#l722" class="line" id="l722">    722</a>         if (sysctl(mib, 6, 0, &amp;n, 0, 0) &lt; 0) return -1;
+<a href="#l723" class="line" id="l723">    723</a>         n += 4096;
+<a href="#l724" class="line" id="l724">    724</a>         if (!(b = malloc(n))) return -1;
+<a href="#l725" class="line" id="l725">    725</a>         if (!sysctl(mib, 6, b, &amp;n, 0, 0)) break;
+<a href="#l726" class="line" id="l726">    726</a>         free(b);
+<a href="#l727" class="line" id="l727">    727</a>         if (errno != ENOMEM) return -1;
+<a href="#l728" class="line" id="l728">    728</a>     }
+<a href="#l729" class="line" id="l729">    729</a>     for (p = b; p &lt; b + n; p += *(unsigned short *)p) {
+<a href="#l730" class="line" id="l730">    730</a>         int type = (unsigned char)p[3], addrs = *(int *)(p + 4), i;
+<a href="#l731" class="line" id="l731">    731</a>         unsigned short hl = *(unsigned short *)(p + 16), doff = *(unsigned short *)(p + 18);
+<a href="#l732" class="line" id="l732">    732</a>         char *sa = p + hl, *at[8] = { 0 }, *w;
+<a href="#l733" class="line" id="l733">    733</a>         struct ifaddrs_ *a;
+<a href="#l734" class="line" id="l734">    734</a>         size_t need;
+<a href="#l735" class="line" id="l735">    735</a>         if (type != 0xe &amp;&amp; type != 0xc) continue;       /* RTM_IFINFO, RTM_NEWADDR */
+<a href="#l736" class="line" id="l736">    736</a>         for (i = 0; i &lt; 8; i++) if (addrs &amp; 1 &lt;&lt; i) { unsigned l = (unsigned char)*sa; at[i] = sa; sa += l ? (l + 7) &amp; ~7u : 8; }
+<a href="#l737" class="line" id="l737">    737</a>         if (type == 0xe) {
+<a href="#l738" class="line" id="l738">    738</a>             if (!at[4]) continue;       /* a sockaddr_dl: the name&#39;s length at 5, the name at 8 */
+<a href="#l739" class="line" id="l739">    739</a>             fl = *(unsigned *)(p + 8);
+<a href="#l740" class="line" id="l740">    740</a>             i = (unsigned char)at[4][5];
+<a href="#l741" class="line" id="l741">    741</a>             if (i &gt; 31) i = 31;
+<a href="#l742" class="line" id="l742">    742</a>             memcpy(name, at[4] + 8, i); name[i] = 0;
+<a href="#l743" class="line" id="l743">    743</a>             at[5] = at[4]; at[2] = at[7] = 0;
+<a href="#l744" class="line" id="l744">    744</a>         } else if (!at[5]) continue;
+<a href="#l745" class="line" id="l745">    745</a>         need = sizeof *a + 32 + 152 + 256 * 3;
+<a href="#l746" class="line" id="l746">    746</a>         if (!(a = calloc(1, need))) { free(b); freeifaddrs(*out); *out = 0; return -1; }
+<a href="#l747" class="line" id="l747">    747</a>         w = (char *)(a + 1);
+<a href="#l748" class="line" id="l748">    748</a>         a-&gt;name = strcpy(w, name); w += 32;
+<a href="#l749" class="line" id="l749">    749</a>         a-&gt;flags = fl;
+<a href="#l750" class="line" id="l750">    750</a>         memcpy(a-&gt;data = w, p + doff, 152);
+<a href="#l751" class="line" id="l751">    751</a>         w += 152;
+<a href="#l752" class="line" id="l752">    752</a>         memcpy(a-&gt;addr = w, at[5], (unsigned char)*at[5]); w += 256;
+<a href="#l753" class="line" id="l753">    753</a>         if (at[2]) { memcpy(a-&gt;mask = w, at[2], (unsigned char)*at[2]); w[1] = at[5][1]; if (!*w) *w = *at[5]; w += 256; }
+<a href="#l754" class="line" id="l754">    754</a>         if (at[7]) memcpy(a-&gt;dst = w, at[7], (unsigned char)*at[7]);
+<a href="#l755" class="line" id="l755">    755</a>         *tail = a; tail = &amp;a-&gt;next;
+<a href="#l756" class="line" id="l756">    756</a>     }
+<a href="#l757" class="line" id="l757">    757</a>     free(b);
+<a href="#l758" class="line" id="l758">    758</a>     return 0;
+<a href="#l759" class="line" id="l759">    759</a> }
+<a href="#l760" class="line" id="l760">    760</a> struct ifname_ { unsigned i; char *n; };
+<a href="#l761" class="line" id="l761">    761</a> struct ifname_ *if_nameindex(void)
+<a href="#l762" class="line" id="l762">    762</a> {
+<a href="#l763" class="line" id="l763">    763</a>     struct ifaddrs_ *l, *a;
+<a href="#l764" class="line" id="l764">    764</a>     struct ifname_ *r;
+<a href="#l765" class="line" id="l765">    765</a>     int n = 0;
+<a href="#l766" class="line" id="l766">    766</a>     if (getifaddrs(&amp;l) &lt; 0) return 0;
+<a href="#l767" class="line" id="l767">    767</a>     for (a = l; a; a = a-&gt;next) n += ((unsigned char *)a-&gt;addr)[1] == 18;
+<a href="#l768" class="line" id="l768">    768</a>     if ((r = calloc(n + 1, sizeof *r)))
+<a href="#l769" class="line" id="l769">    769</a>         for (n = 0, a = l; a; a = a-&gt;next) if (((unsigned char *)a-&gt;addr)[1] == 18) { r[n].i = *(unsigned short *)((char *)a-&gt;addr + 2); r[n++].n = strdup(a-&gt;name); }
+<a href="#l770" class="line" id="l770">    770</a>     freeifaddrs(l);
+<a href="#l771" class="line" id="l771">    771</a>     return r;
+<a href="#l772" class="line" id="l772">    772</a> }
+<a href="#l773" class="line" id="l773">    773</a> void if_freenameindex(struct ifname_ *r) { struct ifname_ *p; for (p = r; p &amp;&amp; p-&gt;n; p++) free(p-&gt;n); free(r); }
+<a href="#l774" class="line" id="l774">    774</a> 
+<a href="#l775" class="line" id="l775">    775</a> /* ---- who is logged in: /var/run/utx.active, 197-byte records, big-endian ---- */
+<a href="#l776" class="line" id="l776">    776</a> 
+<a href="#l777" class="line" id="l777">    777</a> struct utmpx_ { short type; struct timeval tv; char id[8]; int pid; char user[32], line[16], host[128], spare[64]; };
+<a href="#l778" class="line" id="l778">    778</a> static int utx_fd = -1;
+<a href="#l779" class="line" id="l779">    779</a> static void utx_pack(const struct utmpx_ *u, unsigned char *r)
+<a href="#l780" class="line" id="l780">    780</a> {
+<a href="#l781" class="line" id="l781">    781</a>     unsigned long long t = u-&gt;tv.tv_sec * 1000000ULL + u-&gt;tv.tv_usec;
+<a href="#l782" class="line" id="l782">    782</a>     int i;
+<a href="#l783" class="line" id="l783">    783</a>     memset(r, 0, 197);
+<a href="#l784" class="line" id="l784">    784</a>     r[0] = u-&gt;type;
+<a href="#l785" class="line" id="l785">    785</a>     for (i = 0; i &lt; 8; i++) r[1 + i] = t &gt;&gt; (56 - 8 * i);
+<a href="#l786" class="line" id="l786">    786</a>     memcpy(r + 9, u-&gt;id, 8);
+<a href="#l787" class="line" id="l787">    787</a>     for (i = 0; i &lt; 4; i++) r[17 + i] = (unsigned)u-&gt;pid &gt;&gt; (24 - 8 * i);
+<a href="#l788" class="line" id="l788">    788</a>     memcpy(r + 21, u-&gt;user, 32); memcpy(r + 53, u-&gt;line, 16); memcpy(r + 69, u-&gt;host, 128);
+<a href="#l789" class="line" id="l789">    789</a> }
+<a href="#l790" class="line" id="l790">    790</a> void endutxent(void) { if (utx_fd &gt;= 0) close(utx_fd); utx_fd = -1; }
+<a href="#l791" class="line" id="l791">    791</a> void setutxent(void) { endutxent(); }
+<a href="#l792" class="line" id="l792">    792</a> struct utmpx_ *getutxent(void)
+<a href="#l793" class="line" id="l793">    793</a> {
+<a href="#l794" class="line" id="l794">    794</a>     static struct utmpx_ u;
+<a href="#l795" class="line" id="l795">    795</a>     unsigned char r[197];
+<a href="#l796" class="line" id="l796">    796</a>     unsigned long long t = 0;
+<a href="#l797" class="line" id="l797">    797</a>     int i;
+<a href="#l798" class="line" id="l798">    798</a>     if (utx_fd &lt; 0 &amp;&amp; (utx_fd = open(&quot;/var/run/utx.active&quot;, O_RDONLY | O_CLOEXEC)) &lt; 0) return 0;
+<a href="#l799" class="line" id="l799">    799</a>     if (read(utx_fd, r, 197) != 197) return 0;
+<a href="#l800" class="line" id="l800">    800</a>     memset(&amp;u, 0, sizeof u);
+<a href="#l801" class="line" id="l801">    801</a>     u.type = r[0];
+<a href="#l802" class="line" id="l802">    802</a>     for (i = 0; i &lt; 8; i++) t = t &lt;&lt; 8 | r[1 + i];
+<a href="#l803" class="line" id="l803">    803</a>     u.tv.tv_sec = t / 1000000; u.tv.tv_usec = t % 1000000;
+<a href="#l804" class="line" id="l804">    804</a>     memcpy(u.id, r + 9, 8);
+<a href="#l805" class="line" id="l805">    805</a>     u.pid = (int)((unsigned)r[17] &lt;&lt; 24 | r[18] &lt;&lt; 16 | r[19] &lt;&lt; 8 | r[20]);
+<a href="#l806" class="line" id="l806">    806</a>     memcpy(u.user, r + 21, 32); memcpy(u.line, r + 53, 16); memcpy(u.host, r + 69, 128);
+<a href="#l807" class="line" id="l807">    807</a>     return &amp;u;
+<a href="#l808" class="line" id="l808">    808</a> }
+<a href="#l809" class="line" id="l809">    809</a> struct utmpx_ *getutxline(const struct utmpx_ *l) { struct utmpx_ *u; while ((u = getutxent())) if ((u-&gt;type == 4 || u-&gt;type == 6) &amp;&amp; !strncmp(u-&gt;line, l-&gt;line, 16)) return u; return 0; }
+<a href="#l810" class="line" id="l810">    810</a> struct utmpx_ *getutxid(const struct utmpx_ *l) { struct utmpx_ *u; while ((u = getutxent())) if (l-&gt;type &lt; 4 ? u-&gt;type == l-&gt;type : u-&gt;type &gt;= 4 &amp;&amp; !memcmp(u-&gt;id, l-&gt;id, 8)) return u; return 0; }
+<a href="#l811" class="line" id="l811">    811</a> struct utmpx_ *getutxuser(const char *n) { struct utmpx_ *u; while ((u = getutxent())) if (u-&gt;type == 4 &amp;&amp; !strncmp(u-&gt;user, n, 32)) return u; return 0; }
+<a href="#l812" class="line" id="l812">    812</a> int setutxdb(int t, const char *f) { (void)t; (void)f; errno = EOPNOTSUPP; return -1; }
+<a href="#l813" class="line" id="l813">    813</a> /* over the record with the same id, or one that is free, or at the end; a dead one keeps only its id and time */
+<a href="#l814" class="line" id="l814">    814</a> struct utmpx_ *pututxline(const struct utmpx_ *in)
+<a href="#l815" class="line" id="l815">    815</a> {
+<a href="#l816" class="line" id="l816">    816</a>     static struct utmpx_ u;
+<a href="#l817" class="line" id="l817">    817</a>     unsigned char r[197], o[197];
+<a href="#l818" class="line" id="l818">    818</a>     long at, free_ = -1;
+<a href="#l819" class="line" id="l819">    819</a>     int fd = open(&quot;/var/run/utx.active&quot;, O_RDWR | O_CREAT | O_CLOEXEC, 0644), hit = 0;
+<a href="#l820" class="line" id="l820">    820</a>     if (fd &lt; 0) return 0;
+<a href="#l821" class="line" id="l821">    821</a>     u = *in;
+<a href="#l822" class="line" id="l822">    822</a>     if (!u.tv.tv_sec) gettimeofday(&amp;u.tv, 0);
+<a href="#l823" class="line" id="l823">    823</a>     if (u.type == 7) memset(u.user, 0, 32), memset(u.line, 0, 16), memset(u.host, 0, 128);
+<a href="#l824" class="line" id="l824">    824</a>     utx_pack(&amp;u, r);
+<a href="#l825" class="line" id="l825">    825</a>     flock(fd, 2);
+<a href="#l826" class="line" id="l826">    826</a>     for (at = 0; pread(fd, o, 197, at) == 197; at += 197) {
+<a href="#l827" class="line" id="l827">    827</a>         if (u.type &lt; 4 ? o[0] == r[0] : o[0] &gt;= 4 &amp;&amp; !memcmp(o + 9, r + 9, 8)) { hit = 1; break; }
+<a href="#l828" class="line" id="l828">    828</a>         if (free_ &lt; 0 &amp;&amp; (!o[0] || o[0] == 7)) free_ = at;
+<a href="#l829" class="line" id="l829">    829</a>     }
+<a href="#l830" class="line" id="l830">    830</a>     if (u.type == 7 &amp;&amp; !hit) { close(fd); errno = ESRCH; return 0; }
+<a href="#l831" class="line" id="l831">    831</a>     if (!hit &amp;&amp; free_ &gt;= 0) at = free_;
+<a href="#l832" class="line" id="l832">    832</a>     pwrite(fd, r, 197, at);
+<a href="#l833" class="line" id="l833">    833</a>     close(fd);
+<a href="#l834" class="line" id="l834">    834</a>     /* and one more in the log, for last: a big-endian length and the record without its last zeros */
+<a href="#l835" class="line" id="l835">    835</a>     if ((fd = open(&quot;/var/log/utx.log&quot;, O_CREAT | O_WRONLY | O_APPEND | O_CLOEXEC, 0644)) &gt;= 0) {
+<a href="#l836" class="line" id="l836">    836</a>         unsigned char l[199];
+<a href="#l837" class="line" id="l837">    837</a>         int n = 197;
+<a href="#l838" class="line" id="l838">    838</a>         while (n &gt; 1 &amp;&amp; !r[n - 1]) n--;
+<a href="#l839" class="line" id="l839">    839</a>         l[0] = n &gt;&gt; 8; l[1] = n;
+<a href="#l840" class="line" id="l840">    840</a>         memcpy(l + 2, r, n);
+<a href="#l841" class="line" id="l841">    841</a>         write(fd, l, n + 2);
+<a href="#l842" class="line" id="l842">    842</a>         close(fd);
+<a href="#l843" class="line" id="l843">    843</a>     }
+<a href="#l844" class="line" id="l844">    844</a>     return &amp;u;
+<a href="#l845" class="line" id="l845">    845</a> }
+<a href="#l846" class="line" id="l846">    846</a> int acl_get_brand_np(void *a, int *b) { (void)a; *b = 0; return 0; }
+<a href="#l847" class="line" id="l847">    847</a> int acl_get_entry(void *a, int id, void **e) { (void)a; (void)id; (void)e; return 0; }
+<a href="#l848" class="line" id="l848">    848</a> #define ACL_NONE_(n) int n() { errno = EOPNOTSUPP; return -1; }
+<a href="#l849" class="line" id="l849">    849</a> ACL_NONE_(acl_get_tag_type) ACL_NONE_(acl_get_entry_type_np) ACL_NONE_(acl_get_flagset_np) ACL_NONE_(acl_get_flag_np)
+<a href="#l850" class="line" id="l850">    850</a> ACL_NONE_(acl_get_permset) ACL_NONE_(acl_get_perm_np) ACL_NONE_(acl_set_fd_np) ACL_NONE_(acl_create_entry) ACL_NONE_(acl_set_tag_type)
+<a href="#l851" class="line" id="l851">    851</a> ACL_NONE_(acl_set_qualifier) ACL_NONE_(acl_set_entry_type_np) ACL_NONE_(acl_clear_perms) ACL_NONE_(acl_add_perm) ACL_NONE_(acl_clear_flags_np)
+<a href="#l852" class="line" id="l852">    852</a> ACL_NONE_(acl_add_flag_np) ACL_NONE_(acl_set_link_np) ACL_NONE_(acl_set_file) ACL_NONE_(acl_delete_def_file)
+<a href="#l853" class="line" id="l853">    853</a> void *acl_get_qualifier(void *e) { (void)e; errno = EOPNOTSUPP; return 0; }
+<a href="#l854" class="line" id="l854">    854</a> void *funopen(const void *c, void *r, void *w, void *s, void *cl) { (void)c; (void)r; (void)w; (void)s; (void)cl; errno = ENOSYS; return 0; }
+<a href="#l855" class="line" id="l855">    855</a> __asm__(&quot;.text\n.global _longjmp\n_longjmp:\n jmp longjmp\n&quot;);
+<a href="#l856" class="line" id="l856">    856</a> struct mmsghdr_ { struct msghdr h; ssize_t len; };
+<a href="#l857" class="line" id="l857">    857</a> ssize_t sendmmsg(int fd, struct mmsghdr_ *v, size_t n, int f)
+<a href="#l858" class="line" id="l858">    858</a> {
+<a href="#l859" class="line" id="l859">    859</a>     size_t i;
+<a href="#l860" class="line" id="l860">    860</a>     for (i = 0; i &lt; n; i++) { ssize_t r = sendmsg(fd, &amp;v[i].h, f); if (r &lt; 0) return i ? (ssize_t)i : -1; v[i].len = r; }
+<a href="#l861" class="line" id="l861">    861</a>     return i;
+<a href="#l862" class="line" id="l862">    862</a> }
+<a href="#l863" class="line" id="l863">    863</a> ssize_t recvmmsg(int fd, struct mmsghdr_ *v, size_t n, int f, const struct timespec *t)
+<a href="#l864" class="line" id="l864">    864</a> {
+<a href="#l865" class="line" id="l865">    865</a>     size_t i;
+<a href="#l866" class="line" id="l866">    866</a>     (void)t;
+<a href="#l867" class="line" id="l867">    867</a>     for (i = 0; i &lt; n; i++) { ssize_t r = recvmsg(fd, &amp;v[i].h, i ? f | MSG_DONTWAIT : f); if (r &lt; 0) return i ? (ssize_t)i : -1; v[i].len = r; }
+<a href="#l868" class="line" id="l868">    868</a>     return i;
+<a href="#l869" class="line" id="l869">    869</a> }
+<a href="#l870" class="line" id="l870">    870</a> 
+<a href="#l871" class="line" id="l871">    871</a> /* ---- sysconf, pathconf ---- */
+<a href="#l872" class="line" id="l872">    872</a> 
+<a href="#l873" class="line" id="l873">    873</a> static long sysctl_long_(int a, int b)
+<a href="#l874" class="line" id="l874">    874</a> {
+<a href="#l875" class="line" id="l875">    875</a>     int mib[2] = { a, b };
+<a href="#l876" class="line" id="l876">    876</a>     long v = 0;
+<a href="#l877" class="line" id="l877">    877</a>     size_t n = sizeof v;
+<a href="#l878" class="line" id="l878">    878</a>     if (sys6(SYS___sysctl, (long)mib, 2, (long)&amp;v, (long)&amp;n, 0, 0) &lt; 0) return -1;
+<a href="#l879" class="line" id="l879">    879</a>     return n == 4 ? (long)*(int *)&amp;v : v;
+<a href="#l880" class="line" id="l880">    880</a> }
+<a href="#l881" class="line" id="l881">    881</a> long sysconf(int name)
+<a href="#l882" class="line" id="l882">    882</a> {
+<a href="#l883" class="line" id="l883">    883</a>     struct rlimit r;
+<a href="#l884" class="line" id="l884">    884</a>     switch (name) {
+<a href="#l885" class="line" id="l885">    885</a>     case 1: return sysctl_long_(1, 8);                     /* kern.argmax */
+<a href="#l886" class="line" id="l886">    886</a>     case 2: return getrlimit(7, &amp;r) || (long)r.rlim_cur == 0x7fffffffffffffff ? -1 : (long)r.rlim_cur;   /* RLIMIT_NPROC */
+<a href="#l887" class="line" id="l887">    887</a>     case 3: return 128;
+<a href="#l888" class="line" id="l888">    888</a>     case 4: return sysctl_long_(1, 18);                    /* kern.ngroups */
+<a href="#l889" class="line" id="l889">    889</a>     case 5: return getrlimit(8, &amp;r) || (long)r.rlim_cur == 0x7fffffffffffffff ? -1 : (long)r.rlim_cur;   /* RLIMIT_NOFILE */
+<a href="#l890" class="line" id="l890">    890</a>     case 6: case 7: return 1;
+<a href="#l891" class="line" id="l891">    891</a>     case 8: case 17: return 200809;
+<a href="#l892" class="line" id="l892">    892</a>     case 9: case 11: return 99;
+<a href="#l893" class="line" id="l893">    893</a>     case 10: return 2048;
+<a href="#l894" class="line" id="l894">    894</a>     case 12: return 1000;
+<a href="#l895" class="line" id="l895">    895</a>     case 13: return 10;
+<a href="#l896" class="line" id="l896">    896</a>     case 14: return 32;
+<a href="#l897" class="line" id="l897">    897</a>     case 15: return 2048;
+<a href="#l898" class="line" id="l898">    898</a>     case 16: return 255;
+<a href="#l899" class="line" id="l899">    899</a>     case 26: return 20;
+<a href="#l900" class="line" id="l900">    900</a>     case 27: return 255;
+<a href="#l901" class="line" id="l901">    901</a>     case 47: return 4096;
+<a href="#l902" class="line" id="l902">    902</a>     case 56: return 1024;
+<a href="#l903" class="line" id="l903">    903</a>     case 57: case 58: return get_nprocs();
+<a href="#l904" class="line" id="l904">    904</a>     case 70: case 71: return 1024;
+<a href="#l905" class="line" id="l905">    905</a>     case 72: return 255;
+<a href="#l906" class="line" id="l906">    906</a>     case 73: return 33;
+<a href="#l907" class="line" id="l907">    907</a>     case 74: case 76: case 77: case 78: case 79: case 80: case 66: case 67: case 69: case 91: case 96: return 200809;
+<a href="#l908" class="line" id="l908">    908</a>     case 86: return 128;
+<a href="#l909" class="line" id="l909">    909</a>     case 85: return 4;
+<a href="#l910" class="line" id="l910">    910</a>     case 93: return 16384;
+<a href="#l911" class="line" id="l911">    911</a>     case 101: return 255;
+<a href="#l912" class="line" id="l912">    912</a>     case 107: return 32;
+<a href="#l913" class="line" id="l913">    913</a>     case 120: return 32;
+<a href="#l914" class="line" id="l914">    914</a>     case 121: { long m = sysctl_long_(6, 5); return m &lt; 0 ? -1 : m / 4096; }   /* hw.physmem */
+<a href="#l915" class="line" id="l915">    915</a>     case 122: return 32;
+<a href="#l916" class="line" id="l916">    916</a>     case 124: return 128;
+<a href="#l917" class="line" id="l917">    917</a>     }
+<a href="#l918" class="line" id="l918">    918</a>     errno = EINVAL;
+<a href="#l919" class="line" id="l919">    919</a>     return -1;
+<a href="#l920" class="line" id="l920">    920</a> }
+<a href="#l921" class="line" id="l921">    921</a> long pathconf(const char *p, int name) { if (name == 59 || name == 64) return 0; return fail(sys2(191, p, name)); }
+<a href="#l922" class="line" id="l922">    922</a> long fpathconf(int fd, int name) { if (name == 59 || name == 64) return 0; return fail(sys2(192, fd, name)); }
+<a href="#l923" class="line" id="l923">    923</a> 
+<a href="#l924" class="line" id="l924">    924</a> /* ---- for libc++: _l forms, wide stdio ---- */
+<a href="#l925" class="line" id="l925">    925</a> 
+<a href="#l926" class="line" id="l926">    926</a> const rune_locale *__runes_for_locale(void *l, int *lim) { (void)l; if (lim) *lim = __mb_sb_limit; return &amp;_DefaultRuneLocale; }
+<a href="#l927" class="line" id="l927">    927</a> size_t ___mb_cur_max_l(void *l) { (void)l; return 1; }
+<a href="#l928" class="line" id="l928">    928</a> unsigned long ___runetype_l(int c, void *l) { (void)l; return ___runetype(c); }
+<a href="#l929" class="line" id="l929">    929</a> int ___tolower_l(int c, void *l) { (void)l; return ___tolower(c); }
+<a href="#l930" class="line" id="l930">    930</a> int ___toupper_l(int c, void *l) { (void)l; return ___toupper(c); }
+<a href="#l931" class="line" id="l931">    931</a> int iswctype_l(int c, unsigned long t, void *l) { (void)l; return iswctype(c, t); }
+<a href="#l932" class="line" id="l932">    932</a> struct lconv *localeconv_l(void *l) { (void)l; return localeconv(); }
+<a href="#l933" class="line" id="l933">    933</a> int btowc_l(int c, void *l) { (void)l; return btowc(c); }
+<a href="#l934" class="line" id="l934">    934</a> int wctob_l(int c, void *l) { (void)l; return wctob(c); }
+<a href="#l935" class="line" id="l935">    935</a> size_t mbrlen_l(const char *s, size_t n, void *st, void *l) { (void)l; return mbrlen(s, n, st); }
+<a href="#l936" class="line" id="l936">    936</a> size_t mbrtowc_l(int *w, const char *s, size_t n, void *st, void *l) { (void)l; return mbrtowc((void *)w, s, n, st); }
+<a href="#l937" class="line" id="l937">    937</a> int mbtowc_l(int *w, const char *s, size_t n, void *l) { (void)l; return mbtowc((void *)w, s, n); }
+<a href="#l938" class="line" id="l938">    938</a> size_t wcrtomb_l(char *s, int w, void *st, void *l) { (void)l; return wcrtomb(s, w, st); }
+<a href="#l939" class="line" id="l939">    939</a> size_t mbsrtowcs_l(int *d, const char **s, size_t n, void *st, void *l) { (void)l; return mbsrtowcs(d, s, n, st); }
+<a href="#l940" class="line" id="l940">    940</a> size_t mbsnrtowcs(int *d, const char **src, size_t nms, size_t n, void *st)
+<a href="#l941" class="line" id="l941">    941</a> {
+<a href="#l942" class="line" id="l942">    942</a>     const char *s = *src, *e = s + nms;
+<a href="#l943" class="line" id="l943">    943</a>     size_t k = 0;
+<a href="#l944" class="line" id="l944">    944</a>     (void)st;
+<a href="#l945" class="line" id="l945">    945</a>     while (s &lt; e &amp;&amp; (!d || k &lt; n)) {
+<a href="#l946" class="line" id="l946">    946</a>         int w;
+<a href="#l947" class="line" id="l947">    947</a>         size_t r = mbrtowc((void *)&amp;w, s, e - s, 0);
+<a href="#l948" class="line" id="l948">    948</a>         if (r == (size_t)-1) { *src = s; errno = EILSEQ; return r; }
+<a href="#l949" class="line" id="l949">    949</a>         if (r == (size_t)-2) break;
+<a href="#l950" class="line" id="l950">    950</a>         if (d) d[k] = w;
+<a href="#l951" class="line" id="l951">    951</a>         if (!w) { if (d) *src = 0; return k; }
+<a href="#l952" class="line" id="l952">    952</a>         s += r; k++;
+<a href="#l953" class="line" id="l953">    953</a>     }
+<a href="#l954" class="line" id="l954">    954</a>     if (d) *src = s;
+<a href="#l955" class="line" id="l955">    955</a>     return k;
+<a href="#l956" class="line" id="l956">    956</a> }
+<a href="#l957" class="line" id="l957">    957</a> size_t mbsnrtowcs_l(int *d, const char **s, size_t nms, size_t n, void *st, void *l) { (void)l; return mbsnrtowcs(d, s, nms, n, st); }
+<a href="#l958" class="line" id="l958">    958</a> size_t wcsnrtombs(char *d, const int **src, size_t nwc, size_t n, void *st)
+<a href="#l959" class="line" id="l959">    959</a> {
+<a href="#l960" class="line" id="l960">    960</a>     const int *s = *src;
+<a href="#l961" class="line" id="l961">    961</a>     size_t k = 0;
+<a href="#l962" class="line" id="l962">    962</a>     char b[8];
+<a href="#l963" class="line" id="l963">    963</a>     (void)st;
+<a href="#l964" class="line" id="l964">    964</a>     for (; nwc; nwc--, s++) {
+<a href="#l965" class="line" id="l965">    965</a>         size_t l = wcrtomb(b, *s, 0);
+<a href="#l966" class="line" id="l966">    966</a>         if (l == (size_t)-1) { if (d) *src = s; errno = EILSEQ; return l; }
+<a href="#l967" class="line" id="l967">    967</a>         if (d &amp;&amp; k + l &gt; n) break;
+<a href="#l968" class="line" id="l968">    968</a>         if (d) memcpy(d + k, b, l);
+<a href="#l969" class="line" id="l969">    969</a>         if (!*s) { if (d) *src = 0; return k; }
+<a href="#l970" class="line" id="l970">    970</a>         k += l;
+<a href="#l971" class="line" id="l971">    971</a>     }
+<a href="#l972" class="line" id="l972">    972</a>     if (d) *src = s;
+<a href="#l973" class="line" id="l973">    973</a>     return k;
+<a href="#l974" class="line" id="l974">    974</a> }
+<a href="#l975" class="line" id="l975">    975</a> size_t wcsnrtombs_l(char *d, const int **s, size_t nwc, size_t n, void *st, void *l) { (void)l; return wcsnrtombs(d, s, nwc, n, st); }
+<a href="#l976" class="line" id="l976">    976</a> int wcscoll_l(const int *a, const int *b, void *l) { (void)l; return wcscoll(a, b); }
+<a href="#l977" class="line" id="l977">    977</a> size_t wcsxfrm_l(int *d, const int *s, size_t n, void *l) { (void)l; return wcsxfrm(d, s, n); }
+<a href="#l978" class="line" id="l978">    978</a> size_t strxfrm_l(char *d, const char *s, size_t n, void *l) { (void)l; return strxfrm(d, s, n); }
+<a href="#l979" class="line" id="l979">    979</a> size_t strftime_l(char *s, size_t n, const char *f, const struct tm *t, void *l) { (void)l; return strftime(s, n, f, t); }
+<a href="#l980" class="line" id="l980">    980</a> float strtof_l(const char *s, char **e, void *l) { (void)l; return strtof(s, e); }
+<a href="#l981" class="line" id="l981">    981</a> long double strtold_l(const char *s, char **e, void *l) { (void)l; return strtold(s, e); }
+<a href="#l982" class="line" id="l982">    982</a> long long strtoll_l(const char *s, char **e, int b, void *l) { (void)l; return strtoll(s, e, b); }
+<a href="#l983" class="line" id="l983">    983</a> unsigned long long strtoull_l(const char *s, char **e, int b, void *l) { (void)l; return strtoull(s, e, b); }
+<a href="#l984" class="line" id="l984">    984</a> int snprintf_l(char *s, size_t n, void *l, const char *f, ...) { va_list ap; int r; (void)l; va_start(ap, f); r = vsnprintf(s, n, f, ap); va_end(ap); return r; }
+<a href="#l985" class="line" id="l985">    985</a> int asprintf_l(char **s, void *l, const char *f, ...) { va_list ap; int r; (void)l; va_start(ap, f); r = vasprintf(s, f, ap); va_end(ap); return r; }
+<a href="#l986" class="line" id="l986">    986</a> int sscanf_l(const char *s, void *l, const char *f, ...) { va_list ap; int r; (void)l; va_start(ap, f); r = vsscanf(s, f, ap); va_end(ap); return r; }
+<a href="#l987" class="line" id="l987">    987</a> static int wnarrow_(const int *s, char *b, size_t n) { size_t i; for (i = 0; i + 1 &lt; n &amp;&amp; s[i] &amp;&amp; s[i] &lt; 128; i++) b[i] = s[i]; b[i] = 0; return i; }
+<a href="#l988" class="line" id="l988">    988</a> #define WSTRTO_(name, type, call) type name(const int *s, int **e, int base) { char b[128], *ne; type v; wnarrow_(s, b, sizeof b); v = call; if (e) *e = (int *)s + (ne - b); return v; }
+<a href="#l989" class="line" id="l989">    989</a> WSTRTO_(wcstol, long, strtol(b, &amp;ne, base))
+<a href="#l990" class="line" id="l990">    990</a> WSTRTO_(wcstoul, unsigned long, strtoul(b, &amp;ne, base))
+<a href="#l991" class="line" id="l991">    991</a> WSTRTO_(wcstoll, long long, strtoll(b, &amp;ne, base))
+<a href="#l992" class="line" id="l992">    992</a> WSTRTO_(wcstoull, unsigned long long, strtoull(b, &amp;ne, base))
+<a href="#l993" class="line" id="l993">    993</a> double wcstod(const int *s, int **e) { char b[128], *ne; double v; wnarrow_(s, b, sizeof b); v = strtod(b, &amp;ne); if (e) *e = (int *)s + (ne - b); return v; }
+<a href="#l994" class="line" id="l994">    994</a> float wcstof(const int *s, int **e) { return wcstod(s, e); }
+<a href="#l995" class="line" id="l995">    995</a> long double wcstold(const int *s, int **e) { return wcstod(s, e); }
+<a href="#l996" class="line" id="l996">    996</a> int vswprintf(int *s, size_t n, const int *f, va_list ap)
+<a href="#l997" class="line" id="l997">    997</a> {
+<a href="#l998" class="line" id="l998">    998</a>     char nf[512], *out;
+<a href="#l999" class="line" id="l999">    999</a>     size_t i;
+<a href="#l1000" class="line" id="l1000">   1000</a>     int r, k = 0;
+<a href="#l1001" class="line" id="l1001">   1001</a>     const char *p;
+<a href="#l1002" class="line" id="l1002">   1002</a>     for (i = 0; f[i] &amp;&amp; i &lt; sizeof nf - 1; i++) nf[i] = f[i] &lt; 128 ? f[i] : &#39;?&#39;;
+<a href="#l1003" class="line" id="l1003">   1003</a>     nf[i] = 0;
+<a href="#l1004" class="line" id="l1004">   1004</a>     if ((r = vasprintf(&amp;out, nf, ap)) &lt; 0) return -1;
+<a href="#l1005" class="line" id="l1005">   1005</a>     for (p = out; *p &amp;&amp; (size_t)k + 1 &lt; n; k++) { int w; size_t l = mbrtowc((void *)&amp;w, p, strlen(p), 0); if (l == (size_t)-1 || l == (size_t)-2) { w = (unsigned char)*p; l = 1; } s[k] = w; p += l; }
+<a href="#l1006" class="line" id="l1006">   1006</a>     if (n) s[k] = 0;
+<a href="#l1007" class="line" id="l1007">   1007</a>     i = *p;
+<a href="#l1008" class="line" id="l1008">   1008</a>     free(out);
+<a href="#l1009" class="line" id="l1009">   1009</a>     return i ? -1 : k;
+<a href="#l1010" class="line" id="l1010">   1010</a> }
+<a href="#l1011" class="line" id="l1011">   1011</a> int swprintf(int *s, size_t n, const int *f, ...) { va_list ap; int r; va_start(ap, f); r = vswprintf(s, n, f, ap); va_end(ap); return r; }
+<a href="#l1012" class="line" id="l1012">   1012</a> int fgetwc(FILE *f)
+<a href="#l1013" class="line" id="l1013">   1013</a> {
+<a href="#l1014" class="line" id="l1014">   1014</a>     char b[4];
+<a href="#l1015" class="line" id="l1015">   1015</a>     int i, w;
+<a href="#l1016" class="line" id="l1016">   1016</a>     for (i = 0; i &lt; 4; i++) {
+<a href="#l1017" class="line" id="l1017">   1017</a>         int c = fgetc(f);
+<a href="#l1018" class="line" id="l1018">   1018</a>         size_t r;
+<a href="#l1019" class="line" id="l1019">   1019</a>         if (c == EOF) return -1;
+<a href="#l1020" class="line" id="l1020">   1020</a>         b[i] = c;
+<a href="#l1021" class="line" id="l1021">   1021</a>         r = mbrtowc((void *)&amp;w, b, i + 1, 0);
+<a href="#l1022" class="line" id="l1022">   1022</a>         if (r == (size_t)-2) continue;
+<a href="#l1023" class="line" id="l1023">   1023</a>         if (r == (size_t)-1) { errno = EILSEQ; return -1; }
+<a href="#l1024" class="line" id="l1024">   1024</a>         return w;
+<a href="#l1025" class="line" id="l1025">   1025</a>     }
+<a href="#l1026" class="line" id="l1026">   1026</a>     errno = EILSEQ;
+<a href="#l1027" class="line" id="l1027">   1027</a>     return -1;
+<a href="#l1028" class="line" id="l1028">   1028</a> }
+<a href="#l1029" class="line" id="l1029">   1029</a> int fputwc(int w, FILE *f) { char b[8]; size_t l = wcrtomb(b, w, 0); if (l == (size_t)-1) return -1; return fwrite(b, 1, l, f) == l ? w : -1; }
+<a href="#l1030" class="line" id="l1030">   1030</a> int ungetwc(int w, FILE *f) { char b[8]; size_t l = wcrtomb(b, w, 0); if (l != 1) return -1; return ungetc((unsigned char)b[0], f) == EOF ? -1 : w; }
+<a href="#l1031" class="line" id="l1031">   1031</a> void *catopen(const char *n, int fl) { (void)n; (void)fl; return (void *)-1; }
+<a href="#l1032" class="line" id="l1032">   1032</a> char *catgets(void *c, int s, int m, const char *d) { (void)c; (void)s; (void)m; return (char *)d; }
+<a href="#l1033" class="line" id="l1033">   1033</a> int catclose(void *c) { (void)c; return 0; }
+<a href="#l1034" class="line" id="l1034">   1034</a> 
+<a href="#l1035" class="line" id="l1035">   1035</a> /* ---- bsd sorts ---- */
+<a href="#l1036" class="line" id="l1036">   1036</a> 
+<a href="#l1037" class="line" id="l1037">   1037</a> static void msort_(char *a, char *t, size_t n, size_t sz, int (*cmp)(const void *, const void *))
+<a href="#l1038" class="line" id="l1038">   1038</a> {
+<a href="#l1039" class="line" id="l1039">   1039</a>     size_t h = n / 2, i = 0, j = h, k = 0;
+<a href="#l1040" class="line" id="l1040">   1040</a>     if (n &lt; 2) return;
+<a href="#l1041" class="line" id="l1041">   1041</a>     msort_(a, t, h, sz, cmp);
+<a href="#l1042" class="line" id="l1042">   1042</a>     msort_(a + h * sz, t, n - h, sz, cmp);
+<a href="#l1043" class="line" id="l1043">   1043</a>     while (i &lt; h &amp;&amp; j &lt; n) {
+<a href="#l1044" class="line" id="l1044">   1044</a>         if (cmp(a + j * sz, a + i * sz) &lt; 0) memcpy(t + k++ * sz, a + j++ * sz, sz);
+<a href="#l1045" class="line" id="l1045">   1045</a>         else memcpy(t + k++ * sz, a + i++ * sz, sz);
+<a href="#l1046" class="line" id="l1046">   1046</a>     }
+<a href="#l1047" class="line" id="l1047">   1047</a>     while (i &lt; h) memcpy(t + k++ * sz, a + i++ * sz, sz);
+<a href="#l1048" class="line" id="l1048">   1048</a>     while (j &lt; n) memcpy(t + k++ * sz, a + j++ * sz, sz);
+<a href="#l1049" class="line" id="l1049">   1049</a>     memcpy(a, t, n * sz);
+<a href="#l1050" class="line" id="l1050">   1050</a> }
+<a href="#l1051" class="line" id="l1051">   1051</a> int mergesort(void *a, size_t n, size_t sz, int (*cmp)(const void *, const void *))
+<a href="#l1052" class="line" id="l1052">   1052</a> {
+<a href="#l1053" class="line" id="l1053">   1053</a>     char *t;
+<a href="#l1054" class="line" id="l1054">   1054</a>     if (!sz) { errno = EINVAL; return -1; }
+<a href="#l1055" class="line" id="l1055">   1055</a>     if (n &lt; 2) return 0;
+<a href="#l1056" class="line" id="l1056">   1056</a>     if (!(t = malloc(n * sz))) return -1;
+<a href="#l1057" class="line" id="l1057">   1057</a>     msort_(a, t, n, sz, cmp);
+<a href="#l1058" class="line" id="l1058">   1058</a>     free(t);
+<a href="#l1059" class="line" id="l1059">   1059</a>     return 0;
+<a href="#l1060" class="line" id="l1060">   1060</a> }
+<a href="#l1061" class="line" id="l1061">   1061</a> int heapsort(void *a, size_t n, size_t sz, int (*cmp)(const void *, const void *)) { if (!sz) { errno = EINVAL; return -1; } qsort(a, n, sz, cmp); return 0; }
+<a href="#l1062" class="line" id="l1062">   1062</a> int radixsort(const unsigned char **a, int n, const unsigned char *tab, unsigned end)
+<a href="#l1063" class="line" id="l1063">   1063</a> {
+<a href="#l1064" class="line" id="l1064">   1064</a>     int i, j;
+<a href="#l1065" class="line" id="l1065">   1065</a>     (void)tab; (void)end;
+<a href="#l1066" class="line" id="l1066">   1066</a>     for (i = 1; i &lt; n; i++) for (j = i; j &gt; 0 &amp;&amp; strcmp((const char *)a[j - 1], (const char *)a[j]) &gt; 0; j--) { const unsigned char *x = a[j]; a[j] = a[j - 1]; a[j - 1] = x; }
+<a href="#l1067" class="line" id="l1067">   1067</a>     return 0;
+<a href="#l1068" class="line" id="l1068">   1068</a> }
+<a href="#l1069" class="line" id="l1069">   1069</a> int sradixsort(const unsigned char **a, int n, const unsigned char *tab, unsigned end) { return radixsort(a, n, tab, end); }
+<a href="#l1070" class="line" id="l1070">   1070</a> void *recallocarray(void *p, size_t on, size_t nn, size_t sz)
+<a href="#l1071" class="line" id="l1071">   1071</a> {
+<a href="#l1072" class="line" id="l1072">   1072</a>     void *q;
+<a href="#l1073" class="line" id="l1073">   1073</a>     if (nn &amp;&amp; sz &gt; (size_t)-1 / nn) { errno = ENOMEM; return 0; }
+<a href="#l1074" class="line" id="l1074">   1074</a>     if (!(q = calloc(nn ? nn : 1, sz))) return 0;
+<a href="#l1075" class="line" id="l1075">   1075</a>     if (p) { memcpy(q, p, (on &lt; nn ? on : nn) * sz); explicit_bzero(p, on * sz); free(p); }
+<a href="#l1076" class="line" id="l1076">   1076</a>     return q;
+<a href="#l1077" class="line" id="l1077">   1077</a> }
+<a href="#l1078" class="line" id="l1078">   1078</a> 
+<a href="#l1079" class="line" id="l1079">   1079</a> /* ---- processes ---- */
+<a href="#l1080" class="line" id="l1080">   1080</a> 
+<a href="#l1081" class="line" id="l1081">   1081</a> pid_t pdfork(int *fd, int fl) { return fail(sys2(518, fd, fl)); }
+<a href="#l1082" class="line" id="l1082">   1082</a> int pdkill(int fd, int sig) { return fail(sys2(519, fd, sig)); }
+<a href="#l1083" class="line" id="l1083">   1083</a> int pdgetpid(int fd, pid_t *p) { return fail(sys2(520, fd, p)); }
+<a href="#l1084" class="line" id="l1084">   1084</a> int pdwait(int fd, int *st, int o, void *ru, void *si) { return fail(sys5(600, fd, st, o, ru, si)); }
+<a href="#l1085" class="line" id="l1085">   1085</a> int procctl(int idt, long long id, int cmd, void *d) { return fail(sys4(544, idt, id, cmd, d)); }
+<a href="#l1086" class="line" id="l1086">   1086</a> static void proc_title(const char *fmt, va_list ap)
+<a href="#l1087" class="line" id="l1087">   1087</a> {
+<a href="#l1088" class="line" id="l1088">   1088</a>     char b[2048];
+<a href="#l1089" class="line" id="l1089">   1089</a>     int mib[4] = { 1, 14, 7, getpid() }, n = 0;     /* kern.proc.args of our own */
+<a href="#l1090" class="line" id="l1090">   1090</a>     if (!fmt) return;
+<a href="#l1091" class="line" id="l1091">   1091</a>     if (*fmt == &#39;-&#39;) fmt++; else n = snprintf(b, sizeof b, &quot;%s: &quot;, getprogname());
+<a href="#l1092" class="line" id="l1092">   1092</a>     vsnprintf(b + n, sizeof b - n, fmt, ap);
+<a href="#l1093" class="line" id="l1093">   1093</a>     sysctl(mib, 4, 0, 0, b, strlen(b) + 1);
+<a href="#l1094" class="line" id="l1094">   1094</a> }
+<a href="#l1095" class="line" id="l1095">   1095</a> void setproctitle(const char *fmt, ...) { va_list ap; va_start(ap, fmt); proc_title(fmt, ap); va_end(ap); }
+<a href="#l1096" class="line" id="l1096">   1096</a> void setproctitle_fast(const char *fmt, ...) { va_list ap; va_start(ap, fmt); proc_title(fmt, ap); va_end(ap); }
+<a href="#l1097" class="line" id="l1097">   1097</a> const char *getbootfile(void)
+<a href="#l1098" class="line" id="l1098">   1098</a> {
+<a href="#l1099" class="line" id="l1099">   1099</a>     static char b[1024];
+<a href="#l1100" class="line" id="l1100">   1100</a>     size_t n = sizeof b;
+<a href="#l1101" class="line" id="l1101">   1101</a>     if (sysctlbyname(&quot;kern.bootfile&quot;, b, &amp;n, 0, 0) &lt; 0) return &quot;/boot/kernel/kernel&quot;;
+<a href="#l1102" class="line" id="l1102">   1102</a>     return b;
+<a href="#l1103" class="line" id="l1103">   1103</a> }
+<a href="#l1104" class="line" id="l1104">   1104</a> struct xvfsconf_ { void *ops; char name[16]; int typenum, refcount, flags; void *next; };
+<a href="#l1105" class="line" id="l1105">   1105</a> int getvfsbyname(const char *nm, struct xvfsconf_ *v)
+<a href="#l1106" class="line" id="l1106">   1106</a> {
+<a href="#l1107" class="line" id="l1107">   1107</a>     struct xvfsconf_ *l;
+<a href="#l1108" class="line" id="l1108">   1108</a>     size_t n = 0, i;
+<a href="#l1109" class="line" id="l1109">   1109</a>     if (sysctlbyname(&quot;vfs.conflist&quot;, 0, &amp;n, 0, 0) &lt; 0 || !(l = malloc(n))) return -1;
+<a href="#l1110" class="line" id="l1110">   1110</a>     if (sysctlbyname(&quot;vfs.conflist&quot;, l, &amp;n, 0, 0) &lt; 0) { free(l); return -1; }
+<a href="#l1111" class="line" id="l1111">   1111</a>     for (i = 0; i &lt; n / sizeof *l; i++) if (!strcmp(l[i].name, nm)) { *v = l[i]; free(l); return 0; }
+<a href="#l1112" class="line" id="l1112">   1112</a>     free(l);
+<a href="#l1113" class="line" id="l1113">   1113</a>     errno = ENOENT;
+<a href="#l1114" class="line" id="l1114">   1114</a>     return -1;
+<a href="#l1115" class="line" id="l1115">   1115</a> }
+<a href="#l1116" class="line" id="l1116">   1116</a> 
+<a href="#l1117" class="line" id="l1117">   1117</a> /* ---- vis(3) ---- */
+<a href="#l1118" class="line" id="l1118">   1118</a> 
+<a href="#l1119" class="line" id="l1119">   1119</a> static char *vis_(char *d, int c, int fl, int next)
+<a href="#l1120" class="line" id="l1120">   1120</a> {
+<a href="#l1121" class="line" id="l1121">   1121</a>     (void)next;
+<a href="#l1122" class="line" id="l1122">   1122</a>     c = (unsigned char)c;
+<a href="#l1123" class="line" id="l1123">   1123</a>     if ((isgraph(c) || (c == &#39; &#39; &amp;&amp; !(fl &amp; 0x4)) || (c == &#39;\t&#39; &amp;&amp; !(fl &amp; 0x8)) || (c == &#39;\n&#39; &amp;&amp; !(fl &amp; 0x10))) &amp;&amp; c != &#39;\\&#39;) { *d++ = c; *d = 0; return d; }   /* VIS_SP VIS_TAB VIS_NL */
+<a href="#l1124" class="line" id="l1124">   1124</a>     if (c == &#39;\\&#39; &amp;&amp; !(fl &amp; 0x40)) { *d++ = &#39;\\&#39;; *d++ = &#39;\\&#39;; *d = 0; return d; }   /* VIS_NOSLASH */
+<a href="#l1125" class="line" id="l1125">   1125</a>     if (fl &amp; 0x20 &amp;&amp; (c == &#39;\b&#39; || c == &#39;\a&#39; || c == &#39;\r&#39; || isgraph(c) || c == &#39; &#39; || c == &#39;\t&#39; || c == &#39;\n&#39;)) { *d++ = c; *d = 0; return d; }   /* VIS_SAFE */
+<a href="#l1126" class="line" id="l1126">   1126</a>     *d++ = &#39;\\&#39;; *d++ = &#39;0&#39; + (c &gt;&gt; 6 &amp; 7); *d++ = &#39;0&#39; + (c &gt;&gt; 3 &amp; 7); *d++ = &#39;0&#39; + (c &amp; 7);
+<a href="#l1127" class="line" id="l1127">   1127</a>     *d = 0;
+<a href="#l1128" class="line" id="l1128">   1128</a>     return d;
+<a href="#l1129" class="line" id="l1129">   1129</a> }
+<a href="#l1130" class="line" id="l1130">   1130</a> char *vis(char *d, int c, int fl, int next) { return vis_(d, c, fl, next); }
+<a href="#l1131" class="line" id="l1131">   1131</a> int strvisx(char *d, const char *s, size_t n, int fl) { char *p = d; while (n--) { p = vis_(p, *s, fl, n ? s[1] : 0); s++; } *p = 0; return p - d; }
+<a href="#l1132" class="line" id="l1132">   1132</a> int strvis(char *d, const char *s, int fl) { return strvisx(d, s, strlen(s), fl); }
+<a href="#l1133" class="line" id="l1133">   1133</a> int strnvis(char *d, size_t dl, const char *s, int fl)
+<a href="#l1134" class="line" id="l1134">   1134</a> {
+<a href="#l1135" class="line" id="l1135">   1135</a>     char b[8], *p = d;
+<a href="#l1136" class="line" id="l1136">   1136</a>     for (; *s; s++) {
+<a href="#l1137" class="line" id="l1137">   1137</a>         size_t l = vis_(b, *s, fl, s[1]) - b;
+<a href="#l1138" class="line" id="l1138">   1138</a>         if ((size_t)(p - d) + l &gt;= dl) { *p = 0; errno = ENOSPC; return -1; }
+<a href="#l1139" class="line" id="l1139">   1139</a>         memcpy(p, b, l); p += l;
+<a href="#l1140" class="line" id="l1140">   1140</a>     }
+<a href="#l1141" class="line" id="l1141">   1141</a>     *p = 0;
+<a href="#l1142" class="line" id="l1142">   1142</a>     return p - d;
+<a href="#l1143" class="line" id="l1143">   1143</a> }
+<a href="#l1144" class="line" id="l1144">   1144</a> int stravis(char **out, const char *s, int fl) { if (!(*out = malloc(strlen(s) * 4 + 1))) return -1; return strvis(*out, s, fl); }
+<a href="#l1145" class="line" id="l1145">   1145</a> int pthread_getthreadid_np(void) { long id = 0; sys1(SYS_thr_self, &amp;id); return id; }
+<a href="#l1146" class="line" id="l1146">   1146</a> int pthread_main_np(void) { return cur_tp() == tp_addr; }
+<a href="#l1147" class="line" id="l1147">   1147</a> 
+<a href="#l1148" class="line" id="l1148">   1148</a> /* ---- for librt.so.1 ---- */
+<a href="#l1149" class="line" id="l1149">   1149</a> 
+<a href="#l1150" class="line" id="l1150">   1150</a> #define SYS6_(n, nr) long n(long a, long b, long c, long d, long e, long f) { return fail(sys6(nr, a, b, c, d, e, f)); }
+<a href="#l1151" class="line" id="l1151">   1151</a> SYS6_(__sys_aio_error, 317) SYS6_(__sys_aio_fsync, 465) SYS6_(__sys_aio_read, 255) SYS6_(__sys_aio_readv, 579)
+<a href="#l1152" class="line" id="l1152">   1152</a> SYS6_(__sys_aio_return, 314) SYS6_(__sys_aio_waitcomplete, 359) SYS6_(__sys_aio_write, 256) SYS6_(__sys_aio_writev, 578)
+<a href="#l1153" class="line" id="l1153">   1153</a> SYS6_(__sys_close, 6) SYS6_(__sys_kmq_notify, 461) SYS6_(__sys_kmq_open, 457) SYS6_(__sys_kmq_setattr, 458)
+<a href="#l1154" class="line" id="l1154">   1154</a> SYS6_(__sys_kmq_timedreceive, 459) SYS6_(__sys_kmq_timedsend, 460) SYS6_(__sys_kmq_unlink, 462) SYS6_(__sys_ktimer_create, 235)
+<a href="#l1155" class="line" id="l1155">   1155</a> SYS6_(__sys_ktimer_delete, 236) SYS6_(__sys_ktimer_getoverrun, 239) SYS6_(__sys_ktimer_gettime, 238) SYS6_(__sys_ktimer_settime, 237)
+<a href="#l1156" class="line" id="l1156">   1156</a> SYS6_(__sys_lio_listio, 257)
+<a href="#l1157" class="line" id="l1157">   1157</a> SYS6_(thr_exit, 431) SYS6_(thr_kill, 433) SYS6_(thr_kill2, 481) SYS6_(thr_wake, 443) SYS6_(thr_set_name, 464) SYS6_(thr_new, 455)
+<a href="#l1158" class="line" id="l1158">   1158</a> int thr_self(long *id) { return fail(sys1(SYS_thr_self, id)); }
+<a href="#l1159" class="line" id="l1159">   1159</a> ALIAS(_pthread_atfork, pthread_atfork); ALIAS(_pthread_attr_destroy, pthread_attr_destroy); ALIAS(_pthread_attr_getguardsize, pthread_attr_getguardsize);
+<a href="#l1160" class="line" id="l1160">   1160</a> ALIAS(_pthread_attr_getstacksize, pthread_attr_getstacksize); ALIAS(_pthread_attr_init, pthread_attr_init);
+<a href="#l1161" class="line" id="l1161">   1161</a> ALIAS(_pthread_attr_setdetachstate, pthread_attr_setdetachstate); ALIAS(_pthread_attr_setguardsize, pthread_attr_setguardsize);
+<a href="#l1162" class="line" id="l1162">   1162</a> ALIAS(_pthread_attr_setstacksize, pthread_attr_setstacksize); ALIAS(_pthread_attr_setschedparam, pthread_attr_setschedparam);
+<a href="#l1163" class="line" id="l1163">   1163</a> ALIAS(_pthread_attr_setschedpolicy, pthread_attr_setschedpolicy); ALIAS(_pthread_attr_setinheritsched, pthread_attr_setinheritsched);
+<a href="#l1164" class="line" id="l1164">   1164</a> ALIAS(_pthread_attr_setscope, pthread_attr_setscope);
+<a href="#l1165" class="line" id="l1165">   1165</a> ALIAS(_pthread_cond_broadcast, pthread_cond_broadcast); ALIAS(_pthread_cond_init, pthread_cond_init); ALIAS(_pthread_cond_wait, pthread_cond_wait);
+<a href="#l1166" class="line" id="l1166">   1166</a> ALIAS(_pthread_create, pthread_create); ALIAS(_pthread_kill, pthread_kill); ALIAS(_pthread_mutex_init, pthread_mutex_init);
+<a href="#l1167" class="line" id="l1167">   1167</a> ALIAS(_pthread_mutex_lock, pthread_mutex_lock); ALIAS(_pthread_mutex_unlock, pthread_mutex_unlock); ALIAS(_pthread_mutexattr_destroy, pthread_mutexattr_destroy);
+<a href="#l1168" class="line" id="l1168">   1168</a> ALIAS(_pthread_mutexattr_init, pthread_mutexattr_init); ALIAS(_pthread_mutexattr_settype, pthread_mutexattr_settype); ALIAS(_pthread_once, pthread_once);
+<a href="#l1169" class="line" id="l1169">   1169</a> ALIAS(_sigprocmask, sigprocmask);
+<a href="#l1170" class="line" id="l1170">   1170</a> void _pthread_cancel_enter(int maycancel) { (void)maycancel; }
+<a href="#l1171" class="line" id="l1171">   1171</a> void _pthread_cancel_leave(int maycancel) { (void)maycancel; }
+<a href="#l1172" class="line" id="l1172">   1172</a> void __pthread_cleanup_push_imp(void (*f)(void *), void *arg, void **info)
+<a href="#l1173" class="line" id="l1173">   1173</a> {
+<a href="#l1174" class="line" id="l1174">   1174</a>     struct thr *t = THR(cur_tp());
+<a href="#l1175" class="line" id="l1175">   1175</a>     info[0] = (void *)f; info[1] = arg; info[2] = t-&gt;cleanup;
+<a href="#l1176" class="line" id="l1176">   1176</a>     t-&gt;cleanup = info;
+<a href="#l1177" class="line" id="l1177">   1177</a> }
+<a href="#l1178" class="line" id="l1178">   1178</a> void __pthread_cleanup_pop_imp(int run)
+<a href="#l1179" class="line" id="l1179">   1179</a> {
+<a href="#l1180" class="line" id="l1180">   1180</a>     struct thr *t = THR(cur_tp());
+<a href="#l1181" class="line" id="l1181">   1181</a>     void **c = t-&gt;cleanup;
+<a href="#l1182" class="line" id="l1182">   1182</a>     if (!c) return;
+<a href="#l1183" class="line" id="l1183">   1183</a>     t-&gt;cleanup = c[2];
+<a href="#l1184" class="line" id="l1184">   1184</a>     if (run) ((void (*)(void *))c[0])(c[1]);
+<a href="#l1185" class="line" id="l1185">   1185</a> }
+<a href="#l1186" class="line" id="l1186">   1186</a> int pthread_attr_getschedpolicy(const void *a, int *p) { (void)a; *p = 2; return 0; }    /* SCHED_OTHER */
+<a href="#l1187" class="line" id="l1187">   1187</a> int pthread_attr_getinheritsched(const void *a, int *i) { (void)a; *i = 4; return 0; }   /* PTHREAD_INHERIT_SCHED */
+<a href="#l1188" class="line" id="l1188">   1188</a> int pthread_attr_getscope(const void *a, int *s) { (void)a; *s = 2; return 0; }          /* PTHREAD_SCOPE_SYSTEM */
+<a href="#l1189" class="line" id="l1189">   1189</a> int pthread_attr_getstackaddr(const void *a, void **p) { *p = TA(a)-&gt;stackaddr; return 0; }
+<a href="#l1190" class="line" id="l1190">   1190</a> int pthread_attr_setstackaddr(void *a, void *p) { TA(a)-&gt;stackaddr = p; return 0; }
+<a href="#l1191" class="line" id="l1191">   1191</a> ALIAS(_pthread_attr_getschedpolicy, pthread_attr_getschedpolicy); ALIAS(_pthread_attr_getinheritsched, pthread_attr_getinheritsched);
+<a href="#l1192" class="line" id="l1192">   1192</a> ALIAS(_pthread_attr_getschedparam, pthread_attr_getschedparam); ALIAS(_pthread_attr_getscope, pthread_attr_getscope);
+<a href="#l1193" class="line" id="l1193">   1193</a> ALIAS(_pthread_attr_getstackaddr, pthread_attr_getstackaddr); ALIAS(_pthread_attr_setstackaddr, pthread_attr_setstackaddr);
+</pre>
+</div>
+</body>
+</html>

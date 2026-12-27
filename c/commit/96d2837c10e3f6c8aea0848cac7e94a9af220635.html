@@ -1,0 +1,685 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>FreeBSD ABI: login.conf, fstab, interfaces, login records, uuids, string lists, link addresses, open_memstream (fbsd3.h) - c - the libc of Chamesle in one header, x86_64 and i386
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="c.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="c.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>c</h1><span class="desc">the libc of Chamesle in one header, x86_64 and i386
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/c">https://github.com/tortr-rs/c</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<pre><b>commit</b> <a href="../commit/96d2837c10e3f6c8aea0848cac7e94a9af220635.html">96d2837c10e3f6c8aea0848cac7e94a9af220635</a>
+<b>parent</b> <a href="../commit/c0762f72ecdb588d7ac0b65169686e5889a4ce87.html">c0762f72ecdb588d7ac0b65169686e5889a4ce87</a>
+<b>Author:</b> torter &lt;<a href="mailto:koubbamohamedrayan@gmail.com">koubbamohamedrayan@gmail.com</a>&gt;
+<b>Date:</b>   Thu, 24 Dec 2026 23:42:38 +0000
+
+FreeBSD ABI: login.conf, fstab, interfaces, login records, uuids, string lists, link addresses, open_memstream (fbsd3.h)
+
+<b>Diffstat:</b>
+<table><tr><td class="M">M</td><td><a href="#h0">c.core.h</a></td><td> | </td><td class="num">8</td><td><span class="i">+++++++</span><span class="d">-</span></td></tr>
+<tr><td class="M">M</td><td><a href="#h1">c.h</a></td><td> | </td><td class="num">8</td><td><span class="i">+++++++</span><span class="d">-</span></td></tr>
+<tr><td class="M">M</td><td><a href="#h2">compat.h</a></td><td> | </td><td class="num">16</td><td><span class="i">++++++++++++++++</span><span class="d"></span></td></tr>
+<tr><td class="M">M</td><td><a href="#h3">fbsd.h</a></td><td> | </td><td class="num">242</td><td><span class="i">+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++</span><span class="d">--</span></td></tr>
+<tr><td class="A">A</td><td><a href="#h4">fbsd3.h</a></td><td> | </td><td class="num">248</td><td><span class="i">+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++</span><span class="d"></span></td></tr>
+<tr><td class="M">M</td><td><a href="#h5">ld.c</a></td><td> | </td><td class="num">7</td><td><span class="i">+++++++</span><span class="d"></span></td></tr>
+</table></pre><pre>6 files changed, 521 insertions(+), 8 deletions(-)
+<hr/><b>diff --git a/<a id="h0" href="../file/c.core.h.html">c.core.h</a> b/<a href="../file/c.core.h.html">c.core.h</a></b>
+<a href="#h0-0" id="h0-0" class="h">@@ -11,6 +11,10 @@
+</a> #define C_LOCK(l)
+ #define C_UNLOCK(l)
+ #endif
+<a href="#h0-0-3" id="h0-0-3" class="i">+#ifndef C_FFLUSHED      /* open_memstream, in the shared build */
+</a><a href="#h0-0-4" id="h0-0-4" class="i">+#define C_FFLUSHED(f)
+</a><a href="#h0-0-5" id="h0-0-5" class="i">+#define C_FCLOSED(f)
+</a><a href="#h0-0-6" id="h0-0-6" class="i">+#endif
+</a> #ifndef C_FSYNC
+ #define C_FSYNC(f)
+ #endif
+<a href="#h0-1" id="h0-1" class="h">@@ -1565,7 +1569,7 @@ static int fflush_raw_(FILE *f)
+</a>     if (!f-&gt;write &amp;&amp; f-&gt;n &gt; f-&gt;pos &amp;&amp; f-&gt;rd &amp;&amp; !f-&gt;wr) return 0;
+     return flush_one(f);
+ }
+<a href="#h0-1-3" id="h0-1-3" class="d">-int fflush(FILE *f) { int r; C_LOCK(c_stdio_lock); r = fflush_raw_(f); if (f) C_FSYNC(f); C_UNLOCK(c_stdio_lock); return r; }
+</a><a href="#h0-1-4" id="h0-1-4" class="i">+int fflush(FILE *f) { int r; C_LOCK(c_stdio_lock); r = fflush_raw_(f); if (f) C_FSYNC(f); C_FFLUSHED(f); C_UNLOCK(c_stdio_lock); return r; }
+</a> /* going from writing to reading, or back: whatever is buffered goes first, or the file position is put right */
+ static int switch_to(FILE *f, int writing)
+ {
+<a href="#h0-2" id="h0-2" class="h">@@ -1623,6 +1627,7 @@ int fclose(FILE *f)
+</a> {
+     int r = flush_one(f);
+     FILE **pp;
+<a href="#h0-2-3" id="h0-2-3" class="i">+    C_FCLOSED(f);
+</a>     close(f-&gt;fd);
+     for (pp = &amp;c_files; *pp; pp = &amp;(*pp)-&gt;next) if (*pp == f) { *pp = f-&gt;next; break; }
+     if (f &lt; files_std || f &gt; files_std + 2) free(f);
+<a href="#h0-3" id="h0-3" class="h">@@ -2068,6 +2073,7 @@ static struct passwd *c_getpw(const char *name, long id)
+</a>         C_PW_CLASS(&amp;pw);
+ #ifdef __FreeBSD__
+         pw.pw_change = pw.pw_expire = 0;
+<a href="#h0-3-3" id="h0-3-3" class="i">+        pw.pw_fields = 0x13ff;      /* every field, from files: _PWF_FILES */
+</a>         if (full) { pw.pw_class = c_field(&amp;p); pw.pw_change = strtoul(c_field(&amp;p), NULL, 10); pw.pw_expire = strtoul(c_field(&amp;p), NULL, 10); }
+ #else
+         (void)full;
+<b>diff --git a/<a id="h1" href="../file/c.h.html">c.h</a> b/<a href="../file/c.h.html">c.h</a></b>
+<a href="#h1-0" id="h1-0" class="h">@@ -11,6 +11,10 @@
+</a> #define C_LOCK(l)
+ #define C_UNLOCK(l)
+ #endif
+<a href="#h1-0-3" id="h1-0-3" class="i">+#ifndef C_FFLUSHED      /* open_memstream, in the shared build */
+</a><a href="#h1-0-4" id="h1-0-4" class="i">+#define C_FFLUSHED(f)
+</a><a href="#h1-0-5" id="h1-0-5" class="i">+#define C_FCLOSED(f)
+</a><a href="#h1-0-6" id="h1-0-6" class="i">+#endif
+</a> #ifndef C_FSYNC
+ #define C_FSYNC(f)
+ #endif
+<a href="#h1-1" id="h1-1" class="h">@@ -2465,7 +2469,7 @@ int fflush(FILE *f)
+</a> #ifdef C_DECLS_ONLY
+ ;
+ #else
+<a href="#h1-1-3" id="h1-1-3" class="d">-{ int r; C_LOCK(c_stdio_lock); r = fflush_raw_(f); if (f) C_FSYNC(f); C_UNLOCK(c_stdio_lock); return r; }
+</a><a href="#h1-1-4" id="h1-1-4" class="i">+{ int r; C_LOCK(c_stdio_lock); r = fflush_raw_(f); if (f) C_FSYNC(f); C_FFLUSHED(f); C_UNLOCK(c_stdio_lock); return r; }
+</a> #endif
+ /* going from writing to reading, or back: whatever is buffered goes first, or the file position is put right */
+ #ifndef C_DECLS_ONLY
+<a href="#h1-2" id="h1-2" class="h">@@ -2543,6 +2547,7 @@ int fclose(FILE *f)
+</a> {
+     int r = flush_one(f);
+     FILE **pp;
+<a href="#h1-2-3" id="h1-2-3" class="i">+    C_FCLOSED(f);
+</a>     close(f-&gt;fd);
+     for (pp = &amp;c_files; *pp; pp = &amp;(*pp)-&gt;next) if (*pp == f) { *pp = f-&gt;next; break; }
+     if (f &lt; files_std || f &gt; files_std + 2) free(f);
+<a href="#h1-3" id="h1-3" class="h">@@ -3313,6 +3318,7 @@ static struct passwd *c_getpw(const char *name, long id)
+</a>         C_PW_CLASS(&amp;pw);
+ #ifdef __FreeBSD__
+         pw.pw_change = pw.pw_expire = 0;
+<a href="#h1-3-3" id="h1-3-3" class="i">+        pw.pw_fields = 0x13ff;      /* every field, from files: _PWF_FILES */
+</a>         if (full) { pw.pw_class = c_field(&amp;p); pw.pw_change = strtoul(c_field(&amp;p), NULL, 10); pw.pw_expire = strtoul(c_field(&amp;p), NULL, 10); }
+ #else
+         (void)full;
+<b>diff --git a/<a id="h2" href="../file/compat.h.html">compat.h</a> b/<a href="../file/compat.h.html">compat.h</a></b>
+<a href="#h2-0" id="h2-0" class="h">@@ -546,8 +546,12 @@ unsigned if_nametoindex(const char *n)
+</a>     return ok &lt; 0 ? 0 : r.idx;
+ }
+ #endif
+<a href="#h2-0-3" id="h2-0-3" class="i">+#ifndef __FreeBSD__
+</a> int getifaddrs(void **a) { (void)a; errno = ENOSYS; return -1; }
+<a href="#h2-0-5" id="h2-0-5" class="i">+#endif
+</a><a href="#h2-0-6" id="h2-0-6" class="i">+#ifndef __FreeBSD__
+</a> void freeifaddrs(void *a) { (void)a; }
+<a href="#h2-0-8" id="h2-0-8" class="i">+#endif
+</a> struct hostent *gethostbyaddr(const void *a, unsigned l, int t) { (void)a; (void)l; (void)t; h_errno = 1; return 0; }
+ int res_mkquery(int op, const char *d, int c, int t, const unsigned char *dt, int dl, const unsigned char *nr, unsigned char *b, int bl)
+ { (void)op; (void)d; (void)c; (void)t; (void)dt; (void)dl; (void)nr; (void)b; (void)bl; errno = ENOSYS; return -1; }
+<a href="#h2-1" id="h2-1" class="h">@@ -556,7 +560,9 @@ int ns_parserr(void *h, int s, int n, void *r) { (void)h; (void)s; (void)n; (voi
+</a> int ns_name_uncompress(const unsigned char *a, const unsigned char *b, const unsigned char *c, char *d, size_t e) { (void)a; (void)b; (void)c; (void)d; (void)e; return -1; }
+ unsigned ns_get16(const unsigned char *p) { return p[0] &lt;&lt; 8 | p[1]; }
+ unsigned long ns_get32(const unsigned char *p) { return (unsigned long)p[0] &lt;&lt; 24 | p[1] &lt;&lt; 16 | p[2] &lt;&lt; 8 | p[3]; }
+<a href="#h2-1-3" id="h2-1-3" class="i">+#ifndef __FreeBSD__
+</a> char *crypt(const char *k, const char *s) { (void)k; (void)s; errno = ENOSYS; return 0; }
+<a href="#h2-1-5" id="h2-1-5" class="i">+#endif
+</a> 
+ /* ---- what glibc&#39;s tools ask of the C library about itself ---- */
+ 
+<a href="#h2-2" id="h2-2" class="h">@@ -841,9 +847,15 @@ void setgrent(void) { if (gr_f) rewind(gr_f); }
+</a> struct group *getgrent(void) { return gr_next(); }
+ 
+ /* utmpx: nobody is logged in, as far as this libc can tell */
+<a href="#h2-2-3" id="h2-2-3" class="i">+#ifndef __FreeBSD__
+</a> void setutxent(void) {}
+<a href="#h2-2-5" id="h2-2-5" class="i">+#endif
+</a><a href="#h2-2-6" id="h2-2-6" class="i">+#ifndef __FreeBSD__
+</a> void endutxent(void) {}
+<a href="#h2-2-8" id="h2-2-8" class="i">+#endif
+</a><a href="#h2-2-9" id="h2-2-9" class="i">+#ifndef __FreeBSD__
+</a> void *getutxent(void) { return 0; }
+<a href="#h2-2-11" id="h2-2-11" class="i">+#endif
+</a> 
+ /* the network databases: none */
+ void sethostent(int s) { (void)s; } void endhostent(void) {} void *gethostent(void) { return 0; }
+<a href="#h2-3" id="h2-3" class="h">@@ -873,8 +885,12 @@ char *if_indextoname(unsigned i, char *n)
+</a> #else
+ char *if_indextoname(unsigned i, char *n) { (void)i; (void)n; errno = ENXIO; return 0; }
+ #endif
+<a href="#h2-3-3" id="h2-3-3" class="i">+#ifndef __FreeBSD__
+</a> void *if_nameindex(void) { errno = ENOSYS; return 0; }
+<a href="#h2-3-5" id="h2-3-5" class="i">+#endif
+</a><a href="#h2-3-6" id="h2-3-6" class="i">+#ifndef __FreeBSD__
+</a> void if_freenameindex(void *p) { (void)p; }
+<a href="#h2-3-8" id="h2-3-8" class="i">+#endif
+</a> unsigned long inet_lnaof(unsigned long a) { (void)a; return 0; }
+ unsigned long inet_netof(unsigned long a) { (void)a; return 0; }
+ unsigned long inet_makeaddr(unsigned long n, unsigned long h) { return n | h; }
+<b>diff --git a/<a id="h3" href="../file/fbsd.h.html">fbsd.h</a> b/<a href="../file/fbsd.h.html">fbsd.h</a></b>
+<a href="#h3-0" id="h3-0" class="h">@@ -557,13 +557,243 @@ char *__inet_ntoa(struct in_addr a) { return inet_ntoa(a); }
+</a> const char *__inet_ntop(int af, const void *s, char *d, socklen_t n) { return inet_ntop(af, s, d, n); }
+ int __inet_pton(int af, const char *s, void *d) { return inet_pton(af, s, d); }
+ 
+<a href="#h3-0-3" id="h3-0-3" class="d">-/* no termcap */
+</a><a href="#h3-0-4" id="h3-0-4" class="d">-int cgetent(char **b, char **db, const char *n) { (void)b; (void)db; (void)n; return -1; }
+</a><a href="#h3-0-5" id="h3-0-5" class="d">-int cgetset(const char *e) { (void)e; return 0; }
+</a><a href="#h3-0-6" id="h3-0-6" class="d">-char *cgetcap(char *b, const char *c, int t) { (void)b; (void)c; (void)t; return 0; }
+</a><a href="#h3-0-7" id="h3-0-7" class="d">-int cgetnum(char *b, const char *c, long *n) { (void)b; (void)c; (void)n; return -1; }
+</a><a href="#h3-0-8" id="h3-0-8" class="d">-int cgetstr(char *b, const char *c, char **s) { (void)b; (void)c; (void)s; return -1; }
+</a><a href="#h3-0-9" id="h3-0-9" class="i">+/* ---- capability files, login.conf and gettytab: name|name:cap:cap=str:cap#num:tc=other: ---- */
+</a><a href="#h3-0-10" id="h3-0-10" class="i">+
+</a><a href="#h3-0-11" id="h3-0-11" class="i">+static char *cget_set;
+</a><a href="#h3-0-12" id="h3-0-12" class="i">+int cgetset(const char *e) { free(cget_set); cget_set = e ? strdup(e) : 0; return 0; }
+</a> int cgetclose(void) { return 0; }
+<a href="#h3-0-14" id="h3-0-14" class="i">+int cgetmatch(const char *b, const char *n)
+</a><a href="#h3-0-15" id="h3-0-15" class="i">+{
+</a><a href="#h3-0-16" id="h3-0-16" class="i">+    size_t l = strlen(n);
+</a><a href="#h3-0-17" id="h3-0-17" class="i">+    if (!l) return -1;
+</a><a href="#h3-0-18" id="h3-0-18" class="i">+    for (;;) {
+</a><a href="#h3-0-19" id="h3-0-19" class="i">+        if (!strncmp(b, n, l) &amp;&amp; (b[l] == &#39;|&#39; || b[l] == &#39;:&#39; || !b[l])) return 0;
+</a><a href="#h3-0-20" id="h3-0-20" class="i">+        b += strcspn(b, &quot;|:&quot;);
+</a><a href="#h3-0-21" id="h3-0-21" class="i">+        if (*b++ != &#39;|&#39;) return -1;
+</a><a href="#h3-0-22" id="h3-0-22" class="i">+    }
+</a><a href="#h3-0-23" id="h3-0-23" class="i">+}
+</a><a href="#h3-0-24" id="h3-0-24" class="i">+/* the entry of n in the text files of db, its lines joined, or 0 */
+</a><a href="#h3-0-25" id="h3-0-25" class="i">+static char *cget_find(char **db, const char *n)
+</a><a href="#h3-0-26" id="h3-0-26" class="i">+{
+</a><a href="#h3-0-27" id="h3-0-27" class="i">+    int i;
+</a><a href="#h3-0-28" id="h3-0-28" class="i">+    if (cget_set &amp;&amp; !cgetmatch(cget_set, n)) return strdup(cget_set);
+</a><a href="#h3-0-29" id="h3-0-29" class="i">+    for (i = 0; db[i]; i++) {
+</a><a href="#h3-0-30" id="h3-0-30" class="i">+        FILE *f = fopen(db[i], &quot;r&quot;);
+</a><a href="#h3-0-31" id="h3-0-31" class="i">+        char *l = 0, *e = 0;
+</a><a href="#h3-0-32" id="h3-0-32" class="i">+        size_t cap = 0, el = 0;
+</a><a href="#h3-0-33" id="h3-0-33" class="i">+        ssize_t k;
+</a><a href="#h3-0-34" id="h3-0-34" class="i">+        while (f &amp;&amp; (k = getline(&amp;l, &amp;cap, f)) &gt; 0) {
+</a><a href="#h3-0-35" id="h3-0-35" class="i">+            char *q = l;
+</a><a href="#h3-0-36" id="h3-0-36" class="i">+            int more;
+</a><a href="#h3-0-37" id="h3-0-37" class="i">+            if (l[k - 1] == &#39;\n&#39;) l[--k] = 0;
+</a><a href="#h3-0-38" id="h3-0-38" class="i">+            if (!el &amp;&amp; (*l == &#39;#&#39; || !l[strspn(l, &quot; \t&quot;)])) continue;
+</a><a href="#h3-0-39" id="h3-0-39" class="i">+            if ((more = k &amp;&amp; l[k - 1] == &#39;\\&#39;)) l[--k] = 0;
+</a><a href="#h3-0-40" id="h3-0-40" class="i">+            if (el) q += strspn(q, &quot; \t&quot;);
+</a><a href="#h3-0-41" id="h3-0-41" class="i">+            k = strlen(q);
+</a><a href="#h3-0-42" id="h3-0-42" class="i">+            e = realloc(e, el + k + 1);
+</a><a href="#h3-0-43" id="h3-0-43" class="i">+            memcpy(e + el, q, k + 1); el += k;
+</a><a href="#h3-0-44" id="h3-0-44" class="i">+            if (more) continue;
+</a><a href="#h3-0-45" id="h3-0-45" class="i">+            if (!cgetmatch(e, n)) { free(l); fclose(f); return e; }
+</a><a href="#h3-0-46" id="h3-0-46" class="i">+            el = 0;
+</a><a href="#h3-0-47" id="h3-0-47" class="i">+        }
+</a><a href="#h3-0-48" id="h3-0-48" class="i">+        free(l); free(e);
+</a><a href="#h3-0-49" id="h3-0-49" class="i">+        if (f) fclose(f);
+</a><a href="#h3-0-50" id="h3-0-50" class="i">+    }
+</a><a href="#h3-0-51" id="h3-0-51" class="i">+    return 0;
+</a><a href="#h3-0-52" id="h3-0-52" class="i">+}
+</a><a href="#h3-0-53" id="h3-0-53" class="i">+static int cget_ent(char **out, char **db, const char *n, int depth)
+</a><a href="#h3-0-54" id="h3-0-54" class="i">+{
+</a><a href="#h3-0-55" id="h3-0-55" class="i">+    char *e, *t;
+</a><a href="#h3-0-56" id="h3-0-56" class="i">+    int bad = 0;
+</a><a href="#h3-0-57" id="h3-0-57" class="i">+    if (depth &gt; 32) return -3;
+</a><a href="#h3-0-58" id="h3-0-58" class="i">+    if (!(e = cget_find(db, n))) return -1;
+</a><a href="#h3-0-59" id="h3-0-59" class="i">+    while ((t = strstr(e, &quot;:tc=&quot;))) {       /* its text goes where the tc was */
+</a><a href="#h3-0-60" id="h3-0-60" class="i">+        size_t nl = strcspn(t + 4, &quot;:&quot;), at = t - e, xl;
+</a><a href="#h3-0-61" id="h3-0-61" class="i">+        char *nm = strndup(t + 4, nl), *x = 0, *xb, *r;
+</a><a href="#h3-0-62" id="h3-0-62" class="i">+        int k = cget_ent(&amp;x, db, nm, depth + 1);
+</a><a href="#h3-0-63" id="h3-0-63" class="i">+        free(nm);
+</a><a href="#h3-0-64" id="h3-0-64" class="i">+        if (k &lt; -1) { free(e); return k; }
+</a><a href="#h3-0-65" id="h3-0-65" class="i">+        if (k) bad = 1;
+</a><a href="#h3-0-66" id="h3-0-66" class="i">+        xb = x ? strchr(x, &#39;:&#39;) : 0;
+</a><a href="#h3-0-67" id="h3-0-67" class="i">+        if (!xb) xb = &quot;:&quot;;
+</a><a href="#h3-0-68" id="h3-0-68" class="i">+        xl = strlen(xb);
+</a><a href="#h3-0-69" id="h3-0-69" class="i">+        r = malloc(at + xl + strlen(t + 4 + nl) + 1);
+</a><a href="#h3-0-70" id="h3-0-70" class="i">+        memcpy(r, e, at); memcpy(r + at, xb, xl);
+</a><a href="#h3-0-71" id="h3-0-71" class="i">+        strcpy(r + at + xl, t + 4 + nl);
+</a><a href="#h3-0-72" id="h3-0-72" class="i">+        free(x); free(e); e = r;
+</a><a href="#h3-0-73" id="h3-0-73" class="i">+    }
+</a><a href="#h3-0-74" id="h3-0-74" class="i">+    *out = e;
+</a><a href="#h3-0-75" id="h3-0-75" class="i">+    return bad;
+</a><a href="#h3-0-76" id="h3-0-76" class="i">+}
+</a><a href="#h3-0-77" id="h3-0-77" class="i">+int cgetent(char **b, char **db, const char *n) { return cget_ent(b, db, n, 0); }
+</a><a href="#h3-0-78" id="h3-0-78" class="i">+char *cgetcap(char *b, const char *c, int t)
+</a><a href="#h3-0-79" id="h3-0-79" class="i">+{
+</a><a href="#h3-0-80" id="h3-0-80" class="i">+    size_t l = strlen(c);
+</a><a href="#h3-0-81" id="h3-0-81" class="i">+    for (;;) {
+</a><a href="#h3-0-82" id="h3-0-82" class="i">+        b += strcspn(b, &quot;:&quot;);
+</a><a href="#h3-0-83" id="h3-0-83" class="i">+        if (!*b) return 0;
+</a><a href="#h3-0-84" id="h3-0-84" class="i">+        b++;
+</a><a href="#h3-0-85" id="h3-0-85" class="i">+        if (strncmp(b, c, l)) continue;
+</a><a href="#h3-0-86" id="h3-0-86" class="i">+        if (b[l] == &#39;@&#39;) return 0;
+</a><a href="#h3-0-87" id="h3-0-87" class="i">+        if (t == &#39;:&#39; ? b[l] == &#39;:&#39; || !b[l] : b[l] == t) return b + l + (t != &#39;:&#39;);
+</a><a href="#h3-0-88" id="h3-0-88" class="i">+    }
+</a><a href="#h3-0-89" id="h3-0-89" class="i">+}
+</a><a href="#h3-0-90" id="h3-0-90" class="i">+int cgetnum(char *b, const char *c, long *n)
+</a><a href="#h3-0-91" id="h3-0-91" class="i">+{
+</a><a href="#h3-0-92" id="h3-0-92" class="i">+    char *p = cgetcap(b, c, &#39;#&#39;);
+</a><a href="#h3-0-93" id="h3-0-93" class="i">+    if (!p || !isdigit((unsigned char)*p)) return -1;
+</a><a href="#h3-0-94" id="h3-0-94" class="i">+    *n = strtol(p, 0, 0);
+</a><a href="#h3-0-95" id="h3-0-95" class="i">+    return 0;
+</a><a href="#h3-0-96" id="h3-0-96" class="i">+}
+</a><a href="#h3-0-97" id="h3-0-97" class="i">+static int cget_str(char *b, const char *c, char **s, int raw)
+</a><a href="#h3-0-98" id="h3-0-98" class="i">+{
+</a><a href="#h3-0-99" id="h3-0-99" class="i">+    char *p = cgetcap(b, c, &#39;=&#39;), *r, *w;
+</a><a href="#h3-0-100" id="h3-0-100" class="i">+    if (!p) return -1;
+</a><a href="#h3-0-101" id="h3-0-101" class="i">+    if (!(w = r = malloc(strcspn(p, &quot;:&quot;) + 1))) return -2;
+</a><a href="#h3-0-102" id="h3-0-102" class="i">+    for (; *p &amp;&amp; *p != &#39;:&#39;; p++) {
+</a><a href="#h3-0-103" id="h3-0-103" class="i">+        if (raw) *w++ = *p;
+</a><a href="#h3-0-104" id="h3-0-104" class="i">+        else if (*p == &#39;^&#39; &amp;&amp; p[1]) { p++; *w++ = *p == &#39;?&#39; ? 0177 : *p &amp; 037; }
+</a><a href="#h3-0-105" id="h3-0-105" class="i">+        else if (*p == &#39;\\&#39; &amp;&amp; p[1]) {
+</a><a href="#h3-0-106" id="h3-0-106" class="i">+            static const char from[] = &quot;bBtTnNfFrReEcC&quot;, to[] = &quot;\b\b\t\t\n\n\f\f\r\r\033\033::&quot;;
+</a><a href="#h3-0-107" id="h3-0-107" class="i">+            const char *q;
+</a><a href="#h3-0-108" id="h3-0-108" class="i">+            p++;
+</a><a href="#h3-0-109" id="h3-0-109" class="i">+            if (*p &gt;= &#39;0&#39; &amp;&amp; *p &lt;= &#39;7&#39;) { int v = 0, k; for (k = 0; k &lt; 3 &amp;&amp; *p &gt;= &#39;0&#39; &amp;&amp; *p &lt;= &#39;7&#39;; k++) v = v * 8 + *p++ - &#39;0&#39;; p--; *w++ = v; }
+</a><a href="#h3-0-110" id="h3-0-110" class="i">+            else *w++ = (q = strchr(from, *p)) ? to[q - from] : *p;
+</a><a href="#h3-0-111" id="h3-0-111" class="i">+        } else *w++ = *p;
+</a><a href="#h3-0-112" id="h3-0-112" class="i">+    }
+</a><a href="#h3-0-113" id="h3-0-113" class="i">+    *w = 0; *s = r;
+</a><a href="#h3-0-114" id="h3-0-114" class="i">+    return w - r;
+</a><a href="#h3-0-115" id="h3-0-115" class="i">+}
+</a><a href="#h3-0-116" id="h3-0-116" class="i">+int cgetstr(char *b, const char *c, char **s) { return cget_str(b, c, s, 0); }
+</a><a href="#h3-0-117" id="h3-0-117" class="i">+int cgetustr(char *b, const char *c, char **s) { return cget_str(b, c, s, 1); }
+</a><a href="#h3-0-118" id="h3-0-118" class="i">+
+</a><a href="#h3-0-119" id="h3-0-119" class="i">+/* ---- the interfaces, from the routing table&#39;s sysctl ---- */
+</a><a href="#h3-0-120" id="h3-0-120" class="i">+
+</a><a href="#h3-0-121" id="h3-0-121" class="i">+struct ifaddrs_ { struct ifaddrs_ *next; char *name; unsigned flags; void *addr, *mask, *dst, *data; };
+</a><a href="#h3-0-122" id="h3-0-122" class="i">+void freeifaddrs(struct ifaddrs_ *a) { while (a) { struct ifaddrs_ *n = a-&gt;next; free(a); a = n; } }
+</a><a href="#h3-0-123" id="h3-0-123" class="i">+int getifaddrs(struct ifaddrs_ **out)
+</a><a href="#h3-0-124" id="h3-0-124" class="i">+{
+</a><a href="#h3-0-125" id="h3-0-125" class="i">+    int mib[6] = { 4, 17, 0, 0, 5, 0 };     /* CTL_NET, PF_ROUTE, NET_RT_IFLISTL */
+</a><a href="#h3-0-126" id="h3-0-126" class="i">+    size_t n = 0;
+</a><a href="#h3-0-127" id="h3-0-127" class="i">+    char *b = 0, *p, name[32] = &quot;&quot;;
+</a><a href="#h3-0-128" id="h3-0-128" class="i">+    unsigned fl = 0;
+</a><a href="#h3-0-129" id="h3-0-129" class="i">+    struct ifaddrs_ **tail = out;
+</a><a href="#h3-0-130" id="h3-0-130" class="i">+    *out = 0;
+</a><a href="#h3-0-131" id="h3-0-131" class="i">+    for (;;) {
+</a><a href="#h3-0-132" id="h3-0-132" class="i">+        if (sysctl(mib, 6, 0, &amp;n, 0, 0) &lt; 0) return -1;
+</a><a href="#h3-0-133" id="h3-0-133" class="i">+        n += 4096;
+</a><a href="#h3-0-134" id="h3-0-134" class="i">+        if (!(b = malloc(n))) return -1;
+</a><a href="#h3-0-135" id="h3-0-135" class="i">+        if (!sysctl(mib, 6, b, &amp;n, 0, 0)) break;
+</a><a href="#h3-0-136" id="h3-0-136" class="i">+        free(b);
+</a><a href="#h3-0-137" id="h3-0-137" class="i">+        if (errno != ENOMEM) return -1;
+</a><a href="#h3-0-138" id="h3-0-138" class="i">+    }
+</a><a href="#h3-0-139" id="h3-0-139" class="i">+    for (p = b; p &lt; b + n; p += *(unsigned short *)p) {
+</a><a href="#h3-0-140" id="h3-0-140" class="i">+        int type = (unsigned char)p[3], addrs = *(int *)(p + 4), i;
+</a><a href="#h3-0-141" id="h3-0-141" class="i">+        unsigned short hl = *(unsigned short *)(p + 16), doff = *(unsigned short *)(p + 18);
+</a><a href="#h3-0-142" id="h3-0-142" class="i">+        char *sa = p + hl, *at[8] = { 0 }, *w;
+</a><a href="#h3-0-143" id="h3-0-143" class="i">+        struct ifaddrs_ *a;
+</a><a href="#h3-0-144" id="h3-0-144" class="i">+        size_t need;
+</a><a href="#h3-0-145" id="h3-0-145" class="i">+        if (type != 0xe &amp;&amp; type != 0xc) continue;       /* RTM_IFINFO, RTM_NEWADDR */
+</a><a href="#h3-0-146" id="h3-0-146" class="i">+        for (i = 0; i &lt; 8; i++) if (addrs &amp; 1 &lt;&lt; i) { unsigned l = (unsigned char)*sa; at[i] = sa; sa += l ? (l + 7) &amp; ~7u : 8; }
+</a><a href="#h3-0-147" id="h3-0-147" class="i">+        if (type == 0xe) {
+</a><a href="#h3-0-148" id="h3-0-148" class="i">+            if (!at[4]) continue;       /* a sockaddr_dl: the name&#39;s length at 5, the name at 8 */
+</a><a href="#h3-0-149" id="h3-0-149" class="i">+            fl = *(unsigned *)(p + 8);
+</a><a href="#h3-0-150" id="h3-0-150" class="i">+            i = (unsigned char)at[4][5];
+</a><a href="#h3-0-151" id="h3-0-151" class="i">+            if (i &gt; 31) i = 31;
+</a><a href="#h3-0-152" id="h3-0-152" class="i">+            memcpy(name, at[4] + 8, i); name[i] = 0;
+</a><a href="#h3-0-153" id="h3-0-153" class="i">+            at[5] = at[4]; at[2] = at[7] = 0;
+</a><a href="#h3-0-154" id="h3-0-154" class="i">+        } else if (!at[5]) continue;
+</a><a href="#h3-0-155" id="h3-0-155" class="i">+        need = sizeof *a + 32 + 152 + 256 * 3;
+</a><a href="#h3-0-156" id="h3-0-156" class="i">+        if (!(a = calloc(1, need))) { free(b); freeifaddrs(*out); *out = 0; return -1; }
+</a><a href="#h3-0-157" id="h3-0-157" class="i">+        w = (char *)(a + 1);
+</a><a href="#h3-0-158" id="h3-0-158" class="i">+        a-&gt;name = strcpy(w, name); w += 32;
+</a><a href="#h3-0-159" id="h3-0-159" class="i">+        a-&gt;flags = fl;
+</a><a href="#h3-0-160" id="h3-0-160" class="i">+        memcpy(a-&gt;data = w, p + doff, 152);
+</a><a href="#h3-0-161" id="h3-0-161" class="i">+        w += 152;
+</a><a href="#h3-0-162" id="h3-0-162" class="i">+        memcpy(a-&gt;addr = w, at[5], (unsigned char)*at[5]); w += 256;
+</a><a href="#h3-0-163" id="h3-0-163" class="i">+        if (at[2]) { memcpy(a-&gt;mask = w, at[2], (unsigned char)*at[2]); w[1] = at[5][1]; if (!*w) *w = *at[5]; w += 256; }
+</a><a href="#h3-0-164" id="h3-0-164" class="i">+        if (at[7]) memcpy(a-&gt;dst = w, at[7], (unsigned char)*at[7]);
+</a><a href="#h3-0-165" id="h3-0-165" class="i">+        *tail = a; tail = &amp;a-&gt;next;
+</a><a href="#h3-0-166" id="h3-0-166" class="i">+    }
+</a><a href="#h3-0-167" id="h3-0-167" class="i">+    free(b);
+</a><a href="#h3-0-168" id="h3-0-168" class="i">+    return 0;
+</a><a href="#h3-0-169" id="h3-0-169" class="i">+}
+</a><a href="#h3-0-170" id="h3-0-170" class="i">+struct ifname_ { unsigned i; char *n; };
+</a><a href="#h3-0-171" id="h3-0-171" class="i">+struct ifname_ *if_nameindex(void)
+</a><a href="#h3-0-172" id="h3-0-172" class="i">+{
+</a><a href="#h3-0-173" id="h3-0-173" class="i">+    struct ifaddrs_ *l, *a;
+</a><a href="#h3-0-174" id="h3-0-174" class="i">+    struct ifname_ *r;
+</a><a href="#h3-0-175" id="h3-0-175" class="i">+    int n = 0;
+</a><a href="#h3-0-176" id="h3-0-176" class="i">+    if (getifaddrs(&amp;l) &lt; 0) return 0;
+</a><a href="#h3-0-177" id="h3-0-177" class="i">+    for (a = l; a; a = a-&gt;next) n += ((unsigned char *)a-&gt;addr)[1] == 18;
+</a><a href="#h3-0-178" id="h3-0-178" class="i">+    if ((r = calloc(n + 1, sizeof *r)))
+</a><a href="#h3-0-179" id="h3-0-179" class="i">+        for (n = 0, a = l; a; a = a-&gt;next) if (((unsigned char *)a-&gt;addr)[1] == 18) { r[n].i = *(unsigned short *)((char *)a-&gt;addr + 2); r[n++].n = strdup(a-&gt;name); }
+</a><a href="#h3-0-180" id="h3-0-180" class="i">+    freeifaddrs(l);
+</a><a href="#h3-0-181" id="h3-0-181" class="i">+    return r;
+</a><a href="#h3-0-182" id="h3-0-182" class="i">+}
+</a><a href="#h3-0-183" id="h3-0-183" class="i">+void if_freenameindex(struct ifname_ *r) { struct ifname_ *p; for (p = r; p &amp;&amp; p-&gt;n; p++) free(p-&gt;n); free(r); }
+</a><a href="#h3-0-184" id="h3-0-184" class="i">+
+</a><a href="#h3-0-185" id="h3-0-185" class="i">+/* ---- who is logged in: /var/run/utx.active, 197-byte records, big-endian ---- */
+</a><a href="#h3-0-186" id="h3-0-186" class="i">+
+</a><a href="#h3-0-187" id="h3-0-187" class="i">+struct utmpx_ { short type; struct timeval tv; char id[8]; int pid; char user[32], line[16], host[128], spare[64]; };
+</a><a href="#h3-0-188" id="h3-0-188" class="i">+static int utx_fd = -1;
+</a><a href="#h3-0-189" id="h3-0-189" class="i">+static void utx_pack(const struct utmpx_ *u, unsigned char *r)
+</a><a href="#h3-0-190" id="h3-0-190" class="i">+{
+</a><a href="#h3-0-191" id="h3-0-191" class="i">+    unsigned long long t = u-&gt;tv.tv_sec * 1000000ULL + u-&gt;tv.tv_usec;
+</a><a href="#h3-0-192" id="h3-0-192" class="i">+    int i;
+</a><a href="#h3-0-193" id="h3-0-193" class="i">+    memset(r, 0, 197);
+</a><a href="#h3-0-194" id="h3-0-194" class="i">+    r[0] = u-&gt;type;
+</a><a href="#h3-0-195" id="h3-0-195" class="i">+    for (i = 0; i &lt; 8; i++) r[1 + i] = t &gt;&gt; (56 - 8 * i);
+</a><a href="#h3-0-196" id="h3-0-196" class="i">+    memcpy(r + 9, u-&gt;id, 8);
+</a><a href="#h3-0-197" id="h3-0-197" class="i">+    for (i = 0; i &lt; 4; i++) r[17 + i] = (unsigned)u-&gt;pid &gt;&gt; (24 - 8 * i);
+</a><a href="#h3-0-198" id="h3-0-198" class="i">+    memcpy(r + 21, u-&gt;user, 32); memcpy(r + 53, u-&gt;line, 16); memcpy(r + 69, u-&gt;host, 128);
+</a><a href="#h3-0-199" id="h3-0-199" class="i">+}
+</a><a href="#h3-0-200" id="h3-0-200" class="i">+void endutxent(void) { if (utx_fd &gt;= 0) close(utx_fd); utx_fd = -1; }
+</a><a href="#h3-0-201" id="h3-0-201" class="i">+void setutxent(void) { endutxent(); }
+</a><a href="#h3-0-202" id="h3-0-202" class="i">+struct utmpx_ *getutxent(void)
+</a><a href="#h3-0-203" id="h3-0-203" class="i">+{
+</a><a href="#h3-0-204" id="h3-0-204" class="i">+    static struct utmpx_ u;
+</a><a href="#h3-0-205" id="h3-0-205" class="i">+    unsigned char r[197];
+</a><a href="#h3-0-206" id="h3-0-206" class="i">+    unsigned long long t = 0;
+</a><a href="#h3-0-207" id="h3-0-207" class="i">+    int i;
+</a><a href="#h3-0-208" id="h3-0-208" class="i">+    if (utx_fd &lt; 0 &amp;&amp; (utx_fd = open(&quot;/var/run/utx.active&quot;, O_RDONLY | O_CLOEXEC)) &lt; 0) return 0;
+</a><a href="#h3-0-209" id="h3-0-209" class="i">+    if (read(utx_fd, r, 197) != 197) return 0;
+</a><a href="#h3-0-210" id="h3-0-210" class="i">+    memset(&amp;u, 0, sizeof u);
+</a><a href="#h3-0-211" id="h3-0-211" class="i">+    u.type = r[0];
+</a><a href="#h3-0-212" id="h3-0-212" class="i">+    for (i = 0; i &lt; 8; i++) t = t &lt;&lt; 8 | r[1 + i];
+</a><a href="#h3-0-213" id="h3-0-213" class="i">+    u.tv.tv_sec = t / 1000000; u.tv.tv_usec = t % 1000000;
+</a><a href="#h3-0-214" id="h3-0-214" class="i">+    memcpy(u.id, r + 9, 8);
+</a><a href="#h3-0-215" id="h3-0-215" class="i">+    u.pid = (int)((unsigned)r[17] &lt;&lt; 24 | r[18] &lt;&lt; 16 | r[19] &lt;&lt; 8 | r[20]);
+</a><a href="#h3-0-216" id="h3-0-216" class="i">+    memcpy(u.user, r + 21, 32); memcpy(u.line, r + 53, 16); memcpy(u.host, r + 69, 128);
+</a><a href="#h3-0-217" id="h3-0-217" class="i">+    return &amp;u;
+</a><a href="#h3-0-218" id="h3-0-218" class="i">+}
+</a><a href="#h3-0-219" id="h3-0-219" class="i">+struct utmpx_ *getutxline(const struct utmpx_ *l) { struct utmpx_ *u; while ((u = getutxent())) if ((u-&gt;type == 4 || u-&gt;type == 6) &amp;&amp; !strncmp(u-&gt;line, l-&gt;line, 16)) return u; return 0; }
+</a><a href="#h3-0-220" id="h3-0-220" class="i">+struct utmpx_ *getutxid(const struct utmpx_ *l) { struct utmpx_ *u; while ((u = getutxent())) if (l-&gt;type &lt; 4 ? u-&gt;type == l-&gt;type : u-&gt;type &gt;= 4 &amp;&amp; !memcmp(u-&gt;id, l-&gt;id, 8)) return u; return 0; }
+</a><a href="#h3-0-221" id="h3-0-221" class="i">+struct utmpx_ *getutxuser(const char *n) { struct utmpx_ *u; while ((u = getutxent())) if (u-&gt;type == 4 &amp;&amp; !strncmp(u-&gt;user, n, 32)) return u; return 0; }
+</a><a href="#h3-0-222" id="h3-0-222" class="i">+int setutxdb(int t, const char *f) { (void)t; (void)f; errno = EOPNOTSUPP; return -1; }
+</a><a href="#h3-0-223" id="h3-0-223" class="i">+/* over the record with the same id, or one that is free, or at the end; a dead one keeps only its id and time */
+</a><a href="#h3-0-224" id="h3-0-224" class="i">+struct utmpx_ *pututxline(const struct utmpx_ *in)
+</a><a href="#h3-0-225" id="h3-0-225" class="i">+{
+</a><a href="#h3-0-226" id="h3-0-226" class="i">+    static struct utmpx_ u;
+</a><a href="#h3-0-227" id="h3-0-227" class="i">+    unsigned char r[197], o[197];
+</a><a href="#h3-0-228" id="h3-0-228" class="i">+    long at, free_ = -1;
+</a><a href="#h3-0-229" id="h3-0-229" class="i">+    int fd = open(&quot;/var/run/utx.active&quot;, O_RDWR | O_CREAT | O_CLOEXEC, 0644), hit = 0;
+</a><a href="#h3-0-230" id="h3-0-230" class="i">+    if (fd &lt; 0) return 0;
+</a><a href="#h3-0-231" id="h3-0-231" class="i">+    u = *in;
+</a><a href="#h3-0-232" id="h3-0-232" class="i">+    if (!u.tv.tv_sec) gettimeofday(&amp;u.tv, 0);
+</a><a href="#h3-0-233" id="h3-0-233" class="i">+    if (u.type == 7) memset(u.user, 0, 32), memset(u.line, 0, 16), memset(u.host, 0, 128);
+</a><a href="#h3-0-234" id="h3-0-234" class="i">+    utx_pack(&amp;u, r);
+</a><a href="#h3-0-235" id="h3-0-235" class="i">+    flock(fd, 2);
+</a><a href="#h3-0-236" id="h3-0-236" class="i">+    for (at = 0; pread(fd, o, 197, at) == 197; at += 197) {
+</a><a href="#h3-0-237" id="h3-0-237" class="i">+        if (u.type &lt; 4 ? o[0] == r[0] : o[0] &gt;= 4 &amp;&amp; !memcmp(o + 9, r + 9, 8)) { hit = 1; break; }
+</a><a href="#h3-0-238" id="h3-0-238" class="i">+        if (free_ &lt; 0 &amp;&amp; (!o[0] || o[0] == 7)) free_ = at;
+</a><a href="#h3-0-239" id="h3-0-239" class="i">+    }
+</a><a href="#h3-0-240" id="h3-0-240" class="i">+    if (u.type == 7 &amp;&amp; !hit) { close(fd); errno = ESRCH; return 0; }
+</a><a href="#h3-0-241" id="h3-0-241" class="i">+    if (!hit &amp;&amp; free_ &gt;= 0) at = free_;
+</a><a href="#h3-0-242" id="h3-0-242" class="i">+    pwrite(fd, r, 197, at);
+</a><a href="#h3-0-243" id="h3-0-243" class="i">+    close(fd);
+</a><a href="#h3-0-244" id="h3-0-244" class="i">+    return &amp;u;
+</a><a href="#h3-0-245" id="h3-0-245" class="i">+}
+</a> int acl_get_brand_np(void *a, int *b) { (void)a; *b = 0; return 0; }
+ int acl_get_entry(void *a, int id, void **e) { (void)a; (void)id; (void)e; return 0; }
+ #define ACL_NONE_(n) int n() { errno = EOPNOTSUPP; return -1; }
+<b>diff --git a/<a id="h4" href="../file/fbsd3.h.html">fbsd3.h</a> b/<a href="../file/fbsd3.h.html">fbsd3.h</a></b>
+<a href="#h4-0" id="h4-0" class="h">@@ -0,0 +1,248 @@
+</a><a href="#h4-0-0" id="h4-0-0" class="i">+/* FreeBSD&#39;s libc for its own system tools: fstab, string lists, link addresses, uuids, vis, audit, open_memstream */
+</a><a href="#h4-0-1" id="h4-0-1" class="i">+
+</a><a href="#h4-0-2" id="h4-0-2" class="i">+/* ---- /etc/fstab ---- */
+</a><a href="#h4-0-3" id="h4-0-3" class="i">+
+</a><a href="#h4-0-4" id="h4-0-4" class="i">+struct fstab { char *spec, *file, *vfstype, *mntops, *type; int freq, passno; };
+</a><a href="#h4-0-5" id="h4-0-5" class="i">+static FILE *fs_f;
+</a><a href="#h4-0-6" id="h4-0-6" class="i">+static char fs_line[1024], fs_ty[3], fs_name[256];
+</a><a href="#h4-0-7" id="h4-0-7" class="i">+void endfsent(void) { if (fs_f) fclose(fs_f); fs_f = 0; }
+</a><a href="#h4-0-8" id="h4-0-8" class="i">+int setfsent(void) { if (fs_f) { rewind(fs_f); return 1; } return (fs_f = fopen(*fs_name ? fs_name : &quot;/etc/fstab&quot;, &quot;r&quot;)) != 0; }
+</a><a href="#h4-0-9" id="h4-0-9" class="i">+void setfstab(const char *f) { strlcpy(fs_name, f ? f : &quot;&quot;, sizeof fs_name); }
+</a><a href="#h4-0-10" id="h4-0-10" class="i">+const char *getfstab(void) { return *fs_name ? fs_name : &quot;/etc/fstab&quot;; }
+</a><a href="#h4-0-11" id="h4-0-11" class="i">+static char *fs_tok(char **p)
+</a><a href="#h4-0-12" id="h4-0-12" class="i">+{
+</a><a href="#h4-0-13" id="h4-0-13" class="i">+    char *s = *p + strspn(*p, &quot; \t\n&quot;), *w, *r = s;
+</a><a href="#h4-0-14" id="h4-0-14" class="i">+    if (!*s) { *p = s; return 0; }
+</a><a href="#h4-0-15" id="h4-0-15" class="i">+    for (w = s; *s &amp;&amp; !strchr(&quot; \t\n&quot;, *s); ) {     /* \040 is a space */
+</a><a href="#h4-0-16" id="h4-0-16" class="i">+        if (*s == &#39;\\&#39; &amp;&amp; s[1] &gt;= &#39;0&#39; &amp;&amp; s[1] &lt;= &#39;3&#39; &amp;&amp; s[2] &amp;&amp; s[3]) { *w++ = (s[1] - &#39;0&#39;) &lt;&lt; 6 | (s[2] - &#39;0&#39;) &lt;&lt; 3 | (s[3] - &#39;0&#39;); s += 4; }
+</a><a href="#h4-0-17" id="h4-0-17" class="i">+        else *w++ = *s++;
+</a><a href="#h4-0-18" id="h4-0-18" class="i">+    }
+</a><a href="#h4-0-19" id="h4-0-19" class="i">+    *p = *s ? s + 1 : s;
+</a><a href="#h4-0-20" id="h4-0-20" class="i">+    *w = 0;
+</a><a href="#h4-0-21" id="h4-0-21" class="i">+    return r;
+</a><a href="#h4-0-22" id="h4-0-22" class="i">+}
+</a><a href="#h4-0-23" id="h4-0-23" class="i">+struct fstab *getfsent(void)
+</a><a href="#h4-0-24" id="h4-0-24" class="i">+{
+</a><a href="#h4-0-25" id="h4-0-25" class="i">+    static struct fstab e;
+</a><a href="#h4-0-26" id="h4-0-26" class="i">+    static const char *const ty[] = { &quot;rw&quot;, &quot;rq&quot;, &quot;ro&quot;, &quot;sw&quot;, &quot;xx&quot; };
+</a><a href="#h4-0-27" id="h4-0-27" class="i">+    if (!fs_f &amp;&amp; !setfsent()) return 0;
+</a><a href="#h4-0-28" id="h4-0-28" class="i">+    while (fgets(fs_line, sizeof fs_line, fs_f)) {
+</a><a href="#h4-0-29" id="h4-0-29" class="i">+        char *p = fs_line, *a, *o;
+</a><a href="#h4-0-30" id="h4-0-30" class="i">+        int i;
+</a><a href="#h4-0-31" id="h4-0-31" class="i">+        if (!(e.spec = fs_tok(&amp;p)) || *e.spec == &#39;#&#39;) continue;
+</a><a href="#h4-0-32" id="h4-0-32" class="i">+        if (!(e.file = fs_tok(&amp;p)) || !(e.vfstype = fs_tok(&amp;p)) || !(e.mntops = fs_tok(&amp;p))) continue;
+</a><a href="#h4-0-33" id="h4-0-33" class="i">+        a = fs_tok(&amp;p); e.freq = a ? atoi(a) : 0;
+</a><a href="#h4-0-34" id="h4-0-34" class="i">+        a = fs_tok(&amp;p); e.passno = a ? atoi(a) : 0;
+</a><a href="#h4-0-35" id="h4-0-35" class="i">+        *fs_ty = 0;
+</a><a href="#h4-0-36" id="h4-0-36" class="i">+        for (o = e.mntops; o &amp;&amp; *o; o = strchr(o, &#39;,&#39;) ? strchr(o, &#39;,&#39;) + 1 : 0)
+</a><a href="#h4-0-37" id="h4-0-37" class="i">+            for (i = 0; i &lt; 5; i++) if (!strncmp(o, ty[i], 2) &amp;&amp; (!o[2] || o[2] == &#39;,&#39;)) { strcpy(fs_ty, ty[i]); goto got; }
+</a><a href="#h4-0-38" id="h4-0-38" class="i">+    got:
+</a><a href="#h4-0-39" id="h4-0-39" class="i">+        e.type = *fs_ty ? fs_ty : strcpy(fs_ty, &quot;rw&quot;);
+</a><a href="#h4-0-40" id="h4-0-40" class="i">+        if (!strcmp(e.type, &quot;xx&quot;)) continue;
+</a><a href="#h4-0-41" id="h4-0-41" class="i">+        return &amp;e;
+</a><a href="#h4-0-42" id="h4-0-42" class="i">+    }
+</a><a href="#h4-0-43" id="h4-0-43" class="i">+    return 0;
+</a><a href="#h4-0-44" id="h4-0-44" class="i">+}
+</a><a href="#h4-0-45" id="h4-0-45" class="i">+struct fstab *getfsspec(const char *n) { struct fstab *e; if (!setfsent()) return 0; while ((e = getfsent())) if (!strcmp(e-&gt;spec, n)) return e; return 0; }
+</a><a href="#h4-0-46" id="h4-0-46" class="i">+struct fstab *getfsfile(const char *n) { struct fstab *e; if (!setfsent()) return 0; while ((e = getfsent())) if (!strcmp(e-&gt;file, n)) return e; return 0; }
+</a><a href="#h4-0-47" id="h4-0-47" class="i">+
+</a><a href="#h4-0-48" id="h4-0-48" class="i">+/* ---- string lists ---- */
+</a><a href="#h4-0-49" id="h4-0-49" class="i">+
+</a><a href="#h4-0-50" id="h4-0-50" class="i">+typedef struct { char **str; size_t max, cur; } StringList;
+</a><a href="#h4-0-51" id="h4-0-51" class="i">+StringList *sl_init(void) { StringList *l = calloc(1, sizeof *l); if (l) { l-&gt;max = 20; l-&gt;str = calloc(20, sizeof(char *)); } return l; }
+</a><a href="#h4-0-52" id="h4-0-52" class="i">+int sl_add(StringList *l, char *s)
+</a><a href="#h4-0-53" id="h4-0-53" class="i">+{
+</a><a href="#h4-0-54" id="h4-0-54" class="i">+    if (l-&gt;cur == l-&gt;max - 1) { char **n = realloc(l-&gt;str, (l-&gt;max + 20) * sizeof(char *)); if (!n) return -1; l-&gt;str = n; l-&gt;max += 20; }
+</a><a href="#h4-0-55" id="h4-0-55" class="i">+    l-&gt;str[l-&gt;cur++] = s;
+</a><a href="#h4-0-56" id="h4-0-56" class="i">+    return 0;
+</a><a href="#h4-0-57" id="h4-0-57" class="i">+}
+</a><a href="#h4-0-58" id="h4-0-58" class="i">+void sl_free(StringList *l, int all) { size_t i; if (!l) return; if (all) for (i = 0; i &lt; l-&gt;cur; i++) free(l-&gt;str[i]); free(l-&gt;str); free(l); }
+</a><a href="#h4-0-59" id="h4-0-59" class="i">+char *sl_find(StringList *l, const char *n) { size_t i; for (i = 0; i &lt; l-&gt;cur; i++) if (!strcmp(l-&gt;str[i], n)) return l-&gt;str[i]; return 0; }
+</a><a href="#h4-0-60" id="h4-0-60" class="i">+
+</a><a href="#h4-0-61" id="h4-0-61" class="i">+/* ---- link addresses ---- */
+</a><a href="#h4-0-62" id="h4-0-62" class="i">+
+</a><a href="#h4-0-63" id="h4-0-63" class="i">+struct sdl_ { unsigned char len, family; unsigned short index; unsigned char type, nlen, alen, slen; char data[46]; };
+</a><a href="#h4-0-64" id="h4-0-64" class="i">+char *link_ntoa(const struct sdl_ *s)
+</a><a href="#h4-0-65" id="h4-0-65" class="i">+{
+</a><a href="#h4-0-66" id="h4-0-66" class="i">+    static char b[128];
+</a><a href="#h4-0-67" id="h4-0-67" class="i">+    char *p = b;
+</a><a href="#h4-0-68" id="h4-0-68" class="i">+    int i;
+</a><a href="#h4-0-69" id="h4-0-69" class="i">+    if (s-&gt;nlen) { memcpy(p, s-&gt;data, s-&gt;nlen); p += s-&gt;nlen; if (s-&gt;alen) *p++ = &#39;:&#39;; }
+</a><a href="#h4-0-70" id="h4-0-70" class="i">+    for (i = 0; i &lt; s-&gt;alen &amp;&amp; p &lt; b + 120; i++) p += sprintf(p, i ? &quot;.%x&quot; : &quot;%x&quot;, (unsigned char)s-&gt;data[s-&gt;nlen + i]);
+</a><a href="#h4-0-71" id="h4-0-71" class="i">+    *p = 0;
+</a><a href="#h4-0-72" id="h4-0-72" class="i">+    return b;
+</a><a href="#h4-0-73" id="h4-0-73" class="i">+}
+</a><a href="#h4-0-74" id="h4-0-74" class="i">+void link_addr(const char *a, struct sdl_ *s)
+</a><a href="#h4-0-75" id="h4-0-75" class="i">+{
+</a><a href="#h4-0-76" id="h4-0-76" class="i">+    int n = 0, any = 0;
+</a><a href="#h4-0-77" id="h4-0-77" class="i">+    const char *c = strchr(a, &#39;:&#39;), *q;
+</a><a href="#h4-0-78" id="h4-0-78" class="i">+    char *d = s-&gt;data;
+</a><a href="#h4-0-79" id="h4-0-79" class="i">+    unsigned char l = s-&gt;len;
+</a><a href="#h4-0-80" id="h4-0-80" class="i">+    memset((char *)s + 1, 0, l - 1);
+</a><a href="#h4-0-81" id="h4-0-81" class="i">+    s-&gt;family = 18;
+</a><a href="#h4-0-82" id="h4-0-82" class="i">+    /* a name goes before the first colon, and ends in a digit no hex pair would be */
+</a><a href="#h4-0-83" id="h4-0-83" class="i">+    if (c &amp;&amp; strspn(a, &quot;0123456789abcdefABCDEF&quot;) &lt; (size_t)(c - a)) { s-&gt;nlen = c - a; memcpy(d, a, s-&gt;nlen); d += s-&gt;nlen; a = c + 1; }
+</a><a href="#h4-0-84" id="h4-0-84" class="i">+    for (q = a;; q++) {
+</a><a href="#h4-0-85" id="h4-0-85" class="i">+        if (isxdigit((unsigned char)*q)) { n = n &lt;&lt; 4 | (isdigit((unsigned char)*q) ? *q - &#39;0&#39; : (*q | 32) - &#39;a&#39; + 10); any = 1; continue; }
+</a><a href="#h4-0-86" id="h4-0-86" class="i">+        if (any &amp;&amp; d &lt; (char *)s + l) { *d++ = n; s-&gt;alen++; }
+</a><a href="#h4-0-87" id="h4-0-87" class="i">+        n = any = 0;
+</a><a href="#h4-0-88" id="h4-0-88" class="i">+        if (*q != &#39;:&#39; &amp;&amp; *q != &#39;.&#39; &amp;&amp; *q != &#39;-&#39;) break;
+</a><a href="#h4-0-89" id="h4-0-89" class="i">+    }
+</a><a href="#h4-0-90" id="h4-0-90" class="i">+}
+</a><a href="#h4-0-91" id="h4-0-91" class="i">+char *ether_ntoa_r(const struct ether_addr *e, char *b) { const unsigned char *p = (const void *)e; sprintf(b, &quot;%02x:%02x:%02x:%02x:%02x:%02x&quot;, p[0], p[1], p[2], p[3], p[4], p[5]); return b; }
+</a><a href="#h4-0-92" id="h4-0-92" class="i">+char *ether_ntoa(const struct ether_addr *e) { static char b[18]; return ether_ntoa_r(e, b); }
+</a><a href="#h4-0-93" id="h4-0-93" class="i">+int ether_ntohost(char *h, const struct ether_addr *e) { (void)h; (void)e; return 1; }
+</a><a href="#h4-0-94" id="h4-0-94" class="i">+char *__inet_ntoa_r(unsigned a, char *b, int n) { return (char *)inet_ntop(AF_INET, &amp;a, b, n); }
+</a><a href="#h4-0-95" id="h4-0-95" class="i">+
+</a><a href="#h4-0-96" id="h4-0-96" class="i">+/* ---- system calls ---- */
+</a><a href="#h4-0-97" id="h4-0-97" class="i">+
+</a><a href="#h4-0-98" id="h4-0-98" class="i">+SC(swapon, 85) SC(rfork, 251) SC(adjtime, 140) SC(ntp_adjtime, 176) SC(kldunloadf, 444) SC(jail_get, 506) SC(jail_set, 507)
+</a><a href="#h4-0-99" id="h4-0-99" class="i">+SC(audit, 445) SC(auditon, 446) SC(getauid, 447) SC(setauid, 448) SC(getaudit, 449) SC(setaudit, 450) SC(getaudit_addr, 451)
+</a><a href="#h4-0-100" id="h4-0-100" class="i">+SC(setaudit_addr, 452) SC(auditctl, 453) SC(cpuset_getid, 486) SC(fspacectl, 580) SC(bindat, 538) SC(__sysctl, 202) SC(nfssvc, 155)
+</a><a href="#h4-0-101" id="h4-0-101" class="i">+int swapoff(const char *n, unsigned f) { return fail(sys2(582, n, f)); }
+</a><a href="#h4-0-102" id="h4-0-102" class="i">+int getosreldate(void) { int v = 0; size_t l = sizeof v; return sysctlbyname(&quot;kern.osreldate&quot;, &amp;v, &amp;l, 0, 0) &lt; 0 ? -1 : v; }
+</a><a href="#h4-0-103" id="h4-0-103" class="i">+
+</a><a href="#h4-0-104" id="h4-0-104" class="i">+/* ---- signals and programs ---- */
+</a><a href="#h4-0-105" id="h4-0-105" class="i">+
+</a><a href="#h4-0-106" id="h4-0-106" class="i">+const char *const sys_signame[33] = { &quot;Signal 0&quot;, &quot;HUP&quot;, &quot;INT&quot;, &quot;QUIT&quot;, &quot;ILL&quot;, &quot;TRAP&quot;, &quot;ABRT&quot;, &quot;EMT&quot;, &quot;FPE&quot;, &quot;KILL&quot;, &quot;BUS&quot;, &quot;SEGV&quot;, &quot;SYS&quot;, &quot;PIPE&quot;,
+</a><a href="#h4-0-107" id="h4-0-107" class="i">+    &quot;ALRM&quot;, &quot;TERM&quot;, &quot;URG&quot;, &quot;STOP&quot;, &quot;TSTP&quot;, &quot;CONT&quot;, &quot;CHLD&quot;, &quot;TTIN&quot;, &quot;TTOU&quot;, &quot;IO&quot;, &quot;XCPU&quot;, &quot;XFSZ&quot;, &quot;VTALRM&quot;, &quot;PROF&quot;, &quot;WINCH&quot;, &quot;INFO&quot;, &quot;USR1&quot;, &quot;USR2&quot; };
+</a><a href="#h4-0-108" id="h4-0-108" class="i">+const int sys_nsig = 32;
+</a><a href="#h4-0-109" id="h4-0-109" class="i">+int sig2str(int s, char *b) { if (s &lt; 1 || s &gt; 31) return -1; strcpy(b, sys_signame[s]); return 0; }
+</a><a href="#h4-0-110" id="h4-0-110" class="i">+int sigblock(int m) { sigset_t s, o; memset(&amp;s, 0, sizeof s); *(int *)&amp;s = m; sigprocmask(SIG_BLOCK, &amp;s, &amp;o); return *(int *)&amp;o; }
+</a><a href="#h4-0-111" id="h4-0-111" class="i">+int sigsetmask(int m) { sigset_t s, o; memset(&amp;s, 0, sizeof s); *(int *)&amp;s = m; sigprocmask(SIG_SETMASK, &amp;s, &amp;o); return *(int *)&amp;o; }
+</a><a href="#h4-0-112" id="h4-0-112" class="i">+int execvP(const char *f, const char *path, char *const av[])
+</a><a href="#h4-0-113" id="h4-0-113" class="i">+{
+</a><a href="#h4-0-114" id="h4-0-114" class="i">+    char *o = getenv(&quot;PATH&quot;);
+</a><a href="#h4-0-115" id="h4-0-115" class="i">+    int e;
+</a><a href="#h4-0-116" id="h4-0-116" class="i">+    o = o ? strdup(o) : 0;
+</a><a href="#h4-0-117" id="h4-0-117" class="i">+    setenv(&quot;PATH&quot;, path, 1);
+</a><a href="#h4-0-118" id="h4-0-118" class="i">+    execvp(f, av);
+</a><a href="#h4-0-119" id="h4-0-119" class="i">+    e = errno;
+</a><a href="#h4-0-120" id="h4-0-120" class="i">+    if (o) setenv(&quot;PATH&quot;, o, 1); else unsetenv(&quot;PATH&quot;);
+</a><a href="#h4-0-121" id="h4-0-121" class="i">+    free(o); errno = e;
+</a><a href="#h4-0-122" id="h4-0-122" class="i">+    return -1;
+</a><a href="#h4-0-123" id="h4-0-123" class="i">+}
+</a><a href="#h4-0-124" id="h4-0-124" class="i">+void *dlfunc(void *h, const char *n) { return dlsym(h, n); }
+</a><a href="#h4-0-125" id="h4-0-125" class="i">+int daemonfd(int c, int n) { switch (fork()) { case -1: return -1; case 0: break; default: _exit(0); } if (setsid() &lt; 0) return -1; if (c &gt;= 0) fchdir(c); if (n &gt;= 0) { dup2(n, 0); dup2(n, 1); dup2(n, 2); } return 0; }
+</a><a href="#h4-0-126" id="h4-0-126" class="i">+void cfmakesane(void *t) { struct termios *p = t; memset(p, 0, sizeof *p); p-&gt;c_iflag = 0x6b02; p-&gt;c_oflag = 3; p-&gt;c_cflag = 0x4b00; p-&gt;c_lflag = 0x5cb;
+</a><a href="#h4-0-127" id="h4-0-127" class="i">+    { static const unsigned char cc[20] = { 4, 255, 255, 0177, 027, 025, 022, 010, 3, 034, 032, 031, 021, 023, 026, 017, 1, 0, 024, 255 }; memcpy(p-&gt;c_cc, cc, 20); } cfsetspeed(p, 9600); }
+</a><a href="#h4-0-128" id="h4-0-128" class="i">+int pthread_mutex_isowned_np(void *m) { (void)m; return 1; }
+</a><a href="#h4-0-129" id="h4-0-129" class="i">+
+</a><a href="#h4-0-130" id="h4-0-130" class="i">+/* ---- accounts ---- */
+</a><a href="#h4-0-131" id="h4-0-131" class="i">+
+</a><a href="#h4-0-132" id="h4-0-132" class="i">+int setpassent(int s) { (void)s; setpwent(); return 1; }
+</a><a href="#h4-0-133" id="h4-0-133" class="i">+int setgroupent(int s) { (void)s; setgrent(); return 1; }
+</a><a href="#h4-0-134" id="h4-0-134" class="i">+int pwcache_userdb(void *a, void *b, void *c, void *d) { (void)a; (void)b; (void)c; (void)d; return -1; }
+</a><a href="#h4-0-135" id="h4-0-135" class="i">+int pwcache_groupdb(void *a, void *b, void *c, void *d) { (void)a; (void)b; (void)c; (void)d; return -1; }
+</a><a href="#h4-0-136" id="h4-0-136" class="i">+int innetgr(const char *g, const char *h, const char *u, const char *d) { (void)g; (void)h; (void)u; (void)d; return 0; }
+</a><a href="#h4-0-137" id="h4-0-137" class="i">+/* a map of NIS there is none of: YPERR_YPBIND */
+</a><a href="#h4-0-138" id="h4-0-138" class="i">+int yp_get_default_domain(char **d) { static char n[256]; size_t l = sizeof n; *d = n; return sysctlbyname(&quot;kern.domainname&quot;, n, &amp;l, 0, 0) &lt; 0 || !*n ? 12 : 0; }
+</a><a href="#h4-0-139" id="h4-0-139" class="i">+int yp_master(char *d, char *m, char **o) { (void)d; (void)m; *o = 0; return 3; }
+</a><a href="#h4-0-140" id="h4-0-140" class="i">+int yp_match(char *d, char *m, char *k, int kl, char **v, int *vl) { (void)d; (void)m; (void)k; (void)kl; *v = 0; *vl = 0; return 3; }
+</a><a href="#h4-0-141" id="h4-0-141" class="i">+const char *yperr_string(int e) { return e ? &quot;NIS is not used&quot; : &quot;Success&quot;; }
+</a><a href="#h4-0-142" id="h4-0-142" class="i">+
+</a><a href="#h4-0-143" id="h4-0-143" class="i">+/* ---- uuids ---- */
+</a><a href="#h4-0-144" id="h4-0-144" class="i">+
+</a><a href="#h4-0-145" id="h4-0-145" class="i">+struct uuid_ { unsigned lo; unsigned short mid, hi; unsigned char ch, cl, node[6]; };
+</a><a href="#h4-0-146" id="h4-0-146" class="i">+#define UOK(s) (s ? (void)(*s = 0) : (void)0)
+</a><a href="#h4-0-147" id="h4-0-147" class="i">+void uuid_create(struct uuid_ *u, unsigned *s) { fail(sys2(392, u, 1)); UOK(s); }
+</a><a href="#h4-0-148" id="h4-0-148" class="i">+void uuid_create_nil(struct uuid_ *u, unsigned *s) { memset(u, 0, 16); UOK(s); }
+</a><a href="#h4-0-149" id="h4-0-149" class="i">+int uuid_compare(const struct uuid_ *a, const struct uuid_ *b, unsigned *s) { UOK(s); return a &amp;&amp; b ? memcmp(a, b, 16) : (a != 0) - (b != 0); }
+</a><a href="#h4-0-150" id="h4-0-150" class="i">+int uuid_equal(const struct uuid_ *a, const struct uuid_ *b, unsigned *s) { return !uuid_compare(a, b, s); }
+</a><a href="#h4-0-151" id="h4-0-151" class="i">+int uuid_is_nil(const struct uuid_ *a, unsigned *s) { static const struct uuid_ z; UOK(s); return !memcmp(a, &amp;z, 16); }
+</a><a href="#h4-0-152" id="h4-0-152" class="i">+void uuid_to_string(const struct uuid_ *u, char **o, unsigned *s)
+</a><a href="#h4-0-153" id="h4-0-153" class="i">+{
+</a><a href="#h4-0-154" id="h4-0-154" class="i">+    UOK(s);
+</a><a href="#h4-0-155" id="h4-0-155" class="i">+    if (o) asprintf(o, &quot;%08x-%04x-%04x-%02x%02x-%02x%02x%02x%02x%02x%02x&quot;, u-&gt;lo, u-&gt;mid, u-&gt;hi, u-&gt;ch, u-&gt;cl, u-&gt;node[0], u-&gt;node[1], u-&gt;node[2], u-&gt;node[3], u-&gt;node[4], u-&gt;node[5]);
+</a><a href="#h4-0-156" id="h4-0-156" class="i">+}
+</a><a href="#h4-0-157" id="h4-0-157" class="i">+void uuid_from_string(const char *t, struct uuid_ *u, unsigned *s)
+</a><a href="#h4-0-158" id="h4-0-158" class="i">+{
+</a><a href="#h4-0-159" id="h4-0-159" class="i">+    unsigned v[11];
+</a><a href="#h4-0-160" id="h4-0-160" class="i">+    int i;
+</a><a href="#h4-0-161" id="h4-0-161" class="i">+    memset(u, 0, 16); UOK(s);
+</a><a href="#h4-0-162" id="h4-0-162" class="i">+    if (!t || !*t) return;
+</a><a href="#h4-0-163" id="h4-0-163" class="i">+    if (strlen(t) != 36 || sscanf(t, &quot;%8x-%4x-%4x-%2x%2x-%2x%2x%2x%2x%2x%2x&quot;, v, v + 1, v + 2, v + 3, v + 4, v + 5, v + 6, v + 7, v + 8, v + 9, v + 10) != 11) { if (s) *s = 1; return; }
+</a><a href="#h4-0-164" id="h4-0-164" class="i">+    u-&gt;lo = v[0]; u-&gt;mid = v[1]; u-&gt;hi = v[2]; u-&gt;ch = v[3]; u-&gt;cl = v[4];
+</a><a href="#h4-0-165" id="h4-0-165" class="i">+    for (i = 0; i &lt; 6; i++) u-&gt;node[i] = v[5 + i];
+</a><a href="#h4-0-166" id="h4-0-166" class="i">+}
+</a><a href="#h4-0-167" id="h4-0-167" class="i">+void uuid_enc_le(void *b, const struct uuid_ *u) { memcpy(b, u, 16); }
+</a><a href="#h4-0-168" id="h4-0-168" class="i">+void uuid_dec_le(const void *b, struct uuid_ *u) { memcpy(u, b, 16); }
+</a><a href="#h4-0-169" id="h4-0-169" class="i">+void uuid_enc_be(void *b, const struct uuid_ *u) { unsigned char *p = b; memcpy(p, u, 16); p[0] = u-&gt;lo &gt;&gt; 24; p[1] = u-&gt;lo &gt;&gt; 16; p[2] = u-&gt;lo &gt;&gt; 8; p[3] = u-&gt;lo; p[4] = u-&gt;mid &gt;&gt; 8; p[5] = u-&gt;mid; p[6] = u-&gt;hi &gt;&gt; 8; p[7] = u-&gt;hi; }
+</a><a href="#h4-0-170" id="h4-0-170" class="i">+void uuid_dec_be(const void *b, struct uuid_ *u) { const unsigned char *p = b; memcpy(u, p, 16); u-&gt;lo = (unsigned)p[0] &lt;&lt; 24 | p[1] &lt;&lt; 16 | p[2] &lt;&lt; 8 | p[3]; u-&gt;mid = p[4] &lt;&lt; 8 | p[5]; u-&gt;hi = p[6] &lt;&lt; 8 | p[7]; }
+</a><a href="#h4-0-171" id="h4-0-171" class="i">+
+</a><a href="#h4-0-172" id="h4-0-172" class="i">+/* ---- unvis: \ooo, \^c, \M-c, \M^c, \n and the like ---- */
+</a><a href="#h4-0-173" id="h4-0-173" class="i">+
+</a><a href="#h4-0-174" id="h4-0-174" class="i">+int strnunvis(char *d, size_t n, const char *s)
+</a><a href="#h4-0-175" id="h4-0-175" class="i">+{
+</a><a href="#h4-0-176" id="h4-0-176" class="i">+    char *o = d, *e = d + n;
+</a><a href="#h4-0-177" id="h4-0-177" class="i">+    while (*s) {
+</a><a href="#h4-0-178" id="h4-0-178" class="i">+        int c = *s++, k;
+</a><a href="#h4-0-179" id="h4-0-179" class="i">+        if (c == &#39;\\&#39; &amp;&amp; *s) switch (c = *s++) {
+</a><a href="#h4-0-180" id="h4-0-180" class="i">+            case &#39;n&#39;: c = &#39;\n&#39;; break; case &#39;t&#39;: c = &#39;\t&#39;; break; case &#39;r&#39;: c = &#39;\r&#39;; break; case &#39;b&#39;: c = &#39;\b&#39;; break;
+</a><a href="#h4-0-181" id="h4-0-181" class="i">+            case &#39;a&#39;: c = &#39;\a&#39;; break; case &#39;v&#39;: c = &#39;\v&#39;; break; case &#39;f&#39;: c = &#39;\f&#39;; break; case &#39;s&#39;: c = &#39; &#39;; break; case &#39;E&#39;: c = 033; break;
+</a><a href="#h4-0-182" id="h4-0-182" class="i">+            case &#39;\n&#39;: case &#39;$&#39;: continue;
+</a><a href="#h4-0-183" id="h4-0-183" class="i">+            case &#39;^&#39;: c = *s == &#39;?&#39; ? 0177 : *s &amp; 037; if (*s) s++; break;
+</a><a href="#h4-0-184" id="h4-0-184" class="i">+            case &#39;M&#39;: if (*s == &#39;-&#39; &amp;&amp; s[1]) { c = s[1] | 0200; s += 2; } else if (*s == &#39;^&#39; &amp;&amp; s[1]) { c = (s[1] == &#39;?&#39; ? 0177 : s[1] &amp; 037) | 0200; s += 2; } break;
+</a><a href="#h4-0-185" id="h4-0-185" class="i">+            default: if (c &gt;= &#39;0&#39; &amp;&amp; c &lt;= &#39;7&#39;) { for (c -= &#39;0&#39;, k = 0; k &lt; 2 &amp;&amp; *s &gt;= &#39;0&#39; &amp;&amp; *s &lt;= &#39;7&#39;; k++) c = c * 8 + *s++ - &#39;0&#39;; }
+</a><a href="#h4-0-186" id="h4-0-186" class="i">+        }
+</a><a href="#h4-0-187" id="h4-0-187" class="i">+        if (o + 1 &gt;= e) { errno = ENOSPC; return -1; }
+</a><a href="#h4-0-188" id="h4-0-188" class="i">+        *o++ = c;
+</a><a href="#h4-0-189" id="h4-0-189" class="i">+    }
+</a><a href="#h4-0-190" id="h4-0-190" class="i">+    if (o &lt; e) *o = 0;
+</a><a href="#h4-0-191" id="h4-0-191" class="i">+    return o - d;
+</a><a href="#h4-0-192" id="h4-0-192" class="i">+}
+</a><a href="#h4-0-193" id="h4-0-193" class="i">+int strunvis(char *d, const char *s) { return strnunvis(d, (size_t)1 &lt;&lt; 40, s); }
+</a><a href="#h4-0-194" id="h4-0-194" class="i">+
+</a><a href="#h4-0-195" id="h4-0-195" class="i">+/* ---- the rest ---- */
+</a><a href="#h4-0-196" id="h4-0-196" class="i">+
+</a><a href="#h4-0-197" id="h4-0-197" class="i">+const char *fmtcheck(const char *a, const char *b)
+</a><a href="#h4-0-198" id="h4-0-198" class="i">+{
+</a><a href="#h4-0-199" id="h4-0-199" class="i">+    const char *p = a, *q = b;
+</a><a href="#h4-0-200" id="h4-0-200" class="i">+    if (!a) return b;
+</a><a href="#h4-0-201" id="h4-0-201" class="i">+    for (;;) {      /* the same conversions in the same order, whatever is around them */
+</a><a href="#h4-0-202" id="h4-0-202" class="i">+        while (*p &amp;&amp; !(*p == &#39;%&#39; &amp;&amp; *++p != &#39;%&#39;)) p++;
+</a><a href="#h4-0-203" id="h4-0-203" class="i">+        while (*q &amp;&amp; !(*q == &#39;%&#39; &amp;&amp; *++q != &#39;%&#39;)) q++;
+</a><a href="#h4-0-204" id="h4-0-204" class="i">+        if (!*p) return a;
+</a><a href="#h4-0-205" id="h4-0-205" class="i">+        p += strspn(p, &quot;0123456789.-+ #&#39;&quot;); q += strspn(q, &quot;0123456789.-+ #&#39;&quot;);
+</a><a href="#h4-0-206" id="h4-0-206" class="i">+        while (*p &amp;&amp; *p == *q &amp;&amp; strchr(&quot;hlqjztL&quot;, *p)) p++, q++;
+</a><a href="#h4-0-207" id="h4-0-207" class="i">+        if (*p != *q &amp;&amp; !(strchr(&quot;di&quot;, *p) &amp;&amp; strchr(&quot;di&quot;, *q) &amp;&amp; *q) &amp;&amp; !(strchr(&quot;ouxX&quot;, *p) &amp;&amp; strchr(&quot;ouxX&quot;, *q) &amp;&amp; *q)) return b;
+</a><a href="#h4-0-208" id="h4-0-208" class="i">+        if (*p) p++;
+</a><a href="#h4-0-209" id="h4-0-209" class="i">+        if (*q) q++;
+</a><a href="#h4-0-210" id="h4-0-210" class="i">+    }
+</a><a href="#h4-0-211" id="h4-0-211" class="i">+}
+</a><a href="#h4-0-212" id="h4-0-212" class="i">+int cap_rights_contains(const void *a, const void *b) { const unsigned long *x = a, *y = b; return (x[0] &amp; y[0]) == y[0] &amp;&amp; (x[1] &amp; y[1]) == y[1]; }
+</a><a href="#h4-0-213" id="h4-0-213" class="i">+void *__cpuset_alloc(size_t n) { return calloc((n + 63) / 64, 8); }
+</a><a href="#h4-0-214" id="h4-0-214" class="i">+void __cpuset_free(void *p) { free(p); }
+</a><a href="#h4-0-215" id="h4-0-215" class="i">+int mallctl(const char *n, void *o, size_t *ol, void *w, size_t wl) { (void)n; (void)o; (void)ol; (void)w; (void)wl; return ENOENT; }
+</a><a href="#h4-0-216" id="h4-0-216" class="i">+void sdallocx(void *p, size_t n, int f) { (void)n; (void)f; free(p); }
+</a><a href="#h4-0-217" id="h4-0-217" class="i">+char *__res_ntop_(void) { return 0; }
+</a><a href="#h4-0-218" id="h4-0-218" class="i">+
+</a><a href="#h4-0-219" id="h4-0-219" class="i">+/* open_memstream: a memory file, copied out at every flush and at the close */
+</a><a href="#h4-0-220" id="h4-0-220" class="i">+static struct memst { FILE *f; char **b; size_t *n; struct memst *next; } *memsts;
+</a><a href="#h4-0-221" id="h4-0-221" class="i">+static void memst_sync(FILE *f)
+</a><a href="#h4-0-222" id="h4-0-222" class="i">+{
+</a><a href="#h4-0-223" id="h4-0-223" class="i">+    struct memst *m;
+</a><a href="#h4-0-224" id="h4-0-224" class="i">+    struct stat st;
+</a><a href="#h4-0-225" id="h4-0-225" class="i">+    char *p;
+</a><a href="#h4-0-226" id="h4-0-226" class="i">+    for (m = memsts; m &amp;&amp; m-&gt;f != f; m = m-&gt;next) ;
+</a><a href="#h4-0-227" id="h4-0-227" class="i">+    if (!m || fstat(f-&gt;fd, &amp;st) &lt; 0 || !(p = realloc(*m-&gt;b, st.st_size + 1))) return;
+</a><a href="#h4-0-228" id="h4-0-228" class="i">+    if (st.st_size) pread(f-&gt;fd, p, st.st_size, 0);
+</a><a href="#h4-0-229" id="h4-0-229" class="i">+    p[st.st_size] = 0;
+</a><a href="#h4-0-230" id="h4-0-230" class="i">+    *m-&gt;b = p; *m-&gt;n = st.st_size;
+</a><a href="#h4-0-231" id="h4-0-231" class="i">+}
+</a><a href="#h4-0-232" id="h4-0-232" class="i">+FILE *open_memstream(char **b, size_t *n)
+</a><a href="#h4-0-233" id="h4-0-233" class="i">+{
+</a><a href="#h4-0-234" id="h4-0-234" class="i">+    int fd = memfd_create(&quot;memstream&quot;, 1);
+</a><a href="#h4-0-235" id="h4-0-235" class="i">+    struct memst *m = malloc(sizeof *m);
+</a><a href="#h4-0-236" id="h4-0-236" class="i">+    if (fd &lt; 0 || !m || !(m-&gt;f = fdopen(fd, &quot;w+&quot;))) { free(m); if (fd &gt;= 0) close(fd); return 0; }
+</a><a href="#h4-0-237" id="h4-0-237" class="i">+    m-&gt;b = b; m-&gt;n = n; m-&gt;next = memsts; memsts = m;
+</a><a href="#h4-0-238" id="h4-0-238" class="i">+    *b = calloc(1, 1); *n = 0;
+</a><a href="#h4-0-239" id="h4-0-239" class="i">+    return m-&gt;f;
+</a><a href="#h4-0-240" id="h4-0-240" class="i">+}
+</a><a href="#h4-0-241" id="h4-0-241" class="i">+static void memst_close(FILE *f)
+</a><a href="#h4-0-242" id="h4-0-242" class="i">+{
+</a><a href="#h4-0-243" id="h4-0-243" class="i">+    struct memst **p, *m;
+</a><a href="#h4-0-244" id="h4-0-244" class="i">+    if (!memsts) return;
+</a><a href="#h4-0-245" id="h4-0-245" class="i">+    memst_sync(f);
+</a><a href="#h4-0-246" id="h4-0-246" class="i">+    for (p = &amp;memsts; (m = *p); p = &amp;m-&gt;next) if (m-&gt;f == f) { *p = m-&gt;next; free(m); return; }
+</a><a href="#h4-0-247" id="h4-0-247" class="i">+}
+</a><b>diff --git a/<a id="h5" href="../file/ld.c.html">ld.c</a> b/<a href="../file/ld.c.html">ld.c</a></b>
+<a href="#h5-0" id="h5-0" class="h">@@ -81,6 +81,12 @@ static volatile int c_heap_lock[3], c_stdio_lock[3], c_tz_lock[3];
+</a> #define pathconf c_stub_pathconf
+ #define fpathconf c_stub_fpathconf
+ #endif
+<a href="#h5-0-3" id="h5-0-3" class="i">+#ifdef __FreeBSD__
+</a><a href="#h5-0-4" id="h5-0-4" class="i">+struct FILE;
+</a><a href="#h5-0-5" id="h5-0-5" class="i">+static void memst_sync(struct FILE *), memst_close(struct FILE *);
+</a><a href="#h5-0-6" id="h5-0-6" class="i">+#define C_FFLUSHED(f) memst_sync(f)
+</a><a href="#h5-0-7" id="h5-0-7" class="i">+#define C_FCLOSED(f) memst_close(f)
+</a><a href="#h5-0-8" id="h5-0-8" class="i">+#endif
+</a> #define in6addr_any c_in6_any      /* c.h&#39;s are static, fbsd2.h exports the names */
+ #define in6addr_loopback c_in6_loopback
+ #include &quot;c.h&quot;
+<a href="#h5-1" id="h5-1" class="h">@@ -967,4 +973,5 @@ unsigned long getauxval(unsigned long k) { return auxv_p ? aux(auxv_p, k) : 0; }
+</a> #ifdef __FreeBSD__
+ #include &quot;fbsd.h&quot;
+ #include &quot;fbsd2.h&quot;
+<a href="#h5-1-3" id="h5-1-3" class="i">+#include &quot;fbsd3.h&quot;
+</a> #endif
+</pre>
+</div>
+</body>
+</html>

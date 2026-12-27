@@ -1,0 +1,635 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Settings, Displays: resolution, refresh rate, which screen is the main one, their order, one picture on all - carbine - The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>carbine</h1><span class="desc">The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/carbine">https://github.com/tortr-rs/carbine</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<pre><b>commit</b> <a href="../commit/b3143973fef9cce848194003111e6e03f84e3e13.html">b3143973fef9cce848194003111e6e03f84e3e13</a>
+<b>parent</b> <a href="../commit/1dde0a55d8e614514325058b309ca36b0a010a40.html">1dde0a55d8e614514325058b309ca36b0a010a40</a>
+<b>Author:</b> torter &lt;<a href="mailto:koubbamohamedrayan@gmail.com">koubbamohamedrayan@gmail.com</a>&gt;
+<b>Date:</b>   Sun, 27 Dec 2026 14:02:37 +0000
+
+Settings, Displays: resolution, refresh rate, which screen is the main one, their order, one picture on all
+
+A new resolution goes back by itself after 15 seconds.
+
+<b>Diffstat:</b>
+<table><tr><td class="M">M</td><td><a href="#h0">kit/conf.c</a></td><td> | </td><td class="num">6</td><td><span class="i">+++</span><span class="d">---</span></td></tr>
+<tr><td class="M">M</td><td><a href="#h1">kit/kit.h</a></td><td> | </td><td class="num">1</td><td><span class="i">+</span><span class="d"></span></td></tr>
+<tr><td class="M">M</td><td><a href="#h2">settings/Makefile</a></td><td> | </td><td class="num">2</td><td><span class="i">+</span><span class="d">-</span></td></tr>
+<tr><td class="A">A</td><td><a href="#h3">settings/displays.c</a></td><td> | </td><td class="num">465</td><td><span class="i">+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++</span><span class="d"></span></td></tr>
+<tr><td class="M">M</td><td><a href="#h4">settings/panes.c</a></td><td> | </td><td class="num">31</td><td><span class="i">+</span><span class="d">------------------------------</span></td></tr>
+<tr><td class="M">M</td><td><a href="#h5">wm/test</a></td><td> | </td><td class="num">37</td><td><span class="i">+++++++++++++++++++++++++++++++++++++</span><span class="d"></span></td></tr>
+</table></pre><pre>6 files changed, 508 insertions(+), 34 deletions(-)
+<hr/><b>diff --git a/<a id="h0" href="../file/kit/conf.c.html">kit/conf.c</a> b/<a href="../file/kit/conf.c.html">kit/conf.c</a></b>
+<a href="#h0-0" id="h0-0" class="h">@@ -148,8 +148,8 @@ k_confset(const char *key, const char *value)
+</a> 	return 0;
+ }
+ 
+<a href="#h0-0-3" id="h0-0-3" class="d">-static int
+</a><a href="#h0-0-4" id="h0-0-4" class="d">-builtin(const char *name)
+</a><a href="#h0-0-5" id="h0-0-5" class="i">+int
+</a><a href="#h0-0-6" id="h0-0-6" class="i">+k_screenbuiltin(const char *name)
+</a> {
+ 	return strncmp(name, &quot;eDP&quot;, 3) == 0 || strncmp(name, &quot;LVDS&quot;, 4) == 0 ||
+ 	    strncmp(name, &quot;DSI&quot;, 3) == 0;
+<a href="#h0-1" id="h0-1" class="h">@@ -174,7 +174,7 @@ k_screenorder(const char *const names[], int n, int order[])
+</a> 		if (s &amp;&amp; strcmp(names[i], s) == 0)
+ 			main = i;
+ 	for (i = 0; i &lt; n &amp;&amp; main &lt; 0; i++)
+<a href="#h0-1-3" id="h0-1-3" class="d">-		if (builtin(names[i]))
+</a><a href="#h0-1-4" id="h0-1-4" class="i">+		if (k_screenbuiltin(names[i]))
+</a> 			main = i;
+ 	for (i = 1, j = 0; i &lt; n; i++)
+ 		if (strcmp(names[i], names[j]) &lt; 0)
+<b>diff --git a/<a id="h1" href="../file/kit/kit.h.html">kit/kit.h</a> b/<a href="../file/kit/kit.h.html">kit/kit.h</a></b>
+<a href="#h1-0" id="h1-0" class="h">@@ -303,6 +303,7 @@ const char *k_conf(const char *key);		/* NULL: not set */
+</a> int	k_confnum(const char *key, int def, int min, int max);
+ int	k_confset(const char *key, const char *value);
+ /* order: which of names is where, left to right; the return value: which is the main one */
+<a href="#h1-0-3" id="h1-0-3" class="i">+int	k_screenbuiltin(const char *name);	/* the panel of a laptop */
+</a> int	k_screenorder(const char *const names[], int n, int order[]);
+ enum { KBOLD = 1, KSMALL = 2, KLARGE = 4, KMONO = 8, KCENTER = 16, KRIGHT = 32,
+ 	KWRAP = 64, KDIM = 128, KMEDIUM = 256 };
+<b>diff --git a/<a id="h2" href="../file/settings/Makefile.html">settings/Makefile</a> b/<a href="../file/settings/Makefile.html">settings/Makefile</a></b>
+<a href="#h2-0" id="h2-0" class="h">@@ -1,5 +1,5 @@
+</a> PROG=	carbine-settings
+<a href="#h2-0-1" id="h2-0-1" class="d">-SRCS=	main.c panes.c printers.c cups.c bluetooth.c bt.c
+</a><a href="#h2-0-2" id="h2-0-2" class="i">+SRCS=	main.c panes.c displays.c printers.c cups.c bluetooth.c bt.c
+</a> .include &quot;../kit/kit.mk&quot;
+ 
+ ${O}/test: test.c cups.c cups.h bt.c bt.h
+<b>diff --git a/<a id="h3" href="../file/settings/displays.c.html">settings/displays.c</a> b/<a href="../file/settings/displays.c.html">settings/displays.c</a></b>
+<a href="#h3-0" id="h3-0" class="h">@@ -0,0 +1,465 @@
+</a><a href="#h3-0-0" id="h3-0-0" class="i">+/*-
+</a><a href="#h3-0-1" id="h3-0-1" class="i">+ * SPDX-License-Identifier: BSD-2-Clause
+</a><a href="#h3-0-2" id="h3-0-2" class="i">+ *
+</a><a href="#h3-0-3" id="h3-0-3" class="i">+ * Copyright (c) 2026 The Chamesle Project
+</a><a href="#h3-0-4" id="h3-0-4" class="i">+ *
+</a><a href="#h3-0-5" id="h3-0-5" class="i">+ * Displays: written here, by the names of the screens, and carried out by
+</a><a href="#h3-0-6" id="h3-0-6" class="i">+ * wm/screens.c.  CARBINE_BACKLIGHT names a stand-in for backlight.
+</a><a href="#h3-0-7" id="h3-0-7" class="i">+ */
+</a><a href="#h3-0-8" id="h3-0-8" class="i">+
+</a><a href="#h3-0-9" id="h3-0-9" class="i">+#include &lt;math.h&gt;
+</a><a href="#h3-0-10" id="h3-0-10" class="i">+#include &lt;stdio.h&gt;
+</a><a href="#h3-0-11" id="h3-0-11" class="i">+#include &lt;stdlib.h&gt;
+</a><a href="#h3-0-12" id="h3-0-12" class="i">+#include &lt;string.h&gt;
+</a><a href="#h3-0-13" id="h3-0-13" class="i">+#include &lt;xkbcommon/xkbcommon-keysyms.h&gt;
+</a><a href="#h3-0-14" id="h3-0-14" class="i">+
+</a><a href="#h3-0-15" id="h3-0-15" class="i">+#include &quot;settings.h&quot;
+</a><a href="#h3-0-16" id="h3-0-16" class="i">+
+</a><a href="#h3-0-17" id="h3-0-17" class="i">+enum { MAXSCR = 16, MAXMODE = 64, PICH = 120, TRIAL = 15000 };
+</a><a href="#h3-0-18" id="h3-0-18" class="i">+
+</a><a href="#h3-0-19" id="h3-0-19" class="i">+static struct kscreen *scr[MAXSCR];	/* left to right */
+</a><a href="#h3-0-20" id="h3-0-20" class="i">+static int nscr, mainscr, cur;
+</a><a href="#h3-0-21" id="h3-0-21" class="i">+static char chosen[32];
+</a><a href="#h3-0-22" id="h3-0-22" class="i">+static struct { int w, h; } sizes[MAXMODE];
+</a><a href="#h3-0-23" id="h3-0-23" class="i">+static int rates[MAXMODE], nsizes, nrates;
+</a><a href="#h3-0-24" id="h3-0-24" class="i">+static int changed;
+</a><a href="#h3-0-25" id="h3-0-25" class="i">+static char asking[32];			/* the screen with a mode on trial */
+</a><a href="#h3-0-26" id="h3-0-26" class="i">+static struct ktimer *trial;
+</a><a href="#h3-0-27" id="h3-0-27" class="i">+
+</a><a href="#h3-0-28" id="h3-0-28" class="i">+static void
+</a><a href="#h3-0-29" id="h3-0-29" class="i">+conf(char *key, size_t n, const char *name, const char *what)
+</a><a href="#h3-0-30" id="h3-0-30" class="i">+{
+</a><a href="#h3-0-31" id="h3-0-31" class="i">+	snprintf(key, n, &quot;screen.%s.%s&quot;, name, what);
+</a><a href="#h3-0-32" id="h3-0-32" class="i">+}
+</a><a href="#h3-0-33" id="h3-0-33" class="i">+
+</a><a href="#h3-0-34" id="h3-0-34" class="i">+static void screens_changed(void) { changed = 1; }
+</a><a href="#h3-0-35" id="h3-0-35" class="i">+
+</a><a href="#h3-0-36" id="h3-0-36" class="i">+static void
+</a><a href="#h3-0-37" id="h3-0-37" class="i">+look(void)
+</a><a href="#h3-0-38" id="h3-0-38" class="i">+{
+</a><a href="#h3-0-39" id="h3-0-39" class="i">+	if (changed)
+</a><a href="#h3-0-40" id="h3-0-40" class="i">+		reshow();
+</a><a href="#h3-0-41" id="h3-0-41" class="i">+}
+</a><a href="#h3-0-42" id="h3-0-42" class="i">+
+</a><a href="#h3-0-43" id="h3-0-43" class="i">+static void
+</a><a href="#h3-0-44" id="h3-0-44" class="i">+read_screens(void)
+</a><a href="#h3-0-45" id="h3-0-45" class="i">+{
+</a><a href="#h3-0-46" id="h3-0-46" class="i">+	const char *names[MAXSCR];
+</a><a href="#h3-0-47" id="h3-0-47" class="i">+	struct kscreen *all[MAXSCR], *s;
+</a><a href="#h3-0-48" id="h3-0-48" class="i">+	int order[MAXSCR], i, m;
+</a><a href="#h3-0-49" id="h3-0-49" class="i">+
+</a><a href="#h3-0-50" id="h3-0-50" class="i">+	nscr = cur = 0;
+</a><a href="#h3-0-51" id="h3-0-51" class="i">+	for (s = k_screens; s &amp;&amp; nscr &lt; MAXSCR; s = s-&gt;next)
+</a><a href="#h3-0-52" id="h3-0-52" class="i">+		if (*s-&gt;name) {
+</a><a href="#h3-0-53" id="h3-0-53" class="i">+			names[nscr] = s-&gt;name;
+</a><a href="#h3-0-54" id="h3-0-54" class="i">+			all[nscr++] = s;
+</a><a href="#h3-0-55" id="h3-0-55" class="i">+		}
+</a><a href="#h3-0-56" id="h3-0-56" class="i">+	if (!nscr)
+</a><a href="#h3-0-57" id="h3-0-57" class="i">+		return;
+</a><a href="#h3-0-58" id="h3-0-58" class="i">+	m = k_screenorder(names, nscr, order);
+</a><a href="#h3-0-59" id="h3-0-59" class="i">+	if (!*chosen)
+</a><a href="#h3-0-60" id="h3-0-60" class="i">+		snprintf(chosen, sizeof chosen, &quot;%s&quot;, k_output(win));
+</a><a href="#h3-0-61" id="h3-0-61" class="i">+	for (i = 0; i &lt; nscr; i++) {
+</a><a href="#h3-0-62" id="h3-0-62" class="i">+		scr[i] = all[order[i]];
+</a><a href="#h3-0-63" id="h3-0-63" class="i">+		if (order[i] == m)
+</a><a href="#h3-0-64" id="h3-0-64" class="i">+			mainscr = i;
+</a><a href="#h3-0-65" id="h3-0-65" class="i">+		if (strcmp(scr[i]-&gt;name, chosen) == 0)
+</a><a href="#h3-0-66" id="h3-0-66" class="i">+			cur = i;
+</a><a href="#h3-0-67" id="h3-0-67" class="i">+	}
+</a><a href="#h3-0-68" id="h3-0-68" class="i">+}
+</a><a href="#h3-0-69" id="h3-0-69" class="i">+
+</a><a href="#h3-0-70" id="h3-0-70" class="i">+static struct kmode *
+</a><a href="#h3-0-71" id="h3-0-71" class="i">+mode_now(struct kscreen *s)
+</a><a href="#h3-0-72" id="h3-0-72" class="i">+{
+</a><a href="#h3-0-73" id="h3-0-73" class="i">+	int i;
+</a><a href="#h3-0-74" id="h3-0-74" class="i">+
+</a><a href="#h3-0-75" id="h3-0-75" class="i">+	for (i = 0; i &lt; s-&gt;nmodes; i++)
+</a><a href="#h3-0-76" id="h3-0-76" class="i">+		if (s-&gt;modes[i].now)
+</a><a href="#h3-0-77" id="h3-0-77" class="i">+			return &amp;s-&gt;modes[i];
+</a><a href="#h3-0-78" id="h3-0-78" class="i">+	return NULL;
+</a><a href="#h3-0-79" id="h3-0-79" class="i">+}
+</a><a href="#h3-0-80" id="h3-0-80" class="i">+
+</a><a href="#h3-0-81" id="h3-0-81" class="i">+static const char *
+</a><a href="#h3-0-82" id="h3-0-82" class="i">+called(struct kscreen *s)
+</a><a href="#h3-0-83" id="h3-0-83" class="i">+{
+</a><a href="#h3-0-84" id="h3-0-84" class="i">+	return k_screenbuiltin(s-&gt;name) ? &quot;Built-in display&quot; : s-&gt;name;
+</a><a href="#h3-0-85" id="h3-0-85" class="i">+}
+</a><a href="#h3-0-86" id="h3-0-86" class="i">+
+</a><a href="#h3-0-87" id="h3-0-87" class="i">+/* a mode on trial */
+</a><a href="#h3-0-88" id="h3-0-88" class="i">+
+</a><a href="#h3-0-89" id="h3-0-89" class="i">+static void
+</a><a href="#h3-0-90" id="h3-0-90" class="i">+answer(int n, void *u)
+</a><a href="#h3-0-91" id="h3-0-91" class="i">+{
+</a><a href="#h3-0-92" id="h3-0-92" class="i">+	char key[64], try[64], mode[64];
+</a><a href="#h3-0-93" id="h3-0-93" class="i">+	const char *v;
+</a><a href="#h3-0-94" id="h3-0-94" class="i">+
+</a><a href="#h3-0-95" id="h3-0-95" class="i">+	k_untimer(trial);
+</a><a href="#h3-0-96" id="h3-0-96" class="i">+	trial = NULL;
+</a><a href="#h3-0-97" id="h3-0-97" class="i">+	conf(try, sizeof try, asking, &quot;try&quot;);
+</a><a href="#h3-0-98" id="h3-0-98" class="i">+	conf(key, sizeof key, asking, &quot;mode&quot;);
+</a><a href="#h3-0-99" id="h3-0-99" class="i">+	asking[0] = 0;
+</a><a href="#h3-0-100" id="h3-0-100" class="i">+	if (n == 0 &amp;&amp; (v = k_conf(try))) {
+</a><a href="#h3-0-101" id="h3-0-101" class="i">+		snprintf(mode, sizeof mode, &quot;%s&quot;, v);
+</a><a href="#h3-0-102" id="h3-0-102" class="i">+		if (k_confset(key, mode) &lt; 0)
+</a><a href="#h3-0-103" id="h3-0-103" class="i">+			tell(&quot;The resolution could not be saved&quot;, &quot;It goes back to what it was.&quot;);
+</a><a href="#h3-0-104" id="h3-0-104" class="i">+	}
+</a><a href="#h3-0-105" id="h3-0-105" class="i">+	set(try, NULL);
+</a><a href="#h3-0-106" id="h3-0-106" class="i">+	changed = 1;
+</a><a href="#h3-0-107" id="h3-0-107" class="i">+}
+</a><a href="#h3-0-108" id="h3-0-108" class="i">+
+</a><a href="#h3-0-109" id="h3-0-109" class="i">+static int
+</a><a href="#h3-0-110" id="h3-0-110" class="i">+time_up(void *u)
+</a><a href="#h3-0-111" id="h3-0-111" class="i">+{
+</a><a href="#h3-0-112" id="h3-0-112" class="i">+	trial = NULL;
+</a><a href="#h3-0-113" id="h3-0-113" class="i">+	if (win)
+</a><a href="#h3-0-114" id="h3-0-114" class="i">+		k_unsheet(win);
+</a><a href="#h3-0-115" id="h3-0-115" class="i">+	answer(1, NULL);
+</a><a href="#h3-0-116" id="h3-0-116" class="i">+	return 0;
+</a><a href="#h3-0-117" id="h3-0-117" class="i">+}
+</a><a href="#h3-0-118" id="h3-0-118" class="i">+
+</a><a href="#h3-0-119" id="h3-0-119" class="i">+static void
+</a><a href="#h3-0-120" id="h3-0-120" class="i">+try_mode(int w, int h, int hz)
+</a><a href="#h3-0-121" id="h3-0-121" class="i">+{
+</a><a href="#h3-0-122" id="h3-0-122" class="i">+	static const char *const b[] = { &quot;Keep&quot;, &quot;Go Back&quot;, NULL };
+</a><a href="#h3-0-123" id="h3-0-123" class="i">+	char key[64], v[48];
+</a><a href="#h3-0-124" id="h3-0-124" class="i">+
+</a><a href="#h3-0-125" id="h3-0-125" class="i">+	snprintf(v, sizeof v, &quot;%dx%d@%d&quot;, w, h, hz);
+</a><a href="#h3-0-126" id="h3-0-126" class="i">+	snprintf(asking, sizeof asking, &quot;%s&quot;, chosen);
+</a><a href="#h3-0-127" id="h3-0-127" class="i">+	conf(key, sizeof key, asking, &quot;try&quot;);
+</a><a href="#h3-0-128" id="h3-0-128" class="i">+	set(key, v);
+</a><a href="#h3-0-129" id="h3-0-129" class="i">+	k_alert(win, &quot;Keep this resolution?&quot;,
+</a><a href="#h3-0-130" id="h3-0-130" class="i">+	    &quot;Without an answer the display goes back to what it was in 15 seconds.&quot;, b, answer, NULL);
+</a><a href="#h3-0-131" id="h3-0-131" class="i">+	trial = k_timer(TRIAL, time_up, NULL);
+</a><a href="#h3-0-132" id="h3-0-132" class="i">+}
+</a><a href="#h3-0-133" id="h3-0-133" class="i">+
+</a><a href="#h3-0-134" id="h3-0-134" class="i">+/* of a size the rate it has now, or the best */
+</a><a href="#h3-0-135" id="h3-0-135" class="i">+static void
+</a><a href="#h3-0-136" id="h3-0-136" class="i">+size_set(struct kw *w)
+</a><a href="#h3-0-137" id="h3-0-137" class="i">+{
+</a><a href="#h3-0-138" id="h3-0-138" class="i">+	struct kmode *now = mode_now(scr[cur]), *m;
+</a><a href="#h3-0-139" id="h3-0-139" class="i">+	int i, x = sizes[k_chosen(w)].w, y = sizes[k_chosen(w)].h, hz = 0;
+</a><a href="#h3-0-140" id="h3-0-140" class="i">+
+</a><a href="#h3-0-141" id="h3-0-141" class="i">+	for (i = 0; i &lt; scr[cur]-&gt;nmodes; i++) {
+</a><a href="#h3-0-142" id="h3-0-142" class="i">+		m = &amp;scr[cur]-&gt;modes[i];
+</a><a href="#h3-0-143" id="h3-0-143" class="i">+		if (m-&gt;w != x || m-&gt;h != y)
+</a><a href="#h3-0-144" id="h3-0-144" class="i">+			continue;
+</a><a href="#h3-0-145" id="h3-0-145" class="i">+		if (now &amp;&amp; m-&gt;hz / 1000 == now-&gt;hz / 1000) {
+</a><a href="#h3-0-146" id="h3-0-146" class="i">+			hz = m-&gt;hz / 1000;
+</a><a href="#h3-0-147" id="h3-0-147" class="i">+			break;
+</a><a href="#h3-0-148" id="h3-0-148" class="i">+		}
+</a><a href="#h3-0-149" id="h3-0-149" class="i">+		if (m-&gt;hz / 1000 &gt; hz)
+</a><a href="#h3-0-150" id="h3-0-150" class="i">+			hz = m-&gt;hz / 1000;
+</a><a href="#h3-0-151" id="h3-0-151" class="i">+	}
+</a><a href="#h3-0-152" id="h3-0-152" class="i">+	if (!now || now-&gt;w != x || now-&gt;h != y)
+</a><a href="#h3-0-153" id="h3-0-153" class="i">+		try_mode(x, y, hz);
+</a><a href="#h3-0-154" id="h3-0-154" class="i">+}
+</a><a href="#h3-0-155" id="h3-0-155" class="i">+
+</a><a href="#h3-0-156" id="h3-0-156" class="i">+static void
+</a><a href="#h3-0-157" id="h3-0-157" class="i">+rate_set(struct kw *w)
+</a><a href="#h3-0-158" id="h3-0-158" class="i">+{
+</a><a href="#h3-0-159" id="h3-0-159" class="i">+	struct kmode *now = mode_now(scr[cur]);
+</a><a href="#h3-0-160" id="h3-0-160" class="i">+
+</a><a href="#h3-0-161" id="h3-0-161" class="i">+	if (rates[k_chosen(w)] != now-&gt;hz / 1000)
+</a><a href="#h3-0-162" id="h3-0-162" class="i">+		try_mode(now-&gt;w, now-&gt;h, rates[k_chosen(w)]);
+</a><a href="#h3-0-163" id="h3-0-163" class="i">+}
+</a><a href="#h3-0-164" id="h3-0-164" class="i">+
+</a><a href="#h3-0-165" id="h3-0-165" class="i">+static void
+</a><a href="#h3-0-166" id="h3-0-166" class="i">+modes(struct kw *col)
+</a><a href="#h3-0-167" id="h3-0-167" class="i">+{
+</a><a href="#h3-0-168" id="h3-0-168" class="i">+	static char text[MAXMODE][32];
+</a><a href="#h3-0-169" id="h3-0-169" class="i">+	const char *items[MAXMODE + 1];
+</a><a href="#h3-0-170" id="h3-0-170" class="i">+	struct kscreen *s = scr[cur];
+</a><a href="#h3-0-171" id="h3-0-171" class="i">+	struct kmode *now = mode_now(s), *m;
+</a><a href="#h3-0-172" id="h3-0-172" class="i">+	int i, j, at = 0;
+</a><a href="#h3-0-173" id="h3-0-173" class="i">+
+</a><a href="#h3-0-174" id="h3-0-174" class="i">+	nsizes = nrates = 0;
+</a><a href="#h3-0-175" id="h3-0-175" class="i">+	for (i = 0; i &lt; s-&gt;nmodes; i++) {
+</a><a href="#h3-0-176" id="h3-0-176" class="i">+		m = &amp;s-&gt;modes[i];
+</a><a href="#h3-0-177" id="h3-0-177" class="i">+		for (j = 0; j &lt; nsizes &amp;&amp; (sizes[j].w != m-&gt;w || sizes[j].h != m-&gt;h); j++)
+</a><a href="#h3-0-178" id="h3-0-178" class="i">+			;
+</a><a href="#h3-0-179" id="h3-0-179" class="i">+		if (j == nsizes &amp;&amp; nsizes &lt; MAXMODE) {
+</a><a href="#h3-0-180" id="h3-0-180" class="i">+			sizes[j].w = m-&gt;w;
+</a><a href="#h3-0-181" id="h3-0-181" class="i">+			sizes[j].h = m-&gt;h;
+</a><a href="#h3-0-182" id="h3-0-182" class="i">+			if (m == now || (now &amp;&amp; now-&gt;w == m-&gt;w &amp;&amp; now-&gt;h == m-&gt;h))
+</a><a href="#h3-0-183" id="h3-0-183" class="i">+				at = j;
+</a><a href="#h3-0-184" id="h3-0-184" class="i">+			snprintf(text[j], sizeof *text, &quot;%d × %d&quot;, m-&gt;w, m-&gt;h);
+</a><a href="#h3-0-185" id="h3-0-185" class="i">+			items[nsizes++] = text[j];
+</a><a href="#h3-0-186" id="h3-0-186" class="i">+		}
+</a><a href="#h3-0-187" id="h3-0-187" class="i">+	}
+</a><a href="#h3-0-188" id="h3-0-188" class="i">+	if (!now)
+</a><a href="#h3-0-189" id="h3-0-189" class="i">+		return;
+</a><a href="#h3-0-190" id="h3-0-190" class="i">+	items[nsizes] = NULL;
+</a><a href="#h3-0-191" id="h3-0-191" class="i">+	k_add(col, labelled(&quot;Resolution:&quot;, k_popupbutton(items, at, size_set, NULL)), 0);
+</a><a href="#h3-0-192" id="h3-0-192" class="i">+	for (i = 0; i &lt; s-&gt;nmodes; i++) {
+</a><a href="#h3-0-193" id="h3-0-193" class="i">+		m = &amp;s-&gt;modes[i];
+</a><a href="#h3-0-194" id="h3-0-194" class="i">+		if (m-&gt;w != now-&gt;w || m-&gt;h != now-&gt;h)
+</a><a href="#h3-0-195" id="h3-0-195" class="i">+			continue;
+</a><a href="#h3-0-196" id="h3-0-196" class="i">+		for (j = 0; j &lt; nrates &amp;&amp; rates[j] != m-&gt;hz / 1000; j++)
+</a><a href="#h3-0-197" id="h3-0-197" class="i">+			;
+</a><a href="#h3-0-198" id="h3-0-198" class="i">+		if (j == nrates &amp;&amp; nrates &lt; MAXMODE) {
+</a><a href="#h3-0-199" id="h3-0-199" class="i">+			if (m-&gt;hz / 1000 == now-&gt;hz / 1000)
+</a><a href="#h3-0-200" id="h3-0-200" class="i">+				at = j;
+</a><a href="#h3-0-201" id="h3-0-201" class="i">+			rates[j] = m-&gt;hz / 1000;
+</a><a href="#h3-0-202" id="h3-0-202" class="i">+			snprintf(text[j], sizeof *text, &quot;%.4g Hz&quot;, m-&gt;hz / 1000.);
+</a><a href="#h3-0-203" id="h3-0-203" class="i">+			items[nrates++] = text[j];
+</a><a href="#h3-0-204" id="h3-0-204" class="i">+		}
+</a><a href="#h3-0-205" id="h3-0-205" class="i">+	}
+</a><a href="#h3-0-206" id="h3-0-206" class="i">+	items[nrates] = NULL;
+</a><a href="#h3-0-207" id="h3-0-207" class="i">+	if (nrates &gt; 1)
+</a><a href="#h3-0-208" id="h3-0-208" class="i">+		k_add(col, labelled(&quot;Refresh rate:&quot;, k_popupbutton(items, at, rate_set, NULL)), 0);
+</a><a href="#h3-0-209" id="h3-0-209" class="i">+}
+</a><a href="#h3-0-210" id="h3-0-210" class="i">+
+</a><a href="#h3-0-211" id="h3-0-211" class="i">+/* where they stand: click one to choose it, drag it to its place */
+</a><a href="#h3-0-212" id="h3-0-212" class="i">+
+</a><a href="#h3-0-213" id="h3-0-213" class="i">+struct place { double x, y, w, h; };
+</a><a href="#h3-0-214" id="h3-0-214" class="i">+static int dragged;			/* px */
+</a><a href="#h3-0-215" id="h3-0-215" class="i">+
+</a><a href="#h3-0-216" id="h3-0-216" class="i">+static void
+</a><a href="#h3-0-217" id="h3-0-217" class="i">+place(struct kw *w, int i, struct place *b)
+</a><a href="#h3-0-218" id="h3-0-218" class="i">+{
+</a><a href="#h3-0-219" id="h3-0-219" class="i">+	struct kmode *m;
+</a><a href="#h3-0-220" id="h3-0-220" class="i">+	int j, sum = 0, high = 1, x = 0, sw, sh;
+</a><a href="#h3-0-221" id="h3-0-221" class="i">+	double k;
+</a><a href="#h3-0-222" id="h3-0-222" class="i">+
+</a><a href="#h3-0-223" id="h3-0-223" class="i">+	for (j = 0; j &lt; nscr; j++)
+</a><a href="#h3-0-224" id="h3-0-224" class="i">+		if ((m = mode_now(scr[j]))) {
+</a><a href="#h3-0-225" id="h3-0-225" class="i">+			if (j == i)
+</a><a href="#h3-0-226" id="h3-0-226" class="i">+				x = sum;
+</a><a href="#h3-0-227" id="h3-0-227" class="i">+			sum += m-&gt;w / scr[j]-&gt;scale;
+</a><a href="#h3-0-228" id="h3-0-228" class="i">+			high = MAX(high, m-&gt;h / scr[j]-&gt;scale);
+</a><a href="#h3-0-229" id="h3-0-229" class="i">+		}
+</a><a href="#h3-0-230" id="h3-0-230" class="i">+	k = fmin((w-&gt;w - 40.) / MAX(sum, 1), (PICH - 20.) / high);
+</a><a href="#h3-0-231" id="h3-0-231" class="i">+	m = mode_now(scr[i]);
+</a><a href="#h3-0-232" id="h3-0-232" class="i">+	sw = m ? m-&gt;w / scr[i]-&gt;scale : 0;
+</a><a href="#h3-0-233" id="h3-0-233" class="i">+	sh = m ? m-&gt;h / scr[i]-&gt;scale : 0;
+</a><a href="#h3-0-234" id="h3-0-234" class="i">+	b-&gt;x = (w-&gt;w - sum * k) / 2 + x * k + (i == cur ? dragged : 0);
+</a><a href="#h3-0-235" id="h3-0-235" class="i">+	b-&gt;y = (PICH - high * k) / 2;
+</a><a href="#h3-0-236" id="h3-0-236" class="i">+	b-&gt;w = sw * k - 2;
+</a><a href="#h3-0-237" id="h3-0-237" class="i">+	b-&gt;h = sh * k;
+</a><a href="#h3-0-238" id="h3-0-238" class="i">+}
+</a><a href="#h3-0-239" id="h3-0-239" class="i">+
+</a><a href="#h3-0-240" id="h3-0-240" class="i">+static void
+</a><a href="#h3-0-241" id="h3-0-241" class="i">+places_draw(struct kw *w, cairo_t *cr)
+</a><a href="#h3-0-242" id="h3-0-242" class="i">+{
+</a><a href="#h3-0-243" id="h3-0-243" class="i">+	struct place b;
+</a><a href="#h3-0-244" id="h3-0-244" class="i">+	int i, n;
+</a><a href="#h3-0-245" id="h3-0-245" class="i">+
+</a><a href="#h3-0-246" id="h3-0-246" class="i">+	cairo_set_source_rgba(cr, 0, 0, 0, .06);
+</a><a href="#h3-0-247" id="h3-0-247" class="i">+	k_rrect(cr, .5, .5, w-&gt;w - 1, w-&gt;h - 1, 5);
+</a><a href="#h3-0-248" id="h3-0-248" class="i">+	cairo_fill(cr);
+</a><a href="#h3-0-249" id="h3-0-249" class="i">+	for (n = 0; n &lt;= nscr; n++) {		/* the chosen one last */
+</a><a href="#h3-0-250" id="h3-0-250" class="i">+		i = n == nscr ? cur : n;
+</a><a href="#h3-0-251" id="h3-0-251" class="i">+		if (n == cur)
+</a><a href="#h3-0-252" id="h3-0-252" class="i">+			continue;
+</a><a href="#h3-0-253" id="h3-0-253" class="i">+		place(w, i, &amp;b);
+</a><a href="#h3-0-254" id="h3-0-254" class="i">+		cairo_set_source_rgb(cr, .42, .56, .78);
+</a><a href="#h3-0-255" id="h3-0-255" class="i">+		cairo_rectangle(cr, b.x, b.y, b.w, b.h);
+</a><a href="#h3-0-256" id="h3-0-256" class="i">+		cairo_fill(cr);
+</a><a href="#h3-0-257" id="h3-0-257" class="i">+		if (i == mainscr) {
+</a><a href="#h3-0-258" id="h3-0-258" class="i">+			cairo_set_source_rgb(cr, 1, 1, 1);
+</a><a href="#h3-0-259" id="h3-0-259" class="i">+			cairo_rectangle(cr, b.x, b.y, b.w, 6);
+</a><a href="#h3-0-260" id="h3-0-260" class="i">+			cairo_fill(cr);
+</a><a href="#h3-0-261" id="h3-0-261" class="i">+		}
+</a><a href="#h3-0-262" id="h3-0-262" class="i">+		if (i == cur)
+</a><a href="#h3-0-263" id="h3-0-263" class="i">+			k_color(cr, w-&gt;focus ? KC_ACCENT : KC_TEXT);
+</a><a href="#h3-0-264" id="h3-0-264" class="i">+		else
+</a><a href="#h3-0-265" id="h3-0-265" class="i">+			cairo_set_source_rgba(cr, 0, 0, 0, .4);
+</a><a href="#h3-0-266" id="h3-0-266" class="i">+		cairo_set_line_width(cr, i == cur ? 2 : 1);
+</a><a href="#h3-0-267" id="h3-0-267" class="i">+		cairo_rectangle(cr, b.x + .5, b.y + .5, b.w - 1, b.h - 1);
+</a><a href="#h3-0-268" id="h3-0-268" class="i">+		cairo_stroke(cr);
+</a><a href="#h3-0-269" id="h3-0-269" class="i">+		cairo_set_source_rgb(cr, 1, 1, 1);
+</a><a href="#h3-0-270" id="h3-0-270" class="i">+		k_text(cr, called(scr[i]), b.x + 4, b.y + b.h / 2 - 8, b.w - 8, KSMALL | KCENTER);
+</a><a href="#h3-0-271" id="h3-0-271" class="i">+	}
+</a><a href="#h3-0-272" id="h3-0-272" class="i">+}
+</a><a href="#h3-0-273" id="h3-0-273" class="i">+
+</a><a href="#h3-0-274" id="h3-0-274" class="i">+/* those that are not there now keep their place at the end */
+</a><a href="#h3-0-275" id="h3-0-275" class="i">+static void
+</a><a href="#h3-0-276" id="h3-0-276" class="i">+order_set(void)
+</a><a href="#h3-0-277" id="h3-0-277" class="i">+{
+</a><a href="#h3-0-278" id="h3-0-278" class="i">+	char v[1024] = &quot;&quot;;
+</a><a href="#h3-0-279" id="h3-0-279" class="i">+	const char *p = k_conf(&quot;screens.order&quot;);
+</a><a href="#h3-0-280" id="h3-0-280" class="i">+	int i, n;
+</a><a href="#h3-0-281" id="h3-0-281" class="i">+	size_t len = 0;
+</a><a href="#h3-0-282" id="h3-0-282" class="i">+
+</a><a href="#h3-0-283" id="h3-0-283" class="i">+	for (i = 0; i &lt; nscr; i++)
+</a><a href="#h3-0-284" id="h3-0-284" class="i">+		len += snprintf(v + len, sizeof v - len, &quot;%s%s&quot;, i ? &quot; &quot; : &quot;&quot;, scr[i]-&gt;name);
+</a><a href="#h3-0-285" id="h3-0-285" class="i">+	for (; p &amp;&amp; *p; p += n, p += strspn(p, &quot; &quot;)) {
+</a><a href="#h3-0-286" id="h3-0-286" class="i">+		n = strcspn(p, &quot; &quot;);
+</a><a href="#h3-0-287" id="h3-0-287" class="i">+		for (i = 0; i &lt; nscr; i++)
+</a><a href="#h3-0-288" id="h3-0-288" class="i">+			if ((int)strlen(scr[i]-&gt;name) == n &amp;&amp; strncmp(scr[i]-&gt;name, p, n) == 0)
+</a><a href="#h3-0-289" id="h3-0-289" class="i">+				break;
+</a><a href="#h3-0-290" id="h3-0-290" class="i">+		if (i == nscr &amp;&amp; n &amp;&amp; len + n + 2 &lt; sizeof v)
+</a><a href="#h3-0-291" id="h3-0-291" class="i">+			len += snprintf(v + len, sizeof v - len, &quot; %.*s&quot;, n, p);
+</a><a href="#h3-0-292" id="h3-0-292" class="i">+	}
+</a><a href="#h3-0-293" id="h3-0-293" class="i">+	set(&quot;screens.order&quot;, v);
+</a><a href="#h3-0-294" id="h3-0-294" class="i">+}
+</a><a href="#h3-0-295" id="h3-0-295" class="i">+
+</a><a href="#h3-0-296" id="h3-0-296" class="i">+static void
+</a><a href="#h3-0-297" id="h3-0-297" class="i">+choose(int i)
+</a><a href="#h3-0-298" id="h3-0-298" class="i">+{
+</a><a href="#h3-0-299" id="h3-0-299" class="i">+	snprintf(chosen, sizeof chosen, &quot;%s&quot;, scr[i]-&gt;name);
+</a><a href="#h3-0-300" id="h3-0-300" class="i">+	changed = 1;
+</a><a href="#h3-0-301" id="h3-0-301" class="i">+}
+</a><a href="#h3-0-302" id="h3-0-302" class="i">+
+</a><a href="#h3-0-303" id="h3-0-303" class="i">+/* the chosen one goes where its middle is */
+</a><a href="#h3-0-304" id="h3-0-304" class="i">+static void
+</a><a href="#h3-0-305" id="h3-0-305" class="i">+drop(struct kw *w)
+</a><a href="#h3-0-306" id="h3-0-306" class="i">+{
+</a><a href="#h3-0-307" id="h3-0-307" class="i">+	struct kscreen *s = scr[cur];
+</a><a href="#h3-0-308" id="h3-0-308" class="i">+	struct place me, b;
+</a><a href="#h3-0-309" id="h3-0-309" class="i">+	int i, to = 0;
+</a><a href="#h3-0-310" id="h3-0-310" class="i">+
+</a><a href="#h3-0-311" id="h3-0-311" class="i">+	place(w, cur, &amp;me);
+</a><a href="#h3-0-312" id="h3-0-312" class="i">+	for (i = 0; i &lt; nscr; i++) {
+</a><a href="#h3-0-313" id="h3-0-313" class="i">+		if (i == cur)
+</a><a href="#h3-0-314" id="h3-0-314" class="i">+			continue;
+</a><a href="#h3-0-315" id="h3-0-315" class="i">+		place(w, i, &amp;b);
+</a><a href="#h3-0-316" id="h3-0-316" class="i">+		to += b.x + b.w / 2 &lt; me.x + me.w / 2;
+</a><a href="#h3-0-317" id="h3-0-317" class="i">+	}
+</a><a href="#h3-0-318" id="h3-0-318" class="i">+	dragged = 0;
+</a><a href="#h3-0-319" id="h3-0-319" class="i">+	if (to == cur)
+</a><a href="#h3-0-320" id="h3-0-320" class="i">+		return;
+</a><a href="#h3-0-321" id="h3-0-321" class="i">+	memmove(scr + cur, scr + cur + 1, (nscr - cur - 1) * sizeof *scr);
+</a><a href="#h3-0-322" id="h3-0-322" class="i">+	memmove(scr + to + 1, scr + to, (nscr - to - 1) * sizeof *scr);
+</a><a href="#h3-0-323" id="h3-0-323" class="i">+	scr[to] = s;
+</a><a href="#h3-0-324" id="h3-0-324" class="i">+	order_set();
+</a><a href="#h3-0-325" id="h3-0-325" class="i">+	changed = 1;
+</a><a href="#h3-0-326" id="h3-0-326" class="i">+}
+</a><a href="#h3-0-327" id="h3-0-327" class="i">+
+</a><a href="#h3-0-328" id="h3-0-328" class="i">+static int
+</a><a href="#h3-0-329" id="h3-0-329" class="i">+places_event(struct kw *w, struct kev *e)
+</a><a href="#h3-0-330" id="h3-0-330" class="i">+{
+</a><a href="#h3-0-331" id="h3-0-331" class="i">+	static int from, held;
+</a><a href="#h3-0-332" id="h3-0-332" class="i">+	struct place b;
+</a><a href="#h3-0-333" id="h3-0-333" class="i">+	int i;
+</a><a href="#h3-0-334" id="h3-0-334" class="i">+
+</a><a href="#h3-0-335" id="h3-0-335" class="i">+	switch (e-&gt;type) {
+</a><a href="#h3-0-336" id="h3-0-336" class="i">+	case KFOCUS:
+</a><a href="#h3-0-337" id="h3-0-337" class="i">+	case KBLUR:
+</a><a href="#h3-0-338" id="h3-0-338" class="i">+		k_dirty(w);
+</a><a href="#h3-0-339" id="h3-0-339" class="i">+		return 0;
+</a><a href="#h3-0-340" id="h3-0-340" class="i">+	case KDOWN:
+</a><a href="#h3-0-341" id="h3-0-341" class="i">+		for (i = 0; i &lt; nscr; i++) {
+</a><a href="#h3-0-342" id="h3-0-342" class="i">+			place(w, i, &amp;b);
+</a><a href="#h3-0-343" id="h3-0-343" class="i">+			if (e-&gt;button == 1 &amp;&amp; e-&gt;x &gt;= b.x &amp;&amp; e-&gt;x &lt; b.x + b.w &amp;&amp;
+</a><a href="#h3-0-344" id="h3-0-344" class="i">+			    e-&gt;y &gt;= b.y &amp;&amp; e-&gt;y &lt; b.y + b.h) {
+</a><a href="#h3-0-345" id="h3-0-345" class="i">+				if (i != cur)
+</a><a href="#h3-0-346" id="h3-0-346" class="i">+					choose(cur = i);
+</a><a href="#h3-0-347" id="h3-0-347" class="i">+				from = e-&gt;x;
+</a><a href="#h3-0-348" id="h3-0-348" class="i">+				held = 1;
+</a><a href="#h3-0-349" id="h3-0-349" class="i">+				k_focus(w);
+</a><a href="#h3-0-350" id="h3-0-350" class="i">+				k_dirty(w);
+</a><a href="#h3-0-351" id="h3-0-351" class="i">+				changed = 0;	/* it is made again when let go */
+</a><a href="#h3-0-352" id="h3-0-352" class="i">+				return 1;
+</a><a href="#h3-0-353" id="h3-0-353" class="i">+			}
+</a><a href="#h3-0-354" id="h3-0-354" class="i">+		}
+</a><a href="#h3-0-355" id="h3-0-355" class="i">+		return 0;
+</a><a href="#h3-0-356" id="h3-0-356" class="i">+	case KMOVE:
+</a><a href="#h3-0-357" id="h3-0-357" class="i">+		if (held) {
+</a><a href="#h3-0-358" id="h3-0-358" class="i">+			dragged = e-&gt;x - from;
+</a><a href="#h3-0-359" id="h3-0-359" class="i">+			k_dirty(w);
+</a><a href="#h3-0-360" id="h3-0-360" class="i">+		}
+</a><a href="#h3-0-361" id="h3-0-361" class="i">+		return held;
+</a><a href="#h3-0-362" id="h3-0-362" class="i">+	case KUP:
+</a><a href="#h3-0-363" id="h3-0-363" class="i">+		held = 0;
+</a><a href="#h3-0-364" id="h3-0-364" class="i">+		drop(w);
+</a><a href="#h3-0-365" id="h3-0-365" class="i">+		changed = 1;
+</a><a href="#h3-0-366" id="h3-0-366" class="i">+		k_dirty(w);
+</a><a href="#h3-0-367" id="h3-0-367" class="i">+		return 1;
+</a><a href="#h3-0-368" id="h3-0-368" class="i">+	case KKEY:
+</a><a href="#h3-0-369" id="h3-0-369" class="i">+		if (e-&gt;mods || (e-&gt;sym != XKB_KEY_Left &amp;&amp; e-&gt;sym != XKB_KEY_Right))
+</a><a href="#h3-0-370" id="h3-0-370" class="i">+			return 0;
+</a><a href="#h3-0-371" id="h3-0-371" class="i">+		i = cur + (e-&gt;sym == XKB_KEY_Left ? -1 : 1);
+</a><a href="#h3-0-372" id="h3-0-372" class="i">+		if (i &gt;= 0 &amp;&amp; i &lt; nscr)
+</a><a href="#h3-0-373" id="h3-0-373" class="i">+			choose(i);
+</a><a href="#h3-0-374" id="h3-0-374" class="i">+		return 1;
+</a><a href="#h3-0-375" id="h3-0-375" class="i">+	}
+</a><a href="#h3-0-376" id="h3-0-376" class="i">+	return 0;
+</a><a href="#h3-0-377" id="h3-0-377" class="i">+}
+</a><a href="#h3-0-378" id="h3-0-378" class="i">+
+</a><a href="#h3-0-379" id="h3-0-379" class="i">+/* the rest */
+</a><a href="#h3-0-380" id="h3-0-380" class="i">+
+</a><a href="#h3-0-381" id="h3-0-381" class="i">+static void
+</a><a href="#h3-0-382" id="h3-0-382" class="i">+scale_set(struct kw *w)
+</a><a href="#h3-0-383" id="h3-0-383" class="i">+{
+</a><a href="#h3-0-384" id="h3-0-384" class="i">+	char key[64];
+</a><a href="#h3-0-385" id="h3-0-385" class="i">+
+</a><a href="#h3-0-386" id="h3-0-386" class="i">+	conf(key, sizeof key, chosen, &quot;scale&quot;);
+</a><a href="#h3-0-387" id="h3-0-387" class="i">+	setnum(key, k_chosen(w) + 1);
+</a><a href="#h3-0-388" id="h3-0-388" class="i">+}
+</a><a href="#h3-0-389" id="h3-0-389" class="i">+
+</a><a href="#h3-0-390" id="h3-0-390" class="i">+static void
+</a><a href="#h3-0-391" id="h3-0-391" class="i">+main_set(struct kw *w)
+</a><a href="#h3-0-392" id="h3-0-392" class="i">+{
+</a><a href="#h3-0-393" id="h3-0-393" class="i">+	k_off(w, 1);			/* another one is made it there */
+</a><a href="#h3-0-394" id="h3-0-394" class="i">+	set(&quot;screens.main&quot;, chosen);
+</a><a href="#h3-0-395" id="h3-0-395" class="i">+	changed = 1;
+</a><a href="#h3-0-396" id="h3-0-396" class="i">+}
+</a><a href="#h3-0-397" id="h3-0-397" class="i">+
+</a><a href="#h3-0-398" id="h3-0-398" class="i">+static void
+</a><a href="#h3-0-399" id="h3-0-399" class="i">+mirror_set(struct kw *w)
+</a><a href="#h3-0-400" id="h3-0-400" class="i">+{
+</a><a href="#h3-0-401" id="h3-0-401" class="i">+	setnum(&quot;screens.mirror&quot;, k_checked(w));
+</a><a href="#h3-0-402" id="h3-0-402" class="i">+	changed = 1;
+</a><a href="#h3-0-403" id="h3-0-403" class="i">+}
+</a><a href="#h3-0-404" id="h3-0-404" class="i">+
+</a><a href="#h3-0-405" id="h3-0-405" class="i">+static char *
+</a><a href="#h3-0-406" id="h3-0-406" class="i">+backlight(void)
+</a><a href="#h3-0-407" id="h3-0-407" class="i">+{
+</a><a href="#h3-0-408" id="h3-0-408" class="i">+	const char *s = getenv(&quot;CARBINE_BACKLIGHT&quot;);
+</a><a href="#h3-0-409" id="h3-0-409" class="i">+
+</a><a href="#h3-0-410" id="h3-0-410" class="i">+	return (char *)(s ? s : &quot;/usr/bin/backlight&quot;);
+</a><a href="#h3-0-411" id="h3-0-411" class="i">+}
+</a><a href="#h3-0-412" id="h3-0-412" class="i">+
+</a><a href="#h3-0-413" id="h3-0-413" class="i">+static void
+</a><a href="#h3-0-414" id="h3-0-414" class="i">+brightness(struct kw *w)
+</a><a href="#h3-0-415" id="h3-0-415" class="i">+{
+</a><a href="#h3-0-416" id="h3-0-416" class="i">+	char n[8];
+</a><a href="#h3-0-417" id="h3-0-417" class="i">+
+</a><a href="#h3-0-418" id="h3-0-418" class="i">+	snprintf(n, sizeof n, &quot;%d&quot;, k_value(w));
+</a><a href="#h3-0-419" id="h3-0-419" class="i">+	capture((char *[]){ backlight(), n, NULL }, NULL, 0);
+</a><a href="#h3-0-420" id="h3-0-420" class="i">+}
+</a><a href="#h3-0-421" id="h3-0-421" class="i">+
+</a><a href="#h3-0-422" id="h3-0-422" class="i">+struct kw *
+</a><a href="#h3-0-423" id="h3-0-423" class="i">+displays_pane(void)
+</a><a href="#h3-0-424" id="h3-0-424" class="i">+{
+</a><a href="#h3-0-425" id="h3-0-425" class="i">+	static const char *const scales[] = { &quot;Normal&quot;, &quot;Double, for a sharp panel&quot;, NULL };
+</a><a href="#h3-0-426" id="h3-0-426" class="i">+	struct kw *col = k_col(10, 20), *w;
+</a><a href="#h3-0-427" id="h3-0-427" class="i">+	int i, mirror = k_confnum(&quot;screens.mirror&quot;, 0, 0, 1);
+</a><a href="#h3-0-428" id="h3-0-428" class="i">+	char s[64];
+</a><a href="#h3-0-429" id="h3-0-429" class="i">+
+</a><a href="#h3-0-430" id="h3-0-430" class="i">+	read_screens();
+</a><a href="#h3-0-431" id="h3-0-431" class="i">+	changed = 0;
+</a><a href="#h3-0-432" id="h3-0-432" class="i">+	k_screenschanged = screens_changed;
+</a><a href="#h3-0-433" id="h3-0-433" class="i">+	refresh(200, look);
+</a><a href="#h3-0-434" id="h3-0-434" class="i">+	if (nscr) {
+</a><a href="#h3-0-435" id="h3-0-435" class="i">+		snprintf(chosen, sizeof chosen, &quot;%s&quot;, scr[cur]-&gt;name);
+</a><a href="#h3-0-436" id="h3-0-436" class="i">+		for (i = 0; i &lt; nscr &amp;&amp; !*asking; i++) {	/* left by one of us that died */
+</a><a href="#h3-0-437" id="h3-0-437" class="i">+			conf(s, sizeof s, scr[i]-&gt;name, &quot;try&quot;);
+</a><a href="#h3-0-438" id="h3-0-438" class="i">+			if (k_conf(s))
+</a><a href="#h3-0-439" id="h3-0-439" class="i">+				set(s, NULL);
+</a><a href="#h3-0-440" id="h3-0-440" class="i">+		}
+</a><a href="#h3-0-441" id="h3-0-441" class="i">+		if (nscr &gt; 1) {
+</a><a href="#h3-0-442" id="h3-0-442" class="i">+			w = k_new(sizeof *w);
+</a><a href="#h3-0-443" id="h3-0-443" class="i">+			w-&gt;minh = PICH;
+</a><a href="#h3-0-444" id="h3-0-444" class="i">+			w-&gt;canfocus = 1;
+</a><a href="#h3-0-445" id="h3-0-445" class="i">+			w-&gt;draw = places_draw;
+</a><a href="#h3-0-446" id="h3-0-446" class="i">+			w-&gt;event = places_event;
+</a><a href="#h3-0-447" id="h3-0-447" class="i">+			k_add(col, w, 0);
+</a><a href="#h3-0-448" id="h3-0-448" class="i">+		}
+</a><a href="#h3-0-449" id="h3-0-449" class="i">+		k_add(col, labelled(&quot;Display:&quot;, k_label(called(scr[cur]), KBOLD)), 0);
+</a><a href="#h3-0-450" id="h3-0-450" class="i">+		modes(col);
+</a><a href="#h3-0-451" id="h3-0-451" class="i">+		k_add(col, labelled(&quot;Size of everything:&quot;, k_popupbutton(scales, scr[cur]-&gt;scale &gt; 1,
+</a><a href="#h3-0-452" id="h3-0-452" class="i">+		    scale_set, NULL)), 0);
+</a><a href="#h3-0-453" id="h3-0-453" class="i">+		if (nscr &gt; 1) {
+</a><a href="#h3-0-454" id="h3-0-454" class="i">+			w = k_check(&quot;Menu bar and dock on this display&quot;, cur == mainscr, main_set, NULL);
+</a><a href="#h3-0-455" id="h3-0-455" class="i">+			k_off(w, cur == mainscr);
+</a><a href="#h3-0-456" id="h3-0-456" class="i">+			k_add(col, labelled(&quot;&quot;, w), 0);
+</a><a href="#h3-0-457" id="h3-0-457" class="i">+			k_add(col, labelled(&quot;&quot;, k_check(&quot;The same picture on all displays&quot;, mirror,
+</a><a href="#h3-0-458" id="h3-0-458" class="i">+			    mirror_set, NULL)), 0);
+</a><a href="#h3-0-459" id="h3-0-459" class="i">+		}
+</a><a href="#h3-0-460" id="h3-0-460" class="i">+	}
+</a><a href="#h3-0-461" id="h3-0-461" class="i">+	if (capture((char *[]){ backlight(), &quot;-q&quot;, NULL }, s, sizeof s))
+</a><a href="#h3-0-462" id="h3-0-462" class="i">+		k_add(col, labelled(&quot;Brightness:&quot;, k_slider(5, 100, atoi(s), brightness, NULL)), 0);
+</a><a href="#h3-0-463" id="h3-0-463" class="i">+	return col;
+</a><a href="#h3-0-464" id="h3-0-464" class="i">+}
+</a><b>diff --git a/<a id="h4" href="../file/settings/panes.c.html">settings/panes.c</a> b/<a href="../file/settings/panes.c.html">settings/panes.c</a></b>
+<a href="#h4-0" id="h4-0" class="h">@@ -4,8 +4,7 @@
+</a>  * Copyright (c) 2026 The Chamesle Project
+  *
+  * The panes.  What the tests must not really run has a name in the
+<a href="#h4-0-3" id="h4-0-3" class="d">- * environment: CARBINE_TERMINAL, CARBINE_MIXER, CARBINE_BACKLIGHT,
+</a><a href="#h4-0-4" id="h4-0-4" class="d">- * CARBINE_SNDSTAT.
+</a><a href="#h4-0-5" id="h4-0-5" class="i">+ * environment: CARBINE_TERMINAL, CARBINE_MIXER, CARBINE_SNDSTAT.
+</a>  */
+ 
+ #include &lt;sys/param.h&gt;
+<a href="#h4-1" id="h4-1" class="h">@@ -236,34 +235,6 @@ dock_pane(void)
+</a> 	return col;
+ }
+ 
+<a href="#h4-1-3" id="h4-1-3" class="d">-/* Displays */
+</a><a href="#h4-1-4" id="h4-1-4" class="d">-
+</a><a href="#h4-1-5" id="h4-1-5" class="d">-static void
+</a><a href="#h4-1-6" id="h4-1-6" class="d">-brightness(struct kw *w)
+</a><a href="#h4-1-7" id="h4-1-7" class="d">-{
+</a><a href="#h4-1-8" id="h4-1-8" class="d">-	char n[8];
+</a><a href="#h4-1-9" id="h4-1-9" class="d">-
+</a><a href="#h4-1-10" id="h4-1-10" class="d">-	snprintf(n, sizeof n, &quot;%d&quot;, k_value(w));
+</a><a href="#h4-1-11" id="h4-1-11" class="d">-	capture((char *[]){ (char *)tool(&quot;CARBINE_BACKLIGHT&quot;, &quot;/usr/bin/backlight&quot;), n, NULL }, NULL, 0);
+</a><a href="#h4-1-12" id="h4-1-12" class="d">-}
+</a><a href="#h4-1-13" id="h4-1-13" class="d">-
+</a><a href="#h4-1-14" id="h4-1-14" class="d">-struct kw *
+</a><a href="#h4-1-15" id="h4-1-15" class="d">-displays_pane(void)
+</a><a href="#h4-1-16" id="h4-1-16" class="d">-{
+</a><a href="#h4-1-17" id="h4-1-17" class="d">-	struct kw *col = pane();
+</a><a href="#h4-1-18" id="h4-1-18" class="d">-	char s[64];
+</a><a href="#h4-1-19" id="h4-1-19" class="d">-	int w, h;
+</a><a href="#h4-1-20" id="h4-1-20" class="d">-
+</a><a href="#h4-1-21" id="h4-1-21" class="d">-	if (k_resolution(win, &amp;w, &amp;h))
+</a><a href="#h4-1-22" id="h4-1-22" class="d">-		snprintf(s, sizeof s, &quot;%d × %d&quot;, w, h);
+</a><a href="#h4-1-23" id="h4-1-23" class="d">-	else
+</a><a href="#h4-1-24" id="h4-1-24" class="d">-		strcpy(s, &quot;Unknown&quot;);
+</a><a href="#h4-1-25" id="h4-1-25" class="d">-	k_add(col, labelled(&quot;Resolution:&quot;, k_label(s, 0)), 0);
+</a><a href="#h4-1-26" id="h4-1-26" class="d">-	if (capture((char *[]){ (char *)tool(&quot;CARBINE_BACKLIGHT&quot;, &quot;/usr/bin/backlight&quot;), &quot;-q&quot;, NULL }, s, sizeof s))
+</a><a href="#h4-1-27" id="h4-1-27" class="d">-		k_add(col, labelled(&quot;Brightness:&quot;, k_slider(5, 100, atoi(s), brightness, NULL)), 0);
+</a><a href="#h4-1-28" id="h4-1-28" class="d">-	return col;
+</a><a href="#h4-1-29" id="h4-1-29" class="d">-}
+</a><a href="#h4-1-30" id="h4-1-30" class="d">-
+</a> /* Keyboard and touchpad */
+ 
+ static struct { char code[24], name[64]; } *layouts;
+<b>diff --git a/<a id="h5" href="../file/wm/test.html">wm/test</a> b/<a href="../file/wm/test.html">wm/test</a></b>
+<a href="#h5-0" id="h5-0" class="h">@@ -209,6 +209,43 @@ if [ $2 -gt 40 ] &amp;&amp; [ &quot;$3 $4&quot; = &quot;$w $h&quot; ]; then echo &#39;ok	the main one goes, bar 
+</a> 	echo &quot;NOT	the main one goes: $*&quot;; bad=1; fi
+ isnow &#39;the last one stays&#39; &quot;$(ask &#39;unplug DP-1&#39;)&quot; &#39;error that is the only one&#39;
+ 
+<a href="#h5-0-3" id="h5-0-3" class="i">+# Settings, Displays: on the left the panel, on the right a monitor of two sizes.
+</a><a href="#h5-0-4" id="h5-0-4" class="i">+kill $pid; wait $pid 2&gt;/dev/null
+</a><a href="#h5-0-5" id="h5-0-5" class="i">+export SWC_HEADLESS=&#39;eDP-1=1366x768:310x174 HDMI-A-1=1920x1080,1280x720:520x290&#39; CARBINE_BACKLIGHT=backlight
+</a><a href="#h5-0-6" id="h5-0-6" class="i">+panel=&#39;eDP-1 1366x768@60 0 0 1366 768 1&#39;
+</a><a href="#h5-0-7" id="h5-0-7" class="i">+&quot;$out/carbine&quot; &quot;$out/settings/carbine-settings&quot; &gt;$dir/log 2&gt;&amp;1 &amp;
+</a><a href="#h5-0-8" id="h5-0-8" class="i">+pid=$!
+</a><a href="#h5-0-9" id="h5-0-9" class="i">+up
+</a><a href="#h5-0-10" id="h5-0-10" class="i">+smaller() {	# open Displays, choose the monitor and 1280 x 720
+</a><a href="#h5-0-11" id="h5-0-11" class="i">+	set -- $(top); x=$1 y=$2
+</a><a href="#h5-0-12" id="h5-0-12" class="i">+	say &quot;move $((x + 70)) $((y + 192))&quot; &#39;button click&#39; &gt;/dev/null; sleep .7
+</a><a href="#h5-0-13" id="h5-0-13" class="i">+	say &quot;move $((x + 380)) $((y + 112))&quot; &#39;button click&#39; &gt;/dev/null; sleep .7
+</a><a href="#h5-0-14" id="h5-0-14" class="i">+	say &quot;move $((x + 240)) $((y + 219))&quot; &#39;button click&#39; &gt;/dev/null; sleep .5
+</a><a href="#h5-0-15" id="h5-0-15" class="i">+	say &quot;move $((x + 250)) $((y + 261))&quot; &#39;button click&#39; &gt;/dev/null; sleep .7
+</a><a href="#h5-0-16" id="h5-0-16" class="i">+}
+</a><a href="#h5-0-17" id="h5-0-17" class="i">+smaller
+</a><a href="#h5-0-18" id="h5-0-18" class="i">+isnow &#39;another resolution&#39; &quot;$(ask screens)&quot; &quot;$panel; HDMI-A-1 1280x720@60 1366 0 1280 720 1&quot;
+</a><a href="#h5-0-19" id="h5-0-19" class="i">+kill -9 $(ps -ax -o pid= -o ppid= -o comm= | awk -v p=$pid &#39;$2 == p &amp;&amp; $3 == &quot;carbine-settings&quot; { print $1 }&#39;)
+</a><a href="#h5-0-20" id="h5-0-20" class="i">+sleep 15
+</a><a href="#h5-0-21" id="h5-0-21" class="i">+isnow &#39;goes back by itself, even without Settings&#39; &quot;$(ask screens)&quot; &quot;$panel; HDMI-A-1 1920x1080@60 1366 0 1920 1080 1&quot;
+</a><a href="#h5-0-22" id="h5-0-22" class="i">+say &#39;key tap XF86Tools&#39; &gt;/dev/null; sleep 1.5
+</a><a href="#h5-0-23" id="h5-0-23" class="i">+smaller
+</a><a href="#h5-0-24" id="h5-0-24" class="i">+say &#39;key tap Return&#39; &gt;/dev/null
+</a><a href="#h5-0-25" id="h5-0-25" class="i">+isnow &#39;Keep keeps it&#39; &quot;$(ask screens); $(cat $dir/conf/carbine/settings)&quot; \
+</a><a href="#h5-0-26" id="h5-0-26" class="i">+    &quot;$panel; HDMI-A-1 1280x720@60 1366 0 1280 720 1; screen.HDMI-A-1.mode 1280x720@60&quot;
+</a><a href="#h5-0-27" id="h5-0-27" class="i">+say &quot;move $((x + 380)) $((y + 112))&quot; &#39;button down&#39; &quot;move $((x + 260)) $((y + 112))&quot; &quot;move $((x + 140)) $((y + 112))&quot; &#39;button up&#39; &gt;/dev/null
+</a><a href="#h5-0-28" id="h5-0-28" class="i">+isnow &#39;dragged to the other side&#39; &quot;$(ask screens)&quot; \
+</a><a href="#h5-0-29" id="h5-0-29" class="i">+    &#39;eDP-1 1366x768@60 1280 0 1366 768 1; HDMI-A-1 1280x720@60 0 0 1280 720 1&#39;
+</a><a href="#h5-0-30" id="h5-0-30" class="i">+kill $pid; wait $pid 2&gt;/dev/null
+</a><a href="#h5-0-31" id="h5-0-31" class="i">+printf &#39;screens.main HDMI-A-1\nscreens.mirror 1\nscreen.eDP-1.try 1x1@1\n&#39; &gt;&gt;$dir/conf/carbine/settings
+</a><a href="#h5-0-32" id="h5-0-32" class="i">+&quot;$out/carbine&quot; &quot;$out/kit/demo&quot; &gt;$dir/log 2&gt;&amp;1 &amp;
+</a><a href="#h5-0-33" id="h5-0-33" class="i">+pid=$!
+</a><a href="#h5-0-34" id="h5-0-34" class="i">+up
+</a><a href="#h5-0-35" id="h5-0-35" class="i">+isnow &#39;all of it is there after a restart, and mirrored&#39; &quot;$(ask screens)&quot; \
+</a><a href="#h5-0-36" id="h5-0-36" class="i">+    &#39;HDMI-A-1 1280x720@60 0 0 1280 720 1; eDP-1 1366x768@60 0 0 1280 720 1 mirror&#39;
+</a><a href="#h5-0-37" id="h5-0-37" class="i">+rm $dir/conf/carbine/settings
+</a><a href="#h5-0-38" id="h5-0-38" class="i">+export SWC_HEADLESS=1440x900
+</a><a href="#h5-0-39" id="h5-0-39" class="i">+
+</a> # The lock, in the build that takes a checker which is not setuid.
+ if [ -x &quot;$out/locktest/carbine&quot; ]; then
+ 	kill $pid; wait $pid 2&gt;/dev/null
+</pre>
+</div>
+</body>
+</html>

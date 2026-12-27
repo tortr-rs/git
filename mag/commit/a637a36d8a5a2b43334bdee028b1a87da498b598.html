@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>install: files are moved from the stage, not copied; owners and old files looked up by binary search; no mkdir of what is there - mag - Chamesle&#39;s system management in one C file: packages, services, the init and the boot loader
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="mag.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="mag.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>mag</h1><span class="desc">Chamesle&#39;s system management in one C file: packages, services, the init and the boot loader
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/mag">https://github.com/tortr-rs/mag</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<pre><b>commit</b> <a href="../commit/a637a36d8a5a2b43334bdee028b1a87da498b598.html">a637a36d8a5a2b43334bdee028b1a87da498b598</a>
+<b>parent</b> <a href="../commit/866d7bb108d8e4890227c456d1e127146d4d2e22.html">866d7bb108d8e4890227c456d1e127146d4d2e22</a>
+<b>Author:</b> torter &lt;<a href="mailto:koubbamohamedrayan@gmail.com">koubbamohamedrayan@gmail.com</a>&gt;
+<b>Date:</b>   Fri, 25 Dec 2026 14:21:03 +0000
+
+install: files are moved from the stage, not copied; owners and old files looked up by binary search; no mkdir of what is there
+
+<b>Diffstat:</b>
+<table><tr><td class="M">M</td><td><a href="#h0">mag.c</a></td><td> | </td><td class="num">79</td><td><span class="i">++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++</span><span class="d">-------------------</span></td></tr>
+</table></pre><pre>1 file changed, 60 insertions(+), 19 deletions(-)
+<hr/><b>diff --git a/<a id="h0" href="../file/mag.c.html">mag.c</a> b/<a href="../file/mag.c.html">mag.c</a></b>
+<a href="#h0-0" id="h0-0" class="h">@@ -88,6 +88,15 @@ static void list_free(struct list *l)
+</a>     memset(l, 0, sizeof *l);
+ }
+ static int cmp_str(const void *a, const void *b) { return strcmp(*(char *const *)a, *(char *const *)b); }
+<a href="#h0-0-3" id="h0-0-3" class="i">+/* the same strings in order, for has_sorted; only .v is its own */
+</a><a href="#h0-0-4" id="h0-0-4" class="i">+static struct list sorted_of(const struct list *l)
+</a><a href="#h0-0-5" id="h0-0-5" class="i">+{
+</a><a href="#h0-0-6" id="h0-0-6" class="i">+    struct list s = *l;
+</a><a href="#h0-0-7" id="h0-0-7" class="i">+    s.v = NULL;
+</a><a href="#h0-0-8" id="h0-0-8" class="i">+    if (l-&gt;n) { s.v = xmalloc(l-&gt;n * sizeof *s.v); memcpy(s.v, l-&gt;v, l-&gt;n * sizeof *s.v); qsort(s.v, s.n, sizeof *s.v, cmp_str); }
+</a><a href="#h0-0-9" id="h0-0-9" class="i">+    return s;
+</a><a href="#h0-0-10" id="h0-0-10" class="i">+}
+</a><a href="#h0-0-11" id="h0-0-11" class="i">+static int has_sorted(const struct list *l, const char *s) { return l-&gt;n &amp;&amp; bsearch(&amp;s, l-&gt;v, l-&gt;n, sizeof *l-&gt;v, cmp_str); }
+</a> 
+ /* the words of s, split on spaces */
+ static struct list words(const char *s)
+<a href="#h0-1" id="h0-1" class="h">@@ -138,7 +147,8 @@ static int mkpath(const char *path, mode_t mode)
+</a> static void mkparent(const char *path)
+ {
+     char *d = xstrdup(path), *s = strrchr(d, &#39;/&#39;);
+<a href="#h0-1-3" id="h0-1-3" class="d">-    if (s &amp;&amp; s != d) { *s = 0; mkpath(d, 0755); }
+</a><a href="#h0-1-4" id="h0-1-4" class="i">+    struct stat st;
+</a><a href="#h0-1-5" id="h0-1-5" class="i">+    if (s &amp;&amp; s != d) { *s = 0; if (stat(d, &amp;st) &lt; 0 || !S_ISDIR(st.st_mode)) mkpath(d, 0755); }
+</a>     free(d);
+ }
+ 
+<a href="#h0-2" id="h0-2" class="h">@@ -1271,6 +1281,7 @@ static void tar_done(struct tar *t)
+</a> 
+ /* owners by name, &quot;path\tuser\tgroup&quot;: the ids are the build machine&#39;s, the names are what the package means */
+ static struct list named;
+<a href="#h0-2-3" id="h0-2-3" class="i">+static int named_sorted;
+</a> 
+ static void tar_entry(struct tar *t, const char *name, const char *ln)
+ {
+<a href="#h0-3" id="h0-3" class="h">@@ -2765,6 +2776,14 @@ static int copy_into(const char *from, const char *to, const struct stat *st)
+</a>     return 0;
+ }
+ 
+<a href="#h0-3-3" id="h0-3-3" class="i">+/* from the stage to its place: moved, or copied when that is another filesystem */
+</a><a href="#h0-3-4" id="h0-3-4" class="i">+static int move_into(const char *from, const char *to, const struct stat *st)
+</a><a href="#h0-3-5" id="h0-3-5" class="i">+{
+</a><a href="#h0-3-6" id="h0-3-6" class="i">+    if (!geteuid() &amp;&amp; lchown(from, st-&gt;st_uid, st-&gt;st_gid) &lt; 0) return -1;
+</a><a href="#h0-3-7" id="h0-3-7" class="i">+    if (chmod(from, st-&gt;st_mode &amp; 07777) &lt; 0) return -1;
+</a><a href="#h0-3-8" id="h0-3-8" class="i">+    return rename(from, to) &lt; 0 ? copy_into(from, to, st) : 0;
+</a><a href="#h0-3-9" id="h0-3-9" class="i">+}
+</a><a href="#h0-3-10" id="h0-3-10" class="i">+
+</a> struct owner { char *path; char *pkg; };
+ static struct owner *owners;
+ static int nowners, capowners;
+<a href="#h0-4" id="h0-4" class="h">@@ -6064,24 +6083,40 @@ static long id_of(const char *file, const char *name)
+</a> }
+ 
+ /* the owner a file of the package gets here: by the names in the package, once its pre-install made the users */
+<a href="#h0-4-3" id="h0-4-3" class="i">+/* the last id found of each kind: a package&#39;s files mostly have the same owner */
+</a><a href="#h0-4-4" id="h0-4-4" class="i">+static struct { char *name; long id; } ids[2];
+</a><a href="#h0-4-5" id="h0-4-5" class="i">+static long id_again(int group, const char *name)
+</a><a href="#h0-4-6" id="h0-4-6" class="i">+{
+</a><a href="#h0-4-7" id="h0-4-7" class="i">+    long id;
+</a><a href="#h0-4-8" id="h0-4-8" class="i">+    if (ids[group].name &amp;&amp; !strcmp(ids[group].name, name)) return ids[group].id;
+</a><a href="#h0-4-9" id="h0-4-9" class="i">+    if ((id = id_of(group ? &quot;group&quot; : &quot;passwd&quot;, name)) &lt; 0) return id;
+</a><a href="#h0-4-10" id="h0-4-10" class="i">+    free(ids[group].name);
+</a><a href="#h0-4-11" id="h0-4-11" class="i">+    ids[group].name = xstrdup(name);
+</a><a href="#h0-4-12" id="h0-4-12" class="i">+    return ids[group].id = id;
+</a><a href="#h0-4-13" id="h0-4-13" class="i">+}
+</a><a href="#h0-4-14" id="h0-4-14" class="i">+
+</a><a href="#h0-4-15" id="h0-4-15" class="i">+/* named is &quot;path\tuser\tgroup&quot;, sorted by path the first time it is asked after more came in */
+</a><a href="#h0-4-16" id="h0-4-16" class="i">+static int cmp_named(const void *a, const void *b)
+</a><a href="#h0-4-17" id="h0-4-17" class="i">+{
+</a><a href="#h0-4-18" id="h0-4-18" class="i">+    const char *x = *(char *const *)a, *y = *(char *const *)b;
+</a><a href="#h0-4-19" id="h0-4-19" class="i">+    while (*x &amp;&amp; *x != &#39;\t&#39; &amp;&amp; *x == *y) { x++; y++; }
+</a><a href="#h0-4-20" id="h0-4-20" class="i">+    return (*x == &#39;\t&#39; ? 0 : (unsigned char)*x) - (*y == &#39;\t&#39; ? 0 : (unsigned char)*y);
+</a><a href="#h0-4-21" id="h0-4-21" class="i">+}
+</a> static int owner_here(const char *rel, struct stat *st)
+ {
+<a href="#h0-4-24" id="h0-4-24" class="d">-    int i;
+</a><a href="#h0-4-25" id="h0-4-25" class="d">-    size_t n = strlen(rel);
+</a><a href="#h0-4-26" id="h0-4-26" class="d">-    for (i = 0; i &lt; named.n; i++) {
+</a><a href="#h0-4-27" id="h0-4-27" class="d">-        char *u, *g;
+</a><a href="#h0-4-28" id="h0-4-28" class="d">-        long id;
+</a><a href="#h0-4-29" id="h0-4-29" class="d">-        if (strncmp(named.v[i], rel, n) || named.v[i][n] != &#39;\t&#39;) continue;
+</a><a href="#h0-4-30" id="h0-4-30" class="d">-        u = named.v[i] + n + 1;
+</a><a href="#h0-4-31" id="h0-4-31" class="d">-        g = strchr(u, &#39;\t&#39;);
+</a><a href="#h0-4-32" id="h0-4-32" class="d">-        if (!g) return 0;
+</a><a href="#h0-4-33" id="h0-4-33" class="d">-        *g = 0;
+</a><a href="#h0-4-34" id="h0-4-34" class="d">-        if ((id = !strcmp(u, &quot;root&quot;) ? 0 : id_of(&quot;passwd&quot;, u)) &gt;= 0) st-&gt;st_uid = id;
+</a><a href="#h0-4-35" id="h0-4-35" class="d">-        *g = &#39;\t&#39;;
+</a><a href="#h0-4-36" id="h0-4-36" class="d">-        if ((id = !strcmp(g + 1, &quot;root&quot;) ? 0 : id_of(&quot;group&quot;, g + 1)) &gt;= 0) st-&gt;st_gid = id;
+</a><a href="#h0-4-37" id="h0-4-37" class="d">-        return 1;
+</a><a href="#h0-4-38" id="h0-4-38" class="d">-    }
+</a><a href="#h0-4-39" id="h0-4-39" class="d">-    return 0;
+</a><a href="#h0-4-40" id="h0-4-40" class="i">+    char **e, *u, *g;
+</a><a href="#h0-4-41" id="h0-4-41" class="i">+    long id;
+</a><a href="#h0-4-42" id="h0-4-42" class="i">+    if (!named.n) return 0;
+</a><a href="#h0-4-43" id="h0-4-43" class="i">+    if (!named_sorted) { qsort(named.v, named.n, sizeof *named.v, cmp_named); named_sorted = 1; }
+</a><a href="#h0-4-44" id="h0-4-44" class="i">+    if (!(e = bsearch(&amp;rel, named.v, named.n, sizeof *named.v, cmp_named))) return 0;
+</a><a href="#h0-4-45" id="h0-4-45" class="i">+    u = strchr(*e, &#39;\t&#39;) + 1;
+</a><a href="#h0-4-46" id="h0-4-46" class="i">+    g = strchr(u, &#39;\t&#39;);
+</a><a href="#h0-4-47" id="h0-4-47" class="i">+    if (!g) return 0;
+</a><a href="#h0-4-48" id="h0-4-48" class="i">+    *g = 0;
+</a><a href="#h0-4-49" id="h0-4-49" class="i">+    if ((id = !strcmp(u, &quot;root&quot;) ? 0 : id_again(0, u)) &gt;= 0) st-&gt;st_uid = id;
+</a><a href="#h0-4-50" id="h0-4-50" class="i">+    *g = &#39;\t&#39;;
+</a><a href="#h0-4-51" id="h0-4-51" class="i">+    if ((id = !strcmp(g + 1, &quot;root&quot;) ? 0 : id_again(1, g + 1)) &gt;= 0) st-&gt;st_gid = id;
+</a><a href="#h0-4-52" id="h0-4-52" class="i">+    return 1;
+</a> }
+ 
+ /* apk: two packages giving the same versioned name (cmd:ld.lld=..) can&#39;t both be there, the new one replaces the old, as lld23 does lld22 */
+<a href="#h0-5" id="h0-5" class="h">@@ -6110,6 +6145,8 @@ static void install_one(struct pkg *p, int explicit, const struct list *planned)
+</a>     int (*un)(const struct pkg *, const char *, const char *, struct tar *) = kinds[p-&gt;repo] == PACMAN ? pac_unpack : kinds[p-&gt;repo] == DEB ? deb_unpack
+         : kinds[p-&gt;repo] == RPM ? rpm_unpack : kinds[p-&gt;repo] == FREEBSD ? bsd_unpack : unpack;
+     list_free(&amp;named);
+<a href="#h0-5-3" id="h0-5-3" class="i">+    named_sorted = 0;
+</a><a href="#h0-5-4" id="h0-5-4" class="i">+    for (i = 0; i &lt; 2; i++) { free(ids[i].name); ids[i].name = NULL; }
+</a>     if (port) {
+         memset(&amp;ctl, 0, sizeof ctl);
+         if (kinds[p-&gt;repo] == AUR) build_aur(p, stage, &amp;ctl);
+<a href="#h0-6" id="h0-6" class="h">@@ -6208,7 +6245,7 @@ static void install_one(struct pkg *p, int explicit, const struct list *planned)
+</a>             printf(&quot;==&gt; /%s is changed here, the new one is /%s.new\n&quot;, files.v[i], files.v[i]);
+             if (copy_into(from, alt, &amp;st) &lt; 0) { say(&quot;cannot write %s: %s&quot;, alt, strerror(errno)); bad = 1; }
+             free(alt);
+<a href="#h0-6-3" id="h0-6-3" class="d">-        } else if (copy_into(from, to, &amp;st) &lt; 0) { say(&quot;cannot write %s: %s&quot;, to, strerror(errno)); bad = 1; }
+</a><a href="#h0-6-4" id="h0-6-4" class="i">+        } else if ((in_etc(files.v[i]) ? copy_into : move_into)(from, to, &amp;st) &lt; 0) { say(&quot;cannot write %s: %s&quot;, to, strerror(errno)); bad = 1; }
+</a>         if (in_etc(files.v[i]) &amp;&amp; S_ISREG(st.st_mode)) {
+             char *sum = sha256_file(from);
+             if (sum) { push(&amp;newsums, fmt(&quot;%s %s&quot;, sum, files.v[i])); free(sum); }
+<a href="#h0-7" id="h0-7" class="h">@@ -6221,7 +6258,11 @@ static void install_one(struct pkg *p, int explicit, const struct list *planned)
+</a>         free(from); free(to);
+     }
+     if (bad) die(&quot;%s did not install cleanly&quot;, p-&gt;name);
+<a href="#h0-7-3" id="h0-7-3" class="d">-    for (i = 0; i &lt; old.n; i++) if (!has(&amp;files, old.v[i]) &amp;&amp; !owned_by_other(old.v[i], p-&gt;name)) push(&amp;gone, old.v[i]);
+</a><a href="#h0-7-4" id="h0-7-4" class="i">+    {
+</a><a href="#h0-7-5" id="h0-7-5" class="i">+        struct list in = sorted_of(&amp;files);
+</a><a href="#h0-7-6" id="h0-7-6" class="i">+        for (i = 0; i &lt; old.n; i++) if (!has_sorted(&amp;in, old.v[i]) &amp;&amp; !owned_by_other(old.v[i], p-&gt;name)) push(&amp;gone, old.v[i]);
+</a><a href="#h0-7-7" id="h0-7-7" class="i">+        free(in.v);
+</a><a href="#h0-7-8" id="h0-7-8" class="i">+    }
+</a>     if (alpm_order) {
+         for (i = 0; i &lt; files.n; i++) push(&amp;did_files, fmt(&quot;%c %s&quot;, oldver &amp;&amp; has(&amp;old, files.v[i]) ? &#39;U&#39; : &#39;I&#39;, files.v[i]));
+         for (i = 0; i &lt; dirs.n; i++) push(&amp;did_files, fmt(&quot;%c %s/&quot;, oldver ? &#39;U&#39; : &#39;I&#39;, dirs.v[i]));
+</pre>
+</div>
+</body>
+</html>

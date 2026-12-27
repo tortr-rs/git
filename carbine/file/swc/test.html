@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>test - carbine - The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</title>
+<link rel="icon" type="image/png" href="../../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed" href="../../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed (tags)" href="../../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../../"><img src="../../logo.png" alt="" width="32" height="32" /></a></td><td><h1>carbine</h1><span class="desc">The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/carbine">https://github.com/tortr-rs/carbine</a></td></tr><tr><td></td><td>
+<a href="../../log.html">Log</a> | <a href="../../files.html">Files</a> | <a href="../../refs.html">Refs</a> | <a href="../../file/README.md.html">README</a> | <a href="../../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> test (5501B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> #!/bin/sh
+<a href="#l2" class="line" id="l2">      2</a> # test OUT : programs that draw with the GPU, and screens that it paints, in memory. Without a GPU there is nothing to test.
+<a href="#l3" class="line" id="l3">      3</a> out=$(cd &quot;$1&quot; &amp;&amp; pwd) || exit 1
+<a href="#l4" class="line" id="l4">      4</a> [ -w /dev/dri/renderD128 ] || { echo &#39;--	no GPU here&#39;; exit 0; }
+<a href="#l5" class="line" id="l5">      5</a> dir=$(mktemp -d /tmp/gputest.XXXXXX) || exit 1
+<a href="#l6" class="line" id="l6">      6</a> export HOME=$dir XDG_RUNTIME_DIR=$dir SWC_HEADLESS=800x600 CARBINE_DATA=${CARBINE_DATA:-$out/../kit/share}
+<a href="#l7" class="line" id="l7">      7</a> unset DISPLAY WAYLAND_DISPLAY SWC_SOCKET
+<a href="#l8" class="line" id="l8">      8</a> trap &#39;kill $pid 2&gt;/dev/null; wait $pid 2&gt;/dev/null; rm -rf $dir&#39; EXIT
+<a href="#l9" class="line" id="l9">      9</a> bad=0 pid=
+<a href="#l10" class="line" id="l10">     10</a> 
+<a href="#l11" class="line" id="l11">     11</a> say() {
+<a href="#l12" class="line" id="l12">     12</a> 	for l; do echo &quot;$l&quot; | nc -NU $dir/swc-test; done
+<a href="#l13" class="line" id="l13">     13</a> }
+<a href="#l14" class="line" id="l14">     14</a> ok() {
+<a href="#l15" class="line" id="l15">     15</a> 	if eval &quot;$2&quot;; then echo &quot;ok	$1&quot;; else echo &quot;NOT	$1&quot;; bad=1; fi
+<a href="#l16" class="line" id="l16">     16</a> }
+<a href="#l17" class="line" id="l17">     17</a> # start SWC_GPU [PROGRAM]
+<a href="#l18" class="line" id="l18">     18</a> start() {
+<a href="#l19" class="line" id="l19">     19</a> 	[ $pid ] &amp;&amp; { kill $pid; wait $pid 2&gt;/dev/null; }
+<a href="#l20" class="line" id="l20">     20</a> 	rm -f $dir/wayland-*
+<a href="#l21" class="line" id="l21">     21</a> 	SWC_GPU=$1 &quot;$out/carbine&quot; $2 &gt;$dir/log 2&gt;&amp;1 &amp;
+<a href="#l22" class="line" id="l22">     22</a> 	pid=$!
+<a href="#l23" class="line" id="l23">     23</a> 	i=0
+<a href="#l24" class="line" id="l24">     24</a> 	until say windows &gt;/dev/null 2&gt;&amp;1; do
+<a href="#l25" class="line" id="l25">     25</a> 		i=$((i + 1)); [ $i -gt 50 ] &amp;&amp; { cat $dir/log; exit 1; }; sleep .1
+<a href="#l26" class="line" id="l26">     26</a> 	done
+<a href="#l27" class="line" id="l27">     27</a> 	export WAYLAND_DISPLAY=$(cd $dir &amp;&amp; ls -d wayland-? | head -1)
+<a href="#l28" class="line" id="l28">     28</a> 	sleep 1	# the bar takes its place
+<a href="#l29" class="line" id="l29">     29</a> 	say &#39;move 790 300&#39; &gt;/dev/null
+<a href="#l30" class="line" id="l30">     30</a> }
+<a href="#l31" class="line" id="l31">     31</a> # picture KIND FILE : what gputest shows, always in the same place
+<a href="#l32" class="line" id="l32">     32</a> picture() {
+<a href="#l33" class="line" id="l33">     33</a> 	rm -f $dir/said
+<a href="#l34" class="line" id="l34">     34</a> 	&quot;$out/gputest&quot; show $1 40 &gt;$dir/said 2&gt;&amp;1 &amp;
+<a href="#l35" class="line" id="l35">     35</a> 	client=$!
+<a href="#l36" class="line" id="l36">     36</a> 	i=0
+<a href="#l37" class="line" id="l37">     37</a> 	until [ -s $dir/said ]; do i=$((i + 1)); [ $i -gt 50 ] &amp;&amp; break; sleep .1; done
+<a href="#l38" class="line" id="l38">     38</a> 	set -- $2 $(say windows | sed -n &#39;s/^ok &quot;gputest&quot; \([^;]*\);.*/\1/p&#39;)
+<a href="#l39" class="line" id="l39">     39</a> 	say &quot;shot $1&quot; &gt;/dev/null
+<a href="#l40" class="line" id="l40">     40</a> 	kill $client; wait $client 2&gt;/dev/null; sleep .3
+<a href="#l41" class="line" id="l41">     41</a> 	x=$2 y=$3 w=$4 h=$5
+<a href="#l42" class="line" id="l42">     42</a> }
+<a href="#l43" class="line" id="l43">     43</a> 
+<a href="#l44" class="line" id="l44">     44</a> start programs
+<a href="#l45" class="line" id="l45">     45</a> ok &#39;the GPU starts&#39; &#39;grep -q ^GPU: $dir/log&#39;
+<a href="#l46" class="line" id="l46">     46</a> &quot;$out/gputest&quot; bad 2&gt;/dev/null || bad=1
+<a href="#l47" class="line" id="l47">     47</a> picture shm $dir/shm.png
+<a href="#l48" class="line" id="l48">     48</a> at=&quot;$x $y&quot;
+<a href="#l49" class="line" id="l49">     49</a> for m in any $(&quot;$out/gputest&quot;); do
+<a href="#l50" class="line" id="l50">     50</a> 	start programs
+<a href="#l51" class="line" id="l51">     51</a> 	picture $m $dir/$m.png
+<a href="#l52" class="line" id="l52">     52</a> 	ok &quot;a buffer with modifier $m looks like one in memory&quot; &#39;[ &quot;$x $y&quot; = &quot;$at&quot; ] &amp;&amp;
+<a href="#l53" class="line" id="l53">     53</a> 	    &quot;$out/gputest&quot; same $dir/shm.png $dir/$m.png 0 $x $y $w $h &gt;$dir/same&#39;
+<a href="#l54" class="line" id="l54">     54</a> 	ok &#39;and buffers come back&#39; &#39;grep -q &quot;2 buffers, 39 released&quot; $dir/said&#39;
+<a href="#l55" class="line" id="l55">     55</a> done
+<a href="#l56" class="line" id="l56">     56</a> 
+<a href="#l57" class="line" id="l57">     57</a> # alike WHAT TIMES : the GPU painted, and what pixman makes of the same moment hardly differs
+<a href="#l58" class="line" id="l58">     58</a> alike() {
+<a href="#l59" class="line" id="l59">     59</a> 	n=0 worst=0 wrong=
+<a href="#l60" class="line" id="l60">     60</a> 	while [ $n -lt $2 ]; do
+<a href="#l61" class="line" id="l61">     61</a> 		n=$((n + 1)) r=$(say compare)
+<a href="#l62" class="line" id="l62">     62</a> 		case $r in &#39;ok &#39;[0-5]) ;; *) wrong=$r;; esac
+<a href="#l63" class="line" id="l63">     63</a> 		sleep .04
+<a href="#l64" class="line" id="l64">     64</a> 	done
+<a href="#l65" class="line" id="l65">     65</a> 	ok &quot;$1${wrong:+: $wrong}&quot; &#39;[ -z &quot;$wrong&quot; ]&#39;
+<a href="#l66" class="line" id="l66">     66</a> }
+<a href="#l67" class="line" id="l67">     67</a> super() {
+<a href="#l68" class="line" id="l68">     68</a> 	say &#39;key down Super_L&#39; &quot;key tap $1&quot; &#39;key up Super_L&#39; &gt;/dev/null
+<a href="#l69" class="line" id="l69">     69</a> }
+<a href="#l70" class="line" id="l70">     70</a> # show ARGUMENT ... : leave a window open
+<a href="#l71" class="line" id="l71">     71</a> show() {
+<a href="#l72" class="line" id="l72">     72</a> 	rm -f $dir/said
+<a href="#l73" class="line" id="l73">     73</a> 	&quot;$out/gputest&quot; show &quot;$@&quot; &gt;$dir/said 2&gt;&amp;1 &amp;
+<a href="#l74" class="line" id="l74">     74</a> 	clients=&quot;$clients $!&quot;
+<a href="#l75" class="line" id="l75">     75</a> 	i=0
+<a href="#l76" class="line" id="l76">     76</a> 	until [ -s $dir/said ]; do i=$((i + 1)); [ $i -gt 50 ] &amp;&amp; break; sleep .1; done
+<a href="#l77" class="line" id="l77">     77</a> }
+<a href="#l78" class="line" id="l78">     78</a> clients=
+<a href="#l79" class="line" id="l79">     79</a> start 1
+<a href="#l80" class="line" id="l80">     80</a> show any 40
+<a href="#l81" class="line" id="l81">     81</a> say &#39;key down Super_L&#39; &#39;key down Shift_L&#39; &#39;key tap 3&#39; &#39;key up Shift_L&#39; &#39;key up Super_L&#39; &gt;/dev/null
+<a href="#l82" class="line" id="l82">     82</a> sleep 1
+<a href="#l83" class="line" id="l83">     83</a> for f in $dir/Pictures/Screenshot*.png; do
+<a href="#l84" class="line" id="l84">     84</a> 	ok &#39;a screenshot has what the GPU painted&#39; &#39;&quot;$out/gputest&quot; same $dir/shm.png &quot;$f&quot; 0 $x $y $w $h &gt;/dev/null &amp;&amp; say compare | grep -q ^ok&#39;
+<a href="#l85" class="line" id="l85">     85</a> done
+<a href="#l86" class="line" id="l86">     86</a> kill $clients; wait $clients 2&gt;/dev/null; clients=
+<a href="#l87" class="line" id="l87">     87</a> start 1 &quot;$out/kit/demo&quot;
+<a href="#l88" class="line" id="l88">     88</a> alike &#39;the GPU paints a window as pixman does&#39; 1
+<a href="#l89" class="line" id="l89">     89</a> show any 5
+<a href="#l90" class="line" id="l90">     90</a> alike &#39;a buffer of the GPU&#39; 2
+<a href="#l91" class="line" id="l91">     91</a> show any 5 crop
+<a href="#l92" class="line" id="l92">     92</a> alike &#39;a part of it, stretched&#39; 2
+<a href="#l93" class="line" id="l93">     93</a> show shm 5 crop
+<a href="#l94" class="line" id="l94">     94</a> alike &#39;a part of one in memory&#39; 2
+<a href="#l95" class="line" id="l95">     95</a> show shm 5 wide
+<a href="#l96" class="line" id="l96">     96</a> alike &#39;a window that is wider than a texture can be&#39; 2
+<a href="#l97" class="line" id="l97">     97</a> kill $clients; alike &#39;windows fade&#39; 4; wait $clients 2&gt;/dev/null
+<a href="#l98" class="line" id="l98">     98</a> say &#39;key tap F3&#39; &gt;/dev/null; alike &#39;all windows side by side, and the dimmed rest&#39; 6
+<a href="#l99" class="line" id="l99">     99</a> say &#39;key tap F3&#39; &gt;/dev/null; alike &#39;and back&#39; 5; sleep .3
+<a href="#l100" class="line" id="l100">    100</a> say &#39;key down Super_L&#39; &#39;key tap Tab&#39; &gt;/dev/null; alike &#39;the switcher&#39; 1; say &#39;key up Super_L&#39; &gt;/dev/null
+<a href="#l101" class="line" id="l101">    101</a> super m; alike &#39;a window runs into the dock&#39; 10; sleep .3
+<a href="#l102" class="line" id="l102">    102</a> super Tab; alike &#39;and out of it&#39; 10; sleep .3
+<a href="#l103" class="line" id="l103">    103</a> ok &#39;pictures of the screen do not cost a frame&#39; &#39;! grep &quot;Could not show&quot; $dir/log&#39;
+<a href="#l104" class="line" id="l104">    104</a> say &#39;move 790 300&#39; &quot;shot $dir/gpu.png&quot; break &#39;move 780 300&#39; &#39;move 790 300&#39; &quot;shot $dir/broken.png&quot; &gt;/dev/null
+<a href="#l105" class="line" id="l105">    105</a> ok &#39;after an error pixman goes on&#39; &#39;grep -q &quot;does not paint any more&quot; $dir/log &amp;&amp; say compare | grep -q &quot;does not paint$&quot; &amp;&amp;
+<a href="#l106" class="line" id="l106">    106</a>     &quot;$out/gputest&quot; same $dir/gpu.png $dir/broken.png 3 0 0 800 600 &gt;/dev/null&#39;
+<a href="#l107" class="line" id="l107">    107</a> start 1
+<a href="#l108" class="line" id="l108">    108</a> say &#39;refuse 2&#39; &#39;move 300 300&#39; &gt;/dev/null; sleep .3
+<a href="#l109" class="line" id="l109">    109</a> alike &#39;a frame that is not shown is painted again&#39; 1
+<a href="#l110" class="line" id="l110">    110</a> say &#39;refuse 3&#39; &#39;move 310 300&#39; &gt;/dev/null; sleep .3
+<a href="#l111" class="line" id="l111">    111</a> ok &#39;after three pixman goes on&#39; &#39;grep -q &quot;cannot be shown&quot; $dir/log &amp;&amp; say &quot;shot $dir/none.png&quot; | grep -q ^ok&#39;
+<a href="#l112" class="line" id="l112">    112</a> SWC_HEADLESS=&#39;eDP-1=1600x1200:160x120 DP-1=1024x768&#39;
+<a href="#l113" class="line" id="l113">    113</a> start 1 &quot;$out/kit/demo&quot;
+<a href="#l114" class="line" id="l114">    114</a> alike &#39;the GPU paints at scale 2&#39; 1
+<a href="#l115" class="line" id="l115">    115</a> show shm 5
+<a href="#l116" class="line" id="l116">    116</a> alike &#39;a window that knows no scale&#39; 2
+<a href="#l117" class="line" id="l117">    117</a> show any 5 crop
+<a href="#l118" class="line" id="l118">    118</a> alike &#39;and a stretched part of a buffer of the GPU&#39; 2
+<a href="#l119" class="line" id="l119">    119</a> kill $clients; alike &#39;windows fade, at scale 2&#39; 4; wait $clients 2&gt;/dev/null; clients=
+<a href="#l120" class="line" id="l120">    120</a> super m; alike &#39;a window runs into the dock, at scale 2&#39; 10
+<a href="#l121" class="line" id="l121">    121</a> SWC_HEADLESS=&#39;eDP-1=800x600 DP-1=1280x1024&#39;
+<a href="#l122" class="line" id="l122">    122</a> mkdir -p $dir/.config/carbine
+<a href="#l123" class="line" id="l123">    123</a> echo &#39;screens.mirror 1&#39; &gt;$dir/.config/carbine/settings
+<a href="#l124" class="line" id="l124">    124</a> for g in programs 1; do
+<a href="#l125" class="line" id="l125">    125</a> 	start $g
+<a href="#l126" class="line" id="l126">    126</a> 	# one of its three frames after the other
+<a href="#l127" class="line" id="l127">    127</a> 	say &#39;move 300 300&#39; &quot;shot $dir/m$g.1.png DP-1&quot; &#39;move 400 300&#39; &quot;shot $dir/m$g.2.png DP-1&quot; &#39;move 500 300&#39; &quot;shot $dir/m$g.3.png DP-1&quot; &gt;/dev/null
+<a href="#l128" class="line" id="l128">    128</a> done
+<a href="#l129" class="line" id="l129">    129</a> for i in 1 2 3; do
+<a href="#l130" class="line" id="l130">    130</a> 	ok &quot;a mirrored screen, frame $i&quot; &#39;&quot;$out/gputest&quot; same $dir/mprograms.$i.png $dir/m1.$i.png 5 0 0 1280 1024 &gt;/dev/null&#39;
+<a href="#l131" class="line" id="l131">    131</a> done
+<a href="#l132" class="line" id="l132">    132</a> rm -r $dir/.config
+<a href="#l133" class="line" id="l133">    133</a> SWC_HEADLESS=800x600
+<a href="#l134" class="line" id="l134">    134</a> export __EGL_VENDOR_LIBRARY_DIRS=/nonexistent
+<a href="#l135" class="line" id="l135">    135</a> start 1
+<a href="#l136" class="line" id="l136">    136</a> unset __EGL_VENDOR_LIBRARY_DIRS
+<a href="#l137" class="line" id="l137">    137</a> ok &#39;and if the GPU does not start&#39; &#39;grep -q &quot;The GPU is not used&quot; $dir/log &amp;&amp; say &quot;shot $dir/none.png&quot; | grep -q ^ok&#39;
+<a href="#l138" class="line" id="l138">    138</a> kill $pid; wait $pid 2&gt;/dev/null; pid=
+<a href="#l139" class="line" id="l139">    139</a> echo &#39;	with the GPU:&#39;
+<a href="#l140" class="line" id="l140">    140</a> SWC_GPU=1 sh &quot;$(dirname &quot;$0&quot;)/../wm/test&quot; &quot;$out&quot; || bad=1
+<a href="#l141" class="line" id="l141">    141</a> exit $bad
+</pre>
+</div>
+</body>
+</html>

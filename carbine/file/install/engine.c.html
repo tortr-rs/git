@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>engine.c - carbine - The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</title>
+<link rel="icon" type="image/png" href="../../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed" href="../../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed (tags)" href="../../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../../"><img src="../../logo.png" alt="" width="32" height="32" /></a></td><td><h1>carbine</h1><span class="desc">The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/carbine">https://github.com/tortr-rs/carbine</a></td></tr><tr><td></td><td>
+<a href="../../log.html">Log</a> | <a href="../../files.html">Files</a> | <a href="../../refs.html">Refs</a> | <a href="../../file/README.md.html">README</a> | <a href="../../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> engine.c (4464B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> /*-
+<a href="#l2" class="line" id="l2">      2</a>  * SPDX-License-Identifier: BSD-2-Clause
+<a href="#l3" class="line" id="l3">      3</a>  *
+<a href="#l4" class="line" id="l4">      4</a>  * Copyright (c) 2026 The Chamesle Project
+<a href="#l5" class="line" id="l5">      5</a>  */
+<a href="#l6" class="line" id="l6">      6</a> 
+<a href="#l7" class="line" id="l7">      7</a> #include &lt;sys/file.h&gt;
+<a href="#l8" class="line" id="l8">      8</a> #include &lt;sys/stat.h&gt;
+<a href="#l9" class="line" id="l9">      9</a> #include &lt;sys/wait.h&gt;
+<a href="#l10" class="line" id="l10">     10</a> #include &lt;err.h&gt;
+<a href="#l11" class="line" id="l11">     11</a> #include &lt;errno.h&gt;
+<a href="#l12" class="line" id="l12">     12</a> #include &lt;fcntl.h&gt;
+<a href="#l13" class="line" id="l13">     13</a> #include &lt;limits.h&gt;
+<a href="#l14" class="line" id="l14">     14</a> #include &lt;signal.h&gt;
+<a href="#l15" class="line" id="l15">     15</a> #include &lt;stdio.h&gt;
+<a href="#l16" class="line" id="l16">     16</a> #include &lt;stdlib.h&gt;
+<a href="#l17" class="line" id="l17">     17</a> #include &lt;string.h&gt;
+<a href="#l18" class="line" id="l18">     18</a> #include &lt;unistd.h&gt;
+<a href="#l19" class="line" id="l19">     19</a> 
+<a href="#l20" class="line" id="l20">     20</a> #include &quot;engine.h&quot;
+<a href="#l21" class="line" id="l21">     21</a> #include &quot;kit.h&quot;
+<a href="#l22" class="line" id="l22">     22</a> 
+<a href="#l23" class="line" id="l23">     23</a> enum { MOST = 1 &lt;&lt; 20 };
+<a href="#l24" class="line" id="l24">     24</a> 
+<a href="#l25" class="line" id="l25">     25</a> struct job {
+<a href="#l26" class="line" id="l26">     26</a> 	int	fd;
+<a href="#l27" class="line" id="l27">     27</a> 	pid_t	pid;
+<a href="#l28" class="line" id="l28">     28</a> 	char	*buf;
+<a href="#l29" class="line" id="l29">     29</a> 	size_t	n;
+<a href="#l30" class="line" id="l30">     30</a> 	void	(*f)(char *, int);
+<a href="#l31" class="line" id="l31">     31</a> 	struct job *next;
+<a href="#l32" class="line" id="l32">     32</a> };
+<a href="#l33" class="line" id="l33">     33</a> static struct job *jobs;
+<a href="#l34" class="line" id="l34">     34</a> 
+<a href="#l35" class="line" id="l35">     35</a> static int events = -1;
+<a href="#l36" class="line" id="l36">     36</a> static pid_t runner;			/* as it says itself, in the first line */
+<a href="#l37" class="line" id="l37">     37</a> static char held[4096];			/* a line that has not ended yet */
+<a href="#l38" class="line" id="l38">     38</a> static size_t nheld;
+<a href="#l39" class="line" id="l39">     39</a> 
+<a href="#l40" class="line" id="l40">     40</a> const char *
+<a href="#l41" class="line" id="l41">     41</a> tool(const char *env, const char *def)
+<a href="#l42" class="line" id="l42">     42</a> {
+<a href="#l43" class="line" id="l43">     43</a> 	const char *s = getenv(env);
+<a href="#l44" class="line" id="l44">     44</a> 
+<a href="#l45" class="line" id="l45">     45</a> 	return s ? s : def;
+<a href="#l46" class="line" id="l46">     46</a> }
+<a href="#l47" class="line" id="l47">     47</a> 
+<a href="#l48" class="line" id="l48">     48</a> const char *engine(void) { return tool(&quot;CARBINE_INSTALLER&quot;, &quot;chamesle-install&quot;); }
+<a href="#l49" class="line" id="l49">     49</a> 
+<a href="#l50" class="line" id="l50">     50</a> /* in the child: nothing of ours but in and out */
+<a href="#l51" class="line" id="l51">     51</a> static void
+<a href="#l52" class="line" id="l52">     52</a> become(char *const argv[], int in, int out)
+<a href="#l53" class="line" id="l53">     53</a> {
+<a href="#l54" class="line" id="l54">     54</a> 	sigset_t none;
+<a href="#l55" class="line" id="l55">     55</a> 
+<a href="#l56" class="line" id="l56">     56</a> 	setsid();
+<a href="#l57" class="line" id="l57">     57</a> 	sigemptyset(&amp;none);
+<a href="#l58" class="line" id="l58">     58</a> 	sigprocmask(SIG_SETMASK, &amp;none, NULL);
+<a href="#l59" class="line" id="l59">     59</a> 	signal(SIGPIPE, SIG_DFL);
+<a href="#l60" class="line" id="l60">     60</a> 	signal(SIGCHLD, SIG_DFL);
+<a href="#l61" class="line" id="l61">     61</a> 	dup2(in, 0);
+<a href="#l62" class="line" id="l62">     62</a> 	dup2(out, 1);
+<a href="#l63" class="line" id="l63">     63</a> 	closefrom(3);
+<a href="#l64" class="line" id="l64">     64</a> 	execvp(argv[0], argv);
+<a href="#l65" class="line" id="l65">     65</a> 	_exit(127);
+<a href="#l66" class="line" id="l66">     66</a> }
+<a href="#l67" class="line" id="l67">     67</a> 
+<a href="#l68" class="line" id="l68">     68</a> static void
+<a href="#l69" class="line" id="l69">     69</a> heard(int fd, void *u)
+<a href="#l70" class="line" id="l70">     70</a> {
+<a href="#l71" class="line" id="l71">     71</a> 	struct job *j = u, **p;
+<a href="#l72" class="line" id="l72">     72</a> 	ssize_t n;
+<a href="#l73" class="line" id="l73">     73</a> 	int st = -1;
+<a href="#l74" class="line" id="l74">     74</a> 
+<a href="#l75" class="line" id="l75">     75</a> 	if (!(j-&gt;buf = realloc(j-&gt;buf, j-&gt;n + 4097)))
+<a href="#l76" class="line" id="l76">     76</a> 		abort();
+<a href="#l77" class="line" id="l77">     77</a> 	if (j-&gt;n &lt; MOST &amp;&amp; (n = read(fd, j-&gt;buf + j-&gt;n, 4096)) &gt; 0) {
+<a href="#l78" class="line" id="l78">     78</a> 		j-&gt;n += n;
+<a href="#l79" class="line" id="l79">     79</a> 		return;
+<a href="#l80" class="line" id="l80">     80</a> 	}
+<a href="#l81" class="line" id="l81">     81</a> 	j-&gt;buf[j-&gt;n] = 0;
+<a href="#l82" class="line" id="l82">     82</a> 	k_unwatch(fd);
+<a href="#l83" class="line" id="l83">     83</a> 	close(fd);
+<a href="#l84" class="line" id="l84">     84</a> 	if (j-&gt;n &gt;= MOST)
+<a href="#l85" class="line" id="l85">     85</a> 		kill(j-&gt;pid, SIGTERM);
+<a href="#l86" class="line" id="l86">     86</a> 	waitpid(j-&gt;pid, &amp;st, 0);
+<a href="#l87" class="line" id="l87">     87</a> 	for (p = &amp;jobs; *p != j; p = &amp;(*p)-&gt;next)
+<a href="#l88" class="line" id="l88">     88</a> 		;
+<a href="#l89" class="line" id="l89">     89</a> 	*p = j-&gt;next;
+<a href="#l90" class="line" id="l90">     90</a> 	j-&gt;f(j-&gt;buf, st == 0);
+<a href="#l91" class="line" id="l91">     91</a> 	free(j-&gt;buf);
+<a href="#l92" class="line" id="l92">     92</a> 	free(j);
+<a href="#l93" class="line" id="l93">     93</a> }
+<a href="#l94" class="line" id="l94">     94</a> 
+<a href="#l95" class="line" id="l95">     95</a> void
+<a href="#l96" class="line" id="l96">     96</a> job(char *const argv[], const char *line, void (*f)(char *, int))
+<a href="#l97" class="line" id="l97">     97</a> {
+<a href="#l98" class="line" id="l98">     98</a> 	struct job *j = calloc(1, sizeof *j);
+<a href="#l99" class="line" id="l99">     99</a> 	int in[2], out[2];
+<a href="#l100" class="line" id="l100">    100</a> 
+<a href="#l101" class="line" id="l101">    101</a> 	if (!j)
+<a href="#l102" class="line" id="l102">    102</a> 		abort();
+<a href="#l103" class="line" id="l103">    103</a> 	signal(SIGCHLD, SIG_DFL);	/* kit does not wait; we do */
+<a href="#l104" class="line" id="l104">    104</a> 	if (pipe2(in, O_CLOEXEC) &lt; 0 || pipe2(out, O_CLOEXEC) &lt; 0)
+<a href="#l105" class="line" id="l105">    105</a> 		err(1, &quot;pipe&quot;);
+<a href="#l106" class="line" id="l106">    106</a> 	if (line)			/* it fits in the pipe */
+<a href="#l107" class="line" id="l107">    107</a> 		dprintf(in[1], &quot;%s\n&quot;, line);
+<a href="#l108" class="line" id="l108">    108</a> 	if ((j-&gt;pid = fork()) == 0) {
+<a href="#l109" class="line" id="l109">    109</a> 		dup2(out[1], 2);
+<a href="#l110" class="line" id="l110">    110</a> 		become(argv, in[0], out[1]);
+<a href="#l111" class="line" id="l111">    111</a> 	}
+<a href="#l112" class="line" id="l112">    112</a> 	close(in[0]);
+<a href="#l113" class="line" id="l113">    113</a> 	close(in[1]);
+<a href="#l114" class="line" id="l114">    114</a> 	close(out[1]);
+<a href="#l115" class="line" id="l115">    115</a> 	j-&gt;fd = out[0];
+<a href="#l116" class="line" id="l116">    116</a> 	j-&gt;f = f;
+<a href="#l117" class="line" id="l117">    117</a> 	j-&gt;next = jobs;
+<a href="#l118" class="line" id="l118">    118</a> 	jobs = j;
+<a href="#l119" class="line" id="l119">    119</a> 	k_watch(j-&gt;fd, heard, j);
+<a href="#l120" class="line" id="l120">    120</a> }
+<a href="#l121" class="line" id="l121">    121</a> 
+<a href="#l122" class="line" id="l122">    122</a> static const char *
+<a href="#l123" class="line" id="l123">    123</a> path(void)
+<a href="#l124" class="line" id="l124">    124</a> {
+<a href="#l125" class="line" id="l125">    125</a> 	static char s[PATH_MAX];
+<a href="#l126" class="line" id="l126">    126</a> 
+<a href="#l127" class="line" id="l127">    127</a> 	snprintf(s, sizeof s, &quot;%s/carbine-install.run&quot;, tool(&quot;XDG_RUNTIME_DIR&quot;, &quot;/var/run&quot;));
+<a href="#l128" class="line" id="l128">    128</a> 	return s;
+<a href="#l129" class="line" id="l129">    129</a> }
+<a href="#l130" class="line" id="l130">    130</a> 
+<a href="#l131" class="line" id="l131">    131</a> int
+<a href="#l132" class="line" id="l132">    132</a> run_there(void)
+<a href="#l133" class="line" id="l133">    133</a> {
+<a href="#l134" class="line" id="l134">    134</a> 	struct stat st;
+<a href="#l135" class="line" id="l135">    135</a> 
+<a href="#l136" class="line" id="l136">    136</a> 	return stat(path(), &amp;st) == 0 &amp;&amp; st.st_size &gt; 0;
+<a href="#l137" class="line" id="l137">    137</a> }
+<a href="#l138" class="line" id="l138">    138</a> 
+<a href="#l139" class="line" id="l139">    139</a> int
+<a href="#l140" class="line" id="l140">    140</a> run_start(const char *answers, size_t n)
+<a href="#l141" class="line" id="l141">    141</a> {
+<a href="#l142" class="line" id="l142">    142</a> 	int in[2], out;
+<a href="#l143" class="line" id="l143">    143</a> 	pid_t pid;
+<a href="#l144" class="line" id="l144">    144</a> 
+<a href="#l145" class="line" id="l145">    145</a> 	run_forget();
+<a href="#l146" class="line" id="l146">    146</a> 	if ((out = open(path(), O_RDWR | O_CREAT | O_EXCL | O_APPEND | O_CLOEXEC, 0600)) &lt; 0)
+<a href="#l147" class="line" id="l147">    147</a> 		return 0;
+<a href="#l148" class="line" id="l148">    148</a> 	/* it is the open file that is locked: until the last of the engine&#39;s programs ends */
+<a href="#l149" class="line" id="l149">    149</a> 	if (flock(out, LOCK_EX | LOCK_NB) &lt; 0 || pipe2(in, O_CLOEXEC) &lt; 0) {
+<a href="#l150" class="line" id="l150">    150</a> 		close(out);
+<a href="#l151" class="line" id="l151">    151</a> 		return 0;
+<a href="#l152" class="line" id="l152">    152</a> 	}
+<a href="#l153" class="line" id="l153">    153</a> 	signal(SIGCHLD, SIG_DFL);
+<a href="#l154" class="line" id="l154">    154</a> 	if ((pid = fork()) == 0) {
+<a href="#l155" class="line" id="l155">    155</a> 		dprintf(out, &quot;pid %d\n&quot;, (int)getpid());
+<a href="#l156" class="line" id="l156">    156</a> 		become((char *[]){ (char *)engine(), &quot;run&quot;, NULL }, in[0], out);
+<a href="#l157" class="line" id="l157">    157</a> 	}
+<a href="#l158" class="line" id="l158">    158</a> 	close(in[0]);
+<a href="#l159" class="line" id="l159">    159</a> 	close(out);
+<a href="#l160" class="line" id="l160">    160</a> 	write(in[1], answers, n);	/* shorter than the pipe; if it is gone run_poll() tells */
+<a href="#l161" class="line" id="l161">    161</a> 	close(in[1]);
+<a href="#l162" class="line" id="l162">    162</a> 	return pid &gt; 0 &amp;&amp; run_follow();
+<a href="#l163" class="line" id="l163">    163</a> }
+<a href="#l164" class="line" id="l164">    164</a> 
+<a href="#l165" class="line" id="l165">    165</a> int
+<a href="#l166" class="line" id="l166">    166</a> run_follow(void)
+<a href="#l167" class="line" id="l167">    167</a> {
+<a href="#l168" class="line" id="l168">    168</a> 	nheld = 0;
+<a href="#l169" class="line" id="l169">    169</a> 	runner = 0;
+<a href="#l170" class="line" id="l170">    170</a> 	if (events &gt;= 0)
+<a href="#l171" class="line" id="l171">    171</a> 		close(events);
+<a href="#l172" class="line" id="l172">    172</a> 	return (events = open(path(), O_RDONLY | O_CLOEXEC)) &gt;= 0;
+<a href="#l173" class="line" id="l173">    173</a> }
+<a href="#l174" class="line" id="l174">    174</a> 
+<a href="#l175" class="line" id="l175">    175</a> static void
+<a href="#l176" class="line" id="l176">    176</a> line(char *s, void (*event)(const char *, const char *))
+<a href="#l177" class="line" id="l177">    177</a> {
+<a href="#l178" class="line" id="l178">    178</a> 	char *rest = s;
+<a href="#l179" class="line" id="l179">    179</a> 
+<a href="#l180" class="line" id="l180">    180</a> 	strsep(&amp;rest, &quot; &quot;);
+<a href="#l181" class="line" id="l181">    181</a> 	if (strcmp(s, &quot;pid&quot;) == 0 &amp;&amp; !runner &amp;&amp; rest)
+<a href="#l182" class="line" id="l182">    182</a> 		runner = atoi(rest);
+<a href="#l183" class="line" id="l183">    183</a> 	else
+<a href="#l184" class="line" id="l184">    184</a> 		event(s, rest ? rest : &quot;&quot;);
+<a href="#l185" class="line" id="l185">    185</a> }
+<a href="#l186" class="line" id="l186">    186</a> 
+<a href="#l187" class="line" id="l187">    187</a> int
+<a href="#l188" class="line" id="l188">    188</a> run_poll(void (*event)(const char *, const char *))
+<a href="#l189" class="line" id="l189">    189</a> {
+<a href="#l190" class="line" id="l190">    190</a> 	char buf[4096];
+<a href="#l191" class="line" id="l191">    191</a> 	ssize_t n, i;
+<a href="#l192" class="line" id="l192">    192</a> 	int over;
+<a href="#l193" class="line" id="l193">    193</a> 
+<a href="#l194" class="line" id="l194">    194</a> 	if (events &lt; 0)
+<a href="#l195" class="line" id="l195">    195</a> 		return 0;
+<a href="#l196" class="line" id="l196">    196</a> 	if (runner &gt; 0)			/* ours, or init has it */
+<a href="#l197" class="line" id="l197">    197</a> 		waitpid(runner, NULL, WNOHANG);
+<a href="#l198" class="line" id="l198">    198</a> 	over = flock(events, LOCK_SH | LOCK_NB) == 0;	/* before reading: then nothing is missed */
+<a href="#l199" class="line" id="l199">    199</a> 	while ((n = read(events, buf, sizeof buf)) &gt; 0)
+<a href="#l200" class="line" id="l200">    200</a> 		for (i = 0; i &lt; n; i++)
+<a href="#l201" class="line" id="l201">    201</a> 			if (buf[i] == &#39;\n&#39;) {
+<a href="#l202" class="line" id="l202">    202</a> 				held[nheld] = 0;
+<a href="#l203" class="line" id="l203">    203</a> 				nheld = 0;
+<a href="#l204" class="line" id="l204">    204</a> 				line(held, event);
+<a href="#l205" class="line" id="l205">    205</a> 				if (events &lt; 0)
+<a href="#l206" class="line" id="l206">    206</a> 					return 0;
+<a href="#l207" class="line" id="l207">    207</a> 			} else if (nheld &lt; sizeof held - 1)
+<a href="#l208" class="line" id="l208">    208</a> 				held[nheld++] = buf[i];
+<a href="#l209" class="line" id="l209">    209</a> 	if (over &amp;&amp; nheld) {		/* it ended in the middle of one */
+<a href="#l210" class="line" id="l210">    210</a> 		held[nheld] = 0;
+<a href="#l211" class="line" id="l211">    211</a> 		nheld = 0;
+<a href="#l212" class="line" id="l212">    212</a> 		line(held, event);
+<a href="#l213" class="line" id="l213">    213</a> 	}
+<a href="#l214" class="line" id="l214">    214</a> 	return !over;
+<a href="#l215" class="line" id="l215">    215</a> }
+<a href="#l216" class="line" id="l216">    216</a> 
+<a href="#l217" class="line" id="l217">    217</a> void
+<a href="#l218" class="line" id="l218">    218</a> run_stop(void)
+<a href="#l219" class="line" id="l219">    219</a> {
+<a href="#l220" class="line" id="l220">    220</a> 	if (runner &gt; 1)
+<a href="#l221" class="line" id="l221">    221</a> 		kill(runner, SIGTERM);
+<a href="#l222" class="line" id="l222">    222</a> }
+<a href="#l223" class="line" id="l223">    223</a> 
+<a href="#l224" class="line" id="l224">    224</a> void
+<a href="#l225" class="line" id="l225">    225</a> run_forget(void)
+<a href="#l226" class="line" id="l226">    226</a> {
+<a href="#l227" class="line" id="l227">    227</a> 	if (events &gt;= 0)
+<a href="#l228" class="line" id="l228">    228</a> 		close(events);
+<a href="#l229" class="line" id="l229">    229</a> 	events = -1;
+<a href="#l230" class="line" id="l230">    230</a> 	unlink(path());
+<a href="#l231" class="line" id="l231">    231</a> }
+</pre>
+</div>
+</body>
+</html>

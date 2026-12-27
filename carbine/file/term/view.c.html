@@ -1,0 +1,1056 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>view.c - carbine - The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</title>
+<link rel="icon" type="image/png" href="../../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed" href="../../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed (tags)" href="../../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../../"><img src="../../logo.png" alt="" width="32" height="32" /></a></td><td><h1>carbine</h1><span class="desc">The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/carbine">https://github.com/tortr-rs/carbine</a></td></tr><tr><td></td><td>
+<a href="../../log.html">Log</a> | <a href="../../files.html">Files</a> | <a href="../../refs.html">Refs</a> | <a href="../../file/README.md.html">README</a> | <a href="../../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> view.c (25553B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> /*-
+<a href="#l2" class="line" id="l2">      2</a>  * SPDX-License-Identifier: BSD-2-Clause
+<a href="#l3" class="line" id="l3">      3</a>  *
+<a href="#l4" class="line" id="l4">      4</a>  * Copyright (c) 2026 The Chamesle Project
+<a href="#l5" class="line" id="l5">      5</a>  *
+<a href="#l6" class="line" id="l6">      6</a>  * What x.c is in st: draws a terminal, and gives it keys, mouse and paste.
+<a href="#l7" class="line" id="l7">      7</a>  */
+<a href="#l8" class="line" id="l8">      8</a> 
+<a href="#l9" class="line" id="l9">      9</a> #include &lt;math.h&gt;
+<a href="#l10" class="line" id="l10">     10</a> #include &lt;stdio.h&gt;
+<a href="#l11" class="line" id="l11">     11</a> #include &lt;stdlib.h&gt;
+<a href="#l12" class="line" id="l12">     12</a> #include &lt;string.h&gt;
+<a href="#l13" class="line" id="l13">     13</a> #include &lt;wctype.h&gt;
+<a href="#l14" class="line" id="l14">     14</a> #include &lt;xkbcommon/xkbcommon-keysyms.h&gt;
+<a href="#l15" class="line" id="l15">     15</a> 
+<a href="#l16" class="line" id="l16">     16</a> #include &quot;barrel.h&quot;
+<a href="#l17" class="line" id="l17">     17</a> 
+<a href="#l18" class="line" id="l18">     18</a> #define BAR	15		/* kit&#39;s scroll bar */
+<a href="#l19" class="line" id="l19">     19</a> #define PADX	5
+<a href="#l20" class="line" id="l20">     20</a> #define PADY	3
+<a href="#l21" class="line" id="l21">     21</a> #define BLINK	530
+<a href="#l22" class="line" id="l22">     22</a> #define BOTTOM	(1 &lt;&lt; 28)
+<a href="#l23" class="line" id="l23">     23</a> #define RGB(cr, c)	cairo_set_source_rgb(cr, ((c) &gt;&gt; 16 &amp; 255) / 255., ((c) &gt;&gt; 8 &amp; 255) / 255., ((c) &amp; 255) / 255.)
+<a href="#l24" class="line" id="l24">     24</a> 
+<a href="#l25" class="line" id="l25">     25</a> struct glyph {
+<a href="#l26" class="line" id="l26">     26</a> 	uint32_t key;			/* rune &lt;&lt; 2 | bold | italic &lt;&lt; 1, + 1 */
+<a href="#l27" class="line" id="l27">     27</a> 	uint32_t index;
+<a href="#l28" class="line" id="l28">     28</a> 	short	face, dx;
+<a href="#l29" class="line" id="l29">     29</a> };
+<a href="#l30" class="line" id="l30">     30</a> struct font {
+<a href="#l31" class="line" id="l31">     31</a> 	int	px, look;
+<a href="#l32" class="line" id="l32">     32</a> 	int	cw, ch, base;
+<a href="#l33" class="line" id="l33">     33</a> 	PangoLayout *type[4];
+<a href="#l34" class="line" id="l34">     34</a> 	cairo_scaled_font_t **face;
+<a href="#l35" class="line" id="l35">     35</a> 	int	nface;
+<a href="#l36" class="line" id="l36">     36</a> 	struct glyph *tab;		/* open addressing, siz a power of 2 */
+<a href="#l37" class="line" id="l37">     37</a> 	uint32_t siz, n;
+<a href="#l38" class="line" id="l38">     38</a> 	struct font *next;
+<a href="#l39" class="line" id="l39">     39</a> };
+<a href="#l40" class="line" id="l40">     40</a> 
+<a href="#l41" class="line" id="l41">     41</a> void (*view_changed)(struct view *);
+<a href="#l42" class="line" id="l42">     42</a> void (*view_ended)(struct view *);
+<a href="#l43" class="line" id="l43">     43</a> int view_look;
+<a href="#l44" class="line" id="l44">     44</a> const char *const view_looks[NLOOK] = { &quot;Black on White&quot;, &quot;White on Black&quot;, &quot;Gruvbox&quot; };
+<a href="#l45" class="line" id="l45">     45</a> 
+<a href="#l46" class="line" id="l46">     46</a> /* 16 colours, cursor, text on it, text, ground, selection */
+<a href="#l47" class="line" id="l47">     47</a> static const uint32_t colors[NLOOK][21] = {
+<a href="#l48" class="line" id="l48">     48</a> 	{ 0x000000, 0x990000, 0x00a600, 0x999900, 0x0000b2, 0xb200b2, 0x00a6b2, 0xbfbfbf,
+<a href="#l49" class="line" id="l49">     49</a> 	  0x666666, 0xe50000, 0x00d900, 0xe5e500, 0x0000ff, 0xe500e5, 0x00e5e5, 0xe5e5e5,
+<a href="#l50" class="line" id="l50">     50</a> 	  0x7f7f7f, 0xffffff, 0x000000, 0xffffff, 0xb5d5ff },
+<a href="#l51" class="line" id="l51">     51</a> 	{ 0x000000, 0xc93434, 0x38a838, 0xb5a03c, 0x4f73d6, 0xb552b5, 0x3fa9b5, 0xbfbfbf,
+<a href="#l52" class="line" id="l52">     52</a> 	  0x737373, 0xf05a5a, 0x5fd75f, 0xe8d25f, 0x7f9cf5, 0xe07fe0, 0x6fdbe5, 0xffffff,
+<a href="#l53" class="line" id="l53">     53</a> 	  0x9f9f9f, 0x000000, 0xffffff, 0x000000, 0x4a4a4a },
+<a href="#l54" class="line" id="l54">     54</a> 	/* st&#39;s config.h */
+<a href="#l55" class="line" id="l55">     55</a> 	{ 0x282828, 0xcc241d, 0x98971a, 0xd79921, 0x458588, 0xb16286, 0x689d6a, 0xa89984,
+<a href="#l56" class="line" id="l56">     56</a> 	  0x928374, 0xfb4934, 0xb8bb26, 0xfabd2f, 0x83a598, 0xd3869b, 0x8ec07c, 0xebdbb2,
+<a href="#l57" class="line" id="l57">     57</a> 	  0xd79921, 0x282828, 0xebdbb2, 0x282828, 0x504945 },
+<a href="#l58" class="line" id="l58">     58</a> };
+<a href="#l59" class="line" id="l59">     59</a> static const char *const family[NLOOK] = { NULL, NULL, &quot;ComicShannsMono Nerd Font Mono&quot; };
+<a href="#l60" class="line" id="l60">     60</a> static uint32_t palette[NCOLOR];
+<a href="#l61" class="line" id="l61">     61</a> static struct font *fonts;
+<a href="#l62" class="line" id="l62">     62</a> 
+<a href="#l63" class="line" id="l63">     63</a> static void
+<a href="#l64" class="line" id="l64">     64</a> load_palette(void)
+<a href="#l65" class="line" id="l65">     65</a> {
+<a href="#l66" class="line" id="l66">     66</a> 	static int loaded = -1;
+<a href="#l67" class="line" id="l67">     67</a> 	int i, r, g, b;
+<a href="#l68" class="line" id="l68">     68</a> 
+<a href="#l69" class="line" id="l69">     69</a> 	if (loaded == view_look)
+<a href="#l70" class="line" id="l70">     70</a> 		return;
+<a href="#l71" class="line" id="l71">     71</a> 	loaded = view_look;
+<a href="#l72" class="line" id="l72">     72</a> 	memcpy(palette, colors[view_look], 16 * sizeof *palette);
+<a href="#l73" class="line" id="l73">     73</a> 	memcpy(palette + 256, colors[view_look] + 16, 4 * sizeof *palette);
+<a href="#l74" class="line" id="l74">     74</a> 	for (i = 0; i &lt; 216; i++) {
+<a href="#l75" class="line" id="l75">     75</a> 		r = i / 36;
+<a href="#l76" class="line" id="l76">     76</a> 		g = i / 6 % 6;
+<a href="#l77" class="line" id="l77">     77</a> 		b = i % 6;
+<a href="#l78" class="line" id="l78">     78</a> 		palette[16 + i] = (r ? 55 + 40 * r : 0) &lt;&lt; 16 | (g ? 55 + 40 * g : 0) &lt;&lt; 8 | (b ? 55 + 40 * b : 0);
+<a href="#l79" class="line" id="l79">     79</a> 	}
+<a href="#l80" class="line" id="l80">     80</a> 	for (i = 0; i &lt; 24; i++)
+<a href="#l81" class="line" id="l81">     81</a> 		palette[232 + i] = (8 + 10 * i) * 0x10101;
+<a href="#l82" class="line" id="l82">     82</a> }
+<a href="#l83" class="line" id="l83">     83</a> 
+<a href="#l84" class="line" id="l84">     84</a> /* fonts: pango finds the font for a character once, then the glyph is known */
+<a href="#l85" class="line" id="l85">     85</a> 
+<a href="#l86" class="line" id="l86">     86</a> static struct font *
+<a href="#l87" class="line" id="l87">     87</a> font_get(int px)
+<a href="#l88" class="line" id="l88">     88</a> {
+<a href="#l89" class="line" id="l89">     89</a> 	struct font *f;
+<a href="#l90" class="line" id="l90">     90</a> 	PangoFontDescription *d;
+<a href="#l91" class="line" id="l91">     91</a> 	PangoFontMetrics *m;
+<a href="#l92" class="line" id="l92">     92</a> 	char name[256];
+<a href="#l93" class="line" id="l93">     93</a> 	int i;
+<a href="#l94" class="line" id="l94">     94</a> 
+<a href="#l95" class="line" id="l95">     95</a> 	for (f = fonts; f; f = f-&gt;next)
+<a href="#l96" class="line" id="l96">     96</a> 		if (f-&gt;px == px &amp;&amp; f-&gt;look == view_look)
+<a href="#l97" class="line" id="l97">     97</a> 			return f;
+<a href="#l98" class="line" id="l98">     98</a> 	f = k_new(sizeof *f);
+<a href="#l99" class="line" id="l99">     99</a> 	f-&gt;px = px;
+<a href="#l100" class="line" id="l100">    100</a> 	f-&gt;look = view_look;
+<a href="#l101" class="line" id="l101">    101</a> 	for (i = 0; i &lt; 4; i++) {
+<a href="#l102" class="line" id="l102">    102</a> 		f-&gt;type[i] = k_layout(KMONO);
+<a href="#l103" class="line" id="l103">    103</a> 		d = pango_font_description_copy(pango_layout_get_font_description(f-&gt;type[i]));
+<a href="#l104" class="line" id="l104">    104</a> 		if (family[view_look]) {
+<a href="#l105" class="line" id="l105">    105</a> 			snprintf(name, sizeof name, &quot;%s,%s&quot;, family[view_look], pango_font_description_get_family(d));
+<a href="#l106" class="line" id="l106">    106</a> 			pango_font_description_set_family(d, name);
+<a href="#l107" class="line" id="l107">    107</a> 		}
+<a href="#l108" class="line" id="l108">    108</a> 		pango_font_description_set_absolute_size(d, px * PANGO_SCALE);
+<a href="#l109" class="line" id="l109">    109</a> 		pango_font_description_set_weight(d, i &amp; 1 ? PANGO_WEIGHT_BOLD : PANGO_WEIGHT_NORMAL);
+<a href="#l110" class="line" id="l110">    110</a> 		pango_font_description_set_style(d, i &amp; 2 ? PANGO_STYLE_ITALIC : PANGO_STYLE_NORMAL);
+<a href="#l111" class="line" id="l111">    111</a> 		pango_layout_set_font_description(f-&gt;type[i], d);
+<a href="#l112" class="line" id="l112">    112</a> 		if (i == 0) {
+<a href="#l113" class="line" id="l113">    113</a> 			m = pango_context_get_metrics(pango_layout_get_context(f-&gt;type[i]), d, NULL);
+<a href="#l114" class="line" id="l114">    114</a> 			f-&gt;base = lround(pango_font_metrics_get_ascent(m) / (double)PANGO_SCALE);
+<a href="#l115" class="line" id="l115">    115</a> 			f-&gt;ch = MAX(f-&gt;base + lround(pango_font_metrics_get_descent(m) / (double)PANGO_SCALE), 1);
+<a href="#l116" class="line" id="l116">    116</a> 			f-&gt;cw = MAX(lround(pango_font_metrics_get_approximate_digit_width(m) / (double)PANGO_SCALE), 1);
+<a href="#l117" class="line" id="l117">    117</a> 			pango_font_metrics_unref(m);
+<a href="#l118" class="line" id="l118">    118</a> 		}
+<a href="#l119" class="line" id="l119">    119</a> 		pango_font_description_free(d);
+<a href="#l120" class="line" id="l120">    120</a> 	}
+<a href="#l121" class="line" id="l121">    121</a> 	f-&gt;siz = 1024;
+<a href="#l122" class="line" id="l122">    122</a> 	f-&gt;tab = k_new(f-&gt;siz * sizeof *f-&gt;tab);
+<a href="#l123" class="line" id="l123">    123</a> 	f-&gt;next = fonts;
+<a href="#l124" class="line" id="l124">    124</a> 	return fonts = f;
+<a href="#l125" class="line" id="l125">    125</a> }
+<a href="#l126" class="line" id="l126">    126</a> 
+<a href="#l127" class="line" id="l127">    127</a> static struct glyph *
+<a href="#l128" class="line" id="l128">    128</a> slot(struct font *f, uint32_t key)
+<a href="#l129" class="line" id="l129">    129</a> {
+<a href="#l130" class="line" id="l130">    130</a> 	uint32_t i;
+<a href="#l131" class="line" id="l131">    131</a> 
+<a href="#l132" class="line" id="l132">    132</a> 	for (i = key * 2654435761u; ; i++) {
+<a href="#l133" class="line" id="l133">    133</a> 		i &amp;= f-&gt;siz - 1;
+<a href="#l134" class="line" id="l134">    134</a> 		if (f-&gt;tab[i].key == key || f-&gt;tab[i].key == 0)
+<a href="#l135" class="line" id="l135">    135</a> 			return &amp;f-&gt;tab[i];
+<a href="#l136" class="line" id="l136">    136</a> 	}
+<a href="#l137" class="line" id="l137">    137</a> }
+<a href="#l138" class="line" id="l138">    138</a> 
+<a href="#l139" class="line" id="l139">    139</a> static struct glyph *
+<a href="#l140" class="line" id="l140">    140</a> glyph_get(struct font *f, Rune u, int style, int cells)
+<a href="#l141" class="line" id="l141">    141</a> {
+<a href="#l142" class="line" id="l142">    142</a> 	uint32_t key = (u &lt;&lt; 2 | style) + 1, i;
+<a href="#l143" class="line" id="l143">    143</a> 	struct glyph *g = slot(f, key), *old, new = { .key = key };
+<a href="#l144" class="line" id="l144">    144</a> 	PangoLayout *l = f-&gt;type[style];
+<a href="#l145" class="line" id="l145">    145</a> 	PangoLayoutLine *line;
+<a href="#l146" class="line" id="l146">    146</a> 	PangoGlyphItem *run;
+<a href="#l147" class="line" id="l147">    147</a> 	cairo_scaled_font_t *sf;
+<a href="#l148" class="line" id="l148">    148</a> 	char s[UTF_SIZ];
+<a href="#l149" class="line" id="l149">    149</a> 
+<a href="#l150" class="line" id="l150">    150</a> 	if (g-&gt;key)
+<a href="#l151" class="line" id="l151">    151</a> 		return g;
+<a href="#l152" class="line" id="l152">    152</a> 	if (f-&gt;n * 2 &gt; f-&gt;siz) {
+<a href="#l153" class="line" id="l153">    153</a> 		old = f-&gt;tab;
+<a href="#l154" class="line" id="l154">    154</a> 		f-&gt;siz *= 2;
+<a href="#l155" class="line" id="l155">    155</a> 		f-&gt;tab = k_new(f-&gt;siz * sizeof *f-&gt;tab);
+<a href="#l156" class="line" id="l156">    156</a> 		for (i = 0; i &lt; f-&gt;siz / 2; i++)
+<a href="#l157" class="line" id="l157">    157</a> 			if (old[i].key)
+<a href="#l158" class="line" id="l158">    158</a> 				*slot(f, old[i].key) = old[i];
+<a href="#l159" class="line" id="l159">    159</a> 		free(old);
+<a href="#l160" class="line" id="l160">    160</a> 		g = slot(f, key);
+<a href="#l161" class="line" id="l161">    161</a> 	}
+<a href="#l162" class="line" id="l162">    162</a> 	new.face = -1;
+<a href="#l163" class="line" id="l163">    163</a> 	pango_layout_set_text(l, s, utf8encode(u, s));
+<a href="#l164" class="line" id="l164">    164</a> 	line = pango_layout_get_line_readonly(l, 0);
+<a href="#l165" class="line" id="l165">    165</a> 	if (line &amp;&amp; line-&gt;runs) {
+<a href="#l166" class="line" id="l166">    166</a> 		run = line-&gt;runs-&gt;data;
+<a href="#l167" class="line" id="l167">    167</a> 		sf = pango_cairo_font_get_scaled_font(PANGO_CAIRO_FONT(run-&gt;item-&gt;analysis.font));
+<a href="#l168" class="line" id="l168">    168</a> 		new.index = run-&gt;glyphs-&gt;glyphs[0].glyph;
+<a href="#l169" class="line" id="l169">    169</a> 		if (sf &amp;&amp; run-&gt;glyphs-&gt;num_glyphs &gt; 0 &amp;&amp; new.index != PANGO_GLYPH_EMPTY) {
+<a href="#l170" class="line" id="l170">    170</a> 			if (new.index &amp; PANGO_GLYPH_UNKNOWN_FLAG)
+<a href="#l171" class="line" id="l171">    171</a> 				new.index = 0;
+<a href="#l172" class="line" id="l172">    172</a> 			new.dx = lround((cells * f-&gt;cw - run-&gt;glyphs-&gt;glyphs[0].geometry.width / (double)PANGO_SCALE) / 2);
+<a href="#l173" class="line" id="l173">    173</a> 			new.dx = MAX(new.dx, 0);
+<a href="#l174" class="line" id="l174">    174</a> 			for (i = 0; (int)i &lt; f-&gt;nface &amp;&amp; f-&gt;face[i] != sf; i++)
+<a href="#l175" class="line" id="l175">    175</a> 				;
+<a href="#l176" class="line" id="l176">    176</a> 			if ((int)i == f-&gt;nface) {
+<a href="#l177" class="line" id="l177">    177</a> 				f-&gt;face = realloc(f-&gt;face, ++f-&gt;nface * sizeof *f-&gt;face);
+<a href="#l178" class="line" id="l178">    178</a> 				if (f-&gt;face == NULL)
+<a href="#l179" class="line" id="l179">    179</a> 					abort();
+<a href="#l180" class="line" id="l180">    180</a> 				f-&gt;face[i] = cairo_scaled_font_reference(sf);
+<a href="#l181" class="line" id="l181">    181</a> 			}
+<a href="#l182" class="line" id="l182">    182</a> 			new.face = i;
+<a href="#l183" class="line" id="l183">    183</a> 		}
+<a href="#l184" class="line" id="l184">    184</a> 	}
+<a href="#l185" class="line" id="l185">    185</a> 	f-&gt;n++;
+<a href="#l186" class="line" id="l186">    186</a> 	*g = new;
+<a href="#l187" class="line" id="l187">    187</a> 	return g;
+<a href="#l188" class="line" id="l188">    188</a> }
+<a href="#l189" class="line" id="l189">    189</a> 
+<a href="#l190" class="line" id="l190">    190</a> /* drawing */
+<a href="#l191" class="line" id="l191">    191</a> 
+<a href="#l192" class="line" id="l192">    192</a> static uint32_t
+<a href="#l193" class="line" id="l193">    193</a> mid(uint32_t a, uint32_t b)
+<a href="#l194" class="line" id="l194">    194</a> {
+<a href="#l195" class="line" id="l195">    195</a> 	return ((a ^ b) &amp; 0xfefefe) / 2 + (a &amp; b);
+<a href="#l196" class="line" id="l196">    196</a> }
+<a href="#l197" class="line" id="l197">    197</a> 
+<a href="#l198" class="line" id="l198">    198</a> static void
+<a href="#l199" class="line" id="l199">    199</a> ink(struct view *v, const Glyph *g, int picked, uint32_t *fg, uint32_t *bg)
+<a href="#l200" class="line" id="l200">    200</a> {
+<a href="#l201" class="line" id="l201">    201</a> 	uint32_t f = g-&gt;fg, t;
+<a href="#l202" class="line" id="l202">    202</a> 
+<a href="#l203" class="line" id="l203">    203</a> 	if ((g-&gt;mode &amp; ATTR_BOLD_FAINT) == ATTR_BOLD &amp;&amp; f &lt; 8)
+<a href="#l204" class="line" id="l204">    204</a> 		f += 8;
+<a href="#l205" class="line" id="l205">    205</a> 	*fg = tcolor(v-&gt;t, f);
+<a href="#l206" class="line" id="l206">    206</a> 	*bg = tcolor(v-&gt;t, g-&gt;bg);
+<a href="#l207" class="line" id="l207">    207</a> 	if (!!(g-&gt;mode &amp; ATTR_REVERSE) ^ !!(v-&gt;t-&gt;win &amp; MODE_REVERSE) ^ !!v-&gt;flash) {
+<a href="#l208" class="line" id="l208">    208</a> 		t = *fg;
+<a href="#l209" class="line" id="l209">    209</a> 		*fg = *bg;
+<a href="#l210" class="line" id="l210">    210</a> 		*bg = t;
+<a href="#l211" class="line" id="l211">    211</a> 	}
+<a href="#l212" class="line" id="l212">    212</a> 	if ((g-&gt;mode &amp; ATTR_BOLD_FAINT) == ATTR_FAINT)
+<a href="#l213" class="line" id="l213">    213</a> 		*fg = mid(*fg, *bg);
+<a href="#l214" class="line" id="l214">    214</a> 	if (picked)
+<a href="#l215" class="line" id="l215">    215</a> 		*bg = colors[view_look][20];
+<a href="#l216" class="line" id="l216">    216</a> 	if (g-&gt;mode &amp; ATTR_INVISIBLE || (g-&gt;mode &amp; ATTR_BLINK &amp;&amp; v-&gt;off))
+<a href="#l217" class="line" id="l217">    217</a> 		*fg = *bg;
+<a href="#l218" class="line" id="l218">    218</a> }
+<a href="#l219" class="line" id="l219">    219</a> 
+<a href="#l220" class="line" id="l220">    220</a> static struct {
+<a href="#l221" class="line" id="l221">    221</a> 	cairo_glyph_t *v;
+<a href="#l222" class="line" id="l222">    222</a> 	int	n, max, face;
+<a href="#l223" class="line" id="l223">    223</a> 	uint32_t color;
+<a href="#l224" class="line" id="l224">    224</a> } run;
+<a href="#l225" class="line" id="l225">    225</a> 
+<a href="#l226" class="line" id="l226">    226</a> static void
+<a href="#l227" class="line" id="l227">    227</a> flush(struct view *v, cairo_t *cr)
+<a href="#l228" class="line" id="l228">    228</a> {
+<a href="#l229" class="line" id="l229">    229</a> 	if (run.n) {
+<a href="#l230" class="line" id="l230">    230</a> 		RGB(cr, run.color);
+<a href="#l231" class="line" id="l231">    231</a> 		cairo_set_scaled_font(cr, v-&gt;font-&gt;face[run.face]);
+<a href="#l232" class="line" id="l232">    232</a> 		cairo_show_glyphs(cr, run.v, run.n);
+<a href="#l233" class="line" id="l233">    233</a> 	}
+<a href="#l234" class="line" id="l234">    234</a> 	run.n = 0;
+<a href="#l235" class="line" id="l235">    235</a> }
+<a href="#l236" class="line" id="l236">    236</a> 
+<a href="#l237" class="line" id="l237">    237</a> static void
+<a href="#l238" class="line" id="l238">    238</a> put(struct view *v, cairo_t *cr, const Glyph *g, uint32_t fg, int x, int y)
+<a href="#l239" class="line" id="l239">    239</a> {
+<a href="#l240" class="line" id="l240">    240</a> 	struct font *f = v-&gt;font;
+<a href="#l241" class="line" id="l241">    241</a> 	int cells = g-&gt;mode &amp; ATTR_WIDE ? 2 : 1;
+<a href="#l242" class="line" id="l242">    242</a> 	struct glyph *k;
+<a href="#l243" class="line" id="l243">    243</a> 
+<a href="#l244" class="line" id="l244">    244</a> 	if (g-&gt;u &gt; &#39; &#39; &amp;&amp; g-&gt;u &gt;= 0x2500 &amp;&amp; g-&gt;u &lt; 0x25a0) {
+<a href="#l245" class="line" id="l245">    245</a> 		RGB(cr, fg);
+<a href="#l246" class="line" id="l246">    246</a> 		box(cr, g-&gt;u, x, y, f-&gt;cw, f-&gt;ch);
+<a href="#l247" class="line" id="l247">    247</a> 	} else if (g-&gt;u &gt; &#39; &#39;) {
+<a href="#l248" class="line" id="l248">    248</a> 		k = glyph_get(f, g-&gt;u, (g-&gt;mode &amp; ATTR_BOLD ? 1 : 0) | (g-&gt;mode &amp; ATTR_ITALIC ? 2 : 0), cells);
+<a href="#l249" class="line" id="l249">    249</a> 		if (k-&gt;face &gt;= 0) {
+<a href="#l250" class="line" id="l250">    250</a> 			if (run.n &amp;&amp; (run.color != fg || run.face != k-&gt;face))
+<a href="#l251" class="line" id="l251">    251</a> 				flush(v, cr);
+<a href="#l252" class="line" id="l252">    252</a> 			if (run.n == run.max) {
+<a href="#l253" class="line" id="l253">    253</a> 				run.max = run.max ? run.max * 2 : 256;
+<a href="#l254" class="line" id="l254">    254</a> 				if ((run.v = realloc(run.v, run.max * sizeof *run.v)) == NULL)
+<a href="#l255" class="line" id="l255">    255</a> 					abort();
+<a href="#l256" class="line" id="l256">    256</a> 			}
+<a href="#l257" class="line" id="l257">    257</a> 			run.color = fg;
+<a href="#l258" class="line" id="l258">    258</a> 			run.face = k-&gt;face;
+<a href="#l259" class="line" id="l259">    259</a> 			run.v[run.n++] = (cairo_glyph_t){ k-&gt;index, x + k-&gt;dx, y + f-&gt;base };
+<a href="#l260" class="line" id="l260">    260</a> 		}
+<a href="#l261" class="line" id="l261">    261</a> 	}
+<a href="#l262" class="line" id="l262">    262</a> 	if (g-&gt;mode &amp; (ATTR_UNDERLINE | ATTR_STRUCK)) {
+<a href="#l263" class="line" id="l263">    263</a> 		RGB(cr, fg);
+<a href="#l264" class="line" id="l264">    264</a> 		if (g-&gt;mode &amp; ATTR_UNDERLINE)
+<a href="#l265" class="line" id="l265">    265</a> 			cairo_rectangle(cr, x, MIN(y + f-&gt;base + 1, y + f-&gt;ch - 1), cells * f-&gt;cw, MAX(f-&gt;px / 14, 1));
+<a href="#l266" class="line" id="l266">    266</a> 		if (g-&gt;mode &amp; ATTR_STRUCK)
+<a href="#l267" class="line" id="l267">    267</a> 			cairo_rectangle(cr, x, y + f-&gt;base - f-&gt;px * 3 / 10, cells * f-&gt;cw, MAX(f-&gt;px / 14, 1));
+<a href="#l268" class="line" id="l268">    268</a> 		cairo_fill(cr);
+<a href="#l269" class="line" id="l269">    269</a> 	}
+<a href="#l270" class="line" id="l270">    270</a> }
+<a href="#l271" class="line" id="l271">    271</a> 
+<a href="#l272" class="line" id="l272">    272</a> /* y of the terminal, at top */
+<a href="#l273" class="line" id="l273">    273</a> static void
+<a href="#l274" class="line" id="l274">    274</a> draw_line(struct view *v, cairo_t *cr, int y, int top)
+<a href="#l275" class="line" id="l275">    275</a> {
+<a href="#l276" class="line" id="l276">    276</a> 	const Glyph *l = TLINEOF(v-&gt;t, y);
+<a href="#l277" class="line" id="l277">    277</a> 	struct font *f = v-&gt;font;
+<a href="#l278" class="line" id="l278">    278</a> 	uint32_t fg, bg, last = 0, ground;
+<a href="#l279" class="line" id="l279">    279</a> 	int x, from = 0, col = v-&gt;t-&gt;col, n = MIN((int)USED(l), col);
+<a href="#l280" class="line" id="l280">    280</a> 
+<a href="#l281" class="line" id="l281">    281</a> 	ground = tcolor(v-&gt;t, !v-&gt;flash != !(v-&gt;t-&gt;win &amp; MODE_REVERSE) ? defaultfg : defaultbg);
+<a href="#l282" class="line" id="l282">    282</a> 	for (x = 0; x &lt;= col; x++) {
+<a href="#l283" class="line" id="l283">    283</a> 		if (x &lt; col) {
+<a href="#l284" class="line" id="l284">    284</a> 			ink(v, TCELL(l, x), selected(v-&gt;t, x, y), &amp;fg, &amp;bg);
+<a href="#l285" class="line" id="l285">    285</a> 			if (x &gt; 0 &amp;&amp; TCELL(l, x)-&gt;mode &amp; ATTR_WDUMMY)
+<a href="#l286" class="line" id="l286">    286</a> 				bg = last;
+<a href="#l287" class="line" id="l287">    287</a> 		}
+<a href="#l288" class="line" id="l288">    288</a> 		if (x == 0)
+<a href="#l289" class="line" id="l289">    289</a> 			last = bg;
+<a href="#l290" class="line" id="l290">    290</a> 		if (x == col || bg != last) {
+<a href="#l291" class="line" id="l291">    291</a> 			if (last != ground) {
+<a href="#l292" class="line" id="l292">    292</a> 				RGB(cr, last);
+<a href="#l293" class="line" id="l293">    293</a> 				cairo_rectangle(cr, PADX + from * f-&gt;cw, top, (x - from) * f-&gt;cw, f-&gt;ch);
+<a href="#l294" class="line" id="l294">    294</a> 				cairo_fill(cr);
+<a href="#l295" class="line" id="l295">    295</a> 			}
+<a href="#l296" class="line" id="l296">    296</a> 			from = x;
+<a href="#l297" class="line" id="l297">    297</a> 			last = bg;
+<a href="#l298" class="line" id="l298">    298</a> 		}
+<a href="#l299" class="line" id="l299">    299</a> 	}
+<a href="#l300" class="line" id="l300">    300</a> 	for (x = 0; x &lt; n; x++) {
+<a href="#l301" class="line" id="l301">    301</a> 		if ((l[x].u &lt;= &#39; &#39; &amp;&amp; !(l[x].mode &amp; (ATTR_UNDERLINE | ATTR_STRUCK))) || l[x].mode &amp; ATTR_WDUMMY)
+<a href="#l302" class="line" id="l302">    302</a> 			continue;
+<a href="#l303" class="line" id="l303">    303</a> 		ink(v, &amp;l[x], selected(v-&gt;t, x, y), &amp;fg, &amp;bg);
+<a href="#l304" class="line" id="l304">    304</a> 		put(v, cr, &amp;l[x], fg, PADX + x * f-&gt;cw, top);
+<a href="#l305" class="line" id="l305">    305</a> 	}
+<a href="#l306" class="line" id="l306">    306</a> 	flush(v, cr);
+<a href="#l307" class="line" id="l307">    307</a> }
+<a href="#l308" class="line" id="l308">    308</a> 
+<a href="#l309" class="line" id="l309">    309</a> static void
+<a href="#l310" class="line" id="l310">    310</a> draw_cursor(struct view *v, cairo_t *cr, int top)
+<a href="#l311" class="line" id="l311">    311</a> {
+<a href="#l312" class="line" id="l312">    312</a> 	Term *t = v-&gt;t;
+<a href="#l313" class="line" id="l313">    313</a> 	struct font *f = v-&gt;font;
+<a href="#l314" class="line" id="l314">    314</a> 	int cx = t-&gt;c.x, x, w, thick = MAX(f-&gt;px / 8, 1);
+<a href="#l315" class="line" id="l315">    315</a> 	Glyph g;
+<a href="#l316" class="line" id="l316">    316</a> 
+<a href="#l317" class="line" id="l317">    317</a> 	if (cx &gt; 0 &amp;&amp; t-&gt;line[t-&gt;c.y][cx].mode &amp; ATTR_WDUMMY)
+<a href="#l318" class="line" id="l318">    318</a> 		cx--;
+<a href="#l319" class="line" id="l319">    319</a> 	g = t-&gt;line[t-&gt;c.y][cx];
+<a href="#l320" class="line" id="l320">    320</a> 	x = PADX + cx * f-&gt;cw;
+<a href="#l321" class="line" id="l321">    321</a> 	w = g.mode &amp; ATTR_WIDE &amp;&amp; cx + 1 &lt; t-&gt;col ? 2 * f-&gt;cw : f-&gt;cw;
+<a href="#l322" class="line" id="l322">    322</a> 	RGB(cr, tcolor(t, defaultcs));
+<a href="#l323" class="line" id="l323">    323</a> 	if (!v-&gt;w.focus) {
+<a href="#l324" class="line" id="l324">    324</a> 		cairo_set_line_width(cr, 1);
+<a href="#l325" class="line" id="l325">    325</a> 		cairo_rectangle(cr, x + .5, top + .5, w - 1, f-&gt;ch - 1);
+<a href="#l326" class="line" id="l326">    326</a> 		cairo_stroke(cr);
+<a href="#l327" class="line" id="l327">    327</a> 	} else if (v-&gt;off)
+<a href="#l328" class="line" id="l328">    328</a> 		return;
+<a href="#l329" class="line" id="l329">    329</a> 	else if (t-&gt;cursor &gt;= 5) {
+<a href="#l330" class="line" id="l330">    330</a> 		cairo_rectangle(cr, x, top, thick, f-&gt;ch);
+<a href="#l331" class="line" id="l331">    331</a> 		cairo_fill(cr);
+<a href="#l332" class="line" id="l332">    332</a> 	} else if (t-&gt;cursor &gt;= 3) {
+<a href="#l333" class="line" id="l333">    333</a> 		cairo_rectangle(cr, x, top + f-&gt;ch - thick, w, thick);
+<a href="#l334" class="line" id="l334">    334</a> 		cairo_fill(cr);
+<a href="#l335" class="line" id="l335">    335</a> 	} else {
+<a href="#l336" class="line" id="l336">    336</a> 		cairo_rectangle(cr, x, top, w, f-&gt;ch);
+<a href="#l337" class="line" id="l337">    337</a> 		cairo_fill(cr);
+<a href="#l338" class="line" id="l338">    338</a> 		g.mode &amp;= ~(ATTR_UNDERLINE | ATTR_STRUCK);
+<a href="#l339" class="line" id="l339">    339</a> 		if (!(g.mode &amp; ATTR_INVISIBLE))
+<a href="#l340" class="line" id="l340">    340</a> 			put(v, cr, &amp;g, tcolor(t, defaultrcs), x, top);
+<a href="#l341" class="line" id="l341">    341</a> 		flush(v, cr);
+<a href="#l342" class="line" id="l342">    342</a> 	}
+<a href="#l343" class="line" id="l343">    343</a> }
+<a href="#l344" class="line" id="l344">    344</a> 
+<a href="#l345" class="line" id="l345">    345</a> static void
+<a href="#l346" class="line" id="l346">    346</a> draw(struct kw *w, cairo_t *cr)
+<a href="#l347" class="line" id="l347">    347</a> {
+<a href="#l348" class="line" id="l348">    348</a> 	struct view *v = (struct view *)w;
+<a href="#l349" class="line" id="l349">    349</a> 	struct font *f = v-&gt;font;
+<a href="#l350" class="line" id="l350">    350</a> 	Term *t = v-&gt;t;
+<a href="#l351" class="line" id="l351">    351</a> 	int vx, vy, vw, vh, r, last, top;
+<a href="#l352" class="line" id="l352">    352</a> 	double x0, y0, x1, y1;
+<a href="#l353" class="line" id="l353">    353</a> 
+<a href="#l354" class="line" id="l354">    354</a> 	cairo_clip_extents(cr, &amp;x0, &amp;y0, &amp;x1, &amp;y1);
+<a href="#l355" class="line" id="l355">    355</a> 	k_visible(w, &amp;vx, &amp;vy, &amp;vw, &amp;vh);
+<a href="#l356" class="line" id="l356">    356</a> 	RGB(cr, tcolor(t, !v-&gt;flash != !(t-&gt;win &amp; MODE_REVERSE) ? defaultfg : defaultbg));
+<a href="#l357" class="line" id="l357">    357</a> 	cairo_paint(cr);
+<a href="#l358" class="line" id="l358">    358</a> 	y0 = MAX(y0, vy + PADY);	/* what is above stops short of the edge too */
+<a href="#l359" class="line" id="l359">    359</a> 	r = MAX((int)floor((y0 - PADY) / f-&gt;ch), 0);
+<a href="#l360" class="line" id="l360">    360</a> 	last = MIN((int)ceil((y1 - PADY) / f-&gt;ch), v-&gt;base + t-&gt;row) - 1;
+<a href="#l361" class="line" id="l361">    361</a> 	cairo_set_antialias(cr, CAIRO_ANTIALIAS_DEFAULT);
+<a href="#l362" class="line" id="l362">    362</a> 	for (; r &lt;= last; r++) {
+<a href="#l363" class="line" id="l363">    363</a> 		if (r - v-&gt;base &lt; -t-&gt;histn)
+<a href="#l364" class="line" id="l364">    364</a> 			continue;
+<a href="#l365" class="line" id="l365">    365</a> 		top = PADY + r * f-&gt;ch;
+<a href="#l366" class="line" id="l366">    366</a> 		cairo_save(cr);
+<a href="#l367" class="line" id="l367">    367</a> 		cairo_rectangle(cr, vx, MAX(top, vy + PADY), vw, top + f-&gt;ch - MAX(top, vy + PADY));
+<a href="#l368" class="line" id="l368">    368</a> 		cairo_clip(cr);
+<a href="#l369" class="line" id="l369">    369</a> 		draw_line(v, cr, r - v-&gt;base, top);
+<a href="#l370" class="line" id="l370">    370</a> 		if (r - v-&gt;base == t-&gt;c.y &amp;&amp; !(t-&gt;win &amp; MODE_HIDE))
+<a href="#l371" class="line" id="l371">    371</a> 			draw_cursor(v, cr, top);
+<a href="#l372" class="line" id="l372">    372</a> 		cairo_restore(cr);
+<a href="#l373" class="line" id="l373">    373</a> 	}
+<a href="#l374" class="line" id="l374">    374</a> }
+<a href="#l375" class="line" id="l375">    375</a> 
+<a href="#l376" class="line" id="l376">    376</a> /* keeping up with it */
+<a href="#l377" class="line" id="l377">    377</a> 
+<a href="#l378" class="line" id="l378">    378</a> static void
+<a href="#l379" class="line" id="l379">    379</a> dirty_row(struct view *v, int y)
+<a href="#l380" class="line" id="l380">    380</a> {
+<a href="#l381" class="line" id="l381">    381</a> 	k_dirtyrect(&amp;v-&gt;w, 0, PADY + (v-&gt;base + y) * v-&gt;font-&gt;ch, v-&gt;w.w, v-&gt;font-&gt;ch);
+<a href="#l382" class="line" id="l382">    382</a> }
+<a href="#l383" class="line" id="l383">    383</a> 
+<a href="#l384" class="line" id="l384">    384</a> static int
+<a href="#l385" class="line" id="l385">    385</a> blink(void *u)
+<a href="#l386" class="line" id="l386">    386</a> {
+<a href="#l387" class="line" id="l387">    387</a> 	struct view *v = u;
+<a href="#l388" class="line" id="l388">    388</a> 	int y, x;
+<a href="#l389" class="line" id="l389">    389</a> 
+<a href="#l390" class="line" id="l390">    390</a> 	if (!v-&gt;w.focus || v-&gt;w.hidden || (!(v-&gt;t-&gt;cursor &amp; 1) &amp;&amp; !tattrset(v-&gt;t, ATTR_BLINK))) {
+<a href="#l391" class="line" id="l391">    391</a> 		v-&gt;off = 0;
+<a href="#l392" class="line" id="l392">    392</a> 		v-&gt;blink = NULL;
+<a href="#l393" class="line" id="l393">    393</a> 		k_dirty(&amp;v-&gt;w);
+<a href="#l394" class="line" id="l394">    394</a> 		return 0;
+<a href="#l395" class="line" id="l395">    395</a> 	}
+<a href="#l396" class="line" id="l396">    396</a> 	v-&gt;off = !v-&gt;off;
+<a href="#l397" class="line" id="l397">    397</a> 	dirty_row(v, v-&gt;t-&gt;c.y);
+<a href="#l398" class="line" id="l398">    398</a> 	for (y = 0; y &lt; v-&gt;t-&gt;row; y++)
+<a href="#l399" class="line" id="l399">    399</a> 		for (x = 0; x &lt; v-&gt;t-&gt;col; x++)
+<a href="#l400" class="line" id="l400">    400</a> 			if (v-&gt;t-&gt;line[y][x].mode &amp; ATTR_BLINK) {
+<a href="#l401" class="line" id="l401">    401</a> 				dirty_row(v, y);
+<a href="#l402" class="line" id="l402">    402</a> 				break;
+<a href="#l403" class="line" id="l403">    403</a> 			}
+<a href="#l404" class="line" id="l404">    404</a> 	return 1;
+<a href="#l405" class="line" id="l405">    405</a> }
+<a href="#l406" class="line" id="l406">    406</a> 
+<a href="#l407" class="line" id="l407">    407</a> static int
+<a href="#l408" class="line" id="l408">    408</a> flashed(void *u)
+<a href="#l409" class="line" id="l409">    409</a> {
+<a href="#l410" class="line" id="l410">    410</a> 	struct view *v = u;
+<a href="#l411" class="line" id="l411">    411</a> 
+<a href="#l412" class="line" id="l412">    412</a> 	v-&gt;flash = NULL;
+<a href="#l413" class="line" id="l413">    413</a> 	k_dirty(&amp;v-&gt;w);
+<a href="#l414" class="line" id="l414">    414</a> 	return 0;
+<a href="#l415" class="line" id="l415">    415</a> }
+<a href="#l416" class="line" id="l416">    416</a> 
+<a href="#l417" class="line" id="l417">    417</a> static int
+<a href="#l418" class="line" id="l418">    418</a> more_out(void *u)
+<a href="#l419" class="line" id="l419">    419</a> {
+<a href="#l420" class="line" id="l420">    420</a> 	struct view *v = u;
+<a href="#l421" class="line" id="l421">    421</a> 
+<a href="#l422" class="line" id="l422">    422</a> 	ttyflush(v-&gt;t);
+<a href="#l423" class="line" id="l423">    423</a> 	if (v-&gt;t-&gt;outn)
+<a href="#l424" class="line" id="l424">    424</a> 		return 1;
+<a href="#l425" class="line" id="l425">    425</a> 	v-&gt;out = NULL;
+<a href="#l426" class="line" id="l426">    426</a> 	return 0;
+<a href="#l427" class="line" id="l427">    427</a> }
+<a href="#l428" class="line" id="l428">    428</a> 
+<a href="#l429" class="line" id="l429">    429</a> static void
+<a href="#l430" class="line" id="l430">    430</a> flush_out(struct view *v)
+<a href="#l431" class="line" id="l431">    431</a> {
+<a href="#l432" class="line" id="l432">    432</a> 	if (v-&gt;t-&gt;outn &amp;&amp; v-&gt;out == NULL)
+<a href="#l433" class="line" id="l433">    433</a> 		v-&gt;out = k_timer(10, more_out, v);
+<a href="#l434" class="line" id="l434">    434</a> }
+<a href="#l435" class="line" id="l435">    435</a> 
+<a href="#l436" class="line" id="l436">    436</a> static void
+<a href="#l437" class="line" id="l437">    437</a> readable(int fd, void *u)
+<a href="#l438" class="line" id="l438">    438</a> {
+<a href="#l439" class="line" id="l439">    439</a> 	struct view *v = u;
+<a href="#l440" class="line" id="l440">    440</a> 	uint32_t t = k_now();
+<a href="#l441" class="line" id="l441">    441</a> 	int r;
+<a href="#l442" class="line" id="l442">    442</a> 
+<a href="#l443" class="line" id="l443">    443</a> 	while ((r = ttyread(v-&gt;t)) &gt; 0 &amp;&amp; k_now() - t &lt; 8)
+<a href="#l444" class="line" id="l444">    444</a> 		;
+<a href="#l445" class="line" id="l445">    445</a> 	flush_out(v);
+<a href="#l446" class="line" id="l446">    446</a> 	if (r &lt; 0) {
+<a href="#l447" class="line" id="l447">    447</a> 		k_unwatch(fd);
+<a href="#l448" class="line" id="l448">    448</a> 		view_ended(v);
+<a href="#l449" class="line" id="l449">    449</a> 		return;
+<a href="#l450" class="line" id="l450">    450</a> 	}
+<a href="#l451" class="line" id="l451">    451</a> 	if (!v-&gt;w.hidden)
+<a href="#l452" class="line" id="l452">    452</a> 		k_animate(&amp;v-&gt;w);
+<a href="#l453" class="line" id="l453">    453</a> 	view_changed(v);
+<a href="#l454" class="line" id="l454">    454</a> }
+<a href="#l455" class="line" id="l455">    455</a> 
+<a href="#l456" class="line" id="l456">    456</a> static void
+<a href="#l457" class="line" id="l457">    457</a> start(struct view *v)
+<a href="#l458" class="line" id="l458">    458</a> {
+<a href="#l459" class="line" id="l459">    459</a> 	v-&gt;started = 1;
+<a href="#l460" class="line" id="l460">    460</a> 	if (ttynew(v-&gt;t, v-&gt;dir, v-&gt;args) &lt; 0) {
+<a href="#l461" class="line" id="l461">    461</a> 			static const char no[] = &quot;There is no terminal left for this one.\r\n&quot;;
+<a href="#l462" class="line" id="l462">    462</a> 		twrite(v-&gt;t, no, sizeof no - 1, 0);
+<a href="#l463" class="line" id="l463">    463</a> 		return;
+<a href="#l464" class="line" id="l464">    464</a> 	}
+<a href="#l465" class="line" id="l465">    465</a> 	k_watch(v-&gt;t-&gt;cmdfd, readable, v);
+<a href="#l466" class="line" id="l466">    466</a> }
+<a href="#l467" class="line" id="l467">    467</a> 
+<a href="#l468" class="line" id="l468">    468</a> static void
+<a href="#l469" class="line" id="l469">    469</a> scroll(struct view *v, int y)
+<a href="#l470" class="line" id="l470">    470</a> {
+<a href="#l471" class="line" id="l471">    471</a> 	v-&gt;frozen = 1;
+<a href="#l472" class="line" id="l472">    472</a> 	k_scrollto(v-&gt;w.up, 0, y);
+<a href="#l473" class="line" id="l473">    473</a> 	v-&gt;frozen = 0;
+<a href="#l474" class="line" id="l474">    474</a> }
+<a href="#l475" class="line" id="l475">    475</a> 
+<a href="#l476" class="line" id="l476">    476</a> /* before each picture */
+<a href="#l477" class="line" id="l477">    477</a> static void
+<a href="#l478" class="line" id="l478">    478</a> sync(struct view *v)
+<a href="#l479" class="line" id="l479">    479</a> {
+<a href="#l480" class="line" id="l480">    480</a> 	Term *t = v-&gt;t;
+<a href="#l481" class="line" id="l481">    481</a> 	struct font *f = v-&gt;font;
+<a href="#l482" class="line" id="l482">    482</a> 	struct kw *up = v-&gt;w.up;
+<a href="#l483" class="line" id="l483">    483</a> 	int cols, rows, base, i, x, y, w, h, gone;
+<a href="#l484" class="line" id="l484">    484</a> 
+<a href="#l485" class="line" id="l485">    485</a> 	cols = MAX((v-&gt;pw - BAR - 2 * PADX) / f-&gt;cw, 4);
+<a href="#l486" class="line" id="l486">    486</a> 	rows = MAX((v-&gt;ph - 2 * PADY) / f-&gt;ch, 1);
+<a href="#l487" class="line" id="l487">    487</a> 	if (cols != t-&gt;col || rows != t-&gt;row) {
+<a href="#l488" class="line" id="l488">    488</a> 		tresize(t, cols, rows);
+<a href="#l489" class="line" id="l489">    489</a> 		ttyresize(t, cols * f-&gt;cw, rows * f-&gt;ch);
+<a href="#l490" class="line" id="l490">    490</a> 		view_changed(v);
+<a href="#l491" class="line" id="l491">    491</a> 	}
+<a href="#l492" class="line" id="l492">    492</a> 	if (!v-&gt;started)
+<a href="#l493" class="line" id="l493">    493</a> 		start(v);
+<a href="#l494" class="line" id="l494">    494</a> 	base = t-&gt;mode &amp; MODE_ALTSCREEN ? 0 : t-&gt;histn;
+<a href="#l495" class="line" id="l495">    495</a> 	if (t-&gt;bell &amp;&amp; v-&gt;flash == NULL)
+<a href="#l496" class="line" id="l496">    496</a> 		v-&gt;flash = k_timer(100, flashed, v);
+<a href="#l497" class="line" id="l497">    497</a> 	if (t-&gt;bell)
+<a href="#l498" class="line" id="l498">    498</a> 		k_dirty(&amp;v-&gt;w);
+<a href="#l499" class="line" id="l499">    499</a> 	t-&gt;bell = 0;
+<a href="#l500" class="line" id="l500">    500</a> 	h = base * f-&gt;ch + v-&gt;ph;
+<a href="#l501" class="line" id="l501">    501</a> 	if (h != v-&gt;w.minh || t-&gt;pushed != v-&gt;pushed || base != v-&gt;base) {
+<a href="#l502" class="line" id="l502">    502</a> 		gone = t-&gt;pushed - v-&gt;pushed - (base - v-&gt;base);
+<a href="#l503" class="line" id="l503">    503</a> 		k_visible(&amp;v-&gt;w, &amp;x, &amp;y, &amp;w, &amp;i);
+<a href="#l504" class="line" id="l504">    504</a> 		v-&gt;pushed = t-&gt;pushed;
+<a href="#l505" class="line" id="l505">    505</a> 		v-&gt;base = base;
+<a href="#l506" class="line" id="l506">    506</a> 		v-&gt;w.minh = h;
+<a href="#l507" class="line" id="l507">    507</a> 		v-&gt;frozen = 1;
+<a href="#l508" class="line" id="l508">    508</a> 		k_relayout(&amp;v-&gt;w);
+<a href="#l509" class="line" id="l509">    509</a> 		v-&gt;frozen = 0;
+<a href="#l510" class="line" id="l510">    510</a> 		if (v-&gt;follow)
+<a href="#l511" class="line" id="l511">    511</a> 			scroll(v, BOTTOM);
+<a href="#l512" class="line" id="l512">    512</a> 		else if (gone &gt; 0 &amp;&amp; t-&gt;histn == HISTSIZE)
+<a href="#l513" class="line" id="l513">    513</a> 			scroll(v, y - MIN(gone, HISTSIZE) * f-&gt;ch);
+<a href="#l514" class="line" id="l514">    514</a> 	} else {
+<a href="#l515" class="line" id="l515">    515</a> 		for (i = 0; i &lt; t-&gt;row; i++)
+<a href="#l516" class="line" id="l516">    516</a> 			if (t-&gt;dirty[i])
+<a href="#l517" class="line" id="l517">    517</a> 				dirty_row(v, i);
+<a href="#l518" class="line" id="l518">    518</a> 		if (!v-&gt;follow)		/* the scrollback has no dirty flags */
+<a href="#l519" class="line" id="l519">    519</a> 			k_dirty(&amp;v-&gt;w);
+<a href="#l520" class="line" id="l520">    520</a> 		if (v-&gt;cy &lt; t-&gt;row)
+<a href="#l521" class="line" id="l521">    521</a> 			dirty_row(v, v-&gt;cy);
+<a href="#l522" class="line" id="l522">    522</a> 		dirty_row(v, t-&gt;c.y);
+<a href="#l523" class="line" id="l523">    523</a> 	}
+<a href="#l524" class="line" id="l524">    524</a> 	v-&gt;cy = t-&gt;c.y;
+<a href="#l525" class="line" id="l525">    525</a> 	memset(t-&gt;dirty, 0, t-&gt;row * sizeof *t-&gt;dirty);
+<a href="#l526" class="line" id="l526">    526</a> 	v-&gt;w.cursor = t-&gt;win &amp; MODE_MOUSE ? KARROW : KIBEAM;
+<a href="#l527" class="line" id="l527">    527</a> 	if (v-&gt;blink == NULL &amp;&amp; v-&gt;w.focus &amp;&amp; (t-&gt;cursor &amp; 1 || tattrset(t, ATTR_BLINK)))
+<a href="#l528" class="line" id="l528">    528</a> 		v-&gt;blink = k_timer(BLINK, blink, v);
+<a href="#l529" class="line" id="l529">    529</a> 	if (up-&gt;w != v-&gt;pw || up-&gt;h != v-&gt;ph)
+<a href="#l530" class="line" id="l530">    530</a> 		k_animate(&amp;v-&gt;w);
+<a href="#l531" class="line" id="l531">    531</a> }
+<a href="#l532" class="line" id="l532">    532</a> 
+<a href="#l533" class="line" id="l533">    533</a> static void
+<a href="#l534" class="line" id="l534">    534</a> layout(struct kw *w)
+<a href="#l535" class="line" id="l535">    535</a> {
+<a href="#l536" class="line" id="l536">    536</a> 	struct view *v = (struct view *)w;
+<a href="#l537" class="line" id="l537">    537</a> 	struct kw *up = w-&gt;up;
+<a href="#l538" class="line" id="l538">    538</a> 
+<a href="#l539" class="line" id="l539">    539</a> 	if (up-&gt;w != v-&gt;pw || up-&gt;h != v-&gt;ph) {
+<a href="#l540" class="line" id="l540">    540</a> 		v-&gt;pw = up-&gt;w;
+<a href="#l541" class="line" id="l541">    541</a> 		v-&gt;ph = up-&gt;h;
+<a href="#l542" class="line" id="l542">    542</a> 		k_animate(w);
+<a href="#l543" class="line" id="l543">    543</a> 	} else if (!v-&gt;frozen)
+<a href="#l544" class="line" id="l544">    544</a> 		v-&gt;follow = w-&gt;y + w-&gt;h &lt;= up-&gt;y + up-&gt;h + 1;
+<a href="#l545" class="line" id="l545">    545</a> }
+<a href="#l546" class="line" id="l546">    546</a> 
+<a href="#l547" class="line" id="l547">    547</a> static void
+<a href="#l548" class="line" id="l548">    548</a> bottom(struct view *v)
+<a href="#l549" class="line" id="l549">    549</a> {
+<a href="#l550" class="line" id="l550">    550</a> 	if (v-&gt;follow)
+<a href="#l551" class="line" id="l551">    551</a> 		return;
+<a href="#l552" class="line" id="l552">    552</a> 	v-&gt;follow = 1;
+<a href="#l553" class="line" id="l553">    553</a> 	scroll(v, BOTTOM);
+<a href="#l554" class="line" id="l554">    554</a> }
+<a href="#l555" class="line" id="l555">    555</a> 
+<a href="#l556" class="line" id="l556">    556</a> static void
+<a href="#l557" class="line" id="l557">    557</a> type(struct view *v, const char *s, size_t n)
+<a href="#l558" class="line" id="l558">    558</a> {
+<a href="#l559" class="line" id="l559">    559</a> 	bottom(v);
+<a href="#l560" class="line" id="l560">    560</a> 	v-&gt;off = 0;
+<a href="#l561" class="line" id="l561">    561</a> 	ttywrite(v-&gt;t, s, n, 1);
+<a href="#l562" class="line" id="l562">    562</a> 	flush_out(v);
+<a href="#l563" class="line" id="l563">    563</a> 	k_animate(&amp;v-&gt;w);
+<a href="#l564" class="line" id="l564">    564</a> }
+<a href="#l565" class="line" id="l565">    565</a> 
+<a href="#l566" class="line" id="l566">    566</a> /* keys */
+<a href="#l567" class="line" id="l567">    567</a> 
+<a href="#l568" class="line" id="l568">    568</a> /* CSI n ~ and CSI 1 ; mods L, or SS3 L */
+<a href="#l569" class="line" id="l569">    569</a> static int
+<a href="#l570" class="line" id="l570">    570</a> special(struct view *v, struct kev *e, char *s, size_t size)
+<a href="#l571" class="line" id="l571">    571</a> {
+<a href="#l572" class="line" id="l572">    572</a> 	static const struct { uint32_t sym, pad; char last; int n; } keys[] = {
+<a href="#l573" class="line" id="l573">    573</a> 		{ XKB_KEY_Up, XKB_KEY_KP_Up, &#39;A&#39; }, { XKB_KEY_Down, XKB_KEY_KP_Down, &#39;B&#39; },
+<a href="#l574" class="line" id="l574">    574</a> 		{ XKB_KEY_Right, XKB_KEY_KP_Right, &#39;C&#39; }, { XKB_KEY_Left, XKB_KEY_KP_Left, &#39;D&#39; },
+<a href="#l575" class="line" id="l575">    575</a> 		{ XKB_KEY_Home, XKB_KEY_KP_Home, &#39;H&#39;, 1 }, { XKB_KEY_End, XKB_KEY_KP_End, &#39;F&#39;, 4 },
+<a href="#l576" class="line" id="l576">    576</a> 		{ XKB_KEY_Insert, XKB_KEY_KP_Insert, &#39;~&#39;, 2 }, { XKB_KEY_Delete, XKB_KEY_KP_Delete, &#39;~&#39;, 3 },
+<a href="#l577" class="line" id="l577">    577</a> 		{ XKB_KEY_Prior, XKB_KEY_KP_Prior, &#39;~&#39;, 5 }, { XKB_KEY_Next, XKB_KEY_KP_Next, &#39;~&#39;, 6 },
+<a href="#l578" class="line" id="l578">    578</a> 		{ XKB_KEY_F1, 0, &#39;P&#39; }, { XKB_KEY_F2, 0, &#39;Q&#39; }, { XKB_KEY_F3, 0, &#39;R&#39; }, { XKB_KEY_F4, 0, &#39;S&#39; },
+<a href="#l579" class="line" id="l579">    579</a> 		{ XKB_KEY_F5, 0, &#39;~&#39;, 15 }, { XKB_KEY_F6, 0, &#39;~&#39;, 17 }, { XKB_KEY_F7, 0, &#39;~&#39;, 18 },
+<a href="#l580" class="line" id="l580">    580</a> 		{ XKB_KEY_F8, 0, &#39;~&#39;, 19 }, { XKB_KEY_F9, 0, &#39;~&#39;, 20 }, { XKB_KEY_F10, 0, &#39;~&#39;, 21 },
+<a href="#l581" class="line" id="l581">    581</a> 		{ XKB_KEY_F11, 0, &#39;~&#39;, 23 }, { XKB_KEY_F12, 0, &#39;~&#39;, 24 }, {0}
+<a href="#l582" class="line" id="l582">    582</a> 	};
+<a href="#l583" class="line" id="l583">    583</a> 	int i, mods = 1 + (e-&gt;mods &amp; KSHIFT ? 1 : 0) + (e-&gt;mods &amp; KALT ? 2 : 0) + (e-&gt;mods &amp; KCTRL ? 4 : 0);
+<a href="#l584" class="line" id="l584">    584</a> 	int app = v-&gt;t-&gt;win &amp; MODE_APPCURSOR;
+<a href="#l585" class="line" id="l585">    585</a> 
+<a href="#l586" class="line" id="l586">    586</a> 	for (i = 0; keys[i].sym; i++)
+<a href="#l587" class="line" id="l587">    587</a> 		if (e-&gt;sym == keys[i].sym || (keys[i].pad &amp;&amp; e-&gt;sym == keys[i].pad))
+<a href="#l588" class="line" id="l588">    588</a> 			break;
+<a href="#l589" class="line" id="l589">    589</a> 	if (keys[i].sym == 0)
+<a href="#l590" class="line" id="l590">    590</a> 		return 0;
+<a href="#l591" class="line" id="l591">    591</a> 	if (keys[i].last == &#39;~&#39;)
+<a href="#l592" class="line" id="l592">    592</a> 		return mods &gt; 1 ? snprintf(s, size, &quot;\033[%d;%d~&quot;, keys[i].n, mods) : snprintf(s, size, &quot;\033[%d~&quot;, keys[i].n);
+<a href="#l593" class="line" id="l593">    593</a> 	if (mods &gt; 1)
+<a href="#l594" class="line" id="l594">    594</a> 		return snprintf(s, size, &quot;\033[1;%d%c&quot;, mods, keys[i].last);
+<a href="#l595" class="line" id="l595">    595</a> 	if (keys[i].n)		/* Home and End, as st&#39;s terminfo has them */
+<a href="#l596" class="line" id="l596">    596</a> 		return !app &amp;&amp; keys[i].last == &#39;H&#39; ? snprintf(s, size, &quot;\033[H&quot;) : snprintf(s, size, &quot;\033[%d~&quot;, keys[i].n);
+<a href="#l597" class="line" id="l597">    597</a> 	return snprintf(s, size, app || keys[i].last &gt;= &#39;P&#39; ? &quot;\033O%c&quot; : &quot;\033[%c&quot;, keys[i].last);
+<a href="#l598" class="line" id="l598">    598</a> }
+<a href="#l599" class="line" id="l599">    599</a> 
+<a href="#l600" class="line" id="l600">    600</a> static int
+<a href="#l601" class="line" id="l601">    601</a> control(uint32_t sym)
+<a href="#l602" class="line" id="l602">    602</a> {
+<a href="#l603" class="line" id="l603">    603</a> 	if (sym &gt;= &#39;@&#39; &amp;&amp; sym &lt;= &#39;~&#39;)
+<a href="#l604" class="line" id="l604">    604</a> 		return sym &amp; 0x1f;
+<a href="#l605" class="line" id="l605">    605</a> 	if (sym &gt;= &#39;3&#39; &amp;&amp; sym &lt;= &#39;7&#39;)
+<a href="#l606" class="line" id="l606">    606</a> 		return sym - &#39;3&#39; + 033;
+<a href="#l607" class="line" id="l607">    607</a> 	return sym == &#39; &#39; || sym == &#39;2&#39; ? 0 : sym == &#39;8&#39; ? 0x7f : sym == &#39;/&#39; || sym == &#39;-&#39; ? 0x1f : -1;
+<a href="#l608" class="line" id="l608">    608</a> }
+<a href="#l609" class="line" id="l609">    609</a> 
+<a href="#l610" class="line" id="l610">    610</a> static int
+<a href="#l611" class="line" id="l611">    611</a> key(struct view *v, struct kev *e)
+<a href="#l612" class="line" id="l612">    612</a> {
+<a href="#l613" class="line" id="l613">    613</a> 	char s[40];
+<a href="#l614" class="line" id="l614">    614</a> 	int n = 0, c, x, y, w, h;
+<a href="#l615" class="line" id="l615">    615</a> 
+<a href="#l616" class="line" id="l616">    616</a> 	if (e-&gt;mods &amp; KSUPER || v-&gt;t-&gt;win &amp; MODE_KBDLOCK)
+<a href="#l617" class="line" id="l617">    617</a> 		return 0;
+<a href="#l618" class="line" id="l618">    618</a> 	if (e-&gt;mods == KSHIFT &amp;&amp; (e-&gt;sym == XKB_KEY_Prior || e-&gt;sym == XKB_KEY_Next) &amp;&amp;
+<a href="#l619" class="line" id="l619">    619</a> 	    !(v-&gt;t-&gt;mode &amp; MODE_ALTSCREEN)) {
+<a href="#l620" class="line" id="l620">    620</a> 		k_visible(&amp;v-&gt;w, &amp;x, &amp;y, &amp;w, &amp;h);
+<a href="#l621" class="line" id="l621">    621</a> 		k_scrollto(v-&gt;w.up, 0, y + (e-&gt;sym == XKB_KEY_Prior ? -1 : 1) * MAX(v-&gt;t-&gt;row - 1, 1) * v-&gt;font-&gt;ch);
+<a href="#l622" class="line" id="l622">    622</a> 		return 1;
+<a href="#l623" class="line" id="l623">    623</a> 	}
+<a href="#l624" class="line" id="l624">    624</a> 	if (e-&gt;mods &amp; KALT)
+<a href="#l625" class="line" id="l625">    625</a> 		s[n++] = &#39;\033&#39;;
+<a href="#l626" class="line" id="l626">    626</a> 	switch (e-&gt;sym) {
+<a href="#l627" class="line" id="l627">    627</a> 	case XKB_KEY_Return:
+<a href="#l628" class="line" id="l628">    628</a> 	case XKB_KEY_KP_Enter:
+<a href="#l629" class="line" id="l629">    629</a> 		s[n++] = &#39;\r&#39;;
+<a href="#l630" class="line" id="l630">    630</a> 		break;
+<a href="#l631" class="line" id="l631">    631</a> 	case XKB_KEY_Escape:
+<a href="#l632" class="line" id="l632">    632</a> 		s[n++] = &#39;\033&#39;;
+<a href="#l633" class="line" id="l633">    633</a> 		break;
+<a href="#l634" class="line" id="l634">    634</a> 	case XKB_KEY_BackSpace:
+<a href="#l635" class="line" id="l635">    635</a> 		s[n++] = e-&gt;mods &amp; KCTRL ? &#39;\b&#39; : 0x7f;
+<a href="#l636" class="line" id="l636">    636</a> 		break;
+<a href="#l637" class="line" id="l637">    637</a> 	case XKB_KEY_Tab:
+<a href="#l638" class="line" id="l638">    638</a> 	case XKB_KEY_ISO_Left_Tab:
+<a href="#l639" class="line" id="l639">    639</a> 		if (e-&gt;mods &amp; KSHIFT) {
+<a href="#l640" class="line" id="l640">    640</a> 			memcpy(s + n, &quot;\033[Z&quot;, 3);
+<a href="#l641" class="line" id="l641">    641</a> 			n += 3;
+<a href="#l642" class="line" id="l642">    642</a> 		} else
+<a href="#l643" class="line" id="l643">    643</a> 			s[n++] = &#39;\t&#39;;
+<a href="#l644" class="line" id="l644">    644</a> 		break;
+<a href="#l645" class="line" id="l645">    645</a> 	default:
+<a href="#l646" class="line" id="l646">    646</a> 		if ((c = special(v, e, s, sizeof s)))
+<a href="#l647" class="line" id="l647">    647</a> 			n = c;
+<a href="#l648" class="line" id="l648">    648</a> 		else if (e-&gt;mods &amp; KCTRL) {
+<a href="#l649" class="line" id="l649">    649</a> 			if ((c = control(e-&gt;sym)) &lt; 0)
+<a href="#l650" class="line" id="l650">    650</a> 				return 1;
+<a href="#l651" class="line" id="l651">    651</a> 			s[n++] = c;
+<a href="#l652" class="line" id="l652">    652</a> 		} else if (e-&gt;text[0]) {
+<a href="#l653" class="line" id="l653">    653</a> 			c = strlen(e-&gt;text);
+<a href="#l654" class="line" id="l654">    654</a> 			memcpy(s + n, e-&gt;text, c);
+<a href="#l655" class="line" id="l655">    655</a> 			n += c;
+<a href="#l656" class="line" id="l656">    656</a> 		} else
+<a href="#l657" class="line" id="l657">    657</a> 			return e-&gt;sym != XKB_KEY_NoSymbol;
+<a href="#l658" class="line" id="l658">    658</a> 	}
+<a href="#l659" class="line" id="l659">    659</a> 	type(v, s, n);
+<a href="#l660" class="line" id="l660">    660</a> 	return 1;
+<a href="#l661" class="line" id="l661">    661</a> }
+<a href="#l662" class="line" id="l662">    662</a> 
+<a href="#l663" class="line" id="l663">    663</a> /* mouse */
+<a href="#l664" class="line" id="l664">    664</a> 
+<a href="#l665" class="line" id="l665">    665</a> static void
+<a href="#l666" class="line" id="l666">    666</a> cell(struct view *v, struct kev *e, int *x, int *y)
+<a href="#l667" class="line" id="l667">    667</a> {
+<a href="#l668" class="line" id="l668">    668</a> 	*x = CLAMP((int)floor((e-&gt;x - PADX) / v-&gt;font-&gt;cw), 0, v-&gt;t-&gt;col - 1);
+<a href="#l669" class="line" id="l669">    669</a> 	*y = CLAMP((int)floor((e-&gt;y - PADY) / v-&gt;font-&gt;ch), 0, v-&gt;base + v-&gt;t-&gt;row - 1) - v-&gt;base;
+<a href="#l670" class="line" id="l670">    670</a> }
+<a href="#l671" class="line" id="l671">    671</a> 
+<a href="#l672" class="line" id="l672">    672</a> /* button: 0 left 1 middle 2 right, 3 none, 64 65 the wheel */
+<a href="#l673" class="line" id="l673">    673</a> static void
+<a href="#l674" class="line" id="l674">    674</a> report(struct view *v, struct kev *e, int button, int motion, int up)
+<a href="#l675" class="line" id="l675">    675</a> {
+<a href="#l676" class="line" id="l676">    676</a> 	int x, y, n, code = button + (motion ? 32 : 0), mode = v-&gt;t-&gt;win;
+<a href="#l677" class="line" id="l677">    677</a> 	char s[40];
+<a href="#l678" class="line" id="l678">    678</a> 
+<a href="#l679" class="line" id="l679">    679</a> 	cell(v, e, &amp;x, &amp;y);
+<a href="#l680" class="line" id="l680">    680</a> 	y = MAX(y, 0);
+<a href="#l681" class="line" id="l681">    681</a> 	v-&gt;mx = x;
+<a href="#l682" class="line" id="l682">    682</a> 	v-&gt;my = y;
+<a href="#l683" class="line" id="l683">    683</a> 	if (!(mode &amp; MODE_MOUSEX10))
+<a href="#l684" class="line" id="l684">    684</a> 		code += (e-&gt;mods &amp; KSHIFT ? 4 : 0) + (e-&gt;mods &amp; KALT ? 8 : 0) + (e-&gt;mods &amp; KCTRL ? 16 : 0);
+<a href="#l685" class="line" id="l685">    685</a> 	else if (up || motion)
+<a href="#l686" class="line" id="l686">    686</a> 		return;
+<a href="#l687" class="line" id="l687">    687</a> 	if (mode &amp; MODE_MOUSESGR)
+<a href="#l688" class="line" id="l688">    688</a> 		n = snprintf(s, sizeof s, &quot;\033[&lt;%d;%d;%d%c&quot;, code, x + 1, y + 1, up ? &#39;m&#39; : &#39;M&#39;);
+<a href="#l689" class="line" id="l689">    689</a> 	else if (x &lt; 223 &amp;&amp; y &lt; 223)
+<a href="#l690" class="line" id="l690">    690</a> 		n = snprintf(s, sizeof s, &quot;\033[M%c%c%c&quot;, 32 + (up ? code | 3 : code), 33 + x, 33 + y);
+<a href="#l691" class="line" id="l691">    691</a> 	else
+<a href="#l692" class="line" id="l692">    692</a> 		return;
+<a href="#l693" class="line" id="l693">    693</a> 	ttywrite(v-&gt;t, s, n, 0);
+<a href="#l694" class="line" id="l694">    694</a> 	flush_out(v);
+<a href="#l695" class="line" id="l695">    695</a> }
+<a href="#l696" class="line" id="l696">    696</a> 
+<a href="#l697" class="line" id="l697">    697</a> static void
+<a href="#l698" class="line" id="l698">    698</a> extend(struct view *v)
+<a href="#l699" class="line" id="l699">    699</a> {
+<a href="#l700" class="line" id="l700">    700</a> 	struct kev e = { .x = v-&gt;px, .y = v-&gt;py };
+<a href="#l701" class="line" id="l701">    701</a> 	int x, y;
+<a href="#l702" class="line" id="l702">    702</a> 
+<a href="#l703" class="line" id="l703">    703</a> 	cell(v, &amp;e, &amp;x, &amp;y);
+<a href="#l704" class="line" id="l704">    704</a> 	selextend(v-&gt;t, x, y, v-&gt;seltype, 0);
+<a href="#l705" class="line" id="l705">    705</a> 	k_animate(&amp;v-&gt;w);
+<a href="#l706" class="line" id="l706">    706</a> }
+<a href="#l707" class="line" id="l707">    707</a> 
+<a href="#l708" class="line" id="l708">    708</a> /* the pointer is held above or below what is seen */
+<a href="#l709" class="line" id="l709">    709</a> static int
+<a href="#l710" class="line" id="l710">    710</a> drag_on(void *u)
+<a href="#l711" class="line" id="l711">    711</a> {
+<a href="#l712" class="line" id="l712">    712</a> 	struct view *v = u;
+<a href="#l713" class="line" id="l713">    713</a> 	int x, y, w, h, d;
+<a href="#l714" class="line" id="l714">    714</a> 
+<a href="#l715" class="line" id="l715">    715</a> 	k_visible(&amp;v-&gt;w, &amp;x, &amp;y, &amp;w, &amp;h);
+<a href="#l716" class="line" id="l716">    716</a> 	d = v-&gt;py &lt; y ? v-&gt;py - y : v-&gt;py &gt; y + h ? v-&gt;py - y - h : 0;
+<a href="#l717" class="line" id="l717">    717</a> 	if (d == 0)
+<a href="#l718" class="line" id="l718">    718</a> 		return 1;
+<a href="#l719" class="line" id="l719">    719</a> 	d = CLAMP(d, -4 * v-&gt;font-&gt;ch, 4 * v-&gt;font-&gt;ch);
+<a href="#l720" class="line" id="l720">    720</a> 	k_scrollto(v-&gt;w.up, 0, MAX(y + d, 0));
+<a href="#l721" class="line" id="l721">    721</a> 	k_visible(&amp;v-&gt;w, &amp;x, &amp;h, &amp;w, &amp;w);
+<a href="#l722" class="line" id="l722">    722</a> 	v-&gt;py += h - y;		/* it stays where it is on the screen */
+<a href="#l723" class="line" id="l723">    723</a> 	extend(v);
+<a href="#l724" class="line" id="l724">    724</a> 	return 1;
+<a href="#l725" class="line" id="l725">    725</a> }
+<a href="#l726" class="line" id="l726">    726</a> 
+<a href="#l727" class="line" id="l727">    727</a> static void
+<a href="#l728" class="line" id="l728">    728</a> open_url(const char *url)
+<a href="#l729" class="line" id="l729">    729</a> {
+<a href="#l730" class="line" id="l730">    730</a> 	const char *const try[] = { getenv(&quot;BROWSER&quot;), &quot;xdg-open&quot;, &quot;firefox&quot;, &quot;chromium&quot;, &quot;chrome&quot;, &quot;falkon&quot; };
+<a href="#l731" class="line" id="l731">    731</a> 	size_t i;
+<a href="#l732" class="line" id="l732">    732</a> 
+<a href="#l733" class="line" id="l733">    733</a> 	for (i = 0; i &lt; LEN(try); i++)
+<a href="#l734" class="line" id="l734">    734</a> 		if (try[i] &amp;&amp; *try[i] &amp;&amp; k_spawn((char *[]){ (char *)try[i], (char *)url, NULL }) == 0)
+<a href="#l735" class="line" id="l735">    735</a> 			return;
+<a href="#l736" class="line" id="l736">    736</a> }
+<a href="#l737" class="line" id="l737">    737</a> 
+<a href="#l738" class="line" id="l738">    738</a> /* what is pasted is data: no control characters, and so no end of the brackets */
+<a href="#l739" class="line" id="l739">    739</a> static void
+<a href="#l740" class="line" id="l740">    740</a> pasted(const char *s, void *u)
+<a href="#l741" class="line" id="l741">    741</a> {
+<a href="#l742" class="line" id="l742">    742</a> 	struct view *v = u;
+<a href="#l743" class="line" id="l743">    743</a> 	char *b, *p;
+<a href="#l744" class="line" id="l744">    744</a> 
+<a href="#l745" class="line" id="l745">    745</a> 	if (s == NULL)
+<a href="#l746" class="line" id="l746">    746</a> 		return;
+<a href="#l747" class="line" id="l747">    747</a> 	if ((b = malloc(strlen(s) + 13)) == NULL)
+<a href="#l748" class="line" id="l748">    748</a> 		return;
+<a href="#l749" class="line" id="l749">    749</a> 	p = b;
+<a href="#l750" class="line" id="l750">    750</a> 	if (v-&gt;t-&gt;win &amp; MODE_BRCKTPASTE)
+<a href="#l751" class="line" id="l751">    751</a> 		p = stpcpy(p, &quot;\033[200~&quot;);
+<a href="#l752" class="line" id="l752">    752</a> 	for (; *s; s++)
+<a href="#l753" class="line" id="l753">    753</a> 		if (*s == &#39;\n&#39;)
+<a href="#l754" class="line" id="l754">    754</a> 			*p++ = &#39;\r&#39;;
+<a href="#l755" class="line" id="l755">    755</a> 		else if (*s == &#39;\r&#39; &amp;&amp; s[1] == &#39;\n&#39;)
+<a href="#l756" class="line" id="l756">    756</a> 			;
+<a href="#l757" class="line" id="l757">    757</a> 		else if ((unsigned char)*s == 0xc2 &amp;&amp; (unsigned char)s[1] &gt;= 0x80 &amp;&amp; (unsigned char)s[1] &lt; 0xa0)
+<a href="#l758" class="line" id="l758">    758</a> 			s++;
+<a href="#l759" class="line" id="l759">    759</a> 		else if ((unsigned char)*s &gt;= &#39; &#39; || *s == &#39;\t&#39; || *s == &#39;\r&#39;)
+<a href="#l760" class="line" id="l760">    760</a> 			if (*s != 0x7f)
+<a href="#l761" class="line" id="l761">    761</a> 				*p++ = *s;
+<a href="#l762" class="line" id="l762">    762</a> 	if (v-&gt;t-&gt;win &amp; MODE_BRCKTPASTE)
+<a href="#l763" class="line" id="l763">    763</a> 		p = stpcpy(p, &quot;\033[201~&quot;);
+<a href="#l764" class="line" id="l764">    764</a> 	type(v, b, p - b);
+<a href="#l765" class="line" id="l765">    765</a> 	free(b);
+<a href="#l766" class="line" id="l766">    766</a> }
+<a href="#l767" class="line" id="l767">    767</a> 
+<a href="#l768" class="line" id="l768">    768</a> /* for the middle button, here or elsewhere */
+<a href="#l769" class="line" id="l769">    769</a> static void
+<a href="#l770" class="line" id="l770">    770</a> picked(struct view *v)
+<a href="#l771" class="line" id="l771">    771</a> {
+<a href="#l772" class="line" id="l772">    772</a> 	char *s = getsel(v-&gt;t);
+<a href="#l773" class="line" id="l773">    773</a> 
+<a href="#l774" class="line" id="l774">    774</a> 	if (s &amp;&amp; *s)
+<a href="#l775" class="line" id="l775">    775</a> 		k_select(s);
+<a href="#l776" class="line" id="l776">    776</a> 	free(s);
+<a href="#l777" class="line" id="l777">    777</a> }
+<a href="#l778" class="line" id="l778">    778</a> 
+<a href="#l779" class="line" id="l779">    779</a> static int
+<a href="#l780" class="line" id="l780">    780</a> pointer(struct view *v, struct kev *e)
+<a href="#l781" class="line" id="l781">    781</a> {
+<a href="#l782" class="line" id="l782">    782</a> 	Term *t = v-&gt;t;
+<a href="#l783" class="line" id="l783">    783</a> 	int x, y, theirs = t-&gt;win &amp; MODE_MOUSE &amp;&amp; !(e-&gt;mods &amp; (KSHIFT | KALT | KSUPER));
+<a href="#l784" class="line" id="l784">    784</a> 	char url[4096];
+<a href="#l785" class="line" id="l785">    785</a> 
+<a href="#l786" class="line" id="l786">    786</a> 	cell(v, e, &amp;x, &amp;y);
+<a href="#l787" class="line" id="l787">    787</a> 	switch (e-&gt;type) {
+<a href="#l788" class="line" id="l788">    788</a> 	case KDOWN:
+<a href="#l789" class="line" id="l789">    789</a> 		if (e-&gt;button &lt; 1 || e-&gt;button &gt; 3)
+<a href="#l790" class="line" id="l790">    790</a> 			return 1;
+<a href="#l791" class="line" id="l791">    791</a> 		if (theirs) {
+<a href="#l792" class="line" id="l792">    792</a> 			v-&gt;button = e-&gt;button;
+<a href="#l793" class="line" id="l793">    793</a> 			report(v, e, e-&gt;button - 1, 0, 0);
+<a href="#l794" class="line" id="l794">    794</a> 			return 1;
+<a href="#l795" class="line" id="l795">    795</a> 		}
+<a href="#l796" class="line" id="l796">    796</a> 		if (e-&gt;button == 2)
+<a href="#l797" class="line" id="l797">    797</a> 			k_pasteselected(pasted, v);
+<a href="#l798" class="line" id="l798">    798</a> 		if (e-&gt;button != 1)
+<a href="#l799" class="line" id="l799">    799</a> 			return 1;
+<a href="#l800" class="line" id="l800">    800</a> 		if (e-&gt;mods &amp; KSUPER) {
+<a href="#l801" class="line" id="l801">    801</a> 			if (e-&gt;clicks == 2 &amp;&amp; turl(t, x, y, url, sizeof url))
+<a href="#l802" class="line" id="l802">    802</a> 				open_url(url);
+<a href="#l803" class="line" id="l803">    803</a> 			return 1;
+<a href="#l804" class="line" id="l804">    804</a> 		}
+<a href="#l805" class="line" id="l805">    805</a> 		v-&gt;seltype = e-&gt;mods &amp; KALT ? SEL_RECTANGULAR : SEL_REGULAR;
+<a href="#l806" class="line" id="l806">    806</a> 		if (!(e-&gt;mods &amp; KSHIFT &amp;&amp; t-&gt;sel.ob.x != -1 &amp;&amp; e-&gt;clicks == 1))
+<a href="#l807" class="line" id="l807">    807</a> 			selstart(t, x, y, e-&gt;clicks == 1 ? 0 : e-&gt;clicks == 2 ? SNAP_WORD : SNAP_LINE);
+<a href="#l808" class="line" id="l808">    808</a> 		else
+<a href="#l809" class="line" id="l809">    809</a> 			t-&gt;sel.mode = SEL_READY;
+<a href="#l810" class="line" id="l810">    810</a> 		v-&gt;selecting = 1;
+<a href="#l811" class="line" id="l811">    811</a> 		v-&gt;px = e-&gt;x;
+<a href="#l812" class="line" id="l812">    812</a> 		v-&gt;py = e-&gt;y;
+<a href="#l813" class="line" id="l813">    813</a> 		v-&gt;mx = x;
+<a href="#l814" class="line" id="l814">    814</a> 		v-&gt;my = y;
+<a href="#l815" class="line" id="l815">    815</a> 		if (e-&gt;clicks &gt; 1 || e-&gt;mods &amp; KSHIFT)
+<a href="#l816" class="line" id="l816">    816</a> 			extend(v);
+<a href="#l817" class="line" id="l817">    817</a> 		if (v-&gt;drag == NULL)
+<a href="#l818" class="line" id="l818">    818</a> 			v-&gt;drag = k_timer(30, drag_on, v);
+<a href="#l819" class="line" id="l819">    819</a> 		k_animate(&amp;v-&gt;w);
+<a href="#l820" class="line" id="l820">    820</a> 		return 1;
+<a href="#l821" class="line" id="l821">    821</a> 	case KMOVE:
+<a href="#l822" class="line" id="l822">    822</a> 		if (v-&gt;selecting) {
+<a href="#l823" class="line" id="l823">    823</a> 			v-&gt;px = e-&gt;x;
+<a href="#l824" class="line" id="l824">    824</a> 			v-&gt;py = e-&gt;y;
+<a href="#l825" class="line" id="l825">    825</a> 			if (x != v-&gt;mx || y != v-&gt;my || t-&gt;sel.mode == SEL_READY) {
+<a href="#l826" class="line" id="l826">    826</a> 				v-&gt;mx = x;
+<a href="#l827" class="line" id="l827">    827</a> 				v-&gt;my = y;
+<a href="#l828" class="line" id="l828">    828</a> 				extend(v);
+<a href="#l829" class="line" id="l829">    829</a> 			}
+<a href="#l830" class="line" id="l830">    830</a> 		} else if ((x != v-&gt;mx || MAX(y, 0) != v-&gt;my) &amp;&amp; (v-&gt;button ? t-&gt;win &amp; (MODE_MOUSEMOTION | MODE_MOUSEMANY) :
+<a href="#l831" class="line" id="l831">    831</a> 		    theirs &amp;&amp; t-&gt;win &amp; MODE_MOUSEMANY))
+<a href="#l832" class="line" id="l832">    832</a> 			report(v, e, v-&gt;button ? v-&gt;button - 1 : 3, 1, 0);
+<a href="#l833" class="line" id="l833">    833</a> 		return 1;
+<a href="#l834" class="line" id="l834">    834</a> 	case KUP:
+<a href="#l835" class="line" id="l835">    835</a> 		k_untimer(v-&gt;drag);
+<a href="#l836" class="line" id="l836">    836</a> 		v-&gt;drag = NULL;
+<a href="#l837" class="line" id="l837">    837</a> 		if (v-&gt;selecting) {
+<a href="#l838" class="line" id="l838">    838</a> 			v-&gt;selecting = 0;
+<a href="#l839" class="line" id="l839">    839</a> 			if (t-&gt;sel.mode == SEL_EMPTY)
+<a href="#l840" class="line" id="l840">    840</a> 				selclear(t);
+<a href="#l841" class="line" id="l841">    841</a> 			else {
+<a href="#l842" class="line" id="l842">    842</a> 				t-&gt;sel.mode = SEL_IDLE;
+<a href="#l843" class="line" id="l843">    843</a> 				picked(v);
+<a href="#l844" class="line" id="l844">    844</a> 			}
+<a href="#l845" class="line" id="l845">    845</a> 			k_animate(&amp;v-&gt;w);
+<a href="#l846" class="line" id="l846">    846</a> 		} else if (v-&gt;button &amp;&amp; t-&gt;win &amp; MODE_MOUSE &amp;&amp; e-&gt;x &gt;= 0)
+<a href="#l847" class="line" id="l847">    847</a> 			report(v, e, v-&gt;button - 1, 0, 1);
+<a href="#l848" class="line" id="l848">    848</a> 		v-&gt;button = 0;
+<a href="#l849" class="line" id="l849">    849</a> 		return 1;
+<a href="#l850" class="line" id="l850">    850</a> 	case KSCROLL:
+<a href="#l851" class="line" id="l851">    851</a> 		if (!theirs &amp;&amp; !(t-&gt;mode &amp; MODE_ALTSCREEN))
+<a href="#l852" class="line" id="l852">    852</a> 			return 0;
+<a href="#l853" class="line" id="l853">    853</a> 		v-&gt;wheel += e-&gt;dy;
+<a href="#l854" class="line" id="l854">    854</a> 		for (; fabs(v-&gt;wheel) &gt;= v-&gt;font-&gt;ch; v-&gt;wheel -= copysign(v-&gt;font-&gt;ch, v-&gt;wheel))
+<a href="#l855" class="line" id="l855">    855</a> 			if (theirs)
+<a href="#l856" class="line" id="l856">    856</a> 				report(v, e, v-&gt;wheel &lt; 0 ? 64 : 65, 0, 0);
+<a href="#l857" class="line" id="l857">    857</a> 			else
+<a href="#l858" class="line" id="l858">    858</a> 				ttywrite(t, v-&gt;wheel &lt; 0 ? t-&gt;win &amp; MODE_APPCURSOR ? &quot;\033OA&quot; : &quot;\033[A&quot; :
+<a href="#l859" class="line" id="l859">    859</a> 				    t-&gt;win &amp; MODE_APPCURSOR ? &quot;\033OB&quot; : &quot;\033[B&quot;, 3, 0);
+<a href="#l860" class="line" id="l860">    860</a> 		flush_out(v);
+<a href="#l861" class="line" id="l861">    861</a> 		return 1;
+<a href="#l862" class="line" id="l862">    862</a> 	}
+<a href="#l863" class="line" id="l863">    863</a> 	return 0;
+<a href="#l864" class="line" id="l864">    864</a> }
+<a href="#l865" class="line" id="l865">    865</a> 
+<a href="#l866" class="line" id="l866">    866</a> static int
+<a href="#l867" class="line" id="l867">    867</a> event(struct kw *w, struct kev *e)
+<a href="#l868" class="line" id="l868">    868</a> {
+<a href="#l869" class="line" id="l869">    869</a> 	struct view *v = (struct view *)w;
+<a href="#l870" class="line" id="l870">    870</a> 
+<a href="#l871" class="line" id="l871">    871</a> 	switch (e-&gt;type) {
+<a href="#l872" class="line" id="l872">    872</a> 	case KDOWN: case KUP: case KMOVE: case KSCROLL:
+<a href="#l873" class="line" id="l873">    873</a> 		return pointer(v, e);
+<a href="#l874" class="line" id="l874">    874</a> 	case KKEY:
+<a href="#l875" class="line" id="l875">    875</a> 		return key(v, e);
+<a href="#l876" class="line" id="l876">    876</a> 	case KCMD:
+<a href="#l877" class="line" id="l877">    877</a> 		if (e-&gt;cmd == KCOPY)
+<a href="#l878" class="line" id="l878">    878</a> 			view_copy(v);
+<a href="#l879" class="line" id="l879">    879</a> 		else if (e-&gt;cmd == KPASTE)
+<a href="#l880" class="line" id="l880">    880</a> 			view_paste(v);
+<a href="#l881" class="line" id="l881">    881</a> 		else if (e-&gt;cmd == KSELALL)
+<a href="#l882" class="line" id="l882">    882</a> 			view_all(v);
+<a href="#l883" class="line" id="l883">    883</a> 		return 1;
+<a href="#l884" class="line" id="l884">    884</a> 	case KFRAME:
+<a href="#l885" class="line" id="l885">    885</a> 		if (!w-&gt;hidden)
+<a href="#l886" class="line" id="l886">    886</a> 			sync(v);
+<a href="#l887" class="line" id="l887">    887</a> 		return 1;
+<a href="#l888" class="line" id="l888">    888</a> 	case KFOCUS:
+<a href="#l889" class="line" id="l889">    889</a> 	case KBLUR:
+<a href="#l890" class="line" id="l890">    890</a> 		v-&gt;off = 0;
+<a href="#l891" class="line" id="l891">    891</a> 		if (v-&gt;t-&gt;win &amp; MODE_FOCUS)
+<a href="#l892" class="line" id="l892">    892</a> 			ttywrite(v-&gt;t, e-&gt;type == KFOCUS ? &quot;\033[I&quot; : &quot;\033[O&quot;, 3, 0);
+<a href="#l893" class="line" id="l893">    893</a> 		k_dirty(w);
+<a href="#l894" class="line" id="l894">    894</a> 		k_animate(w);
+<a href="#l895" class="line" id="l895">    895</a> 		return 1;
+<a href="#l896" class="line" id="l896">    896</a> 	}
+<a href="#l897" class="line" id="l897">    897</a> 	return 0;
+<a href="#l898" class="line" id="l898">    898</a> }
+<a href="#l899" class="line" id="l899">    899</a> 
+<a href="#l900" class="line" id="l900">    900</a> /* for the menus */
+<a href="#l901" class="line" id="l901">    901</a> 
+<a href="#l902" class="line" id="l902">    902</a> void
+<a href="#l903" class="line" id="l903">    903</a> view_copy(struct view *v)
+<a href="#l904" class="line" id="l904">    904</a> {
+<a href="#l905" class="line" id="l905">    905</a> 	char *s = getsel(v-&gt;t);
+<a href="#l906" class="line" id="l906">    906</a> 
+<a href="#l907" class="line" id="l907">    907</a> 	if (s &amp;&amp; *s)
+<a href="#l908" class="line" id="l908">    908</a> 		k_copy(s, NULL);
+<a href="#l909" class="line" id="l909">    909</a> 	free(s);
+<a href="#l910" class="line" id="l910">    910</a> }
+<a href="#l911" class="line" id="l911">    911</a> 
+<a href="#l912" class="line" id="l912">    912</a> void
+<a href="#l913" class="line" id="l913">    913</a> view_paste(struct view *v)
+<a href="#l914" class="line" id="l914">    914</a> {
+<a href="#l915" class="line" id="l915">    915</a> 	k_paste(pasted, v);
+<a href="#l916" class="line" id="l916">    916</a> }
+<a href="#l917" class="line" id="l917">    917</a> 
+<a href="#l918" class="line" id="l918">    918</a> void
+<a href="#l919" class="line" id="l919">    919</a> view_all(struct view *v)
+<a href="#l920" class="line" id="l920">    920</a> {
+<a href="#l921" class="line" id="l921">    921</a> 	Term *t = v-&gt;t;
+<a href="#l922" class="line" id="l922">    922</a> 
+<a href="#l923" class="line" id="l923">    923</a> 	selstart(t, 0, t-&gt;mode &amp; MODE_ALTSCREEN ? 0 : -t-&gt;histn, 0);
+<a href="#l924" class="line" id="l924">    924</a> 	selextend(t, t-&gt;col - 1, t-&gt;row - 1, SEL_REGULAR, 0);
+<a href="#l925" class="line" id="l925">    925</a> 	t-&gt;sel.mode = SEL_IDLE;
+<a href="#l926" class="line" id="l926">    926</a> 	picked(v);
+<a href="#l927" class="line" id="l927">    927</a> 	k_dirty(&amp;v-&gt;w);
+<a href="#l928" class="line" id="l928">    928</a> }
+<a href="#l929" class="line" id="l929">    929</a> 
+<a href="#l930" class="line" id="l930">    930</a> void
+<a href="#l931" class="line" id="l931">    931</a> view_clear(struct view *v)
+<a href="#l932" class="line" id="l932">    932</a> {
+<a href="#l933" class="line" id="l933">    933</a> 	tclear(v-&gt;t);
+<a href="#l934" class="line" id="l934">    934</a> 	v-&gt;follow = 1;
+<a href="#l935" class="line" id="l935">    935</a> 	k_animate(&amp;v-&gt;w);
+<a href="#l936" class="line" id="l936">    936</a> }
+<a href="#l937" class="line" id="l937">    937</a> 
+<a href="#l938" class="line" id="l938">    938</a> int
+<a href="#l939" class="line" id="l939">    939</a> view_find(struct view *v, const char *text, int up)
+<a href="#l940" class="line" id="l940">    940</a> {
+<a href="#l941" class="line" id="l941">    941</a> 	Rune s[256];
+<a href="#l942" class="line" id="l942">    942</a> 	int n = 0, x, y, w, h, top;
+<a href="#l943" class="line" id="l943">    943</a> 	size_t k, len = strlen(text);
+<a href="#l944" class="line" id="l944">    944</a> 
+<a href="#l945" class="line" id="l945">    945</a> 	for (; n &lt; (int)LEN(s) &amp;&amp; len &gt; 0 &amp;&amp; (k = utf8decode(text, &amp;s[n], len)); text += k, len -= k, n++)
+<a href="#l946" class="line" id="l946">    946</a> 		s[n] = towlower(s[n]);
+<a href="#l947" class="line" id="l947">    947</a> 	k_dirty(&amp;v-&gt;w);
+<a href="#l948" class="line" id="l948">    948</a> 	if (!tfind(v-&gt;t, s, n, up)) {
+<a href="#l949" class="line" id="l949">    949</a> 		selclear(v-&gt;t);
+<a href="#l950" class="line" id="l950">    950</a> 		return 0;
+<a href="#l951" class="line" id="l951">    951</a> 	}
+<a href="#l952" class="line" id="l952">    952</a> 	k_visible(&amp;v-&gt;w, &amp;x, &amp;y, &amp;w, &amp;h);
+<a href="#l953" class="line" id="l953">    953</a> 	top = (v-&gt;base + v-&gt;t-&gt;sel.nb.y) * v-&gt;font-&gt;ch;
+<a href="#l954" class="line" id="l954">    954</a> 	if (top &lt; y || top + 2 * v-&gt;font-&gt;ch &gt; y + h)
+<a href="#l955" class="line" id="l955">    955</a> 		k_scrollto(v-&gt;w.up, 0, MAX(top - h / 2, 0));
+<a href="#l956" class="line" id="l956">    956</a> 	return 1;
+<a href="#l957" class="line" id="l957">    957</a> }
+<a href="#l958" class="line" id="l958">    958</a> 
+<a href="#l959" class="line" id="l959">    959</a> void
+<a href="#l960" class="line" id="l960">    960</a> view_font(struct view *v, int px)
+<a href="#l961" class="line" id="l961">    961</a> {
+<a href="#l962" class="line" id="l962">    962</a> 	v-&gt;font = font_get(px);
+<a href="#l963" class="line" id="l963">    963</a> 	v-&gt;w.minh = 0;		/* so that all is measured again */
+<a href="#l964" class="line" id="l964">    964</a> 	k_dirty(&amp;v-&gt;w);
+<a href="#l965" class="line" id="l965">    965</a> 	k_animate(&amp;v-&gt;w);
+<a href="#l966" class="line" id="l966">    966</a> }
+<a href="#l967" class="line" id="l967">    967</a> 
+<a href="#l968" class="line" id="l968">    968</a> int view_px(struct view *v) { return v-&gt;font-&gt;px; }
+<a href="#l969" class="line" id="l969">    969</a> 
+<a href="#l970" class="line" id="l970">    970</a> void
+<a href="#l971" class="line" id="l971">    971</a> view_redo(struct view *v)
+<a href="#l972" class="line" id="l972">    972</a> {
+<a href="#l973" class="line" id="l973">    973</a> 	load_palette();
+<a href="#l974" class="line" id="l974">    974</a> 	view_font(v, v-&gt;font-&gt;px);
+<a href="#l975" class="line" id="l975">    975</a> }
+<a href="#l976" class="line" id="l976">    976</a> 
+<a href="#l977" class="line" id="l977">    977</a> void
+<a href="#l978" class="line" id="l978">    978</a> view_size(int px, int cols, int rows, int *w, int *h)
+<a href="#l979" class="line" id="l979">    979</a> {
+<a href="#l980" class="line" id="l980">    980</a> 	struct font *f = font_get(px);
+<a href="#l981" class="line" id="l981">    981</a> 
+<a href="#l982" class="line" id="l982">    982</a> 	*w = cols * f-&gt;cw + 2 * PADX + BAR;
+<a href="#l983" class="line" id="l983">    983</a> 	*h = rows * f-&gt;ch + 2 * PADY;
+<a href="#l984" class="line" id="l984">    984</a> }
+<a href="#l985" class="line" id="l985">    985</a> 
+<a href="#l986" class="line" id="l986">    986</a> void
+<a href="#l987" class="line" id="l987">    987</a> view_round(int px, int *w, int *h)
+<a href="#l988" class="line" id="l988">    988</a> {
+<a href="#l989" class="line" id="l989">    989</a> 	struct font *f = font_get(px);
+<a href="#l990" class="line" id="l990">    990</a> 
+<a href="#l991" class="line" id="l991">    991</a> 	view_size(px, MAX((*w - 2 * PADX - BAR) / f-&gt;cw, 4), MAX((*h - 2 * PADY) / f-&gt;ch, 1), w, h);
+<a href="#l992" class="line" id="l992">    992</a> }
+<a href="#l993" class="line" id="l993">    993</a> 
+<a href="#l994" class="line" id="l994">    994</a> static void
+<a href="#l995" class="line" id="l995">    995</a> view_free(struct kw *w)
+<a href="#l996" class="line" id="l996">    996</a> {
+<a href="#l997" class="line" id="l997">    997</a> 	struct view *v = (struct view *)w;
+<a href="#l998" class="line" id="l998">    998</a> 	int i;
+<a href="#l999" class="line" id="l999">    999</a> 
+<a href="#l1000" class="line" id="l1000">   1000</a> 	if (v-&gt;t-&gt;cmdfd != -1)
+<a href="#l1001" class="line" id="l1001">   1001</a> 		k_unwatch(v-&gt;t-&gt;cmdfd);
+<a href="#l1002" class="line" id="l1002">   1002</a> 	k_untimer(v-&gt;blink);
+<a href="#l1003" class="line" id="l1003">   1003</a> 	k_untimer(v-&gt;flash);
+<a href="#l1004" class="line" id="l1004">   1004</a> 	k_untimer(v-&gt;drag);
+<a href="#l1005" class="line" id="l1005">   1005</a> 	k_untimer(v-&gt;out);
+<a href="#l1006" class="line" id="l1006">   1006</a> 	tfree(v-&gt;t);
+<a href="#l1007" class="line" id="l1007">   1007</a> 	for (i = 0; v-&gt;args &amp;&amp; v-&gt;args[i]; i++)
+<a href="#l1008" class="line" id="l1008">   1008</a> 		free(v-&gt;args[i]);
+<a href="#l1009" class="line" id="l1009">   1009</a> 	free(v-&gt;args);
+<a href="#l1010" class="line" id="l1010">   1010</a> 	free(v-&gt;dir);
+<a href="#l1011" class="line" id="l1011">   1011</a> }
+<a href="#l1012" class="line" id="l1012">   1012</a> 
+<a href="#l1013" class="line" id="l1013">   1013</a> /* args are its own from now on */
+<a href="#l1014" class="line" id="l1014">   1014</a> struct view *
+<a href="#l1015" class="line" id="l1015">   1015</a> view_new(const char *dir, char **args, int px)
+<a href="#l1016" class="line" id="l1016">   1016</a> {
+<a href="#l1017" class="line" id="l1017">   1017</a> 	struct view *v = k_new(sizeof *v);
+<a href="#l1018" class="line" id="l1018">   1018</a> 
+<a href="#l1019" class="line" id="l1019">   1019</a> 	load_palette();
+<a href="#l1020" class="line" id="l1020">   1020</a> 	v-&gt;t = tnew(80, 24, palette);
+<a href="#l1021" class="line" id="l1021">   1021</a> 	v-&gt;font = font_get(px);
+<a href="#l1022" class="line" id="l1022">   1022</a> 	v-&gt;dir = dir ? strdup(dir) : NULL;
+<a href="#l1023" class="line" id="l1023">   1023</a> 	v-&gt;args = args;
+<a href="#l1024" class="line" id="l1024">   1024</a> 	v-&gt;asks = args != NULL;
+<a href="#l1025" class="line" id="l1025">   1025</a> 	v-&gt;follow = 1;
+<a href="#l1026" class="line" id="l1026">   1026</a> 	v-&gt;w.canfocus = 1;
+<a href="#l1027" class="line" id="l1027">   1027</a> 	v-&gt;w.cursor = KIBEAM;
+<a href="#l1028" class="line" id="l1028">   1028</a> 	v-&gt;w.draw = draw;
+<a href="#l1029" class="line" id="l1029">   1029</a> 	v-&gt;w.event = event;
+<a href="#l1030" class="line" id="l1030">   1030</a> 	v-&gt;w.layout = layout;
+<a href="#l1031" class="line" id="l1031">   1031</a> 	v-&gt;w.free = view_free;
+<a href="#l1032" class="line" id="l1032">   1032</a> 	return v;
+<a href="#l1033" class="line" id="l1033">   1033</a> }
+</pre>
+</div>
+</body>
+</html>

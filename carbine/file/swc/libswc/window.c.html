@@ -1,0 +1,689 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>window.c - carbine - The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</title>
+<link rel="icon" type="image/png" href="../../../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed" href="../../../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed (tags)" href="../../../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../../../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../../../"><img src="../../../logo.png" alt="" width="32" height="32" /></a></td><td><h1>carbine</h1><span class="desc">The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/carbine">https://github.com/tortr-rs/carbine</a></td></tr><tr><td></td><td>
+<a href="../../../log.html">Log</a> | <a href="../../../files.html">Files</a> | <a href="../../../refs.html">Refs</a> | <a href="../../../file/README.md.html">README</a> | <a href="../../../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> window.c (17933B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> /* swc: libswc/window.c
+<a href="#l2" class="line" id="l2">      2</a>  *
+<a href="#l3" class="line" id="l3">      3</a>  * Copyright (c) 2013 Michael Forney
+<a href="#l4" class="line" id="l4">      4</a>  *
+<a href="#l5" class="line" id="l5">      5</a>  * Permission is hereby granted, free of charge, to any person obtaining a copy
+<a href="#l6" class="line" id="l6">      6</a>  * of this software and associated documentation files (the &quot;Software&quot;), to deal
+<a href="#l7" class="line" id="l7">      7</a>  * in the Software without restriction, including without limitation the rights
+<a href="#l8" class="line" id="l8">      8</a>  * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+<a href="#l9" class="line" id="l9">      9</a>  * copies of the Software, and to permit persons to whom the Software is
+<a href="#l10" class="line" id="l10">     10</a>  * furnished to do so, subject to the following conditions:
+<a href="#l11" class="line" id="l11">     11</a>  *
+<a href="#l12" class="line" id="l12">     12</a>  * The above copyright notice and this permission notice shall be included in
+<a href="#l13" class="line" id="l13">     13</a>  * all copies or substantial portions of the Software.
+<a href="#l14" class="line" id="l14">     14</a>  *
+<a href="#l15" class="line" id="l15">     15</a>  * THE SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+<a href="#l16" class="line" id="l16">     16</a>  * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+<a href="#l17" class="line" id="l17">     17</a>  * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+<a href="#l18" class="line" id="l18">     18</a>  * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+<a href="#l19" class="line" id="l19">     19</a>  * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+<a href="#l20" class="line" id="l20">     20</a>  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+<a href="#l21" class="line" id="l21">     21</a>  * SOFTWARE.
+<a href="#l22" class="line" id="l22">     22</a>  */
+<a href="#l23" class="line" id="l23">     23</a> 
+<a href="#l24" class="line" id="l24">     24</a> #include &quot;window.h&quot;
+<a href="#l25" class="line" id="l25">     25</a> #include &quot;compositor.h&quot;
+<a href="#l26" class="line" id="l26">     26</a> #include &quot;event.h&quot;
+<a href="#l27" class="line" id="l27">     27</a> #include &quot;internal.h&quot;
+<a href="#l28" class="line" id="l28">     28</a> #include &quot;keyboard.h&quot;
+<a href="#l29" class="line" id="l29">     29</a> #include &quot;seat.h&quot;
+<a href="#l30" class="line" id="l30">     30</a> #include &quot;surface.h&quot;
+<a href="#l31" class="line" id="l31">     31</a> #include &quot;swc.h&quot;
+<a href="#l32" class="line" id="l32">     32</a> #include &quot;util.h&quot;
+<a href="#l33" class="line" id="l33">     33</a> #include &quot;view.h&quot;
+<a href="#l34" class="line" id="l34">     34</a> 
+<a href="#l35" class="line" id="l35">     35</a> #include &lt;stdlib.h&gt;
+<a href="#l36" class="line" id="l36">     36</a> #include &lt;string.h&gt;
+<a href="#l37" class="line" id="l37">     37</a> #include &lt;sys/types.h&gt;
+<a href="#l38" class="line" id="l38">     38</a> 
+<a href="#l39" class="line" id="l39">     39</a> #define INTERNAL(w) ((struct window *)(w))
+<a href="#l40" class="line" id="l40">     40</a> /* a client that has not answered by then gets the next size anyway */
+<a href="#l41" class="line" id="l41">     41</a> #define PATIENCE_MS 150
+<a href="#l42" class="line" id="l42">     42</a> 
+<a href="#l43" class="line" id="l43">     43</a> static const struct swc_window_handler null_handler;
+<a href="#l44" class="line" id="l44">     44</a> static struct window *focused;
+<a href="#l45" class="line" id="l45">     45</a> static struct wl_list windows = {&amp;windows, &amp;windows};
+<a href="#l46" class="line" id="l46">     46</a> static struct {
+<a href="#l47" class="line" id="l47">     47</a> 	struct compositor_view *view;
+<a href="#l48" class="line" id="l48">     48</a> 	struct wl_listener destroy_listener;
+<a href="#l49" class="line" id="l49">     49</a> } override[WINDOW_FOCUS_LAST];
+<a href="#l50" class="line" id="l50">     50</a> 
+<a href="#l51" class="line" id="l51">     51</a> static uint32_t
+<a href="#l52" class="line" id="l52">     52</a> clamp_dimension(int32_t value, uint32_t min, uint32_t max)
+<a href="#l53" class="line" id="l53">     53</a> {
+<a href="#l54" class="line" id="l54">     54</a> 	if (max &amp;&amp; value &gt; (int32_t)max) {
+<a href="#l55" class="line" id="l55">     55</a> 		value = max;
+<a href="#l56" class="line" id="l56">     56</a> 	}
+<a href="#l57" class="line" id="l57">     57</a> 	return MAX(value, MAX((int32_t)min, 1));
+<a href="#l58" class="line" id="l58">     58</a> }
+<a href="#l59" class="line" id="l59">     59</a> 
+<a href="#l60" class="line" id="l60">     60</a> /* Focus {{{ */
+<a href="#l61" class="line" id="l61">     61</a> 
+<a href="#l62" class="line" id="l62">     62</a> static void
+<a href="#l63" class="line" id="l63">     63</a> update_keyboard_focus(void)
+<a href="#l64" class="line" id="l64">     64</a> {
+<a href="#l65" class="line" id="l65">     65</a> 	struct compositor_view *view = focused ? focused-&gt;view : NULL;
+<a href="#l66" class="line" id="l66">     66</a> 	unsigned i;
+<a href="#l67" class="line" id="l67">     67</a> 
+<a href="#l68" class="line" id="l68">     68</a> 	for (i = 0; i &lt; WINDOW_FOCUS_LAST; ++i) {
+<a href="#l69" class="line" id="l69">     69</a> 		if (override[i].view) {
+<a href="#l70" class="line" id="l70">     70</a> 			view = override[i].view;
+<a href="#l71" class="line" id="l71">     71</a> 		}
+<a href="#l72" class="line" id="l72">     72</a> 	}
+<a href="#l73" class="line" id="l73">     73</a> 	if (compositor_locked()) {
+<a href="#l74" class="line" id="l74">     74</a> 		view = compositor_lock_view();
+<a href="#l75" class="line" id="l75">     75</a> 	}
+<a href="#l76" class="line" id="l76">     76</a> 	keyboard_set_focus(swc.seat-&gt;keyboard, view);
+<a href="#l77" class="line" id="l77">     77</a> }
+<a href="#l78" class="line" id="l78">     78</a> 
+<a href="#l79" class="line" id="l79">     79</a> void
+<a href="#l80" class="line" id="l80">     80</a> window_update_focus(void)
+<a href="#l81" class="line" id="l81">     81</a> {
+<a href="#l82" class="line" id="l82">     82</a> 	update_keyboard_focus();
+<a href="#l83" class="line" id="l83">     83</a> }
+<a href="#l84" class="line" id="l84">     84</a> 
+<a href="#l85" class="line" id="l85">     85</a> static void
+<a href="#l86" class="line" id="l86">     86</a> handle_override_destroy(struct wl_listener *listener, void *data)
+<a href="#l87" class="line" id="l87">     87</a> {
+<a href="#l88" class="line" id="l88">     88</a> 	unsigned kind = listener == &amp;override[WINDOW_FOCUS_POPUP].destroy_listener
+<a href="#l89" class="line" id="l89">     89</a> 	                    ? WINDOW_FOCUS_POPUP
+<a href="#l90" class="line" id="l90">     90</a> 	                    : WINDOW_FOCUS_LAYER;
+<a href="#l91" class="line" id="l91">     91</a> 
+<a href="#l92" class="line" id="l92">     92</a> 	window_override_focus(kind, NULL);
+<a href="#l93" class="line" id="l93">     93</a> }
+<a href="#l94" class="line" id="l94">     94</a> 
+<a href="#l95" class="line" id="l95">     95</a> void
+<a href="#l96" class="line" id="l96">     96</a> window_override_focus(unsigned kind, struct compositor_view *view)
+<a href="#l97" class="line" id="l97">     97</a> {
+<a href="#l98" class="line" id="l98">     98</a> 	if (override[kind].view == view) {
+<a href="#l99" class="line" id="l99">     99</a> 		return;
+<a href="#l100" class="line" id="l100">    100</a> 	}
+<a href="#l101" class="line" id="l101">    101</a> 	if (override[kind].view) {
+<a href="#l102" class="line" id="l102">    102</a> 		wl_list_remove(&amp;override[kind].destroy_listener.link);
+<a href="#l103" class="line" id="l103">    103</a> 	}
+<a href="#l104" class="line" id="l104">    104</a> 	override[kind].view = view;
+<a href="#l105" class="line" id="l105">    105</a> 	if (view) {
+<a href="#l106" class="line" id="l106">    106</a> 		override[kind].destroy_listener.notify = &amp;handle_override_destroy;
+<a href="#l107" class="line" id="l107">    107</a> 		wl_signal_add(&amp;view-&gt;destroy_signal, &amp;override[kind].destroy_listener);
+<a href="#l108" class="line" id="l108">    108</a> 	}
+<a href="#l109" class="line" id="l109">    109</a> 	update_keyboard_focus();
+<a href="#l110" class="line" id="l110">    110</a> }
+<a href="#l111" class="line" id="l111">    111</a> 
+<a href="#l112" class="line" id="l112">    112</a> /* A fullscreen window is above the panels until another one on its screen, or
+<a href="#l113" class="line" id="l113">    113</a>  * none at all, has the focus. */
+<a href="#l114" class="line" id="l114">    114</a> static void
+<a href="#l115" class="line" id="l115">    115</a> update_layers(void)
+<a href="#l116" class="line" id="l116">    116</a> {
+<a href="#l117" class="line" id="l117">    117</a> 	struct window *window;
+<a href="#l118" class="line" id="l118">    118</a> 
+<a href="#l119" class="line" id="l119">    119</a> 	wl_list_for_each(window, &amp;windows, link)
+<a href="#l120" class="line" id="l120">    120</a> 	{
+<a href="#l121" class="line" id="l121">    121</a> 		if (window == focused &amp;&amp; window-&gt;state &amp; SWC_WINDOW_FULLSCREEN) {
+<a href="#l122" class="line" id="l122">    122</a> 			compositor_view_set_stack_layer(window-&gt;view,
+<a href="#l123" class="line" id="l123">    123</a> 			                                STACK_LAYER_OVERLAY);
+<a href="#l124" class="line" id="l124">    124</a> 		} else if (!(window-&gt;state &amp; SWC_WINDOW_FULLSCREEN) || !focused ||
+<a href="#l125" class="line" id="l125">    125</a> 		           focused-&gt;view-&gt;base.screens &amp; window-&gt;view-&gt;base.screens) {
+<a href="#l126" class="line" id="l126">    126</a> 			compositor_view_set_stack_layer(window-&gt;view, STACK_LAYER_NORMAL);
+<a href="#l127" class="line" id="l127">    127</a> 		}
+<a href="#l128" class="line" id="l128">    128</a> 	}
+<a href="#l129" class="line" id="l129">    129</a> }
+<a href="#l130" class="line" id="l130">    130</a> 
+<a href="#l131" class="line" id="l131">    131</a> EXPORT void
+<a href="#l132" class="line" id="l132">    132</a> swc_window_focus(struct swc_window *base)
+<a href="#l133" class="line" id="l133">    133</a> {
+<a href="#l134" class="line" id="l134">    134</a> 	struct window *window = INTERNAL(base), *old = focused;
+<a href="#l135" class="line" id="l135">    135</a> 
+<a href="#l136" class="line" id="l136">    136</a> 	if (window == old) {
+<a href="#l137" class="line" id="l137">    137</a> 		return;
+<a href="#l138" class="line" id="l138">    138</a> 	}
+<a href="#l139" class="line" id="l139">    139</a> 	focused = window;
+<a href="#l140" class="line" id="l140">    140</a> 	update_layers();
+<a href="#l141" class="line" id="l141">    141</a> 	/* The new one first: if both are X11 windows, the X focus must not go
+<a href="#l142" class="line" id="l142">    142</a> 	 * through none. */
+<a href="#l143" class="line" id="l143">    143</a> 	if (window) {
+<a href="#l144" class="line" id="l144">    144</a> 		window-&gt;focused = true;
+<a href="#l145" class="line" id="l145">    145</a> 		if (window-&gt;impl-&gt;focus) {
+<a href="#l146" class="line" id="l146">    146</a> 			window-&gt;impl-&gt;focus(window);
+<a href="#l147" class="line" id="l147">    147</a> 		}
+<a href="#l148" class="line" id="l148">    148</a> 	}
+<a href="#l149" class="line" id="l149">    149</a> 	if (old) {
+<a href="#l150" class="line" id="l150">    150</a> 		old-&gt;focused = false;
+<a href="#l151" class="line" id="l151">    151</a> 		if (old-&gt;impl-&gt;unfocus) {
+<a href="#l152" class="line" id="l152">    152</a> 			old-&gt;impl-&gt;unfocus(old);
+<a href="#l153" class="line" id="l153">    153</a> 		}
+<a href="#l154" class="line" id="l154">    154</a> 	}
+<a href="#l155" class="line" id="l155">    155</a> 	update_keyboard_focus();
+<a href="#l156" class="line" id="l156">    156</a> }
+<a href="#l157" class="line" id="l157">    157</a> 
+<a href="#l158" class="line" id="l158">    158</a> static void
+<a href="#l159" class="line" id="l159">    159</a> handle_window_enter(struct wl_listener *listener, void *data)
+<a href="#l160" class="line" id="l160">    160</a> {
+<a href="#l161" class="line" id="l161">    161</a> 	struct event *event = data;
+<a href="#l162" class="line" id="l162">    162</a> 	struct input_focus_event_data *event_data = event-&gt;data;
+<a href="#l163" class="line" id="l163">    163</a> 	struct window *window;
+<a href="#l164" class="line" id="l164">    164</a> 
+<a href="#l165" class="line" id="l165">    165</a> 	if (event-&gt;type != INPUT_FOCUS_EVENT_CHANGED || !event_data-&gt;new ||
+<a href="#l166" class="line" id="l166">    166</a> 	    !(window = event_data-&gt;new-&gt;window)) {
+<a href="#l167" class="line" id="l167">    167</a> 		return;
+<a href="#l168" class="line" id="l168">    168</a> 	}
+<a href="#l169" class="line" id="l169">    169</a> 	if (window-&gt;handler-&gt;entered) {
+<a href="#l170" class="line" id="l170">    170</a> 		window-&gt;handler-&gt;entered(window-&gt;handler_data);
+<a href="#l171" class="line" id="l171">    171</a> 	}
+<a href="#l172" class="line" id="l172">    172</a> }
+<a href="#l173" class="line" id="l173">    173</a> 
+<a href="#l174" class="line" id="l174">    174</a> struct wl_listener window_enter_listener = {
+<a href="#l175" class="line" id="l175">    175</a>     .notify = handle_window_enter,
+<a href="#l176" class="line" id="l176">    176</a> };
+<a href="#l177" class="line" id="l177">    177</a> 
+<a href="#l178" class="line" id="l178">    178</a> /* }}} */
+<a href="#l179" class="line" id="l179">    179</a> 
+<a href="#l180" class="line" id="l180">    180</a> /* Size and place {{{ */
+<a href="#l181" class="line" id="l181">    181</a> 
+<a href="#l182" class="line" id="l182">    182</a> static void
+<a href="#l183" class="line" id="l183">    183</a> flush_move(struct window *window)
+<a href="#l184" class="line" id="l184">    184</a> {
+<a href="#l185" class="line" id="l185">    185</a> 	if (window-&gt;move.pending) {
+<a href="#l186" class="line" id="l186">    186</a> 		window-&gt;move.pending = false;
+<a href="#l187" class="line" id="l187">    187</a> 		view_move(&amp;window-&gt;view-&gt;base, window-&gt;move.x, window-&gt;move.y);
+<a href="#l188" class="line" id="l188">    188</a> 	}
+<a href="#l189" class="line" id="l189">    189</a> }
+<a href="#l190" class="line" id="l190">    190</a> 
+<a href="#l191" class="line" id="l191">    191</a> static void
+<a href="#l192" class="line" id="l192">    192</a> configure(struct window *window, uint32_t width, uint32_t height)
+<a href="#l193" class="line" id="l193">    193</a> {
+<a href="#l194" class="line" id="l194">    194</a> 	window-&gt;configure.time = get_time();
+<a href="#l195" class="line" id="l195">    195</a> 	if (!window-&gt;configure.pending) {
+<a href="#l196" class="line" id="l196">    196</a> 		window-&gt;configure.since = window-&gt;configure.time;
+<a href="#l197" class="line" id="l197">    197</a> 	}
+<a href="#l198" class="line" id="l198">    198</a> 	window-&gt;configure.pending = true;
+<a href="#l199" class="line" id="l199">    199</a> 	window-&gt;impl-&gt;configure(window, width, height);
+<a href="#l200" class="line" id="l200">    200</a> }
+<a href="#l201" class="line" id="l201">    201</a> 
+<a href="#l202" class="line" id="l202">    202</a> EXPORT void
+<a href="#l203" class="line" id="l203">    203</a> swc_window_set_position(struct swc_window *base, int32_t x, int32_t y)
+<a href="#l204" class="line" id="l204">    204</a> {
+<a href="#l205" class="line" id="l205">    205</a> 	struct window *window = INTERNAL(base);
+<a href="#l206" class="line" id="l206">    206</a> 
+<a href="#l207" class="line" id="l207">    207</a> 	window-&gt;move.pending = false;
+<a href="#l208" class="line" id="l208">    208</a> 	view_move(&amp;window-&gt;view-&gt;base, x, y);
+<a href="#l209" class="line" id="l209">    209</a> }
+<a href="#l210" class="line" id="l210">    210</a> 
+<a href="#l211" class="line" id="l211">    211</a> EXPORT void
+<a href="#l212" class="line" id="l212">    212</a> swc_window_set_size(struct swc_window *base, uint32_t width, uint32_t height)
+<a href="#l213" class="line" id="l213">    213</a> {
+<a href="#l214" class="line" id="l214">    214</a> 	struct window *window = INTERNAL(base);
+<a href="#l215" class="line" id="l215">    215</a> 	struct swc_rectangle *geom = &amp;window-&gt;view-&gt;base.geometry;
+<a href="#l216" class="line" id="l216">    216</a> 
+<a href="#l217" class="line" id="l217">    217</a> 	width = clamp_dimension(width, base-&gt;min_width, base-&gt;max_width);
+<a href="#l218" class="line" id="l218">    218</a> 	height = clamp_dimension(height, base-&gt;min_height, base-&gt;max_height);
+<a href="#l219" class="line" id="l219">    219</a> 	if (width != geom-&gt;width || height != geom-&gt;height ||
+<a href="#l220" class="line" id="l220">    220</a> 	    window-&gt;configure.pending) {
+<a href="#l221" class="line" id="l221">    221</a> 		configure(window, width, height);
+<a href="#l222" class="line" id="l222">    222</a> 	}
+<a href="#l223" class="line" id="l223">    223</a> }
+<a href="#l224" class="line" id="l224">    224</a> 
+<a href="#l225" class="line" id="l225">    225</a> EXPORT void
+<a href="#l226" class="line" id="l226">    226</a> swc_window_set_geometry(struct swc_window *base,
+<a href="#l227" class="line" id="l227">    227</a>                         const struct swc_rectangle *geometry)
+<a href="#l228" class="line" id="l228">    228</a> {
+<a href="#l229" class="line" id="l229">    229</a> 	struct window *window = INTERNAL(base);
+<a href="#l230" class="line" id="l230">    230</a> 	struct swc_rectangle *geom = &amp;window-&gt;view-&gt;base.geometry;
+<a href="#l231" class="line" id="l231">    231</a> 
+<a href="#l232" class="line" id="l232">    232</a> 	if (geometry-&gt;width == geom-&gt;width &amp;&amp; geometry-&gt;height == geom-&gt;height) {
+<a href="#l233" class="line" id="l233">    233</a> 		swc_window_set_position(base, geometry-&gt;x, geometry-&gt;y);
+<a href="#l234" class="line" id="l234">    234</a> 		return;
+<a href="#l235" class="line" id="l235">    235</a> 	}
+<a href="#l236" class="line" id="l236">    236</a> 	window-&gt;move.pending = true;
+<a href="#l237" class="line" id="l237">    237</a> 	window-&gt;move.x = geometry-&gt;x;
+<a href="#l238" class="line" id="l238">    238</a> 	window-&gt;move.y = geometry-&gt;y;
+<a href="#l239" class="line" id="l239">    239</a> 	swc_window_set_size(base, geometry-&gt;width, geometry-&gt;height);
+<a href="#l240" class="line" id="l240">    240</a> 	if (base-&gt;x11) {
+<a href="#l241" class="line" id="l241">    241</a> 		flush_move(window);
+<a href="#l242" class="line" id="l242">    242</a> 	}
+<a href="#l243" class="line" id="l243">    243</a> }
+<a href="#l244" class="line" id="l244">    244</a> 
+<a href="#l245" class="line" id="l245">    245</a> EXPORT bool
+<a href="#l246" class="line" id="l246">    246</a> swc_window_get_geometry(const struct swc_window *base,
+<a href="#l247" class="line" id="l247">    247</a>                         struct swc_rectangle *geometry)
+<a href="#l248" class="line" id="l248">    248</a> {
+<a href="#l249" class="line" id="l249">    249</a> 	*geometry = INTERNAL(base)-&gt;view-&gt;base.geometry;
+<a href="#l250" class="line" id="l250">    250</a> 	return true;
+<a href="#l251" class="line" id="l251">    251</a> }
+<a href="#l252" class="line" id="l252">    252</a> 
+<a href="#l253" class="line" id="l253">    253</a> /* A commit after the ack answers, also one with nothing new to show: the size
+<a href="#l254" class="line" id="l254">    254</a>  * may be what the client had, as with a terminal that keeps to whole cells. */
+<a href="#l255" class="line" id="l255">    255</a> void
+<a href="#l256" class="line" id="l256">    256</a> window_answered(struct window *window)
+<a href="#l257" class="line" id="l257">    257</a> {
+<a href="#l258" class="line" id="l258">    258</a> 	const struct swc_rectangle *g = &amp;window-&gt;view-&gt;base.geometry;
+<a href="#l259" class="line" id="l259">    259</a> 
+<a href="#l260" class="line" id="l260">    260</a> 	if (window-&gt;configure.pending &amp;&amp; window-&gt;configure.acknowledged) {
+<a href="#l261" class="line" id="l261">    261</a> 		window-&gt;configure.pending = false;
+<a href="#l262" class="line" id="l262">    262</a> 		compositor_count_size(get_time() - window-&gt;configure.since);
+<a href="#l263" class="line" id="l263">    263</a> 		flush_move(window);
+<a href="#l264" class="line" id="l264">    264</a> 		if (window-&gt;resize.wanted) {
+<a href="#l265" class="line" id="l265">    265</a> 			window-&gt;resize.wanted = false;
+<a href="#l266" class="line" id="l266">    266</a> 			if (window-&gt;resize.width != g-&gt;width ||
+<a href="#l267" class="line" id="l267">    267</a> 			    window-&gt;resize.height != g-&gt;height) {
+<a href="#l268" class="line" id="l268">    268</a> 				configure(window, window-&gt;resize.width,
+<a href="#l269" class="line" id="l269">    269</a> 				          window-&gt;resize.height);
+<a href="#l270" class="line" id="l270">    270</a> 			}
+<a href="#l271" class="line" id="l271">    271</a> 		}
+<a href="#l272" class="line" id="l272">    272</a> 	}
+<a href="#l273" class="line" id="l273">    273</a> }
+<a href="#l274" class="line" id="l274">    274</a> 
+<a href="#l275" class="line" id="l275">    275</a> static void
+<a href="#l276" class="line" id="l276">    276</a> handle_attach(struct view_handler *handler)
+<a href="#l277" class="line" id="l277">    277</a> {
+<a href="#l278" class="line" id="l278">    278</a> 	struct window *window = wl_container_of(handler, window, view_handler);
+<a href="#l279" class="line" id="l279">    279</a> 
+<a href="#l280" class="line" id="l280">    280</a> 	window_answered(window);
+<a href="#l281" class="line" id="l281">    281</a> }
+<a href="#l282" class="line" id="l282">    282</a> 
+<a href="#l283" class="line" id="l283">    283</a> static void
+<a href="#l284" class="line" id="l284">    284</a> handle_resize(struct view_handler *handler, uint32_t old_width,
+<a href="#l285" class="line" id="l285">    285</a>               uint32_t old_height)
+<a href="#l286" class="line" id="l286">    286</a> {
+<a href="#l287" class="line" id="l287">    287</a> 	struct window *window = wl_container_of(handler, window, view_handler);
+<a href="#l288" class="line" id="l288">    288</a> 	const struct swc_rectangle *geometry = &amp;window-&gt;view-&gt;base.geometry;
+<a href="#l289" class="line" id="l289">    289</a> 	int32_t x = geometry-&gt;x, y = geometry-&gt;y;
+<a href="#l290" class="line" id="l290">    290</a> 
+<a href="#l291" class="line" id="l291">    291</a> 	if (window-&gt;resize.edges &amp; SWC_WINDOW_EDGE_LEFT) {
+<a href="#l292" class="line" id="l292">    292</a> 		x += old_width - geometry-&gt;width;
+<a href="#l293" class="line" id="l293">    293</a> 	}
+<a href="#l294" class="line" id="l294">    294</a> 	if (window-&gt;resize.edges &amp; SWC_WINDOW_EDGE_TOP) {
+<a href="#l295" class="line" id="l295">    295</a> 		y += old_height - geometry-&gt;height;
+<a href="#l296" class="line" id="l296">    296</a> 	}
+<a href="#l297" class="line" id="l297">    297</a> 	view_move(&amp;window-&gt;view-&gt;base, x, y);
+<a href="#l298" class="line" id="l298">    298</a> 	if (window-&gt;handler-&gt;resized) {
+<a href="#l299" class="line" id="l299">    299</a> 		window-&gt;handler-&gt;resized(window-&gt;handler_data);
+<a href="#l300" class="line" id="l300">    300</a> 	}
+<a href="#l301" class="line" id="l301">    301</a> }
+<a href="#l302" class="line" id="l302">    302</a> 
+<a href="#l303" class="line" id="l303">    303</a> static void
+<a href="#l304" class="line" id="l304">    304</a> handle_move(struct view_handler *handler)
+<a href="#l305" class="line" id="l305">    305</a> {
+<a href="#l306" class="line" id="l306">    306</a> 	struct window *window = wl_container_of(handler, window, view_handler);
+<a href="#l307" class="line" id="l307">    307</a> 
+<a href="#l308" class="line" id="l308">    308</a> 	if (window-&gt;impl-&gt;move) {
+<a href="#l309" class="line" id="l309">    309</a> 		window-&gt;impl-&gt;move(window, window-&gt;view-&gt;base.geometry.x,
+<a href="#l310" class="line" id="l310">    310</a> 		                   window-&gt;view-&gt;base.geometry.y);
+<a href="#l311" class="line" id="l311">    311</a> 	}
+<a href="#l312" class="line" id="l312">    312</a> }
+<a href="#l313" class="line" id="l313">    313</a> 
+<a href="#l314" class="line" id="l314">    314</a> static const struct view_handler_impl view_handler_impl = {
+<a href="#l315" class="line" id="l315">    315</a>     .attach = handle_attach,
+<a href="#l316" class="line" id="l316">    316</a>     .move = handle_move,
+<a href="#l317" class="line" id="l317">    317</a>     .resize = handle_resize,
+<a href="#l318" class="line" id="l318">    318</a> };
+<a href="#l319" class="line" id="l319">    319</a> 
+<a href="#l320" class="line" id="l320">    320</a> /* }}} */
+<a href="#l321" class="line" id="l321">    321</a> 
+<a href="#l322" class="line" id="l322">    322</a> /* Interactive move and resize {{{ */
+<a href="#l323" class="line" id="l323">    323</a> 
+<a href="#l324" class="line" id="l324">    324</a> static void
+<a href="#l325" class="line" id="l325">    325</a> begin_interaction(struct window_pointer_interaction *interaction,
+<a href="#l326" class="line" id="l326">    326</a>                   struct button *button)
+<a href="#l327" class="line" id="l327">    327</a> {
+<a href="#l328" class="line" id="l328">    328</a> 	if (button) {
+<a href="#l329" class="line" id="l329">    329</a> 		interaction-&gt;serial = button-&gt;press.serial;
+<a href="#l330" class="line" id="l330">    330</a> 		interaction-&gt;original_handler = button-&gt;handler;
+<a href="#l331" class="line" id="l331">    331</a> 		button-&gt;handler = &amp;interaction-&gt;handler;
+<a href="#l332" class="line" id="l332">    332</a> 	} else {
+<a href="#l333" class="line" id="l333">    333</a> 		interaction-&gt;original_handler = NULL;
+<a href="#l334" class="line" id="l334">    334</a> 	}
+<a href="#l335" class="line" id="l335">    335</a> 	interaction-&gt;active = true;
+<a href="#l336" class="line" id="l336">    336</a> 	wl_list_insert(&amp;swc.seat-&gt;pointer-&gt;handlers, &amp;interaction-&gt;handler.link);
+<a href="#l337" class="line" id="l337">    337</a> }
+<a href="#l338" class="line" id="l338">    338</a> 
+<a href="#l339" class="line" id="l339">    339</a> static void
+<a href="#l340" class="line" id="l340">    340</a> end_interaction(struct window_pointer_interaction *interaction,
+<a href="#l341" class="line" id="l341">    341</a>                 struct button *button)
+<a href="#l342" class="line" id="l342">    342</a> {
+<a href="#l343" class="line" id="l343">    343</a> 	if (!interaction-&gt;active) {
+<a href="#l344" class="line" id="l344">    344</a> 		return;
+<a href="#l345" class="line" id="l345">    345</a> 	}
+<a href="#l346" class="line" id="l346">    346</a> 	interaction-&gt;active = false;
+<a href="#l347" class="line" id="l347">    347</a> 	wl_list_remove(&amp;interaction-&gt;handler.link);
+<a href="#l348" class="line" id="l348">    348</a> 	if (!interaction-&gt;original_handler) {
+<a href="#l349" class="line" id="l349">    349</a> 		return;
+<a href="#l350" class="line" id="l350">    350</a> 	}
+<a href="#l351" class="line" id="l351">    351</a> 	if (!button) {
+<a href="#l352" class="line" id="l352">    352</a> 		button = pointer_get_button(swc.seat-&gt;pointer, interaction-&gt;serial);
+<a href="#l353" class="line" id="l353">    353</a> 	}
+<a href="#l354" class="line" id="l354">    354</a> 	if (button) {
+<a href="#l355" class="line" id="l355">    355</a> 		button-&gt;handler = interaction-&gt;original_handler;
+<a href="#l356" class="line" id="l356">    356</a> 		if (button-&gt;press.serial != interaction-&gt;serial) {
+<a href="#l357" class="line" id="l357">    357</a> 			/* it is being released */
+<a href="#l358" class="line" id="l358">    358</a> 			button-&gt;handler-&gt;button(button-&gt;handler, get_time(), button,
+<a href="#l359" class="line" id="l359">    359</a> 			                        WL_POINTER_BUTTON_STATE_RELEASED);
+<a href="#l360" class="line" id="l360">    360</a> 		}
+<a href="#l361" class="line" id="l361">    361</a> 	}
+<a href="#l362" class="line" id="l362">    362</a> }
+<a href="#l363" class="line" id="l363">    363</a> 
+<a href="#l364" class="line" id="l364">    364</a> static bool
+<a href="#l365" class="line" id="l365">    365</a> resize_motion(struct pointer_handler *handler, uint32_t time, wl_fixed_t fx,
+<a href="#l366" class="line" id="l366">    366</a>               wl_fixed_t fy);
+<a href="#l367" class="line" id="l367">    367</a> 
+<a href="#l368" class="line" id="l368">    368</a> static bool
+<a href="#l369" class="line" id="l369">    369</a> handle_button(struct pointer_handler *handler, uint32_t time,
+<a href="#l370" class="line" id="l370">    370</a>               struct button *button, uint32_t state)
+<a href="#l371" class="line" id="l371">    371</a> {
+<a href="#l372" class="line" id="l372">    372</a> 	struct window_pointer_interaction *interaction =
+<a href="#l373" class="line" id="l373">    373</a> 	    wl_container_of(handler, interaction, handler);
+<a href="#l374" class="line" id="l374">    374</a> 
+<a href="#l375" class="line" id="l375">    375</a> 	if (state != WL_POINTER_BUTTON_STATE_RELEASED ||
+<a href="#l376" class="line" id="l376">    376</a> 	    !interaction-&gt;original_handler) {
+<a href="#l377" class="line" id="l377">    377</a> 		return false;
+<a href="#l378" class="line" id="l378">    378</a> 	}
+<a href="#l379" class="line" id="l379">    379</a> 	end_interaction(interaction, button);
+<a href="#l380" class="line" id="l380">    380</a> 	if (handler-&gt;motion == resize_motion) {
+<a href="#l381" class="line" id="l381">    381</a> 		struct window *window =
+<a href="#l382" class="line" id="l382">    382</a> 		    wl_container_of(interaction, window, resize.interaction);
+<a href="#l383" class="line" id="l383">    383</a> 
+<a href="#l384" class="line" id="l384">    384</a> 		swc_window_set_state(&amp;window-&gt;base,
+<a href="#l385" class="line" id="l385">    385</a> 		                     window-&gt;state &amp; ~SWC_WINDOW_RESIZING);
+<a href="#l386" class="line" id="l386">    386</a> 	}
+<a href="#l387" class="line" id="l387">    387</a> 	return true;
+<a href="#l388" class="line" id="l388">    388</a> }
+<a href="#l389" class="line" id="l389">    389</a> 
+<a href="#l390" class="line" id="l390">    390</a> static bool
+<a href="#l391" class="line" id="l391">    391</a> move_motion(struct pointer_handler *handler, uint32_t time, wl_fixed_t fx,
+<a href="#l392" class="line" id="l392">    392</a>             wl_fixed_t fy)
+<a href="#l393" class="line" id="l393">    393</a> {
+<a href="#l394" class="line" id="l394">    394</a> 	struct window *window =
+<a href="#l395" class="line" id="l395">    395</a> 	    wl_container_of(handler, window, move.interaction.handler);
+<a href="#l396" class="line" id="l396">    396</a> 	int32_t x = wl_fixed_to_int(fx) + window-&gt;move.dx,
+<a href="#l397" class="line" id="l397">    397</a> 	        y = wl_fixed_to_int(fy) + window-&gt;move.dy;
+<a href="#l398" class="line" id="l398">    398</a> 
+<a href="#l399" class="line" id="l399">    399</a> 	if (window-&gt;handler-&gt;moving) {
+<a href="#l400" class="line" id="l400">    400</a> 		window-&gt;handler-&gt;moving(window-&gt;handler_data, &amp;x, &amp;y);
+<a href="#l401" class="line" id="l401">    401</a> 	}
+<a href="#l402" class="line" id="l402">    402</a> 	view_move(&amp;window-&gt;view-&gt;base, x, y);
+<a href="#l403" class="line" id="l403">    403</a> 	return true;
+<a href="#l404" class="line" id="l404">    404</a> }
+<a href="#l405" class="line" id="l405">    405</a> 
+<a href="#l406" class="line" id="l406">    406</a> static bool
+<a href="#l407" class="line" id="l407">    407</a> resize_motion(struct pointer_handler *handler, uint32_t time, wl_fixed_t fx,
+<a href="#l408" class="line" id="l408">    408</a>               wl_fixed_t fy)
+<a href="#l409" class="line" id="l409">    409</a> {
+<a href="#l410" class="line" id="l410">    410</a> 	struct window *window =
+<a href="#l411" class="line" id="l411">    411</a> 	    wl_container_of(handler, window, resize.interaction.handler);
+<a href="#l412" class="line" id="l412">    412</a> 	const struct swc_rectangle *g = &amp;window-&gt;view-&gt;base.geometry;
+<a href="#l413" class="line" id="l413">    413</a> 	int32_t width = g-&gt;width, height = g-&gt;height,
+<a href="#l414" class="line" id="l414">    414</a> 	        x = wl_fixed_to_int(fx) + window-&gt;resize.dx - g-&gt;x,
+<a href="#l415" class="line" id="l415">    415</a> 	        y = wl_fixed_to_int(fy) + window-&gt;resize.dy - g-&gt;y;
+<a href="#l416" class="line" id="l416">    416</a> 
+<a href="#l417" class="line" id="l417">    417</a> 	if (window-&gt;resize.edges &amp; SWC_WINDOW_EDGE_LEFT) {
+<a href="#l418" class="line" id="l418">    418</a> 		width -= x;
+<a href="#l419" class="line" id="l419">    419</a> 	} else if (window-&gt;resize.edges &amp; SWC_WINDOW_EDGE_RIGHT) {
+<a href="#l420" class="line" id="l420">    420</a> 		width = x;
+<a href="#l421" class="line" id="l421">    421</a> 	}
+<a href="#l422" class="line" id="l422">    422</a> 	if (window-&gt;resize.edges &amp; SWC_WINDOW_EDGE_TOP) {
+<a href="#l423" class="line" id="l423">    423</a> 		height -= y;
+<a href="#l424" class="line" id="l424">    424</a> 	} else if (window-&gt;resize.edges &amp; SWC_WINDOW_EDGE_BOTTOM) {
+<a href="#l425" class="line" id="l425">    425</a> 		height = y;
+<a href="#l426" class="line" id="l426">    426</a> 	}
+<a href="#l427" class="line" id="l427">    427</a> 	width = clamp_dimension(width, window-&gt;base.min_width,
+<a href="#l428" class="line" id="l428">    428</a> 	                        window-&gt;base.max_width);
+<a href="#l429" class="line" id="l429">    429</a> 	height = clamp_dimension(height, window-&gt;base.min_height,
+<a href="#l430" class="line" id="l430">    430</a> 	                         window-&gt;base.max_height);
+<a href="#l431" class="line" id="l431">    431</a> 
+<a href="#l432" class="line" id="l432">    432</a> 	/* one size at a time, so that slow clients follow the pointer */
+<a href="#l433" class="line" id="l433">    433</a> 	if (window-&gt;configure.pending &amp;&amp;
+<a href="#l434" class="line" id="l434">    434</a> 	    get_time() - window-&gt;configure.time &lt; PATIENCE_MS) {
+<a href="#l435" class="line" id="l435">    435</a> 		window-&gt;resize.wanted = true;
+<a href="#l436" class="line" id="l436">    436</a> 		window-&gt;resize.width = width;
+<a href="#l437" class="line" id="l437">    437</a> 		window-&gt;resize.height = height;
+<a href="#l438" class="line" id="l438">    438</a> 	} else if (width != (int32_t)g-&gt;width || height != (int32_t)g-&gt;height) {
+<a href="#l439" class="line" id="l439">    439</a> 		window-&gt;resize.wanted = false;
+<a href="#l440" class="line" id="l440">    440</a> 		configure(window, width, height);
+<a href="#l441" class="line" id="l441">    441</a> 	}
+<a href="#l442" class="line" id="l442">    442</a> 
+<a href="#l443" class="line" id="l443">    443</a> 	return true;
+<a href="#l444" class="line" id="l444">    444</a> }
+<a href="#l445" class="line" id="l445">    445</a> 
+<a href="#l446" class="line" id="l446">    446</a> void
+<a href="#l447" class="line" id="l447">    447</a> window_begin_move(struct window *window, struct button *button)
+<a href="#l448" class="line" id="l448">    448</a> {
+<a href="#l449" class="line" id="l449">    449</a> 	struct swc_rectangle *geometry = &amp;window-&gt;view-&gt;base.geometry;
+<a href="#l450" class="line" id="l450">    450</a> 
+<a href="#l451" class="line" id="l451">    451</a> 	if (window-&gt;move.interaction.active || window-&gt;resize.interaction.active ||
+<a href="#l452" class="line" id="l452">    452</a> 	    window-&gt;state &amp; SWC_WINDOW_FULLSCREEN) {
+<a href="#l453" class="line" id="l453">    453</a> 		return;
+<a href="#l454" class="line" id="l454">    454</a> 	}
+<a href="#l455" class="line" id="l455">    455</a> 	window-&gt;move.pending = false;
+<a href="#l456" class="line" id="l456">    456</a> 	window-&gt;move.dx = geometry-&gt;x - wl_fixed_to_int(swc.seat-&gt;pointer-&gt;x);
+<a href="#l457" class="line" id="l457">    457</a> 	window-&gt;move.dy = geometry-&gt;y - wl_fixed_to_int(swc.seat-&gt;pointer-&gt;y);
+<a href="#l458" class="line" id="l458">    458</a> 	begin_interaction(&amp;window-&gt;move.interaction, button);
+<a href="#l459" class="line" id="l459">    459</a> }
+<a href="#l460" class="line" id="l460">    460</a> 
+<a href="#l461" class="line" id="l461">    461</a> void
+<a href="#l462" class="line" id="l462">    462</a> window_begin_resize(struct window *window, uint32_t edges,
+<a href="#l463" class="line" id="l463">    463</a>                     struct button *button)
+<a href="#l464" class="line" id="l464">    464</a> {
+<a href="#l465" class="line" id="l465">    465</a> 	struct swc_rectangle *geometry = &amp;window-&gt;view-&gt;base.geometry;
+<a href="#l466" class="line" id="l466">    466</a> 
+<a href="#l467" class="line" id="l467">    467</a> 	if (window-&gt;move.interaction.active || window-&gt;resize.interaction.active ||
+<a href="#l468" class="line" id="l468">    468</a> 	    window-&gt;state &amp; SWC_WINDOW_FULLSCREEN) {
+<a href="#l469" class="line" id="l469">    469</a> 		return;
+<a href="#l470" class="line" id="l470">    470</a> 	}
+<a href="#l471" class="line" id="l471">    471</a> 	window-&gt;resize.dx =
+<a href="#l472" class="line" id="l472">    472</a> 	    geometry-&gt;x - wl_fixed_to_int(swc.seat-&gt;pointer-&gt;x) +
+<a href="#l473" class="line" id="l473">    473</a> 	    ((edges &amp; SWC_WINDOW_EDGE_RIGHT) ? (int)geometry-&gt;width : 0);
+<a href="#l474" class="line" id="l474">    474</a> 	window-&gt;resize.dy =
+<a href="#l475" class="line" id="l475">    475</a> 	    geometry-&gt;y - wl_fixed_to_int(swc.seat-&gt;pointer-&gt;y) +
+<a href="#l476" class="line" id="l476">    476</a> 	    ((edges &amp; SWC_WINDOW_EDGE_BOTTOM) ? (int)geometry-&gt;height : 0);
+<a href="#l477" class="line" id="l477">    477</a> 	window-&gt;resize.edges = edges;
+<a href="#l478" class="line" id="l478">    478</a> 	begin_interaction(&amp;window-&gt;resize.interaction, button);
+<a href="#l479" class="line" id="l479">    479</a> 	swc_window_set_state(&amp;window-&gt;base, window-&gt;state | SWC_WINDOW_RESIZING);
+<a href="#l480" class="line" id="l480">    480</a> }
+<a href="#l481" class="line" id="l481">    481</a> 
+<a href="#l482" class="line" id="l482">    482</a> EXPORT void
+<a href="#l483" class="line" id="l483">    483</a> swc_window_begin_move(struct swc_window *window)
+<a href="#l484" class="line" id="l484">    484</a> {
+<a href="#l485" class="line" id="l485">    485</a> 	window_begin_move(INTERNAL(window), NULL);
+<a href="#l486" class="line" id="l486">    486</a> }
+<a href="#l487" class="line" id="l487">    487</a> 
+<a href="#l488" class="line" id="l488">    488</a> EXPORT void
+<a href="#l489" class="line" id="l489">    489</a> swc_window_end_move(struct swc_window *window)
+<a href="#l490" class="line" id="l490">    490</a> {
+<a href="#l491" class="line" id="l491">    491</a> 	end_interaction(&amp;INTERNAL(window)-&gt;move.interaction, NULL);
+<a href="#l492" class="line" id="l492">    492</a> }
+<a href="#l493" class="line" id="l493">    493</a> 
+<a href="#l494" class="line" id="l494">    494</a> EXPORT void
+<a href="#l495" class="line" id="l495">    495</a> swc_window_begin_resize(struct swc_window *window, uint32_t edges)
+<a href="#l496" class="line" id="l496">    496</a> {
+<a href="#l497" class="line" id="l497">    497</a> 	window_begin_resize(INTERNAL(window), edges, NULL);
+<a href="#l498" class="line" id="l498">    498</a> }
+<a href="#l499" class="line" id="l499">    499</a> 
+<a href="#l500" class="line" id="l500">    500</a> EXPORT void
+<a href="#l501" class="line" id="l501">    501</a> swc_window_end_resize(struct swc_window *window)
+<a href="#l502" class="line" id="l502">    502</a> {
+<a href="#l503" class="line" id="l503">    503</a> 	end_interaction(&amp;INTERNAL(window)-&gt;resize.interaction, NULL);
+<a href="#l504" class="line" id="l504">    504</a> 	swc_window_set_state(window,
+<a href="#l505" class="line" id="l505">    505</a> 	                     INTERNAL(window)-&gt;state &amp; ~SWC_WINDOW_RESIZING);
+<a href="#l506" class="line" id="l506">    506</a> }
+<a href="#l507" class="line" id="l507">    507</a> 
+<a href="#l508" class="line" id="l508">    508</a> /* }}} */
+<a href="#l509" class="line" id="l509">    509</a> 
+<a href="#l510" class="line" id="l510">    510</a> EXPORT void
+<a href="#l511" class="line" id="l511">    511</a> swc_window_set_handler(struct swc_window *base,
+<a href="#l512" class="line" id="l512">    512</a>                        const struct swc_window_handler *handler, void *data)
+<a href="#l513" class="line" id="l513">    513</a> {
+<a href="#l514" class="line" id="l514">    514</a> 	INTERNAL(base)-&gt;handler = handler;
+<a href="#l515" class="line" id="l515">    515</a> 	INTERNAL(base)-&gt;handler_data = data;
+<a href="#l516" class="line" id="l516">    516</a> }
+<a href="#l517" class="line" id="l517">    517</a> 
+<a href="#l518" class="line" id="l518">    518</a> EXPORT void
+<a href="#l519" class="line" id="l519">    519</a> swc_window_close(struct swc_window *base)
+<a href="#l520" class="line" id="l520">    520</a> {
+<a href="#l521" class="line" id="l521">    521</a> 	INTERNAL(base)-&gt;impl-&gt;close(INTERNAL(base));
+<a href="#l522" class="line" id="l522">    522</a> }
+<a href="#l523" class="line" id="l523">    523</a> 
+<a href="#l524" class="line" id="l524">    524</a> EXPORT void
+<a href="#l525" class="line" id="l525">    525</a> swc_window_show(struct swc_window *window)
+<a href="#l526" class="line" id="l526">    526</a> {
+<a href="#l527" class="line" id="l527">    527</a> 	compositor_view_show(INTERNAL(window)-&gt;view);
+<a href="#l528" class="line" id="l528">    528</a> }
+<a href="#l529" class="line" id="l529">    529</a> 
+<a href="#l530" class="line" id="l530">    530</a> EXPORT void
+<a href="#l531" class="line" id="l531">    531</a> swc_window_hide(struct swc_window *window)
+<a href="#l532" class="line" id="l532">    532</a> {
+<a href="#l533" class="line" id="l533">    533</a> 	compositor_view_hide(INTERNAL(window)-&gt;view);
+<a href="#l534" class="line" id="l534">    534</a> }
+<a href="#l535" class="line" id="l535">    535</a> 
+<a href="#l536" class="line" id="l536">    536</a> EXPORT void
+<a href="#l537" class="line" id="l537">    537</a> swc_window_set_state(struct swc_window *base, uint32_t state)
+<a href="#l538" class="line" id="l538">    538</a> {
+<a href="#l539" class="line" id="l539">    539</a> 	struct window *window = INTERNAL(base);
+<a href="#l540" class="line" id="l540">    540</a> 
+<a href="#l541" class="line" id="l541">    541</a> 	if (window-&gt;state != state) {
+<a href="#l542" class="line" id="l542">    542</a> 		window-&gt;state = state;
+<a href="#l543" class="line" id="l543">    543</a> 		update_layers();
+<a href="#l544" class="line" id="l544">    544</a> 		if (window-&gt;impl-&gt;set_state) {
+<a href="#l545" class="line" id="l545">    545</a> 			window-&gt;impl-&gt;set_state(window);
+<a href="#l546" class="line" id="l546">    546</a> 		}
+<a href="#l547" class="line" id="l547">    547</a> 	}
+<a href="#l548" class="line" id="l548">    548</a> }
+<a href="#l549" class="line" id="l549">    549</a> 
+<a href="#l550" class="line" id="l550">    550</a> EXPORT pid_t
+<a href="#l551" class="line" id="l551">    551</a> swc_window_get_pid(struct swc_window *base)
+<a href="#l552" class="line" id="l552">    552</a> {
+<a href="#l553" class="line" id="l553">    553</a> 	pid_t pid;
+<a href="#l554" class="line" id="l554">    554</a> 
+<a href="#l555" class="line" id="l555">    555</a> 	wl_client_get_credentials(base-&gt;client, &amp;pid, NULL, NULL);
+<a href="#l556" class="line" id="l556">    556</a> 	return pid;
+<a href="#l557" class="line" id="l557">    557</a> }
+<a href="#l558" class="line" id="l558">    558</a> 
+<a href="#l559" class="line" id="l559">    559</a> bool
+<a href="#l560" class="line" id="l560">    560</a> window_initialize(struct window *window, const struct window_impl *impl,
+<a href="#l561" class="line" id="l561">    561</a>                   struct surface *surface)
+<a href="#l562" class="line" id="l562">    562</a> {
+<a href="#l563" class="line" id="l563">    563</a> 	memset(window, 0, sizeof(*window));
+<a href="#l564" class="line" id="l564">    564</a> 	window-&gt;view = surface-&gt;view ? compositor_view(surface-&gt;view)
+<a href="#l565" class="line" id="l565">    565</a> 	                             : compositor_create_view(surface);
+<a href="#l566" class="line" id="l566">    566</a> 	if (!window-&gt;view || window-&gt;view-&gt;window) {
+<a href="#l567" class="line" id="l567">    567</a> 		return false;
+<a href="#l568" class="line" id="l568">    568</a> 	}
+<a href="#l569" class="line" id="l569">    569</a> 	window-&gt;base.client = wl_resource_get_client(surface-&gt;resource);
+<a href="#l570" class="line" id="l570">    570</a> 	window-&gt;impl = impl;
+<a href="#l571" class="line" id="l571">    571</a> 	window-&gt;handler = &amp;null_handler;
+<a href="#l572" class="line" id="l572">    572</a> 	window-&gt;view_handler.impl = &amp;view_handler_impl;
+<a href="#l573" class="line" id="l573">    573</a> 	window-&gt;view-&gt;window = window;
+<a href="#l574" class="line" id="l574">    574</a> 	window-&gt;move.interaction.handler = (struct pointer_handler){
+<a href="#l575" class="line" id="l575">    575</a> 	    .motion = move_motion,
+<a href="#l576" class="line" id="l576">    576</a> 	    .button = handle_button,
+<a href="#l577" class="line" id="l577">    577</a> 	};
+<a href="#l578" class="line" id="l578">    578</a> 	window-&gt;resize.interaction.handler = (struct pointer_handler){
+<a href="#l579" class="line" id="l579">    579</a> 	    .motion = resize_motion,
+<a href="#l580" class="line" id="l580">    580</a> 	    .button = handle_button,
+<a href="#l581" class="line" id="l581">    581</a> 	};
+<a href="#l582" class="line" id="l582">    582</a> 	wl_list_insert(&amp;window-&gt;view-&gt;base.handlers, &amp;window-&gt;view_handler.link);
+<a href="#l583" class="line" id="l583">    583</a> 	wl_list_insert(&amp;windows, &amp;window-&gt;link);
+<a href="#l584" class="line" id="l584">    584</a> 
+<a href="#l585" class="line" id="l585">    585</a> 	return true;
+<a href="#l586" class="line" id="l586">    586</a> }
+<a href="#l587" class="line" id="l587">    587</a> 
+<a href="#l588" class="line" id="l588">    588</a> void
+<a href="#l589" class="line" id="l589">    589</a> window_finalize(struct window *window)
+<a href="#l590" class="line" id="l590">    590</a> {
+<a href="#l591" class="line" id="l591">    591</a> 	window_unmanage(window);
+<a href="#l592" class="line" id="l592">    592</a> 	end_interaction(&amp;window-&gt;move.interaction, NULL);
+<a href="#l593" class="line" id="l593">    593</a> 	end_interaction(&amp;window-&gt;resize.interaction, NULL);
+<a href="#l594" class="line" id="l594">    594</a> 	wl_list_remove(&amp;window-&gt;view_handler.link);
+<a href="#l595" class="line" id="l595">    595</a> 	wl_list_remove(&amp;window-&gt;link);
+<a href="#l596" class="line" id="l596">    596</a> 	window-&gt;view-&gt;window = NULL;
+<a href="#l597" class="line" id="l597">    597</a> 	compositor_view_destroy(window-&gt;view);
+<a href="#l598" class="line" id="l598">    598</a> 	free(window-&gt;base.title);
+<a href="#l599" class="line" id="l599">    599</a> 	free(window-&gt;base.app_id);
+<a href="#l600" class="line" id="l600">    600</a> }
+<a href="#l601" class="line" id="l601">    601</a> 
+<a href="#l602" class="line" id="l602">    602</a> void
+<a href="#l603" class="line" id="l603">    603</a> window_manage(struct window *window)
+<a href="#l604" class="line" id="l604">    604</a> {
+<a href="#l605" class="line" id="l605">    605</a> 	if (!window-&gt;managed) {
+<a href="#l606" class="line" id="l606">    606</a> 		window-&gt;managed = true;
+<a href="#l607" class="line" id="l607">    607</a> 		swc.manager-&gt;new_window(&amp;window-&gt;base);
+<a href="#l608" class="line" id="l608">    608</a> 	}
+<a href="#l609" class="line" id="l609">    609</a> }
+<a href="#l610" class="line" id="l610">    610</a> 
+<a href="#l611" class="line" id="l611">    611</a> void
+<a href="#l612" class="line" id="l612">    612</a> window_unmanage(struct window *window)
+<a href="#l613" class="line" id="l613">    613</a> {
+<a href="#l614" class="line" id="l614">    614</a> 	if (!window-&gt;managed) {
+<a href="#l615" class="line" id="l615">    615</a> 		return;
+<a href="#l616" class="line" id="l616">    616</a> 	}
+<a href="#l617" class="line" id="l617">    617</a> 	window-&gt;managed = false;
+<a href="#l618" class="line" id="l618">    618</a> 	compositor_view_hide(window-&gt;view);
+<a href="#l619" class="line" id="l619">    619</a> 	if (focused == window) {
+<a href="#l620" class="line" id="l620">    620</a> 		swc_window_focus(NULL);
+<a href="#l621" class="line" id="l621">    621</a> 	}
+<a href="#l622" class="line" id="l622">    622</a> 	if (window-&gt;handler-&gt;destroy) {
+<a href="#l623" class="line" id="l623">    623</a> 		window-&gt;handler-&gt;destroy(window-&gt;handler_data);
+<a href="#l624" class="line" id="l624">    624</a> 	}
+<a href="#l625" class="line" id="l625">    625</a> 	window-&gt;handler = &amp;null_handler;
+<a href="#l626" class="line" id="l626">    626</a> }
+<a href="#l627" class="line" id="l627">    627</a> 
+<a href="#l628" class="line" id="l628">    628</a> void
+<a href="#l629" class="line" id="l629">    629</a> window_set_title(struct window *window, const char *title, size_t length)
+<a href="#l630" class="line" id="l630">    630</a> {
+<a href="#l631" class="line" id="l631">    631</a> 	free(window-&gt;base.title);
+<a href="#l632" class="line" id="l632">    632</a> 	window-&gt;base.title = title ? strndup(title, length) : NULL;
+<a href="#l633" class="line" id="l633">    633</a> 	if (window-&gt;handler-&gt;title_changed) {
+<a href="#l634" class="line" id="l634">    634</a> 		window-&gt;handler-&gt;title_changed(window-&gt;handler_data);
+<a href="#l635" class="line" id="l635">    635</a> 	}
+<a href="#l636" class="line" id="l636">    636</a> }
+<a href="#l637" class="line" id="l637">    637</a> 
+<a href="#l638" class="line" id="l638">    638</a> void
+<a href="#l639" class="line" id="l639">    639</a> window_set_app_id(struct window *window, const char *app_id)
+<a href="#l640" class="line" id="l640">    640</a> {
+<a href="#l641" class="line" id="l641">    641</a> 	free(window-&gt;base.app_id);
+<a href="#l642" class="line" id="l642">    642</a> 	window-&gt;base.app_id = app_id ? strdup(app_id) : NULL;
+<a href="#l643" class="line" id="l643">    643</a> 	if (window-&gt;handler-&gt;app_id_changed) {
+<a href="#l644" class="line" id="l644">    644</a> 		window-&gt;handler-&gt;app_id_changed(window-&gt;handler_data);
+<a href="#l645" class="line" id="l645">    645</a> 	}
+<a href="#l646" class="line" id="l646">    646</a> }
+<a href="#l647" class="line" id="l647">    647</a> 
+<a href="#l648" class="line" id="l648">    648</a> void
+<a href="#l649" class="line" id="l649">    649</a> window_set_parent(struct window *window, struct window *parent)
+<a href="#l650" class="line" id="l650">    650</a> {
+<a href="#l651" class="line" id="l651">    651</a> 	window-&gt;base.parent = parent ? &amp;parent-&gt;base : NULL;
+<a href="#l652" class="line" id="l652">    652</a> 	if (window-&gt;handler-&gt;parent_changed) {
+<a href="#l653" class="line" id="l653">    653</a> 		window-&gt;handler-&gt;parent_changed(window-&gt;handler_data);
+<a href="#l654" class="line" id="l654">    654</a> 	}
+<a href="#l655" class="line" id="l655">    655</a> }
+<a href="#l656" class="line" id="l656">    656</a> 
+<a href="#l657" class="line" id="l657">    657</a> void
+<a href="#l658" class="line" id="l658">    658</a> window_set_client_decorated(struct window *window, bool on)
+<a href="#l659" class="line" id="l659">    659</a> {
+<a href="#l660" class="line" id="l660">    660</a> 	if (window-&gt;base.client_decorated != on) {
+<a href="#l661" class="line" id="l661">    661</a> 		window-&gt;base.client_decorated = on;
+<a href="#l662" class="line" id="l662">    662</a> 		if (window-&gt;handler-&gt;decoration) {
+<a href="#l663" class="line" id="l663">    663</a> 			window-&gt;handler-&gt;decoration(window-&gt;handler_data);
+<a href="#l664" class="line" id="l664">    664</a> 		}
+<a href="#l665" class="line" id="l665">    665</a> 	}
+<a href="#l666" class="line" id="l666">    666</a> }
+</pre>
+</div>
+</body>
+</html>

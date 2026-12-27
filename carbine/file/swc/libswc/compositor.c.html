@@ -1,0 +1,2281 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>compositor.c - carbine - The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</title>
+<link rel="icon" type="image/png" href="../../../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed" href="../../../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed (tags)" href="../../../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../../../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../../../"><img src="../../../logo.png" alt="" width="32" height="32" /></a></td><td><h1>carbine</h1><span class="desc">The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/carbine">https://github.com/tortr-rs/carbine</a></td></tr><tr><td></td><td>
+<a href="../../../log.html">Log</a> | <a href="../../../files.html">Files</a> | <a href="../../../refs.html">Refs</a> | <a href="../../../file/README.md.html">README</a> | <a href="../../../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> compositor.c (61881B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> /* swc: libswc/compositor.c
+<a href="#l2" class="line" id="l2">      2</a>  *
+<a href="#l3" class="line" id="l3">      3</a>  * Copyright (c) 2013-2020 Michael Forney
+<a href="#l4" class="line" id="l4">      4</a>  *
+<a href="#l5" class="line" id="l5">      5</a>  * Based in part upon compositor.c from weston, which is:
+<a href="#l6" class="line" id="l6">      6</a>  *
+<a href="#l7" class="line" id="l7">      7</a>  *     Copyright © 2010-2011 Intel Corporation
+<a href="#l8" class="line" id="l8">      8</a>  *     Copyright © 2008-2011 Kristian Høgsberg
+<a href="#l9" class="line" id="l9">      9</a>  *     Copyright © 2012 Collabora, Ltd.
+<a href="#l10" class="line" id="l10">     10</a>  *
+<a href="#l11" class="line" id="l11">     11</a>  * Permission is hereby granted, free of charge, to any person obtaining a copy
+<a href="#l12" class="line" id="l12">     12</a>  * of this software and associated documentation files (the &quot;Software&quot;), to deal
+<a href="#l13" class="line" id="l13">     13</a>  * in the Software without restriction, including without limitation the rights
+<a href="#l14" class="line" id="l14">     14</a>  * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+<a href="#l15" class="line" id="l15">     15</a>  * copies of the Software, and to permit persons to whom the Software is
+<a href="#l16" class="line" id="l16">     16</a>  * furnished to do so, subject to the following conditions:
+<a href="#l17" class="line" id="l17">     17</a>  *
+<a href="#l18" class="line" id="l18">     18</a>  * The above copyright notice and this permission notice shall be included in
+<a href="#l19" class="line" id="l19">     19</a>  * all copies or substantial portions of the Software.
+<a href="#l20" class="line" id="l20">     20</a>  *
+<a href="#l21" class="line" id="l21">     21</a>  * THE SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+<a href="#l22" class="line" id="l22">     22</a>  * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+<a href="#l23" class="line" id="l23">     23</a>  * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+<a href="#l24" class="line" id="l24">     24</a>  * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+<a href="#l25" class="line" id="l25">     25</a>  * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+<a href="#l26" class="line" id="l26">     26</a>  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+<a href="#l27" class="line" id="l27">     27</a>  * SOFTWARE.
+<a href="#l28" class="line" id="l28">     28</a>  */
+<a href="#l29" class="line" id="l29">     29</a> 
+<a href="#l30" class="line" id="l30">     30</a> #include &quot;compositor.h&quot;
+<a href="#l31" class="line" id="l31">     31</a> #include &quot;backend.h&quot;
+<a href="#l32" class="line" id="l32">     32</a> #include &quot;data_device.h&quot;
+<a href="#l33" class="line" id="l33">     33</a> #include &quot;event.h&quot;
+<a href="#l34" class="line" id="l34">     34</a> #include &quot;gpu.h&quot;
+<a href="#l35" class="line" id="l35">     35</a> #include &quot;internal.h&quot;
+<a href="#l36" class="line" id="l36">     36</a> #include &quot;launch.h&quot;
+<a href="#l37" class="line" id="l37">     37</a> #include &quot;output.h&quot;
+<a href="#l38" class="line" id="l38">     38</a> #include &quot;paint.h&quot;
+<a href="#l39" class="line" id="l39">     39</a> #include &quot;pointer.h&quot;
+<a href="#l40" class="line" id="l40">     40</a> #include &quot;region.h&quot;
+<a href="#l41" class="line" id="l41">     41</a> #include &quot;screen.h&quot;
+<a href="#l42" class="line" id="l42">     42</a> #include &quot;seat.h&quot;
+<a href="#l43" class="line" id="l43">     43</a> #include &quot;shm.h&quot;
+<a href="#l44" class="line" id="l44">     44</a> #include &quot;surface.h&quot;
+<a href="#l45" class="line" id="l45">     45</a> #include &quot;swc.h&quot;
+<a href="#l46" class="line" id="l46">     46</a> #include &quot;touch.h&quot;
+<a href="#l47" class="line" id="l47">     47</a> #include &quot;util.h&quot;
+<a href="#l48" class="line" id="l48">     48</a> #include &quot;view.h&quot;
+<a href="#l49" class="line" id="l49">     49</a> #include &quot;window.h&quot;
+<a href="#l50" class="line" id="l50">     50</a> #include &quot;cursor/cursor_data.h&quot;
+<a href="#l51" class="line" id="l51">     51</a> 
+<a href="#l52" class="line" id="l52">     52</a> #include &lt;errno.h&gt;
+<a href="#l53" class="line" id="l53">     53</a> #include &lt;math.h&gt;
+<a href="#l54" class="line" id="l54">     54</a> #include &lt;stdlib.h&gt;
+<a href="#l55" class="line" id="l55">     55</a> #include &lt;wld/wld.h&gt;
+<a href="#l56" class="line" id="l56">     56</a> #include &lt;xkbcommon/xkbcommon-keysyms.h&gt;
+<a href="#l57" class="line" id="l57">     57</a> 
+<a href="#l58" class="line" id="l58">     58</a> #define CORNER 2 /* of a frame, where no line is drawn */
+<a href="#l59" class="line" id="l59">     59</a> #define EDGE 6 /* where a window can be resized from outside */
+<a href="#l60" class="line" id="l60">     60</a> 
+<a href="#l61" class="line" id="l61">     61</a> struct target {
+<a href="#l62" class="line" id="l62">     62</a> 	struct wld_buffer *buffer; /* in the screen&#39;s pixels */
+<a href="#l63" class="line" id="l63">     63</a> 	pixman_image_t *image, *background, *overlay;
+<a href="#l64" class="line" id="l64">     64</a> 	struct gpu_screen *gpu;
+<a href="#l65" class="line" id="l65">     65</a> 	int32_t overlay_x, overlay_y;
+<a href="#l66" class="line" id="l66">     66</a> 	struct screen *screen;
+<a href="#l67" class="line" id="l67">     67</a> 	pixman_region32_t damage;
+<a href="#l68" class="line" id="l68">     68</a> 	struct view_handler view_handler;
+<a href="#l69" class="line" id="l69">     69</a> 	struct wl_listener screen_destroy_listener;
+<a href="#l70" class="line" id="l70">     70</a> 	bool pending; /* waits for the last frame to be shown */
+<a href="#l71" class="line" id="l71">     71</a> 	bool due;
+<a href="#l72" class="line" id="l72">     72</a> 	bool bars; /* a mirror: what is around the picture is to be painted */
+<a href="#l73" class="line" id="l73">     73</a> };
+<a href="#l74" class="line" id="l74">     74</a> 
+<a href="#l75" class="line" id="l75">     75</a> static bool
+<a href="#l76" class="line" id="l76">     76</a> handle_motion(struct pointer_handler *handler, uint32_t time, wl_fixed_t x,
+<a href="#l77" class="line" id="l77">     77</a>               wl_fixed_t y);
+<a href="#l78" class="line" id="l78">     78</a> static bool
+<a href="#l79" class="line" id="l79">     79</a> handle_button(struct pointer_handler *handler, uint32_t time,
+<a href="#l80" class="line" id="l80">     80</a>               struct button *button, uint32_t state);
+<a href="#l81" class="line" id="l81">     81</a> static void
+<a href="#l82" class="line" id="l82">     82</a> perform_update(void *data);
+<a href="#l83" class="line" id="l83">     83</a> static void
+<a href="#l84" class="line" id="l84">     84</a> paint_ghosts(pixman_image_t *dst, const struct swc_rectangle *screen);
+<a href="#l85" class="line" id="l85">     85</a> static void
+<a href="#l86" class="line" id="l86">     86</a> move_ghosts(void);
+<a href="#l87" class="line" id="l87">     87</a> static void
+<a href="#l88" class="line" id="l88">     88</a> leave_ghost(struct compositor_view *view);
+<a href="#l89" class="line" id="l89">     89</a> static void
+<a href="#l90" class="line" id="l90">     90</a> forget_ghosts(struct compositor_view *view);
+<a href="#l91" class="line" id="l91">     91</a> 
+<a href="#l92" class="line" id="l92">     92</a> static struct pointer_handler pointer_handler = {
+<a href="#l93" class="line" id="l93">     93</a>     .motion = handle_motion,
+<a href="#l94" class="line" id="l94">     94</a>     .button = handle_button,
+<a href="#l95" class="line" id="l95">     95</a> };
+<a href="#l96" class="line" id="l96">     96</a> 
+<a href="#l97" class="line" id="l97">     97</a> struct swc_compositor swc_compositor = {
+<a href="#l98" class="line" id="l98">     98</a>     .pointer_handler = &amp;pointer_handler,
+<a href="#l99" class="line" id="l99">     99</a> };
+<a href="#l100" class="line" id="l100">    100</a> 
+<a href="#l101" class="line" id="l101">    101</a> static struct {
+<a href="#l102" class="line" id="l102">    102</a> 	struct wl_list roots; /* top first */
+<a href="#l103" class="line" id="l103">    103</a> 	struct wl_list views; /* all visible ones, top first */
+<a href="#l104" class="line" id="l104">    104</a> 	pixman_region32_t damage, opaque;
+<a href="#l105" class="line" id="l105">    105</a> 	struct wl_listener swc_listener;
+<a href="#l106" class="line" id="l106">    106</a> 	struct wl_event_source *idle;
+<a href="#l107" class="line" id="l107">    107</a> 	struct wl_global *global;
+<a href="#l108" class="line" id="l108">    108</a> 	bool restacked;
+<a href="#l109" class="line" id="l109">    109</a> 	bool wm_pointer; /* the window manager took the last motion */
+<a href="#l110" class="line" id="l110">    110</a> 
+<a href="#l111" class="line" id="l111">    111</a> 	uint32_t wanted; /* screens with surfaces that wait for a frame */
+<a href="#l112" class="line" id="l112">    112</a> 	int dim;
+<a href="#l113" class="line" id="l113">    113</a> 	bool locked;		  /* only the locker is seen and gets input */
+<a href="#l114" class="line" id="l114">    114</a> 	struct wl_client *locker; /* NULL: nobody is */
+<a href="#l115" class="line" id="l115">    115</a> 	struct swc_rectangle cursor;
+<a href="#l116" class="line" id="l116">    116</a> 	struct swc_frame_stats stats;
+<a href="#l117" class="line" id="l117">    117</a> } compositor;
+<a href="#l118" class="line" id="l118">    118</a> 
+<a href="#l119" class="line" id="l119">    119</a> /* Targets {{{ */
+<a href="#l120" class="line" id="l120">    120</a> 
+<a href="#l121" class="line" id="l121">    121</a> static void
+<a href="#l122" class="line" id="l122">    122</a> handle_screen_destroy(struct wl_listener *listener, void *data)
+<a href="#l123" class="line" id="l123">    123</a> {
+<a href="#l124" class="line" id="l124">    124</a> 	struct target *target =
+<a href="#l125" class="line" id="l125">    125</a> 	    wl_container_of(listener, target, screen_destroy_listener);
+<a href="#l126" class="line" id="l126">    126</a> 
+<a href="#l127" class="line" id="l127">    127</a> 	gpu_screen_free(target-&gt;gpu);
+<a href="#l128" class="line" id="l128">    128</a> 	pixman_image_unref(target-&gt;image);
+<a href="#l129" class="line" id="l129">    129</a> 	wld_buffer_unreference(target-&gt;buffer);
+<a href="#l130" class="line" id="l130">    130</a> 	if (target-&gt;background) {
+<a href="#l131" class="line" id="l131">    131</a> 		pixman_image_unref(target-&gt;background);
+<a href="#l132" class="line" id="l132">    132</a> 	}
+<a href="#l133" class="line" id="l133">    133</a> 	if (target-&gt;overlay) {
+<a href="#l134" class="line" id="l134">    134</a> 		pixman_image_unref(target-&gt;overlay);
+<a href="#l135" class="line" id="l135">    135</a> 	}
+<a href="#l136" class="line" id="l136">    136</a> 	pixman_region32_fini(&amp;target-&gt;damage);
+<a href="#l137" class="line" id="l137">    137</a> 	free(target);
+<a href="#l138" class="line" id="l138">    138</a> }
+<a href="#l139" class="line" id="l139">    139</a> 
+<a href="#l140" class="line" id="l140">    140</a> static struct target *
+<a href="#l141" class="line" id="l141">    141</a> target_get(struct screen *screen)
+<a href="#l142" class="line" id="l142">    142</a> {
+<a href="#l143" class="line" id="l143">    143</a> 	struct wl_listener *listener =
+<a href="#l144" class="line" id="l144">    144</a> 	    wl_signal_get(&amp;screen-&gt;destroy_signal, &amp;handle_screen_destroy);
+<a href="#l145" class="line" id="l145">    145</a> 	struct target *target;
+<a href="#l146" class="line" id="l146">    146</a> 
+<a href="#l147" class="line" id="l147">    147</a> 	return listener ? wl_container_of(listener, target, screen_destroy_listener)
+<a href="#l148" class="line" id="l148">    148</a> 	                : NULL;
+<a href="#l149" class="line" id="l149">    149</a> }
+<a href="#l150" class="line" id="l150">    150</a> 
+<a href="#l151" class="line" id="l151">    151</a> static void
+<a href="#l152" class="line" id="l152">    152</a> schedule(void)
+<a href="#l153" class="line" id="l153">    153</a> {
+<a href="#l154" class="line" id="l154">    154</a> 	if (!compositor.idle &amp;&amp; swc.active) {
+<a href="#l155" class="line" id="l155">    155</a> 		compositor.idle =
+<a href="#l156" class="line" id="l156">    156</a> 		    wl_event_loop_add_idle(swc.event_loop, &amp;perform_update, NULL);
+<a href="#l157" class="line" id="l157">    157</a> 	}
+<a href="#l158" class="line" id="l158">    158</a> }
+<a href="#l159" class="line" id="l159">    159</a> 
+<a href="#l160" class="line" id="l160">    160</a> static void
+<a href="#l161" class="line" id="l161">    161</a> handle_screen_frame(struct view_handler *handler, uint32_t time)
+<a href="#l162" class="line" id="l162">    162</a> {
+<a href="#l163" class="line" id="l163">    163</a> 	struct target *target = wl_container_of(handler, target, view_handler);
+<a href="#l164" class="line" id="l164">    164</a> 	struct compositor_view *view;
+<a href="#l165" class="line" id="l165">    165</a> 
+<a href="#l166" class="line" id="l166">    166</a> 	target-&gt;pending = false;
+<a href="#l167" class="line" id="l167">    167</a> 	gpu_shown(target-&gt;gpu);
+<a href="#l168" class="line" id="l168">    168</a> 	wl_list_for_each(view, &amp;compositor.views, link)
+<a href="#l169" class="line" id="l169">    169</a> 	{
+<a href="#l170" class="line" id="l170">    170</a> 		if (view-&gt;base.screens &amp; screen_mask(target-&gt;screen)) {
+<a href="#l171" class="line" id="l171">    171</a> 			view_frame(&amp;view-&gt;base, time);
+<a href="#l172" class="line" id="l172">    172</a> 		}
+<a href="#l173" class="line" id="l173">    173</a> 	}
+<a href="#l174" class="line" id="l174">    174</a> 	if (target-&gt;due) {
+<a href="#l175" class="line" id="l175">    175</a> 		schedule();
+<a href="#l176" class="line" id="l176">    176</a> 	}
+<a href="#l177" class="line" id="l177">    177</a> 	move_ghosts();
+<a href="#l178" class="line" id="l178">    178</a> 	if (swc.manager-&gt;frame) {
+<a href="#l179" class="line" id="l179">    179</a> 		swc.manager-&gt;frame(time);
+<a href="#l180" class="line" id="l180">    180</a> 	}
+<a href="#l181" class="line" id="l181">    181</a> }
+<a href="#l182" class="line" id="l182">    182</a> 
+<a href="#l183" class="line" id="l183">    183</a> static const struct view_handler_impl screen_view_handler = {
+<a href="#l184" class="line" id="l184">    184</a>     .frame = handle_screen_frame,
+<a href="#l185" class="line" id="l185">    185</a> };
+<a href="#l186" class="line" id="l186">    186</a> 
+<a href="#l187" class="line" id="l187">    187</a> static pixman_image_t *
+<a href="#l188" class="line" id="l188">    188</a> buffer_image(struct wld_buffer *buffer)
+<a href="#l189" class="line" id="l189">    189</a> {
+<a href="#l190" class="line" id="l190">    190</a> 	if (!wld_map(buffer)) {
+<a href="#l191" class="line" id="l191">    191</a> 		return NULL;
+<a href="#l192" class="line" id="l192">    192</a> 	}
+<a href="#l193" class="line" id="l193">    193</a> 	return pixman_image_create_bits_no_clear(
+<a href="#l194" class="line" id="l194">    194</a> 	    buffer-&gt;format == WLD_FORMAT_ARGB8888 ? PIXMAN_a8r8g8b8
+<a href="#l195" class="line" id="l195">    195</a> 	                                          : PIXMAN_x8r8g8b8,
+<a href="#l196" class="line" id="l196">    196</a> 	    buffer-&gt;width, buffer-&gt;height, buffer-&gt;map, buffer-&gt;pitch);
+<a href="#l197" class="line" id="l197">    197</a> }
+<a href="#l198" class="line" id="l198">    198</a> 
+<a href="#l199" class="line" id="l199">    199</a> /* A buffer for the screen&#39;s mode, unless there is one already. */
+<a href="#l200" class="line" id="l200">    200</a> static bool
+<a href="#l201" class="line" id="l201">    201</a> target_resize(struct target *target)
+<a href="#l202" class="line" id="l202">    202</a> {
+<a href="#l203" class="line" id="l203">    203</a> 	const struct mode *mode = &amp;target-&gt;screen-&gt;planes.primary.mode;
+<a href="#l204" class="line" id="l204">    204</a> 	struct wld_buffer *buffer;
+<a href="#l205" class="line" id="l205">    205</a> 	pixman_image_t *image;
+<a href="#l206" class="line" id="l206">    206</a> 
+<a href="#l207" class="line" id="l207">    207</a> 	if (target-&gt;buffer &amp;&amp; target-&gt;buffer-&gt;width == mode-&gt;width &amp;&amp;
+<a href="#l208" class="line" id="l208">    208</a> 	    target-&gt;buffer-&gt;height == mode-&gt;height) {
+<a href="#l209" class="line" id="l209">    209</a> 		return true;
+<a href="#l210" class="line" id="l210">    210</a> 	}
+<a href="#l211" class="line" id="l211">    211</a> 	buffer = wld_create_buffer(swc.shm-&gt;context, mode-&gt;width, mode-&gt;height,
+<a href="#l212" class="line" id="l212">    212</a> 	                           WLD_FORMAT_XRGB8888, WLD_FLAG_MAP);
+<a href="#l213" class="line" id="l213">    213</a> 	if (!buffer) {
+<a href="#l214" class="line" id="l214">    214</a> 		return false;
+<a href="#l215" class="line" id="l215">    215</a> 	}
+<a href="#l216" class="line" id="l216">    216</a> 	if (!(image = buffer_image(buffer))) {
+<a href="#l217" class="line" id="l217">    217</a> 		wld_buffer_unreference(buffer);
+<a href="#l218" class="line" id="l218">    218</a> 		return false;
+<a href="#l219" class="line" id="l219">    219</a> 	}
+<a href="#l220" class="line" id="l220">    220</a> 	if (target-&gt;buffer) {
+<a href="#l221" class="line" id="l221">    221</a> 		gpu_screen_free(target-&gt;gpu);
+<a href="#l222" class="line" id="l222">    222</a> 		target-&gt;gpu = NULL;
+<a href="#l223" class="line" id="l223">    223</a> 		pixman_image_unref(target-&gt;image);
+<a href="#l224" class="line" id="l224">    224</a> 		wld_buffer_unreference(target-&gt;buffer);
+<a href="#l225" class="line" id="l225">    225</a> 	}
+<a href="#l226" class="line" id="l226">    226</a> 	target-&gt;buffer = buffer;
+<a href="#l227" class="line" id="l227">    227</a> 	target-&gt;image = image;
+<a href="#l228" class="line" id="l228">    228</a> 	return true;
+<a href="#l229" class="line" id="l229">    229</a> }
+<a href="#l230" class="line" id="l230">    230</a> 
+<a href="#l231" class="line" id="l231">    231</a> bool
+<a href="#l232" class="line" id="l232">    232</a> compositor_add_screen(struct screen *screen)
+<a href="#l233" class="line" id="l233">    233</a> {
+<a href="#l234" class="line" id="l234">    234</a> 	struct target *target;
+<a href="#l235" class="line" id="l235">    235</a> 
+<a href="#l236" class="line" id="l236">    236</a> 	if (!(target = calloc(1, sizeof(*target)))) {
+<a href="#l237" class="line" id="l237">    237</a> 		return false;
+<a href="#l238" class="line" id="l238">    238</a> 	}
+<a href="#l239" class="line" id="l239">    239</a> 	target-&gt;screen = screen;
+<a href="#l240" class="line" id="l240">    240</a> 	if (!target_resize(target)) {
+<a href="#l241" class="line" id="l241">    241</a> 		free(target);
+<a href="#l242" class="line" id="l242">    242</a> 		return false;
+<a href="#l243" class="line" id="l243">    243</a> 	}
+<a href="#l244" class="line" id="l244">    244</a> 	pixman_region32_init(&amp;target-&gt;damage);
+<a href="#l245" class="line" id="l245">    245</a> 	target-&gt;view_handler.impl = &amp;screen_view_handler;
+<a href="#l246" class="line" id="l246">    246</a> 	wl_list_insert(&amp;screen-&gt;planes.primary.view.handlers,
+<a href="#l247" class="line" id="l247">    247</a> 	               &amp;target-&gt;view_handler.link);
+<a href="#l248" class="line" id="l248">    248</a> 	target-&gt;screen_destroy_listener.notify = &amp;handle_screen_destroy;
+<a href="#l249" class="line" id="l249">    249</a> 	wl_signal_add(&amp;screen-&gt;destroy_signal, &amp;target-&gt;screen_destroy_listener);
+<a href="#l250" class="line" id="l250">    250</a> 
+<a href="#l251" class="line" id="l251">    251</a> 	return true;
+<a href="#l252" class="line" id="l252">    252</a> }
+<a href="#l253" class="line" id="l253">    253</a> 
+<a href="#l254" class="line" id="l254">    254</a> static void
+<a href="#l255" class="line" id="l255">    255</a> damage_box(const pixman_box32_t *box)
+<a href="#l256" class="line" id="l256">    256</a> {
+<a href="#l257" class="line" id="l257">    257</a> 	if (box-&gt;x2 &gt; box-&gt;x1 &amp;&amp; box-&gt;y2 &gt; box-&gt;y1) {
+<a href="#l258" class="line" id="l258">    258</a> 		pixman_region32_union_rect(&amp;compositor.damage, &amp;compositor.damage,
+<a href="#l259" class="line" id="l259">    259</a> 		                           box-&gt;x1, box-&gt;y1, box-&gt;x2 - box-&gt;x1,
+<a href="#l260" class="line" id="l260">    260</a> 		                           box-&gt;y2 - box-&gt;y1);
+<a href="#l261" class="line" id="l261">    261</a> 		schedule();
+<a href="#l262" class="line" id="l262">    262</a> 	}
+<a href="#l263" class="line" id="l263">    263</a> }
+<a href="#l264" class="line" id="l264">    264</a> 
+<a href="#l265" class="line" id="l265">    265</a> /* All of it, whatever the views do. */
+<a href="#l266" class="line" id="l266">    266</a> static void
+<a href="#l267" class="line" id="l267">    267</a> damage_target(struct target *target)
+<a href="#l268" class="line" id="l268">    268</a> {
+<a href="#l269" class="line" id="l269">    269</a> 	struct screen *from = target-&gt;screen;
+<a href="#l270" class="line" id="l270">    270</a> 	struct target *first;
+<a href="#l271" class="line" id="l271">    271</a> 
+<a href="#l272" class="line" id="l272">    272</a> 	if (from-&gt;mirror) { /* its damage is in pixels of the first screen */
+<a href="#l273" class="line" id="l273">    273</a> 		from = wl_container_of(swc.screens.next, from, link);
+<a href="#l274" class="line" id="l274">    274</a> 		first = target_get(from);
+<a href="#l275" class="line" id="l275">    275</a> 		target-&gt;bars = true;
+<a href="#l276" class="line" id="l276">    276</a> 		pixman_region32_union_rect(&amp;target-&gt;damage, &amp;target-&gt;damage, 0, 0,
+<a href="#l277" class="line" id="l277">    277</a> 		                           first-&gt;buffer-&gt;width, first-&gt;buffer-&gt;height);
+<a href="#l278" class="line" id="l278">    278</a> 	} else {
+<a href="#l279" class="line" id="l279">    279</a> 		pixman_region32_union_rect(
+<a href="#l280" class="line" id="l280">    280</a> 		    &amp;target-&gt;damage, &amp;target-&gt;damage, from-&gt;base.geometry.x,
+<a href="#l281" class="line" id="l281">    281</a> 		    from-&gt;base.geometry.y, from-&gt;base.geometry.width,
+<a href="#l282" class="line" id="l282">    282</a> 		    from-&gt;base.geometry.height);
+<a href="#l283" class="line" id="l283">    283</a> 	}
+<a href="#l284" class="line" id="l284">    284</a> 	target-&gt;due = true;
+<a href="#l285" class="line" id="l285">    285</a> }
+<a href="#l286" class="line" id="l286">    286</a> 
+<a href="#l287" class="line" id="l287">    287</a> static void
+<a href="#l288" class="line" id="l288">    288</a> damage_all(void)
+<a href="#l289" class="line" id="l289">    289</a> {
+<a href="#l290" class="line" id="l290">    290</a> 	struct screen *screen;
+<a href="#l291" class="line" id="l291">    291</a> 
+<a href="#l292" class="line" id="l292">    292</a> 	wl_list_for_each(screen, &amp;swc.screens, link)
+<a href="#l293" class="line" id="l293">    293</a> 	{
+<a href="#l294" class="line" id="l294">    294</a> 		struct swc_rectangle *g = &amp;screen-&gt;base.geometry;
+<a href="#l295" class="line" id="l295">    295</a> 
+<a href="#l296" class="line" id="l296">    296</a> 		damage_box(&amp;(pixman_box32_t){g-&gt;x, g-&gt;y, g-&gt;x + g-&gt;width,
+<a href="#l297" class="line" id="l297">    297</a> 		                             g-&gt;y + g-&gt;height});
+<a href="#l298" class="line" id="l298">    298</a> 	}
+<a href="#l299" class="line" id="l299">    299</a> }
+<a href="#l300" class="line" id="l300">    300</a> 
+<a href="#l301" class="line" id="l301">    301</a> /* }}} */
+<a href="#l302" class="line" id="l302">    302</a> 
+<a href="#l303" class="line" id="l303">    303</a> /* Lock {{{ */
+<a href="#l304" class="line" id="l304">    304</a> 
+<a href="#l305" class="line" id="l305">    305</a> static bool
+<a href="#l306" class="line" id="l306">    306</a> shut_out(struct compositor_view *view)
+<a href="#l307" class="line" id="l307">    307</a> {
+<a href="#l308" class="line" id="l308">    308</a> 	return compositor.locked &amp;&amp;
+<a href="#l309" class="line" id="l309">    309</a> 	       (!compositor.locker || !view-&gt;surface ||
+<a href="#l310" class="line" id="l310">    310</a> 	        wl_resource_get_client(view-&gt;surface-&gt;resource) !=
+<a href="#l311" class="line" id="l311">    311</a> 	            compositor.locker);
+<a href="#l312" class="line" id="l312">    312</a> }
+<a href="#l313" class="line" id="l313">    313</a> 
+<a href="#l314" class="line" id="l314">    314</a> bool
+<a href="#l315" class="line" id="l315">    315</a> compositor_locked(void)
+<a href="#l316" class="line" id="l316">    316</a> {
+<a href="#l317" class="line" id="l317">    317</a> 	return compositor.locked;
+<a href="#l318" class="line" id="l318">    318</a> }
+<a href="#l319" class="line" id="l319">    319</a> 
+<a href="#l320" class="line" id="l320">    320</a> struct compositor_view *
+<a href="#l321" class="line" id="l321">    321</a> compositor_lock_view(void)
+<a href="#l322" class="line" id="l322">    322</a> {
+<a href="#l323" class="line" id="l323">    323</a> 	struct compositor_view *view;
+<a href="#l324" class="line" id="l324">    324</a> 
+<a href="#l325" class="line" id="l325">    325</a> 	wl_list_for_each(view, &amp;compositor.roots, sibling)
+<a href="#l326" class="line" id="l326">    326</a> 	{
+<a href="#l327" class="line" id="l327">    327</a> 		if (view-&gt;visible &amp;&amp; !shut_out(view)) {
+<a href="#l328" class="line" id="l328">    328</a> 			return view;
+<a href="#l329" class="line" id="l329">    329</a> 		}
+<a href="#l330" class="line" id="l330">    330</a> 	}
+<a href="#l331" class="line" id="l331">    331</a> 	return NULL;
+<a href="#l332" class="line" id="l332">    332</a> }
+<a href="#l333" class="line" id="l333">    333</a> 
+<a href="#l334" class="line" id="l334">    334</a> /* }}} */
+<a href="#l335" class="line" id="l335">    335</a> 
+<a href="#l336" class="line" id="l336">    336</a> /* Painting {{{ */
+<a href="#l337" class="line" id="l337">    337</a> 
+<a href="#l338" class="line" id="l338">    338</a> /* Pixels of what is painted on to one of the desktop. */
+<a href="#l339" class="line" id="l339">    339</a> static int zoom = 1;
+<a href="#l340" class="line" id="l340">    340</a> 
+<a href="#l341" class="line" id="l341">    341</a> static void
+<a href="#l342" class="line" id="l342">    342</a> multiply(pixman_region32_t *region, int k)
+<a href="#l343" class="line" id="l343">    343</a> {
+<a href="#l344" class="line" id="l344">    344</a> 	pixman_box32_t *b;
+<a href="#l345" class="line" id="l345">    345</a> 	pixman_region32_t big;
+<a href="#l346" class="line" id="l346">    346</a> 	int n;
+<a href="#l347" class="line" id="l347">    347</a> 
+<a href="#l348" class="line" id="l348">    348</a> 	if (k == 1) {
+<a href="#l349" class="line" id="l349">    349</a> 		return;
+<a href="#l350" class="line" id="l350">    350</a> 	}
+<a href="#l351" class="line" id="l351">    351</a> 	pixman_region32_init(&amp;big);
+<a href="#l352" class="line" id="l352">    352</a> 	for (b = pixman_region32_rectangles(region, &amp;n); n--; ++b) {
+<a href="#l353" class="line" id="l353">    353</a> 		pixman_region32_union_rect(&amp;big, &amp;big, b-&gt;x1 * k, b-&gt;y1 * k,
+<a href="#l354" class="line" id="l354">    354</a> 		                           (b-&gt;x2 - b-&gt;x1) * k, (b-&gt;y2 - b-&gt;y1) * k);
+<a href="#l355" class="line" id="l355">    355</a> 	}
+<a href="#l356" class="line" id="l356">    356</a> 	pixman_region32_copy(region, &amp;big);
+<a href="#l357" class="line" id="l357">    357</a> 	pixman_region32_fini(&amp;big);
+<a href="#l358" class="line" id="l358">    358</a> }
+<a href="#l359" class="line" id="l359">    359</a> 
+<a href="#l360" class="line" id="l360">    360</a> static void
+<a href="#l361" class="line" id="l361">    361</a> to_pixels(pixman_region32_t *region, const struct swc_rectangle *screen)
+<a href="#l362" class="line" id="l362">    362</a> {
+<a href="#l363" class="line" id="l363">    363</a> 	pixman_region32_translate(region, -screen-&gt;x, -screen-&gt;y);
+<a href="#l364" class="line" id="l364">    364</a> 	multiply(region, zoom);
+<a href="#l365" class="line" id="l365">    365</a> }
+<a href="#l366" class="line" id="l366">    366</a> 
+<a href="#l367" class="line" id="l367">    367</a> /* The shadow of any rectangle is made of the corners and edges of this one. The
+<a href="#l368" class="line" id="l368">    368</a>  * edges are single lines of it, repeated. */
+<a href="#l369" class="line" id="l369">    369</a> struct swc_shadow {
+<a href="#l370" class="line" id="l370">    370</a> 	int reach, down;
+<a href="#l371" class="line" id="l371">    371</a> 	uint16_t alpha, line;
+<a href="#l372" class="line" id="l372">    372</a> 	pixman_image_t *all, *row, *column;
+<a href="#l373" class="line" id="l373">    373</a> 	struct swc_shadow *sharp; /* twice as big */
+<a href="#l374" class="line" id="l374">    374</a> };
+<a href="#l375" class="line" id="l375">    375</a> 
+<a href="#l376" class="line" id="l376">    376</a> EXPORT struct swc_shadow *
+<a href="#l377" class="line" id="l377">    377</a> swc_shadow_new(int reach, int down, int alpha, int line)
+<a href="#l378" class="line" id="l378">    378</a> {
+<a href="#l379" class="line" id="l379">    379</a> 	struct swc_shadow *shadow = malloc(sizeof(*shadow));
+<a href="#l380" class="line" id="l380">    380</a> 	int c, n, x, y, stride;
+<a href="#l381" class="line" id="l381">    381</a> 	double f[4 * 128 + 1], s;
+<a href="#l382" class="line" id="l382">    382</a> 	uint8_t *p;
+<a href="#l383" class="line" id="l383">    383</a> 
+<a href="#l384" class="line" id="l384">    384</a> 	if (!shadow) {
+<a href="#l385" class="line" id="l385">    385</a> 		return NULL;
+<a href="#l386" class="line" id="l386">    386</a> 	}
+<a href="#l387" class="line" id="l387">    387</a> 	reach = MAX(MIN(reach, 128), 2) &amp; ~1; /* a8 images start at whole words */
+<a href="#l388" class="line" id="l388">    388</a> 	c = 2 * reach;
+<a href="#l389" class="line" id="l389">    389</a> 	n = 2 * c + 1;
+<a href="#l390" class="line" id="l390">    390</a> 	s = reach / 2.5 * M_SQRT2;
+<a href="#l391" class="line" id="l391">    391</a> 	*shadow = (struct swc_shadow){.reach = reach, .down = down,
+<a href="#l392" class="line" id="l392">    392</a> 	                              .alpha = alpha * 257, .line = line * 257};
+<a href="#l393" class="line" id="l393">    393</a> 	if (!(shadow-&gt;all = pixman_image_create_bits(PIXMAN_a8, n, n, NULL, 0))) {
+<a href="#l394" class="line" id="l394">    394</a> 		free(shadow);
+<a href="#l395" class="line" id="l395">    395</a> 		return NULL;
+<a href="#l396" class="line" id="l396">    396</a> 	}
+<a href="#l397" class="line" id="l397">    397</a> 	for (x = 0; x &lt; n; ++x) {
+<a href="#l398" class="line" id="l398">    398</a> 		f[x] = (erf((x - reach + .5) / s) - erf((x - 3 * reach - .5) / s)) / 2;
+<a href="#l399" class="line" id="l399">    399</a> 	}
+<a href="#l400" class="line" id="l400">    400</a> 	p = (uint8_t *)pixman_image_get_data(shadow-&gt;all);
+<a href="#l401" class="line" id="l401">    401</a> 	stride = pixman_image_get_stride(shadow-&gt;all);
+<a href="#l402" class="line" id="l402">    402</a> 	for (y = 0; y &lt; n; ++y) {
+<a href="#l403" class="line" id="l403">    403</a> 		for (x = 0; x &lt; n; ++x) {
+<a href="#l404" class="line" id="l404">    404</a> 			p[y * stride + x] = 255 * f[x] * f[y] + .5;
+<a href="#l405" class="line" id="l405">    405</a> 		}
+<a href="#l406" class="line" id="l406">    406</a> 	}
+<a href="#l407" class="line" id="l407">    407</a> 	shadow-&gt;row = pixman_image_create_bits(PIXMAN_a8, n, 1,
+<a href="#l408" class="line" id="l408">    408</a> 	                                       (uint32_t *)(p + c * stride), stride);
+<a href="#l409" class="line" id="l409">    409</a> 	shadow-&gt;column = pixman_image_create_bits(PIXMAN_a8, 1, n,
+<a href="#l410" class="line" id="l410">    410</a> 	                                          (uint32_t *)(p + c), stride);
+<a href="#l411" class="line" id="l411">    411</a> 	pixman_image_set_repeat(shadow-&gt;row, PIXMAN_REPEAT_NORMAL);
+<a href="#l412" class="line" id="l412">    412</a> 	pixman_image_set_repeat(shadow-&gt;column, PIXMAN_REPEAT_NORMAL);
+<a href="#l413" class="line" id="l413">    413</a> 	return shadow;
+<a href="#l414" class="line" id="l414">    414</a> }
+<a href="#l415" class="line" id="l415">    415</a> 
+<a href="#l416" class="line" id="l416">    416</a> static void
+<a href="#l417" class="line" id="l417">    417</a> paint_shadow(pixman_image_t *dst, struct swc_shadow *shadow,
+<a href="#l418" class="line" id="l418">    418</a>              const struct swc_rectangle *r, uint32_t alpha)
+<a href="#l419" class="line" id="l419">    419</a> {
+<a href="#l420" class="line" id="l420">    420</a> 	if (zoom &gt; 1) {
+<a href="#l421" class="line" id="l421">    421</a> 		if (!shadow-&gt;sharp) {
+<a href="#l422" class="line" id="l422">    422</a> 			shadow-&gt;sharp =
+<a href="#l423" class="line" id="l423">    423</a> 			    swc_shadow_new(2 * shadow-&gt;reach, 2 * shadow-&gt;down,
+<a href="#l424" class="line" id="l424">    424</a> 			                   shadow-&gt;alpha / 257, shadow-&gt;line / 257);
+<a href="#l425" class="line" id="l425">    425</a> 		}
+<a href="#l426" class="line" id="l426">    426</a> 		shadow = shadow-&gt;sharp ? shadow-&gt;sharp : shadow;
+<a href="#l427" class="line" id="l427">    427</a> 	}
+<a href="#l428" class="line" id="l428">    428</a> 	int reach = shadow-&gt;reach, c = 2 * reach, i, j, corner = CORNER * zoom;
+<a href="#l429" class="line" id="l429">    429</a> 	int w = (int)r-&gt;width - c, h = (int)r-&gt;height - c;
+<a href="#l430" class="line" id="l430">    430</a> 	int x[] = {r-&gt;x - reach, r-&gt;x + reach, r-&gt;x + reach + w};
+<a href="#l431" class="line" id="l431">    431</a> 	int y[] = {r-&gt;y - reach, r-&gt;y + reach, r-&gt;y + reach + h};
+<a href="#l432" class="line" id="l432">    432</a> 	int src[] = {0, c, c + 1}, sw[] = {c, w, c}, sh[] = {c, h, c};
+<a href="#l433" class="line" id="l433">    433</a> 	int x2 = r-&gt;x + (int)r-&gt;width, y2 = r-&gt;y + (int)r-&gt;height;
+<a href="#l434" class="line" id="l434">    434</a> 	pixman_color_t color = {.alpha = shadow-&gt;alpha * alpha / 255};
+<a href="#l435" class="line" id="l435">    435</a> 	pixman_color_t line = {.alpha = shadow-&gt;line * alpha / 255};
+<a href="#l436" class="line" id="l436">    436</a> 	/* the frame&#39;s picture has the round corners */
+<a href="#l437" class="line" id="l437">    437</a> 	pixman_box32_t lines[] = {
+<a href="#l438" class="line" id="l438">    438</a> 	    {r-&gt;x + corner, r-&gt;y - 1, x2 - corner, r-&gt;y},
+<a href="#l439" class="line" id="l439">    439</a> 	    {r-&gt;x - 1, r-&gt;y + corner, r-&gt;x, y2 + 1},
+<a href="#l440" class="line" id="l440">    440</a> 	    {x2, r-&gt;y + corner, x2 + 1, y2 + 1},
+<a href="#l441" class="line" id="l441">    441</a> 	    {r-&gt;x, y2, x2, y2 + 1},
+<a href="#l442" class="line" id="l442">    442</a> 	};
+<a href="#l443" class="line" id="l443">    443</a> 	pixman_image_t *black, *mask;
+<a href="#l444" class="line" id="l444">    444</a> 
+<a href="#l445" class="line" id="l445">    445</a> 	if (w &lt; 1 || h &lt; 1 || !(black = pixman_image_create_solid_fill(&amp;color))) {
+<a href="#l446" class="line" id="l446">    446</a> 		return;
+<a href="#l447" class="line" id="l447">    447</a> 	}
+<a href="#l448" class="line" id="l448">    448</a> 	for (j = 0; j &lt; 3; ++j) {
+<a href="#l449" class="line" id="l449">    449</a> 		for (i = 0; i &lt; 3; ++i) {
+<a href="#l450" class="line" id="l450">    450</a> 			if (i == 1 &amp;&amp; j == 1) {
+<a href="#l451" class="line" id="l451">    451</a> 				continue;
+<a href="#l452" class="line" id="l452">    452</a> 			}
+<a href="#l453" class="line" id="l453">    453</a> 			mask = i == 1   ? shadow-&gt;column
+<a href="#l454" class="line" id="l454">    454</a> 			       : j == 1 ? shadow-&gt;row
+<a href="#l455" class="line" id="l455">    455</a> 			                : shadow-&gt;all;
+<a href="#l456" class="line" id="l456">    456</a> 			pixman_image_composite32(PIXMAN_OP_OVER, black, mask, dst, 0, 0,
+<a href="#l457" class="line" id="l457">    457</a> 			                         i == 1 ? 0 : src[i], j == 1 ? 0 : src[j],
+<a href="#l458" class="line" id="l458">    458</a> 			                         x[i], y[j] + shadow-&gt;down, sw[i], sh[j]);
+<a href="#l459" class="line" id="l459">    459</a> 		}
+<a href="#l460" class="line" id="l460">    460</a> 	}
+<a href="#l461" class="line" id="l461">    461</a> 	pixman_image_unref(black);
+<a href="#l462" class="line" id="l462">    462</a> 	pixman_image_fill_boxes(PIXMAN_OP_OVER, dst, &amp;line, 4, lines);
+<a href="#l463" class="line" id="l463">    463</a> }
+<a href="#l464" class="line" id="l464">    464</a> 
+<a href="#l465" class="line" id="l465">    465</a> static void
+<a href="#l466" class="line" id="l466">    466</a> fill_box(pixman_image_t *dst, uint32_t argb, int x1, int y1, int x2, int y2)
+<a href="#l467" class="line" id="l467">    467</a> {
+<a href="#l468" class="line" id="l468">    468</a> 	pixman_color_t color = {
+<a href="#l469" class="line" id="l469">    469</a> 	    .red = (argb &gt;&gt; 16 &amp; 0xff) * 257,
+<a href="#l470" class="line" id="l470">    470</a> 	    .green = (argb &gt;&gt; 8 &amp; 0xff) * 257,
+<a href="#l471" class="line" id="l471">    471</a> 	    .blue = (argb &amp; 0xff) * 257,
+<a href="#l472" class="line" id="l472">    472</a> 	    .alpha = 0xffff,
+<a href="#l473" class="line" id="l473">    473</a> 	};
+<a href="#l474" class="line" id="l474">    474</a> 
+<a href="#l475" class="line" id="l475">    475</a> 	if (x2 &gt; x1 &amp;&amp; y2 &gt; y1) {
+<a href="#l476" class="line" id="l476">    476</a> 		pixman_image_fill_boxes(PIXMAN_OP_SRC, dst, &amp;color, 1,
+<a href="#l477" class="line" id="l477">    477</a> 		                        &amp;(pixman_box32_t){x1, y1, x2, y2});
+<a href="#l478" class="line" id="l478">    478</a> 	}
+<a href="#l479" class="line" id="l479">    479</a> }
+<a href="#l480" class="line" id="l480">    480</a> 
+<a href="#l481" class="line" id="l481">    481</a> /* Frame and contents of a root view. */
+<a href="#l482" class="line" id="l482">    482</a> static struct swc_rectangle
+<a href="#l483" class="line" id="l483">    483</a> outer_rectangle(struct compositor_view *root)
+<a href="#l484" class="line" id="l484">    484</a> {
+<a href="#l485" class="line" id="l485">    485</a> 	struct swc_rectangle r = root-&gt;base.geometry;
+<a href="#l486" class="line" id="l486">    486</a> 
+<a href="#l487" class="line" id="l487">    487</a> 	r.y -= root-&gt;look.top;
+<a href="#l488" class="line" id="l488">    488</a> 	r.height += root-&gt;look.top;
+<a href="#l489" class="line" id="l489">    489</a> 	return r;
+<a href="#l490" class="line" id="l490">    490</a> }
+<a href="#l491" class="line" id="l491">    491</a> 
+<a href="#l492" class="line" id="l492">    492</a> /* Where r goes when the root&#39;s look is applied. */
+<a href="#l493" class="line" id="l493">    493</a> static struct swc_rectangle
+<a href="#l494" class="line" id="l494">    494</a> placed(struct compositor_view *root, struct swc_rectangle r)
+<a href="#l495" class="line" id="l495">    495</a> {
+<a href="#l496" class="line" id="l496">    496</a> 	struct swc_rectangle from = outer_rectangle(root), *to = &amp;root-&gt;look.box;
+<a href="#l497" class="line" id="l497">    497</a> 	double sx, sy;
+<a href="#l498" class="line" id="l498">    498</a> 	int x2, y2;
+<a href="#l499" class="line" id="l499">    499</a> 
+<a href="#l500" class="line" id="l500">    500</a> 	if (!root-&gt;look.scaled || !from.width || !from.height) {
+<a href="#l501" class="line" id="l501">    501</a> 		return r;
+<a href="#l502" class="line" id="l502">    502</a> 	}
+<a href="#l503" class="line" id="l503">    503</a> 	sx = (double)to-&gt;width / from.width;
+<a href="#l504" class="line" id="l504">    504</a> 	sy = (double)to-&gt;height / from.height;
+<a href="#l505" class="line" id="l505">    505</a> 	x2 = lround(to-&gt;x + (r.x + (int)r.width - from.x) * sx);
+<a href="#l506" class="line" id="l506">    506</a> 	y2 = lround(to-&gt;y + (r.y + (int)r.height - from.y) * sy);
+<a href="#l507" class="line" id="l507">    507</a> 	r.x = lround(to-&gt;x + (r.x - from.x) * sx);
+<a href="#l508" class="line" id="l508">    508</a> 	r.y = lround(to-&gt;y + (r.y - from.y) * sy);
+<a href="#l509" class="line" id="l509">    509</a> 	r.width = MAX(x2 - r.x, 1);
+<a href="#l510" class="line" id="l510">    510</a> 	r.height = MAX(y2 - r.y, 1);
+<a href="#l511" class="line" id="l511">    511</a> 	return r;
+<a href="#l512" class="line" id="l512">    512</a> }
+<a href="#l513" class="line" id="l513">    513</a> 
+<a href="#l514" class="line" id="l514">    514</a> struct crop {
+<a href="#l515" class="line" id="l515">    515</a> 	double x, y, width, height;
+<a href="#l516" class="line" id="l516">    516</a> };
+<a href="#l517" class="line" id="l517">    517</a> 
+<a href="#l518" class="line" id="l518">    518</a> /* Paint the part c of src, which covers r, where the root&#39;s look puts it. */
+<a href="#l519" class="line" id="l519">    519</a> static void
+<a href="#l520" class="line" id="l520">    520</a> paint_image(pixman_image_t *dst, pixman_op_t op, pixman_image_t *src,
+<a href="#l521" class="line" id="l521">    521</a>             const struct crop *c, struct compositor_view *root,
+<a href="#l522" class="line" id="l522">    522</a>             struct swc_rectangle r,
+<a href="#l523" class="line" id="l523">    523</a>             const struct swc_rectangle *screen)
+<a href="#l524" class="line" id="l524">    524</a> {
+<a href="#l525" class="line" id="l525">    525</a> 	struct swc_rectangle p = placed(root, r);
+<a href="#l526" class="line" id="l526">    526</a> 	bool scaled;
+<a href="#l527" class="line" id="l527">    527</a> 	pixman_image_t *mask = NULL;
+<a href="#l528" class="line" id="l528">    528</a> 	pixman_transform_t t;
+<a href="#l529" class="line" id="l529">    529</a> 
+<a href="#l530" class="line" id="l530">    530</a> 	if (!r.width || !r.height) {
+<a href="#l531" class="line" id="l531">    531</a> 		return;
+<a href="#l532" class="line" id="l532">    532</a> 	}
+<a href="#l533" class="line" id="l533">    533</a> 	p.x = (p.x - screen-&gt;x) * zoom;
+<a href="#l534" class="line" id="l534">    534</a> 	p.y = (p.y - screen-&gt;y) * zoom;
+<a href="#l535" class="line" id="l535">    535</a> 	p.width *= zoom;
+<a href="#l536" class="line" id="l536">    536</a> 	p.height *= zoom;
+<a href="#l537" class="line" id="l537">    537</a> 	scaled = p.width != c-&gt;width || p.height != c-&gt;height || c-&gt;x || c-&gt;y;
+<a href="#l538" class="line" id="l538">    538</a> 	if (scaled) {
+<a href="#l539" class="line" id="l539">    539</a> 		pixman_transform_init_scale(
+<a href="#l540" class="line" id="l540">    540</a> 		    &amp;t, pixman_double_to_fixed(c-&gt;width / p.width),
+<a href="#l541" class="line" id="l541">    541</a> 		    pixman_double_to_fixed(c-&gt;height / p.height));
+<a href="#l542" class="line" id="l542">    542</a> 		t.matrix[0][2] = pixman_double_to_fixed(c-&gt;x);
+<a href="#l543" class="line" id="l543">    543</a> 		t.matrix[1][2] = pixman_double_to_fixed(c-&gt;y);
+<a href="#l544" class="line" id="l544">    544</a> 		pixman_image_set_transform(src, &amp;t);
+<a href="#l545" class="line" id="l545">    545</a> 		pixman_image_set_filter(src, PIXMAN_FILTER_BILINEAR, NULL, 0);
+<a href="#l546" class="line" id="l546">    546</a> 		pixman_image_set_repeat(src, PIXMAN_REPEAT_PAD);
+<a href="#l547" class="line" id="l547">    547</a> 	}
+<a href="#l548" class="line" id="l548">    548</a> 	if (root-&gt;look.alpha &lt; 255) {
+<a href="#l549" class="line" id="l549">    549</a> 		mask = pixman_image_create_solid_fill(
+<a href="#l550" class="line" id="l550">    550</a> 		    &amp;(pixman_color_t){.alpha = root-&gt;look.alpha * 257});
+<a href="#l551" class="line" id="l551">    551</a> 		op = PIXMAN_OP_OVER;
+<a href="#l552" class="line" id="l552">    552</a> 	}
+<a href="#l553" class="line" id="l553">    553</a> 	pixman_image_composite32(op, src, mask, dst, 0, 0, 0, 0, p.x, p.y, p.width,
+<a href="#l554" class="line" id="l554">    554</a> 	                         p.height);
+<a href="#l555" class="line" id="l555">    555</a> 	if (scaled) { /* the frame&#39;s image is used again */
+<a href="#l556" class="line" id="l556">    556</a> 		pixman_image_set_transform(src, NULL);
+<a href="#l557" class="line" id="l557">    557</a> 		pixman_image_set_filter(src, PIXMAN_FILTER_NEAREST, NULL, 0);
+<a href="#l558" class="line" id="l558">    558</a> 		pixman_image_set_repeat(src, PIXMAN_REPEAT_NONE);
+<a href="#l559" class="line" id="l559">    559</a> 	}
+<a href="#l560" class="line" id="l560">    560</a> 	if (mask) {
+<a href="#l561" class="line" id="l561">    561</a> 		pixman_image_unref(mask);
+<a href="#l562" class="line" id="l562">    562</a> 	}
+<a href="#l563" class="line" id="l563">    563</a> }
+<a href="#l564" class="line" id="l564">    564</a> 
+<a href="#l565" class="line" id="l565">    565</a> static bool
+<a href="#l566" class="line" id="l566">    566</a> plain(struct compositor_view *root)
+<a href="#l567" class="line" id="l567">    567</a> {
+<a href="#l568" class="line" id="l568">    568</a> 	return !root-&gt;look.scaled &amp;&amp; root-&gt;look.alpha == 255;
+<a href="#l569" class="line" id="l569">    569</a> }
+<a href="#l570" class="line" id="l570">    570</a> 
+<a href="#l571" class="line" id="l571">    571</a> /* What the surface shows of its buffer: all of it, so that clients which draw
+<a href="#l572" class="line" id="l572">    572</a>  * their own frame keep their shadow, but under our frame just the contents. */
+<a href="#l573" class="line" id="l573">    573</a> static struct swc_rectangle
+<a href="#l574" class="line" id="l574">    574</a> content_rectangle(struct compositor_view *view)
+<a href="#l575" class="line" id="l575">    575</a> {
+<a href="#l576" class="line" id="l576">    576</a> 	struct swc_rectangle r = view-&gt;base.geometry;
+<a href="#l577" class="line" id="l577">    577</a> 	struct viewport v;
+<a href="#l578" class="line" id="l578">    578</a> 
+<a href="#l579" class="line" id="l579">    579</a> 	if (!view-&gt;look.frame &amp;&amp; view-&gt;base.buffer) {
+<a href="#l580" class="line" id="l580">    580</a> 		r.x -= view-&gt;buffer_offset_x;
+<a href="#l581" class="line" id="l581">    581</a> 		r.y -= view-&gt;buffer_offset_y;
+<a href="#l582" class="line" id="l582">    582</a> 		r.width = view-&gt;base.buffer-&gt;width;
+<a href="#l583" class="line" id="l583">    583</a> 		r.height = view-&gt;base.buffer-&gt;height;
+<a href="#l584" class="line" id="l584">    584</a> 		if (surface_viewport(view-&gt;surface, view-&gt;base.buffer, &amp;v)) {
+<a href="#l585" class="line" id="l585">    585</a> 			r.width = v.width;
+<a href="#l586" class="line" id="l586">    586</a> 			r.height = v.height;
+<a href="#l587" class="line" id="l587">    587</a> 		}
+<a href="#l588" class="line" id="l588">    588</a> 	}
+<a href="#l589" class="line" id="l589">    589</a> 	return r;
+<a href="#l590" class="line" id="l590">    590</a> }
+<a href="#l591" class="line" id="l591">    591</a> 
+<a href="#l592" class="line" id="l592">    592</a> /* In global coordinates, for views that are not scaled. */
+<a href="#l593" class="line" id="l593">    593</a> static void
+<a href="#l594" class="line" id="l594">    594</a> opaque_region(struct compositor_view *view, pixman_region32_t *region)
+<a href="#l595" class="line" id="l595">    595</a> {
+<a href="#l596" class="line" id="l596">    596</a> 	struct swc_rectangle r = content_rectangle(view);
+<a href="#l597" class="line" id="l597">    597</a> 	struct viewport v;
+<a href="#l598" class="line" id="l598">    598</a> 
+<a href="#l599" class="line" id="l599">    599</a> 	if (view-&gt;base.buffer-&gt;format == WLD_FORMAT_XRGB8888) {
+<a href="#l600" class="line" id="l600">    600</a> 		if (surface_viewport(view-&gt;surface, view-&gt;base.buffer, &amp;v)) {
+<a href="#l601" class="line" id="l601">    601</a> 			r.width = MIN((int32_t)r.width, v.width);
+<a href="#l602" class="line" id="l602">    602</a> 			r.height = MIN((int32_t)r.height, v.height);
+<a href="#l603" class="line" id="l603">    603</a> 		}
+<a href="#l604" class="line" id="l604">    604</a> 		pixman_region32_init_rect(region, r.x, r.y, r.width, r.height);
+<a href="#l605" class="line" id="l605">    605</a> 		return;
+<a href="#l606" class="line" id="l606">    606</a> 	}
+<a href="#l607" class="line" id="l607">    607</a> 	pixman_region32_init(region);
+<a href="#l608" class="line" id="l608">    608</a> 	pixman_region32_copy(region, &amp;view-&gt;surface-&gt;state.opaque);
+<a href="#l609" class="line" id="l609">    609</a> 	pixman_region32_translate(region,
+<a href="#l610" class="line" id="l610">    610</a> 	                          view-&gt;base.geometry.x - view-&gt;buffer_offset_x,
+<a href="#l611" class="line" id="l611">    611</a> 	                          view-&gt;base.geometry.y - view-&gt;buffer_offset_y);
+<a href="#l612" class="line" id="l612">    612</a> 	pixman_region32_intersect_rect(region, region, r.x, r.y, r.width,
+<a href="#l613" class="line" id="l613">    613</a> 	                               r.height);
+<a href="#l614" class="line" id="l614">    614</a> }
+<a href="#l615" class="line" id="l615">    615</a> 
+<a href="#l616" class="line" id="l616">    616</a> /* The image, and the part of it, that covers content_rectangle(). */
+<a href="#l617" class="line" id="l617">    617</a> static pixman_image_t *
+<a href="#l618" class="line" id="l618">    618</a> content_image(struct compositor_view *view, struct swc_rectangle *r,
+<a href="#l619" class="line" id="l619">    619</a>               struct crop *c)
+<a href="#l620" class="line" id="l620">    620</a> {
+<a href="#l621" class="line" id="l621">    621</a> 	struct wld_buffer *b = view-&gt;base.buffer;
+<a href="#l622" class="line" id="l622">    622</a> 	int32_t x = MAX(view-&gt;buffer_offset_x, 0),
+<a href="#l623" class="line" id="l623">    623</a> 	        y = MAX(view-&gt;buffer_offset_y, 0);
+<a href="#l624" class="line" id="l624">    624</a> 
+<a href="#l625" class="line" id="l625">    625</a> 	struct viewport v;
+<a href="#l626" class="line" id="l626">    626</a> 	double sx, sy;
+<a href="#l627" class="line" id="l627">    627</a> 
+<a href="#l628" class="line" id="l628">    628</a> 	if (b &amp;&amp; (view-&gt;surface-&gt;viewport || view-&gt;surface-&gt;state.scale &gt; 1) &amp;&amp;
+<a href="#l629" class="line" id="l629">    629</a> 	    surface_viewport(view-&gt;surface, b, &amp;v)) {
+<a href="#l630" class="line" id="l630">    630</a> 		if (!view-&gt;look.frame) {
+<a href="#l631" class="line" id="l631">    631</a> 			x = y = 0;
+<a href="#l632" class="line" id="l632">    632</a> 		} else if (x &gt;= v.width || y &gt;= v.height) {
+<a href="#l633" class="line" id="l633">    633</a> 			return NULL;
+<a href="#l634" class="line" id="l634">    634</a> 		}
+<a href="#l635" class="line" id="l635">    635</a> 		r-&gt;width = MIN((int32_t)r-&gt;width, v.width - x);
+<a href="#l636" class="line" id="l636">    636</a> 		r-&gt;height = MIN((int32_t)r-&gt;height, v.height - y);
+<a href="#l637" class="line" id="l637">    637</a> 		sx = v.w / v.width;
+<a href="#l638" class="line" id="l638">    638</a> 		sy = v.h / v.height;
+<a href="#l639" class="line" id="l639">    639</a> 		*c = (struct crop){v.x + x * sx, v.y + y * sy, r-&gt;width * sx,
+<a href="#l640" class="line" id="l640">    640</a> 		                   r-&gt;height * sy};
+<a href="#l641" class="line" id="l641">    641</a> 		return buffer_image(b);
+<a href="#l642" class="line" id="l642">    642</a> 	}
+<a href="#l643" class="line" id="l643">    643</a> 	*c = (struct crop){0, 0, r-&gt;width, r-&gt;height};
+<a href="#l644" class="line" id="l644">    644</a> 	if (!b || !view-&gt;look.frame) {
+<a href="#l645" class="line" id="l645">    645</a> 		return b ? buffer_image(b) : NULL;
+<a href="#l646" class="line" id="l646">    646</a> 	}
+<a href="#l647" class="line" id="l647">    647</a> 	if (x &gt;= b-&gt;width || y &gt;= b-&gt;height || !wld_map(b)) {
+<a href="#l648" class="line" id="l648">    648</a> 		return NULL;
+<a href="#l649" class="line" id="l649">    649</a> 	}
+<a href="#l650" class="line" id="l650">    650</a> 	r-&gt;width = MIN(r-&gt;width, b-&gt;width - x);
+<a href="#l651" class="line" id="l651">    651</a> 	r-&gt;height = MIN(r-&gt;height, b-&gt;height - y);
+<a href="#l652" class="line" id="l652">    652</a> 	*c = (struct crop){0, 0, r-&gt;width, r-&gt;height};
+<a href="#l653" class="line" id="l653">    653</a> 	return pixman_image_create_bits_no_clear(
+<a href="#l654" class="line" id="l654">    654</a> 	    b-&gt;format == WLD_FORMAT_ARGB8888 ? PIXMAN_a8r8g8b8 : PIXMAN_x8r8g8b8,
+<a href="#l655" class="line" id="l655">    655</a> 	    r-&gt;width, r-&gt;height,
+<a href="#l656" class="line" id="l656">    656</a> 	    (uint32_t *)((uint8_t *)b-&gt;map + y * b-&gt;pitch) + x, b-&gt;pitch);
+<a href="#l657" class="line" id="l657">    657</a> }
+<a href="#l658" class="line" id="l658">    658</a> 
+<a href="#l659" class="line" id="l659">    659</a> /* Shadow and title bar; clip is in the target&#39;s coordinates. */
+<a href="#l660" class="line" id="l660">    660</a> static void
+<a href="#l661" class="line" id="l661">    661</a> paint_look(pixman_image_t *dst, struct compositor_view *view,
+<a href="#l662" class="line" id="l662">    662</a>            pixman_region32_t *clip, const struct swc_rectangle *screen)
+<a href="#l663" class="line" id="l663">    663</a> {
+<a href="#l664" class="line" id="l664">    664</a> 	struct compositor_look *look = &amp;view-&gt;look;
+<a href="#l665" class="line" id="l665">    665</a> 	struct swc_rectangle o = placed(view, outer_rectangle(view)), f;
+<a href="#l666" class="line" id="l666">    666</a> 	pixman_region32_t around;
+<a href="#l667" class="line" id="l667">    667</a> 	struct crop c;
+<a href="#l668" class="line" id="l668">    668</a> 
+<a href="#l669" class="line" id="l669">    669</a> 	o.x = (o.x - screen-&gt;x) * zoom;
+<a href="#l670" class="line" id="l670">    670</a> 	o.y = (o.y - screen-&gt;y) * zoom;
+<a href="#l671" class="line" id="l671">    671</a> 	o.width *= zoom;
+<a href="#l672" class="line" id="l672">    672</a> 	o.height *= zoom;
+<a href="#l673" class="line" id="l673">    673</a> 	if (look-&gt;shadow) {
+<a href="#l674" class="line" id="l674">    674</a> 		/* not under the window, but for its round corners */
+<a href="#l675" class="line" id="l675">    675</a> 		pixman_region32_init_rect(&amp;around, o.x, o.y + 12 * zoom, o.width,
+<a href="#l676" class="line" id="l676">    676</a> 		                          MAX((int)o.height - 12 * zoom, 0));
+<a href="#l677" class="line" id="l677">    677</a> 		pixman_region32_subtract(&amp;around, clip, &amp;around);
+<a href="#l678" class="line" id="l678">    678</a> 		pixman_image_set_clip_region32(dst, &amp;around);
+<a href="#l679" class="line" id="l679">    679</a> 		paint_shadow(dst, look-&gt;shadow, &amp;o, look-&gt;alpha);
+<a href="#l680" class="line" id="l680">    680</a> 		pixman_region32_fini(&amp;around);
+<a href="#l681" class="line" id="l681">    681</a> 	}
+<a href="#l682" class="line" id="l682">    682</a> 	if (look-&gt;frame) {
+<a href="#l683" class="line" id="l683">    683</a> 		f = outer_rectangle(view);
+<a href="#l684" class="line" id="l684">    684</a> 		f.height = look-&gt;top;
+<a href="#l685" class="line" id="l685">    685</a> 		pixman_image_set_clip_region32(dst, clip);
+<a href="#l686" class="line" id="l686">    686</a> 		c = (struct crop){0, 0, f.width * look-&gt;scale, f.height * look-&gt;scale};
+<a href="#l687" class="line" id="l687">    687</a> 		paint_image(dst, PIXMAN_OP_OVER, look-&gt;frame, &amp;c, view, f, screen);
+<a href="#l688" class="line" id="l688">    688</a> 	}
+<a href="#l689" class="line" id="l689">    689</a> }
+<a href="#l690" class="line" id="l690">    690</a> 
+<a href="#l691" class="line" id="l691">    691</a> static void
+<a href="#l692" class="line" id="l692">    692</a> paint_view(struct target *target, struct compositor_view *view,
+<a href="#l693" class="line" id="l693">    693</a>            pixman_region32_t *damage)
+<a href="#l694" class="line" id="l694">    694</a> {
+<a href="#l695" class="line" id="l695">    695</a> 	const struct swc_rectangle *screen = &amp;target-&gt;screen-&gt;base.geometry;
+<a href="#l696" class="line" id="l696">    696</a> 	struct compositor_view *root = compositor_view_root(view);
+<a href="#l697" class="line" id="l697">    697</a> 	struct swc_rectangle r = content_rectangle(view);
+<a href="#l698" class="line" id="l698">    698</a> 	pixman_region32_t clip, opaque;
+<a href="#l699" class="line" id="l699">    699</a> 	pixman_image_t *dst = target-&gt;image, *src;
+<a href="#l700" class="line" id="l700">    700</a> 	struct crop c;
+<a href="#l701" class="line" id="l701">    701</a> 
+<a href="#l702" class="line" id="l702">    702</a> 	pixman_region32_init_with_extents(&amp;clip, &amp;view-&gt;extents);
+<a href="#l703" class="line" id="l703">    703</a> 	pixman_region32_intersect(&amp;clip, &amp;clip, damage);
+<a href="#l704" class="line" id="l704">    704</a> 	pixman_region32_subtract(&amp;clip, &amp;clip, &amp;view-&gt;clip);
+<a href="#l705" class="line" id="l705">    705</a> 	to_pixels(&amp;clip, screen);
+<a href="#l706" class="line" id="l706">    706</a> 	if (!pixman_region32_not_empty(&amp;clip)) {
+<a href="#l707" class="line" id="l707">    707</a> 		goto done;
+<a href="#l708" class="line" id="l708">    708</a> 	}
+<a href="#l709" class="line" id="l709">    709</a> 	if (view == root) {
+<a href="#l710" class="line" id="l710">    710</a> 		paint_look(dst, view, &amp;clip, screen);
+<a href="#l711" class="line" id="l711">    711</a> 	}
+<a href="#l712" class="line" id="l712">    712</a> 	if (!(src = content_image(view, &amp;r, &amp;c))) {
+<a href="#l713" class="line" id="l713">    713</a> 		goto done;
+<a href="#l714" class="line" id="l714">    714</a> 	}
+<a href="#l715" class="line" id="l715">    715</a> 	gpu_contents_use(&amp;view-&gt;contents, view-&gt;base.buffer, src);
+<a href="#l716" class="line" id="l716">    716</a> 	if (plain(root)) {
+<a href="#l717" class="line" id="l717">    717</a> 		opaque_region(view, &amp;opaque);
+<a href="#l718" class="line" id="l718">    718</a> 		to_pixels(&amp;opaque, screen);
+<a href="#l719" class="line" id="l719">    719</a> 		pixman_region32_intersect(&amp;opaque, &amp;opaque, &amp;clip);
+<a href="#l720" class="line" id="l720">    720</a> 		pixman_region32_subtract(&amp;clip, &amp;clip, &amp;opaque);
+<a href="#l721" class="line" id="l721">    721</a> 		pixman_image_set_clip_region32(dst, &amp;opaque);
+<a href="#l722" class="line" id="l722">    722</a> 		paint_image(dst, PIXMAN_OP_SRC, src, &amp;c, root, r, screen);
+<a href="#l723" class="line" id="l723">    723</a> 		pixman_region32_fini(&amp;opaque);
+<a href="#l724" class="line" id="l724">    724</a> 	}
+<a href="#l725" class="line" id="l725">    725</a> 	if (pixman_region32_not_empty(&amp;clip)) {
+<a href="#l726" class="line" id="l726">    726</a> 		pixman_image_set_clip_region32(dst, &amp;clip);
+<a href="#l727" class="line" id="l727">    727</a> 		paint_image(dst, PIXMAN_OP_OVER, src, &amp;c, root, r, screen);
+<a href="#l728" class="line" id="l728">    728</a> 	}
+<a href="#l729" class="line" id="l729">    729</a> 	pixman_image_unref(src);
+<a href="#l730" class="line" id="l730">    730</a> done:
+<a href="#l731" class="line" id="l731">    731</a> 	pixman_region32_fini(&amp;clip);
+<a href="#l732" class="line" id="l732">    732</a> }
+<a href="#l733" class="line" id="l733">    733</a> 
+<a href="#l734" class="line" id="l734">    734</a> static void
+<a href="#l735" class="line" id="l735">    735</a> paint_views(struct target *target, pixman_region32_t *damage, bool layers,
+<a href="#l736" class="line" id="l736">    736</a>             bool windows)
+<a href="#l737" class="line" id="l737">    737</a> {
+<a href="#l738" class="line" id="l738">    738</a> 	struct compositor_view *view;
+<a href="#l739" class="line" id="l739">    739</a> 
+<a href="#l740" class="line" id="l740">    740</a> 	wl_list_for_each_reverse(view, &amp;compositor.views, link)
+<a href="#l741" class="line" id="l741">    741</a> 	{
+<a href="#l742" class="line" id="l742">    742</a> 		if (view-&gt;base.screens &amp; screen_mask(target-&gt;screen) &amp;&amp;
+<a href="#l743" class="line" id="l743">    743</a> 		    !shut_out(view) &amp;&amp;
+<a href="#l744" class="line" id="l744">    744</a> 		    (compositor_view_root(view)-&gt;window ? windows : layers)) {
+<a href="#l745" class="line" id="l745">    745</a> 			paint_view(target, view, damage);
+<a href="#l746" class="line" id="l746">    746</a> 		}
+<a href="#l747" class="line" id="l747">    747</a> 	}
+<a href="#l748" class="line" id="l748">    748</a> }
+<a href="#l749" class="line" id="l749">    749</a> 
+<a href="#l750" class="line" id="l750">    750</a> static void
+<a href="#l751" class="line" id="l751">    751</a> paint_background(struct target *target, pixman_region32_t *region)
+<a href="#l752" class="line" id="l752">    752</a> {
+<a href="#l753" class="line" id="l753">    753</a> 	int w = target-&gt;buffer-&gt;width, h = target-&gt;buffer-&gt;height;
+<a href="#l754" class="line" id="l754">    754</a> 
+<a href="#l755" class="line" id="l755">    755</a> 	pixman_image_set_clip_region32(target-&gt;image, region);
+<a href="#l756" class="line" id="l756">    756</a> 	if (compositor.locked) {
+<a href="#l757" class="line" id="l757">    757</a> 		fill_box(target-&gt;image, 0xff000000, 0, 0, w, h);
+<a href="#l758" class="line" id="l758">    758</a> 	} else if (target-&gt;background) {
+<a href="#l759" class="line" id="l759">    759</a> 		pixman_image_composite32(PIXMAN_OP_SRC, target-&gt;background, NULL,
+<a href="#l760" class="line" id="l760">    760</a> 		                         target-&gt;image, 0, 0, 0, 0, 0, 0, w, h);
+<a href="#l761" class="line" id="l761">    761</a> 	} else {
+<a href="#l762" class="line" id="l762">    762</a> 		fill_box(target-&gt;image, 0xff5c6670, 0, 0, w, h);
+<a href="#l763" class="line" id="l763">    763</a> 	}
+<a href="#l764" class="line" id="l764">    764</a> }
+<a href="#l765" class="line" id="l765">    765</a> 
+<a href="#l766" class="line" id="l766">    766</a> static void
+<a href="#l767" class="line" id="l767">    767</a> paint_top(struct target *target)
+<a href="#l768" class="line" id="l768">    768</a> {
+<a href="#l769" class="line" id="l769">    769</a> 	const struct swc_rectangle *g = &amp;target-&gt;screen-&gt;base.geometry;
+<a href="#l770" class="line" id="l770">    770</a> 	struct view *cursor = swc.seat ? &amp;swc.seat-&gt;pointer-&gt;cursor.view : NULL;
+<a href="#l771" class="line" id="l771">    771</a> 	pixman_image_t *src;
+<a href="#l772" class="line" id="l772">    772</a> 	pixman_transform_t t;
+<a href="#l773" class="line" id="l773">    773</a> 	int scale;
+<a href="#l774" class="line" id="l774">    774</a> 
+<a href="#l775" class="line" id="l775">    775</a> 	if (!compositor.locked) {
+<a href="#l776" class="line" id="l776">    776</a> 		paint_ghosts(target-&gt;image, g);
+<a href="#l777" class="line" id="l777">    777</a> 	}
+<a href="#l778" class="line" id="l778">    778</a> 	if (target-&gt;overlay &amp;&amp; !compositor.locked) {
+<a href="#l779" class="line" id="l779">    779</a> 		pixman_image_composite32(
+<a href="#l780" class="line" id="l780">    780</a> 		    PIXMAN_OP_OVER, target-&gt;overlay, NULL, target-&gt;image, 0, 0, 0, 0,
+<a href="#l781" class="line" id="l781">    781</a> 		    target-&gt;overlay_x, target-&gt;overlay_y,
+<a href="#l782" class="line" id="l782">    782</a> 		    pixman_image_get_width(target-&gt;overlay),
+<a href="#l783" class="line" id="l783">    783</a> 		    pixman_image_get_height(target-&gt;overlay));
+<a href="#l784" class="line" id="l784">    784</a> 	}
+<a href="#l785" class="line" id="l785">    785</a> 	if (cursor &amp;&amp; cursor-&gt;buffer &amp;&amp; !screen_cursor_plane(target-&gt;screen) &amp;&amp;
+<a href="#l786" class="line" id="l786">    786</a> 	    (src = buffer_image(swc.seat-&gt;pointer-&gt;cursor.buffer))) {
+<a href="#l787" class="line" id="l787">    787</a> 		scale = swc.seat-&gt;pointer-&gt;cursor.scale;
+<a href="#l788" class="line" id="l788">    788</a> 		if (scale != zoom) { /* it is half on another screen */
+<a href="#l789" class="line" id="l789">    789</a> 			pixman_transform_init_scale(
+<a href="#l790" class="line" id="l790">    790</a> 			    &amp;t, pixman_double_to_fixed((double)scale / zoom),
+<a href="#l791" class="line" id="l791">    791</a> 			    pixman_double_to_fixed((double)scale / zoom));
+<a href="#l792" class="line" id="l792">    792</a> 			pixman_image_set_transform(src, &amp;t);
+<a href="#l793" class="line" id="l793">    793</a> 		}
+<a href="#l794" class="line" id="l794">    794</a> 		pixman_image_composite32(PIXMAN_OP_OVER, src, NULL, target-&gt;image, 0, 0,
+<a href="#l795" class="line" id="l795">    795</a> 		                         0, 0, (cursor-&gt;geometry.x - g-&gt;x) * zoom,
+<a href="#l796" class="line" id="l796">    796</a> 		                         (cursor-&gt;geometry.y - g-&gt;y) * zoom,
+<a href="#l797" class="line" id="l797">    797</a> 		                         cursor-&gt;geometry.width * zoom,
+<a href="#l798" class="line" id="l798">    798</a> 		                         cursor-&gt;geometry.height * zoom);
+<a href="#l799" class="line" id="l799">    799</a> 		pixman_image_unref(src);
+<a href="#l800" class="line" id="l800">    800</a> 		compositor.cursor = cursor-&gt;geometry;
+<a href="#l801" class="line" id="l801">    801</a> 	}
+<a href="#l802" class="line" id="l802">    802</a> }
+<a href="#l803" class="line" id="l803">    803</a> 
+<a href="#l804" class="line" id="l804">    804</a> /* What the first screen shows, as big as it goes. */
+<a href="#l805" class="line" id="l805">    805</a> static void
+<a href="#l806" class="line" id="l806">    806</a> copy_first(struct target *target, pixman_region32_t *damage)
+<a href="#l807" class="line" id="l807">    807</a> {
+<a href="#l808" class="line" id="l808">    808</a> 	struct target *first =
+<a href="#l809" class="line" id="l809">    809</a> 	    target_get(wl_container_of(swc.screens.next, first-&gt;screen, link));
+<a href="#l810" class="line" id="l810">    810</a> 	int w = target-&gt;buffer-&gt;width, h = target-&gt;buffer-&gt;height;
+<a href="#l811" class="line" id="l811">    811</a> 	int fw = first-&gt;buffer-&gt;width, fh = first-&gt;buffer-&gt;height, x, y, n;
+<a href="#l812" class="line" id="l812">    812</a> 	double k = MIN((double)w / fw, (double)h / fh);
+<a href="#l813" class="line" id="l813">    813</a> 	int sw = lround(fw * k), sh = lround(fh * k);
+<a href="#l814" class="line" id="l814">    814</a> 	pixman_region32_t clip;
+<a href="#l815" class="line" id="l815">    815</a> 	pixman_transform_t t;
+<a href="#l816" class="line" id="l816">    816</a> 	pixman_box32_t *b;
+<a href="#l817" class="line" id="l817">    817</a> 
+<a href="#l818" class="line" id="l818">    818</a> 	x = (w - sw) / 2;
+<a href="#l819" class="line" id="l819">    819</a> 	y = (h - sh) / 2;
+<a href="#l820" class="line" id="l820">    820</a> 	pixman_region32_init(&amp;clip);
+<a href="#l821" class="line" id="l821">    821</a> 	for (b = pixman_region32_rectangles(damage, &amp;n); n--; ++b) {
+<a href="#l822" class="line" id="l822">    822</a> 		/* a pixel more: the filter looks at its neighbours */
+<a href="#l823" class="line" id="l823">    823</a> 		int x1 = floor(b-&gt;x1 * k) - 1, y1 = floor(b-&gt;y1 * k) - 1;
+<a href="#l824" class="line" id="l824">    824</a> 
+<a href="#l825" class="line" id="l825">    825</a> 		pixman_region32_union_rect(&amp;clip, &amp;clip, x + x1, y + y1,
+<a href="#l826" class="line" id="l826">    826</a> 		                           ceil(b-&gt;x2 * k) + 1 - x1,
+<a href="#l827" class="line" id="l827">    827</a> 		                           ceil(b-&gt;y2 * k) + 1 - y1);
+<a href="#l828" class="line" id="l828">    828</a> 	}
+<a href="#l829" class="line" id="l829">    829</a> 	pixman_region32_intersect_rect(&amp;clip, &amp;clip, x, y, sw, sh);
+<a href="#l830" class="line" id="l830">    830</a> 	pixman_region32_copy(damage, &amp;clip);
+<a href="#l831" class="line" id="l831">    831</a> 	pixman_image_set_clip_region32(target-&gt;image, &amp;clip);
+<a href="#l832" class="line" id="l832">    832</a> 	if (k != 1) {
+<a href="#l833" class="line" id="l833">    833</a> 		pixman_transform_init_scale(&amp;t, pixman_double_to_fixed(1 / k),
+<a href="#l834" class="line" id="l834">    834</a> 		                            pixman_double_to_fixed(1 / k));
+<a href="#l835" class="line" id="l835">    835</a> 		pixman_image_set_transform(first-&gt;image, &amp;t);
+<a href="#l836" class="line" id="l836">    836</a> 		pixman_image_set_filter(first-&gt;image, PIXMAN_FILTER_BILINEAR, NULL, 0);
+<a href="#l837" class="line" id="l837">    837</a> 		pixman_image_set_repeat(first-&gt;image, PIXMAN_REPEAT_PAD);
+<a href="#l838" class="line" id="l838">    838</a> 	}
+<a href="#l839" class="line" id="l839">    839</a> 	pixman_image_set_clip_region32(first-&gt;image, NULL);
+<a href="#l840" class="line" id="l840">    840</a> 	pixman_image_composite32(PIXMAN_OP_SRC, first-&gt;image, NULL, target-&gt;image, 0,
+<a href="#l841" class="line" id="l841">    841</a> 	                         0, 0, 0, x, y, sw, sh);
+<a href="#l842" class="line" id="l842">    842</a> 	if (k != 1) {
+<a href="#l843" class="line" id="l843">    843</a> 		pixman_image_set_transform(first-&gt;image, NULL);
+<a href="#l844" class="line" id="l844">    844</a> 		pixman_image_set_filter(first-&gt;image, PIXMAN_FILTER_NEAREST, NULL, 0);
+<a href="#l845" class="line" id="l845">    845</a> 		pixman_image_set_repeat(first-&gt;image, PIXMAN_REPEAT_NONE);
+<a href="#l846" class="line" id="l846">    846</a> 	}
+<a href="#l847" class="line" id="l847">    847</a> 	if (target-&gt;bars) {
+<a href="#l848" class="line" id="l848">    848</a> 		target-&gt;bars = false;
+<a href="#l849" class="line" id="l849">    849</a> 		pixman_region32_fini(&amp;clip);
+<a href="#l850" class="line" id="l850">    850</a> 		pixman_region32_init_rect(&amp;clip, 0, 0, w, h);
+<a href="#l851" class="line" id="l851">    851</a> 		pixman_region32_copy(damage, &amp;clip);
+<a href="#l852" class="line" id="l852">    852</a> 		pixman_region32_init_rect(&amp;clip, x, y, sw, sh);
+<a href="#l853" class="line" id="l853">    853</a> 		pixman_region32_subtract(&amp;clip, damage, &amp;clip);
+<a href="#l854" class="line" id="l854">    854</a> 		pixman_image_set_clip_region32(target-&gt;image, &amp;clip);
+<a href="#l855" class="line" id="l855">    855</a> 		fill_box(target-&gt;image, 0xff000000, 0, 0, w, h);
+<a href="#l856" class="line" id="l856">    856</a> 	}
+<a href="#l857" class="line" id="l857">    857</a> 	pixman_region32_fini(&amp;clip);
+<a href="#l858" class="line" id="l858">    858</a> }
+<a href="#l859" class="line" id="l859">    859</a> 
+<a href="#l860" class="line" id="l860">    860</a> /* Compose the damage, and turn it into pixels of the target. */
+<a href="#l861" class="line" id="l861">    861</a> static void
+<a href="#l862" class="line" id="l862">    862</a> paint(struct target *target, pixman_region32_t *damage)
+<a href="#l863" class="line" id="l863">    863</a> {
+<a href="#l864" class="line" id="l864">    864</a> 	const struct swc_rectangle *g = &amp;target-&gt;screen-&gt;base.geometry;
+<a href="#l865" class="line" id="l865">    865</a> 	pixman_region32_t background;
+<a href="#l866" class="line" id="l866">    866</a> 	int dim = compositor.locked ? 0 : compositor.dim;
+<a href="#l867" class="line" id="l867">    867</a> 
+<a href="#l868" class="line" id="l868">    868</a> 	zoom = target-&gt;screen-&gt;base.scale;
+<a href="#l869" class="line" id="l869">    869</a> 	pixman_region32_init(&amp;background);
+<a href="#l870" class="line" id="l870">    870</a> 	pixman_region32_subtract(&amp;background, damage, &amp;compositor.opaque);
+<a href="#l871" class="line" id="l871">    871</a> 	to_pixels(&amp;background, g);
+<a href="#l872" class="line" id="l872">    872</a> 	paint_background(target, &amp;background);
+<a href="#l873" class="line" id="l873">    873</a> 	pixman_region32_fini(&amp;background);
+<a href="#l874" class="line" id="l874">    874</a> 
+<a href="#l875" class="line" id="l875">    875</a> 	/* what is dimmed goes below the windows */
+<a href="#l876" class="line" id="l876">    876</a> 	if (dim) {
+<a href="#l877" class="line" id="l877">    877</a> 		paint_views(target, damage, true, false);
+<a href="#l878" class="line" id="l878">    878</a> 		pixman_region32_init(&amp;background);
+<a href="#l879" class="line" id="l879">    879</a> 		pixman_region32_copy(&amp;background, damage);
+<a href="#l880" class="line" id="l880">    880</a> 		to_pixels(&amp;background, g);
+<a href="#l881" class="line" id="l881">    881</a> 		pixman_image_set_clip_region32(target-&gt;image, &amp;background);
+<a href="#l882" class="line" id="l882">    882</a> 		pixman_region32_fini(&amp;background);
+<a href="#l883" class="line" id="l883">    883</a> 		pixman_image_fill_boxes(
+<a href="#l884" class="line" id="l884">    884</a> 		    PIXMAN_OP_OVER, target-&gt;image,
+<a href="#l885" class="line" id="l885">    885</a> 		    &amp;(pixman_color_t){.alpha = dim * 257}, 1,
+<a href="#l886" class="line" id="l886">    886</a> 		    &amp;(pixman_box32_t){0, 0, target-&gt;buffer-&gt;width,
+<a href="#l887" class="line" id="l887">    887</a> 		                      target-&gt;buffer-&gt;height});
+<a href="#l888" class="line" id="l888">    888</a> 	}
+<a href="#l889" class="line" id="l889">    889</a> 	paint_views(target, damage, !dim, true);
+<a href="#l890" class="line" id="l890">    890</a> 	to_pixels(damage, g);
+<a href="#l891" class="line" id="l891">    891</a> 	pixman_image_set_clip_region32(target-&gt;image, damage);
+<a href="#l892" class="line" id="l892">    892</a> 	paint_top(target);
+<a href="#l893" class="line" id="l893">    893</a> }
+<a href="#l894" class="line" id="l894">    894</a> 
+<a href="#l895" class="line" id="l895">    895</a> static void
+<a href="#l896" class="line" id="l896">    896</a> update_screen(struct target *target)
+<a href="#l897" class="line" id="l897">    897</a> {
+<a href="#l898" class="line" id="l898">    898</a> 	struct target *other;
+<a href="#l899" class="line" id="l899">    899</a> 	struct screen *screen;
+<a href="#l900" class="line" id="l900">    900</a> 	struct swc_rectangle whole = target-&gt;screen-&gt;base.geometry;
+<a href="#l901" class="line" id="l901">    901</a> 	pixman_region32_t damage;
+<a href="#l902" class="line" id="l902">    902</a> 	struct timespec t0, t1;
+<a href="#l903" class="line" id="l903">    903</a> 	uint32_t us;
+<a href="#l904" class="line" id="l904">    904</a> 
+<a href="#l905" class="line" id="l905">    905</a> 	clock_gettime(CLOCK_MONOTONIC, &amp;t0);
+<a href="#l906" class="line" id="l906">    906</a> 	pixman_region32_init(&amp;damage);
+<a href="#l907" class="line" id="l907">    907</a> 	if (target-&gt;screen-&gt;mirror) { /* its damage is in the first one&#39;s pixels */
+<a href="#l908" class="line" id="l908">    908</a> 		screen = wl_container_of(swc.screens.next, screen, link);
+<a href="#l909" class="line" id="l909">    909</a> 		other = target_get(screen);
+<a href="#l910" class="line" id="l910">    910</a> 		whole = (struct swc_rectangle){0, 0, other-&gt;buffer-&gt;width,
+<a href="#l911" class="line" id="l911">    911</a> 		                               other-&gt;buffer-&gt;height};
+<a href="#l912" class="line" id="l912">    912</a> 	}
+<a href="#l913" class="line" id="l913">    913</a> 	do {
+<a href="#l914" class="line" id="l914">    914</a> 		pixman_region32_copy(&amp;damage, &amp;target-&gt;damage);
+<a href="#l915" class="line" id="l915">    915</a> 		gpu_begin(&amp;target-&gt;gpu, target-&gt;image, &amp;damage, &amp;whole);
+<a href="#l916" class="line" id="l916">    916</a> 		if (target-&gt;screen-&gt;mirror) {
+<a href="#l917" class="line" id="l917">    917</a> 			/* the GPU has several frames, and each is new once */
+<a href="#l918" class="line" id="l918">    918</a> 			target-&gt;bars |=
+<a href="#l919" class="line" id="l919">    919</a> 			    pixman_region32_contains_rectangle(
+<a href="#l920" class="line" id="l920">    920</a> 			        &amp;damage, &amp;(pixman_box32_t){0, 0, whole.width,
+<a href="#l921" class="line" id="l921">    921</a> 			                                   whole.height}) ==
+<a href="#l922" class="line" id="l922">    922</a> 			    PIXMAN_REGION_IN;
+<a href="#l923" class="line" id="l923">    923</a> 			copy_first(target, &amp;damage);
+<a href="#l924" class="line" id="l924">    924</a> 		} else {
+<a href="#l925" class="line" id="l925">    925</a> 			paint(target, &amp;damage);
+<a href="#l926" class="line" id="l926">    926</a> 		}
+<a href="#l927" class="line" id="l927">    927</a> 	} while (!gpu_end(target-&gt;gpu, &amp;target-&gt;screen-&gt;planes.primary.gpu_frame));
+<a href="#l928" class="line" id="l928">    928</a> 	if (target-&gt;screen-&gt;link.prev == &amp;swc.screens) {
+<a href="#l929" class="line" id="l929">    929</a> 		wl_list_for_each(screen, &amp;swc.screens, link)
+<a href="#l930" class="line" id="l930">    930</a> 		{
+<a href="#l931" class="line" id="l931">    931</a> 			if (screen-&gt;mirror &amp;&amp; (other = target_get(screen))) {
+<a href="#l932" class="line" id="l932">    932</a> 				pixman_region32_union(&amp;other-&gt;damage, &amp;other-&gt;damage,
+<a href="#l933" class="line" id="l933">    933</a> 				                      &amp;damage);
+<a href="#l934" class="line" id="l934">    934</a> 			}
+<a href="#l935" class="line" id="l935">    935</a> 		}
+<a href="#l936" class="line" id="l936">    936</a> 	}
+<a href="#l937" class="line" id="l937">    937</a> 	if (target-&gt;pending) { /* it is for a picture, and is shown after that */
+<a href="#l938" class="line" id="l938">    938</a> 		target-&gt;due = true;
+<a href="#l939" class="line" id="l939">    939</a> 		pixman_region32_fini(&amp;damage);
+<a href="#l940" class="line" id="l940">    940</a> 		return;
+<a href="#l941" class="line" id="l941">    941</a> 	}
+<a href="#l942" class="line" id="l942">    942</a> 	gpu_shows(target-&gt;gpu);
+<a href="#l943" class="line" id="l943">    943</a> 	pixman_region32_clear(&amp;target-&gt;damage);
+<a href="#l944" class="line" id="l944">    944</a> 
+<a href="#l945" class="line" id="l945">    945</a> 	target-&gt;pending = true;
+<a href="#l946" class="line" id="l946">    946</a> 	switch (swc.backend-&gt;present(&amp;target-&gt;screen-&gt;planes.primary,
+<a href="#l947" class="line" id="l947">    947</a> 	                             target-&gt;buffer, &amp;damage)) {
+<a href="#l948" class="line" id="l948">    948</a> 	case 0:
+<a href="#l949" class="line" id="l949">    949</a> 		break;
+<a href="#l950" class="line" id="l950">    950</a> 	case -EACCES:
+<a href="#l951" class="line" id="l951">    951</a> 		/* The session is being deactivated, but the signal from swc-launch
+<a href="#l952" class="line" id="l952">    952</a> 		 * has not come yet. */
+<a href="#l953" class="line" id="l953">    953</a> 		swc_deactivate();
+<a href="#l954" class="line" id="l954">    954</a> 		break;
+<a href="#l955" class="line" id="l955">    955</a> 	default: /* once more, a frame later */
+<a href="#l956" class="line" id="l956">    956</a> 		gpu_not_shown(target-&gt;gpu);
+<a href="#l957" class="line" id="l957">    957</a> 		damage_target(target);
+<a href="#l958" class="line" id="l958">    958</a> 		backend_frame_later(&amp;target-&gt;screen-&gt;planes.primary);
+<a href="#l959" class="line" id="l959">    959</a> 	}
+<a href="#l960" class="line" id="l960">    960</a> 	pixman_region32_fini(&amp;damage);
+<a href="#l961" class="line" id="l961">    961</a> 
+<a href="#l962" class="line" id="l962">    962</a> 	clock_gettime(CLOCK_MONOTONIC, &amp;t1);
+<a href="#l963" class="line" id="l963">    963</a> 	us = (t1.tv_sec - t0.tv_sec) * 1000000 + (t1.tv_nsec - t0.tv_nsec) / 1000;
+<a href="#l964" class="line" id="l964">    964</a> 	++compositor.stats.frames;
+<a href="#l965" class="line" id="l965">    965</a> 	compositor.stats.total_us += us;
+<a href="#l966" class="line" id="l966">    966</a> 	compositor.stats.max_us = MAX(compositor.stats.max_us, us);
+<a href="#l967" class="line" id="l967">    967</a> }
+<a href="#l968" class="line" id="l968">    968</a> 
+<a href="#l969" class="line" id="l969">    969</a> /* }}} */
+<a href="#l970" class="line" id="l970">    970</a> 
+<a href="#l971" class="line" id="l971">    971</a> /* Stack {{{ */
+<a href="#l972" class="line" id="l972">    972</a> 
+<a href="#l973" class="line" id="l973">    973</a> static void
+<a href="#l974" class="line" id="l974">    974</a> flatten(struct compositor_view *view)
+<a href="#l975" class="line" id="l975">    975</a> {
+<a href="#l976" class="line" id="l976">    976</a> 	struct compositor_view *child;
+<a href="#l977" class="line" id="l977">    977</a> 	int pass;
+<a href="#l978" class="line" id="l978">    978</a> 
+<a href="#l979" class="line" id="l979">    979</a> 	if (!view-&gt;visible) {
+<a href="#l980" class="line" id="l980">    980</a> 		return;
+<a href="#l981" class="line" id="l981">    981</a> 	}
+<a href="#l982" class="line" id="l982">    982</a> 	for (pass = 0; pass &lt; 3; ++pass) { /* popups, above, below */
+<a href="#l983" class="line" id="l983">    983</a> 		if (pass == 2) {
+<a href="#l984" class="line" id="l984">    984</a> 			wl_list_insert(compositor.views.prev, &amp;view-&gt;link);
+<a href="#l985" class="line" id="l985">    985</a> 		}
+<a href="#l986" class="line" id="l986">    986</a> 		wl_list_for_each(child, &amp;view-&gt;children, sibling)
+<a href="#l987" class="line" id="l987">    987</a> 		{
+<a href="#l988" class="line" id="l988">    988</a> 			if (pass == (child-&gt;popup ? 0 : child-&gt;below ? 2 : 1)) {
+<a href="#l989" class="line" id="l989">    989</a> 				flatten(child);
+<a href="#l990" class="line" id="l990">    990</a> 			}
+<a href="#l991" class="line" id="l991">    991</a> 		}
+<a href="#l992" class="line" id="l992">    992</a> 	}
+<a href="#l993" class="line" id="l993">    993</a> }
+<a href="#l994" class="line" id="l994">    994</a> 
+<a href="#l995" class="line" id="l995">    995</a> static void
+<a href="#l996" class="line" id="l996">    996</a> restack(void)
+<a href="#l997" class="line" id="l997">    997</a> {
+<a href="#l998" class="line" id="l998">    998</a> 	struct compositor_view *view, *tmp;
+<a href="#l999" class="line" id="l999">    999</a> 
+<a href="#l1000" class="line" id="l1000">   1000</a> 	if (!compositor.restacked) {
+<a href="#l1001" class="line" id="l1001">   1001</a> 		return;
+<a href="#l1002" class="line" id="l1002">   1002</a> 	}
+<a href="#l1003" class="line" id="l1003">   1003</a> 	compositor.restacked = false;
+<a href="#l1004" class="line" id="l1004">   1004</a> 	wl_list_for_each_safe(view, tmp, &amp;compositor.views, link)
+<a href="#l1005" class="line" id="l1005">   1005</a> 	{
+<a href="#l1006" class="line" id="l1006">   1006</a> 		wl_list_remove(&amp;view-&gt;link);
+<a href="#l1007" class="line" id="l1007">   1007</a> 		wl_list_init(&amp;view-&gt;link);
+<a href="#l1008" class="line" id="l1008">   1008</a> 	}
+<a href="#l1009" class="line" id="l1009">   1009</a> 	wl_list_for_each(view, &amp;compositor.roots, sibling) flatten(view);
+<a href="#l1010" class="line" id="l1010">   1010</a> }
+<a href="#l1011" class="line" id="l1011">   1011</a> 
+<a href="#l1012" class="line" id="l1012">   1012</a> struct compositor_view *
+<a href="#l1013" class="line" id="l1013">   1013</a> compositor_view_root(struct compositor_view *view)
+<a href="#l1014" class="line" id="l1014">   1014</a> {
+<a href="#l1015" class="line" id="l1015">   1015</a> 	while (view-&gt;parent) {
+<a href="#l1016" class="line" id="l1016">   1016</a> 		view = view-&gt;parent;
+<a href="#l1017" class="line" id="l1017">   1017</a> 	}
+<a href="#l1018" class="line" id="l1018">   1018</a> 	return view;
+<a href="#l1019" class="line" id="l1019">   1019</a> }
+<a href="#l1020" class="line" id="l1020">   1020</a> 
+<a href="#l1021" class="line" id="l1021">   1021</a> static void
+<a href="#l1022" class="line" id="l1022">   1022</a> update_extents(struct compositor_view *view)
+<a href="#l1023" class="line" id="l1023">   1023</a> {
+<a href="#l1024" class="line" id="l1024">   1024</a> 	struct compositor_view *root = compositor_view_root(view);
+<a href="#l1025" class="line" id="l1025">   1025</a> 	struct swc_rectangle r = placed(root, content_rectangle(view)), o;
+<a href="#l1026" class="line" id="l1026">   1026</a> 	int m;
+<a href="#l1027" class="line" id="l1027">   1027</a> 
+<a href="#l1028" class="line" id="l1028">   1028</a> 	view-&gt;extents = (pixman_box32_t){r.x, r.y, r.x + (int)r.width,
+<a href="#l1029" class="line" id="l1029">   1029</a> 	                                 r.y + (int)r.height};
+<a href="#l1030" class="line" id="l1030">   1030</a> 	if (view != root) {
+<a href="#l1031" class="line" id="l1031">   1031</a> 		return;
+<a href="#l1032" class="line" id="l1032">   1032</a> 	}
+<a href="#l1033" class="line" id="l1033">   1033</a> 	o = placed(root, outer_rectangle(root));
+<a href="#l1034" class="line" id="l1034">   1034</a> 	m = view-&gt;look.shadow ? view-&gt;look.shadow-&gt;reach + view-&gt;look.shadow-&gt;down
+<a href="#l1035" class="line" id="l1035">   1035</a> 	                      : 0;
+<a href="#l1036" class="line" id="l1036">   1036</a> 	view-&gt;extents.x1 = MIN(view-&gt;extents.x1, o.x - m);
+<a href="#l1037" class="line" id="l1037">   1037</a> 	view-&gt;extents.y1 = MIN(view-&gt;extents.y1, o.y - m);
+<a href="#l1038" class="line" id="l1038">   1038</a> 	view-&gt;extents.x2 = MAX(view-&gt;extents.x2, o.x + (int)o.width + m);
+<a href="#l1039" class="line" id="l1039">   1039</a> 	view-&gt;extents.y2 = MAX(view-&gt;extents.y2, o.y + (int)o.height + m);
+<a href="#l1040" class="line" id="l1040">   1040</a> }
+<a href="#l1041" class="line" id="l1041">   1041</a> 
+<a href="#l1042" class="line" id="l1042">   1042</a> static void
+<a href="#l1043" class="line" id="l1043">   1043</a> update_screens(struct compositor_view *view)
+<a href="#l1044" class="line" id="l1044">   1044</a> {
+<a href="#l1045" class="line" id="l1045">   1045</a> 	const pixman_box32_t *e = &amp;view-&gt;extents;
+<a href="#l1046" class="line" id="l1046">   1046</a> 	struct screen *screen;
+<a href="#l1047" class="line" id="l1047">   1047</a> 	uint32_t screens = 0;
+<a href="#l1048" class="line" id="l1048">   1048</a> 
+<a href="#l1049" class="line" id="l1049">   1049</a> 	if (view-&gt;visible) {
+<a href="#l1050" class="line" id="l1050">   1050</a> 		wl_list_for_each(screen, &amp;swc.screens, link)
+<a href="#l1051" class="line" id="l1051">   1051</a> 		{
+<a href="#l1052" class="line" id="l1052">   1052</a> 			const struct swc_rectangle *g = &amp;screen-&gt;base.geometry;
+<a href="#l1053" class="line" id="l1053">   1053</a> 
+<a href="#l1054" class="line" id="l1054">   1054</a> 			if (e-&gt;x1 &lt; g-&gt;x + (int)g-&gt;width &amp;&amp; e-&gt;x2 &gt; g-&gt;x &amp;&amp;
+<a href="#l1055" class="line" id="l1055">   1055</a> 			    e-&gt;y1 &lt; g-&gt;y + (int)g-&gt;height &amp;&amp; e-&gt;y2 &gt; g-&gt;y) {
+<a href="#l1056" class="line" id="l1056">   1056</a> 				screens |= screen_mask(screen);
+<a href="#l1057" class="line" id="l1057">   1057</a> 			}
+<a href="#l1058" class="line" id="l1058">   1058</a> 		}
+<a href="#l1059" class="line" id="l1059">   1059</a> 	}
+<a href="#l1060" class="line" id="l1060">   1060</a> 	view_set_screens(&amp;view-&gt;base, screens);
+<a href="#l1061" class="line" id="l1061">   1061</a> }
+<a href="#l1062" class="line" id="l1062">   1062</a> 
+<a href="#l1063" class="line" id="l1063">   1063</a> /* Damage where the view was and where it is. */
+<a href="#l1064" class="line" id="l1064">   1064</a> static void
+<a href="#l1065" class="line" id="l1065">   1065</a> changed(struct compositor_view *view)
+<a href="#l1066" class="line" id="l1066">   1066</a> {
+<a href="#l1067" class="line" id="l1067">   1067</a> 	if (view-&gt;visible) {
+<a href="#l1068" class="line" id="l1068">   1068</a> 		damage_box(&amp;view-&gt;extents);
+<a href="#l1069" class="line" id="l1069">   1069</a> 	}
+<a href="#l1070" class="line" id="l1070">   1070</a> 	update_extents(view);
+<a href="#l1071" class="line" id="l1071">   1071</a> 	if (view-&gt;visible) {
+<a href="#l1072" class="line" id="l1072">   1072</a> 		damage_box(&amp;view-&gt;extents);
+<a href="#l1073" class="line" id="l1073">   1073</a> 	}
+<a href="#l1074" class="line" id="l1074">   1074</a> 	update_screens(view);
+<a href="#l1075" class="line" id="l1075">   1075</a> }
+<a href="#l1076" class="line" id="l1076">   1076</a> 
+<a href="#l1077" class="line" id="l1077">   1077</a> static void
+<a href="#l1078" class="line" id="l1078">   1078</a> changed_tree(struct compositor_view *view)
+<a href="#l1079" class="line" id="l1079">   1079</a> {
+<a href="#l1080" class="line" id="l1080">   1080</a> 	struct compositor_view *child;
+<a href="#l1081" class="line" id="l1081">   1081</a> 
+<a href="#l1082" class="line" id="l1082">   1082</a> 	changed(view);
+<a href="#l1083" class="line" id="l1083">   1083</a> 	wl_list_for_each(child, &amp;view-&gt;children, sibling) changed_tree(child);
+<a href="#l1084" class="line" id="l1084">   1084</a> }
+<a href="#l1085" class="line" id="l1085">   1085</a> 
+<a href="#l1086" class="line" id="l1086">   1086</a> static void
+<a href="#l1087" class="line" id="l1087">   1087</a> leave_screen(struct compositor_view *view, uint32_t mask)
+<a href="#l1088" class="line" id="l1088">   1088</a> {
+<a href="#l1089" class="line" id="l1089">   1089</a> 	struct compositor_view *child;
+<a href="#l1090" class="line" id="l1090">   1090</a> 
+<a href="#l1091" class="line" id="l1091">   1091</a> 	view_set_screens(&amp;view-&gt;base, view-&gt;base.screens &amp; ~mask);
+<a href="#l1092" class="line" id="l1092">   1092</a> 	wl_list_for_each(child, &amp;view-&gt;children, sibling)
+<a href="#l1093" class="line" id="l1093">   1093</a> 	    leave_screen(child, mask);
+<a href="#l1094" class="line" id="l1094">   1094</a> }
+<a href="#l1095" class="line" id="l1095">   1095</a> 
+<a href="#l1096" class="line" id="l1096">   1096</a> void
+<a href="#l1097" class="line" id="l1097">   1097</a> compositor_leave_screen(struct screen *screen)
+<a href="#l1098" class="line" id="l1098">   1098</a> {
+<a href="#l1099" class="line" id="l1099">   1099</a> 	struct compositor_view *view;
+<a href="#l1100" class="line" id="l1100">   1100</a> 
+<a href="#l1101" class="line" id="l1101">   1101</a> 	wl_list_for_each(view, &amp;compositor.roots, sibling)
+<a href="#l1102" class="line" id="l1102">   1102</a> 	    leave_screen(view, screen_mask(screen));
+<a href="#l1103" class="line" id="l1103">   1103</a> }
+<a href="#l1104" class="line" id="l1104">   1104</a> 
+<a href="#l1105" class="line" id="l1105">   1105</a> void
+<a href="#l1106" class="line" id="l1106">   1106</a> compositor_place_screens(void)
+<a href="#l1107" class="line" id="l1107">   1107</a> {
+<a href="#l1108" class="line" id="l1108">   1108</a> 	struct compositor_view *view;
+<a href="#l1109" class="line" id="l1109">   1109</a> 	struct screen *screen;
+<a href="#l1110" class="line" id="l1110">   1110</a> 	struct target *target;
+<a href="#l1111" class="line" id="l1111">   1111</a> 
+<a href="#l1112" class="line" id="l1112">   1112</a> 	wl_list_for_each(view, &amp;compositor.roots, sibling) changed_tree(view);
+<a href="#l1113" class="line" id="l1113">   1113</a> 	wl_list_for_each(screen, &amp;swc.screens, link)
+<a href="#l1114" class="line" id="l1114">   1114</a> 	{
+<a href="#l1115" class="line" id="l1115">   1115</a> 		if ((target = target_get(screen))) {
+<a href="#l1116" class="line" id="l1116">   1116</a> 			if (!target_resize(target)) {
+<a href="#l1117" class="line" id="l1117">   1117</a> 				ERROR(&quot;No memory for %s\n&quot;, screen-&gt;base.name);
+<a href="#l1118" class="line" id="l1118">   1118</a> 			}
+<a href="#l1119" class="line" id="l1119">   1119</a> 			pixman_region32_clear(&amp;target-&gt;damage);
+<a href="#l1120" class="line" id="l1120">   1120</a> 			damage_target(target);
+<a href="#l1121" class="line" id="l1121">   1121</a> 		}
+<a href="#l1122" class="line" id="l1122">   1122</a> 	}
+<a href="#l1123" class="line" id="l1123">   1123</a> 	schedule();
+<a href="#l1124" class="line" id="l1124">   1124</a> }
+<a href="#l1125" class="line" id="l1125">   1125</a> 
+<a href="#l1126" class="line" id="l1126">   1126</a> static void
+<a href="#l1127" class="line" id="l1127">   1127</a> update_visible(struct compositor_view *view)
+<a href="#l1128" class="line" id="l1128">   1128</a> {
+<a href="#l1129" class="line" id="l1129">   1129</a> 	struct compositor_view *child;
+<a href="#l1130" class="line" id="l1130">   1130</a> 	bool visible = view-&gt;shown &amp;&amp; (!view-&gt;parent || view-&gt;parent-&gt;visible);
+<a href="#l1131" class="line" id="l1131">   1131</a> 
+<a href="#l1132" class="line" id="l1132">   1132</a> 	if (visible != view-&gt;visible) {
+<a href="#l1133" class="line" id="l1133">   1133</a> 		if (!visible) {
+<a href="#l1134" class="line" id="l1134">   1134</a> 			if (!view-&gt;shown) {
+<a href="#l1135" class="line" id="l1135">   1135</a> 				leave_ghost(view);
+<a href="#l1136" class="line" id="l1136">   1136</a> 			}
+<a href="#l1137" class="line" id="l1137">   1137</a> 			damage_box(&amp;view-&gt;extents);
+<a href="#l1138" class="line" id="l1138">   1138</a> 		}
+<a href="#l1139" class="line" id="l1139">   1139</a> 		view-&gt;visible = visible;
+<a href="#l1140" class="line" id="l1140">   1140</a> 		compositor.restacked = true;
+<a href="#l1141" class="line" id="l1141">   1141</a> 		changed(view);
+<a href="#l1142" class="line" id="l1142">   1142</a> 		if (compositor.locked) {
+<a href="#l1143" class="line" id="l1143">   1143</a> 			window_update_focus();
+<a href="#l1144" class="line" id="l1144">   1144</a> 		}
+<a href="#l1145" class="line" id="l1145">   1145</a> 	}
+<a href="#l1146" class="line" id="l1146">   1146</a> 	wl_list_for_each(child, &amp;view-&gt;children, sibling) update_visible(child);
+<a href="#l1147" class="line" id="l1147">   1147</a> }
+<a href="#l1148" class="line" id="l1148">   1148</a> 
+<a href="#l1149" class="line" id="l1149">   1149</a> /* Put view at the front or back of its layer, or of its siblings. */
+<a href="#l1150" class="line" id="l1150">   1150</a> static void
+<a href="#l1151" class="line" id="l1151">   1151</a> insert_view(struct compositor_view *view, bool front)
+<a href="#l1152" class="line" id="l1152">   1152</a> {
+<a href="#l1153" class="line" id="l1153">   1153</a> 	struct wl_list *list =
+<a href="#l1154" class="line" id="l1154">   1154</a> 	    view-&gt;parent ? &amp;view-&gt;parent-&gt;children : &amp;compositor.roots;
+<a href="#l1155" class="line" id="l1155">   1155</a> 	struct wl_list *pos = list;
+<a href="#l1156" class="line" id="l1156">   1156</a> 	struct compositor_view *other;
+<a href="#l1157" class="line" id="l1157">   1157</a> 
+<a href="#l1158" class="line" id="l1158">   1158</a> 	wl_list_remove(&amp;view-&gt;sibling);
+<a href="#l1159" class="line" id="l1159">   1159</a> 	wl_list_for_each(other, list, sibling)
+<a href="#l1160" class="line" id="l1160">   1160</a> 	{
+<a href="#l1161" class="line" id="l1161">   1161</a> 		if (front ? other-&gt;stack_layer &lt;= view-&gt;stack_layer
+<a href="#l1162" class="line" id="l1162">   1162</a> 		          : other-&gt;stack_layer &lt; view-&gt;stack_layer) {
+<a href="#l1163" class="line" id="l1163">   1163</a> 			break;
+<a href="#l1164" class="line" id="l1164">   1164</a> 		}
+<a href="#l1165" class="line" id="l1165">   1165</a> 		pos = &amp;other-&gt;sibling;
+<a href="#l1166" class="line" id="l1166">   1166</a> 	}
+<a href="#l1167" class="line" id="l1167">   1167</a> 	wl_list_insert(pos, &amp;view-&gt;sibling);
+<a href="#l1168" class="line" id="l1168">   1168</a> 	compositor.restacked = true;
+<a href="#l1169" class="line" id="l1169">   1169</a> 	if (view-&gt;visible) {
+<a href="#l1170" class="line" id="l1170">   1170</a> 		changed_tree(view);
+<a href="#l1171" class="line" id="l1171">   1171</a> 	}
+<a href="#l1172" class="line" id="l1172">   1172</a> }
+<a href="#l1173" class="line" id="l1173">   1173</a> 
+<a href="#l1174" class="line" id="l1174">   1174</a> void
+<a href="#l1175" class="line" id="l1175">   1175</a> compositor_view_raise(struct compositor_view *view)
+<a href="#l1176" class="line" id="l1176">   1176</a> {
+<a href="#l1177" class="line" id="l1177">   1177</a> 	insert_view(view, true);
+<a href="#l1178" class="line" id="l1178">   1178</a> }
+<a href="#l1179" class="line" id="l1179">   1179</a> 
+<a href="#l1180" class="line" id="l1180">   1180</a> void
+<a href="#l1181" class="line" id="l1181">   1181</a> compositor_view_lower(struct compositor_view *view)
+<a href="#l1182" class="line" id="l1182">   1182</a> {
+<a href="#l1183" class="line" id="l1183">   1183</a> 	insert_view(view, false);
+<a href="#l1184" class="line" id="l1184">   1184</a> }
+<a href="#l1185" class="line" id="l1185">   1185</a> 
+<a href="#l1186" class="line" id="l1186">   1186</a> void
+<a href="#l1187" class="line" id="l1187">   1187</a> compositor_view_set_stack_layer(struct compositor_view *view, uint32_t layer)
+<a href="#l1188" class="line" id="l1188">   1188</a> {
+<a href="#l1189" class="line" id="l1189">   1189</a> 	if (view-&gt;stack_layer != layer) {
+<a href="#l1190" class="line" id="l1190">   1190</a> 		view-&gt;stack_layer = layer;
+<a href="#l1191" class="line" id="l1191">   1191</a> 		insert_view(view, true);
+<a href="#l1192" class="line" id="l1192">   1192</a> 	}
+<a href="#l1193" class="line" id="l1193">   1193</a> }
+<a href="#l1194" class="line" id="l1194">   1194</a> 
+<a href="#l1195" class="line" id="l1195">   1195</a> /* }}} */
+<a href="#l1196" class="line" id="l1196">   1196</a> 
+<a href="#l1197" class="line" id="l1197">   1197</a> /* Views {{{ */
+<a href="#l1198" class="line" id="l1198">   1198</a> 
+<a href="#l1199" class="line" id="l1199">   1199</a> static bool
+<a href="#l1200" class="line" id="l1200">   1200</a> update(struct view *base)
+<a href="#l1201" class="line" id="l1201">   1201</a> {
+<a href="#l1202" class="line" id="l1202">   1202</a> 	struct compositor_view *view = (void *)base;
+<a href="#l1203" class="line" id="l1203">   1203</a> 	pixman_region32_t *damage = &amp;view-&gt;surface-&gt;state.damage, pixels;
+<a href="#l1204" class="line" id="l1204">   1204</a> 	struct wld_buffer *b = base-&gt;buffer;
+<a href="#l1205" class="line" id="l1205">   1205</a> 	int scale = view-&gt;surface-&gt;state.scale;
+<a href="#l1206" class="line" id="l1206">   1206</a> 
+<a href="#l1207" class="line" id="l1207">   1207</a> 	if (view-&gt;surface-&gt;viewport || !b) {
+<a href="#l1208" class="line" id="l1208">   1208</a> 		gpu_contents_damage(&amp;view-&gt;contents, NULL);
+<a href="#l1209" class="line" id="l1209">   1209</a> 	} else {
+<a href="#l1210" class="line" id="l1210">   1210</a> 		pixman_region32_init(&amp;pixels);
+<a href="#l1211" class="line" id="l1211">   1211</a> 		pixman_region32_intersect_rect(&amp;pixels, damage, 0, 0, b-&gt;width / scale,
+<a href="#l1212" class="line" id="l1212">   1212</a> 		                               b-&gt;height / scale);
+<a href="#l1213" class="line" id="l1213">   1213</a> 		multiply(&amp;pixels, scale);
+<a href="#l1214" class="line" id="l1214">   1214</a> 		gpu_contents_damage(&amp;view-&gt;contents, &amp;pixels);
+<a href="#l1215" class="line" id="l1215">   1215</a> 		pixman_region32_fini(&amp;pixels);
+<a href="#l1216" class="line" id="l1216">   1216</a> 	}
+<a href="#l1217" class="line" id="l1217">   1217</a> 	if (view-&gt;visible &amp;&amp; pixman_region32_not_empty(damage)) {
+<a href="#l1218" class="line" id="l1218">   1218</a> 		if (compositor_view_root(view)-&gt;look.scaled) {
+<a href="#l1219" class="line" id="l1219">   1219</a> 			damage_box(&amp;view-&gt;extents);
+<a href="#l1220" class="line" id="l1220">   1220</a> 		} else {
+<a href="#l1221" class="line" id="l1221">   1221</a> 			pixman_region32_translate(
+<a href="#l1222" class="line" id="l1222">   1222</a> 			    damage, view-&gt;base.geometry.x - view-&gt;buffer_offset_x,
+<a href="#l1223" class="line" id="l1223">   1223</a> 			    view-&gt;base.geometry.y - view-&gt;buffer_offset_y);
+<a href="#l1224" class="line" id="l1224">   1224</a> 			pixman_region32_union(&amp;compositor.damage, &amp;compositor.damage,
+<a href="#l1225" class="line" id="l1225">   1225</a> 			                      damage);
+<a href="#l1226" class="line" id="l1226">   1226</a> 		}
+<a href="#l1227" class="line" id="l1227">   1227</a> 	}
+<a href="#l1228" class="line" id="l1228">   1228</a> 	pixman_region32_clear(damage);
+<a href="#l1229" class="line" id="l1229">   1229</a> 	if (!view-&gt;visible) {
+<a href="#l1230" class="line" id="l1230">   1230</a> 		return false;
+<a href="#l1231" class="line" id="l1231">   1231</a> 	}
+<a href="#l1232" class="line" id="l1232">   1232</a> 	/* even with no damage, for the frame callback */
+<a href="#l1233" class="line" id="l1233">   1233</a> 	compositor.wanted |= view-&gt;base.screens;
+<a href="#l1234" class="line" id="l1234">   1234</a> 	schedule();
+<a href="#l1235" class="line" id="l1235">   1235</a> 
+<a href="#l1236" class="line" id="l1236">   1236</a> 	return true;
+<a href="#l1237" class="line" id="l1237">   1237</a> }
+<a href="#l1238" class="line" id="l1238">   1238</a> 
+<a href="#l1239" class="line" id="l1239">   1239</a> static int
+<a href="#l1240" class="line" id="l1240">   1240</a> attach(struct view *base, struct wld_buffer *buffer)
+<a href="#l1241" class="line" id="l1241">   1241</a> {
+<a href="#l1242" class="line" id="l1242">   1242</a> 	struct compositor_view *view = (void *)base;
+<a href="#l1243" class="line" id="l1243">   1243</a> 	struct surface *s = view-&gt;surface;
+<a href="#l1244" class="line" id="l1244">   1244</a> 	uint32_t width = buffer ? buffer-&gt;width : 0,
+<a href="#l1245" class="line" id="l1245">   1245</a> 	         height = buffer ? buffer-&gt;height : 0;
+<a href="#l1246" class="line" id="l1246">   1246</a> 	int32_t x = 0, y = 0;
+<a href="#l1247" class="line" id="l1247">   1247</a> 	struct viewport v;
+<a href="#l1248" class="line" id="l1248">   1248</a> 
+<a href="#l1249" class="line" id="l1249">   1249</a> 	if (buffer &amp;&amp; surface_viewport(s, buffer, &amp;v)) {
+<a href="#l1250" class="line" id="l1250">   1250</a> 		width = v.width;
+<a href="#l1251" class="line" id="l1251">   1251</a> 		height = v.height;
+<a href="#l1252" class="line" id="l1252">   1252</a> 	}
+<a href="#l1253" class="line" id="l1253">   1253</a> 
+<a href="#l1254" class="line" id="l1254">   1254</a> 	if (buffer &amp;&amp; s-&gt;has_window_geometry) {
+<a href="#l1255" class="line" id="l1255">   1255</a> 		x = s-&gt;window_x;
+<a href="#l1256" class="line" id="l1256">   1256</a> 		y = s-&gt;window_y;
+<a href="#l1257" class="line" id="l1257">   1257</a> 		width = s-&gt;window_width;
+<a href="#l1258" class="line" id="l1258">   1258</a> 		height = s-&gt;window_height;
+<a href="#l1259" class="line" id="l1259">   1259</a> 	}
+<a href="#l1260" class="line" id="l1260">   1260</a> 	if (!buffer) { /* that takes it off the screen */
+<a href="#l1261" class="line" id="l1261">   1261</a> 		leave_ghost(view);
+<a href="#l1262" class="line" id="l1262">   1262</a> 	}
+<a href="#l1263" class="line" id="l1263">   1263</a> 	if (x != view-&gt;buffer_offset_x || y != view-&gt;buffer_offset_y) {
+<a href="#l1264" class="line" id="l1264">   1264</a> 		view-&gt;buffer_offset_x = x;
+<a href="#l1265" class="line" id="l1265">   1265</a> 		view-&gt;buffer_offset_y = y;
+<a href="#l1266" class="line" id="l1266">   1266</a> 		view-&gt;moved = true;
+<a href="#l1267" class="line" id="l1267">   1267</a> 	}
+<a href="#l1268" class="line" id="l1268">   1268</a> 	view_set_size(&amp;view-&gt;base, width, height);
+<a href="#l1269" class="line" id="l1269">   1269</a> 
+<a href="#l1270" class="line" id="l1270">   1270</a> 	return 0;
+<a href="#l1271" class="line" id="l1271">   1271</a> }
+<a href="#l1272" class="line" id="l1272">   1272</a> 
+<a href="#l1273" class="line" id="l1273">   1273</a> /* The new buffer is in place. */
+<a href="#l1274" class="line" id="l1274">   1274</a> static void
+<a href="#l1275" class="line" id="l1275">   1275</a> handle_attached(struct view_handler *handler)
+<a href="#l1276" class="line" id="l1276">   1276</a> {
+<a href="#l1277" class="line" id="l1277">   1277</a> 	struct compositor_view *view = wl_container_of(handler, view, handler);
+<a href="#l1278" class="line" id="l1278">   1278</a> 	pixman_box32_t old = view-&gt;extents;
+<a href="#l1279" class="line" id="l1279">   1279</a> 
+<a href="#l1280" class="line" id="l1280">   1280</a> 	update_extents(view);
+<a href="#l1281" class="line" id="l1281">   1281</a> 	if (memcmp(&amp;old, &amp;view-&gt;extents, sizeof(old)) != 0 || view-&gt;moved) {
+<a href="#l1282" class="line" id="l1282">   1282</a> 		view-&gt;moved = false;
+<a href="#l1283" class="line" id="l1283">   1283</a> 		if (view-&gt;visible) {
+<a href="#l1284" class="line" id="l1284">   1284</a> 			damage_box(&amp;old);
+<a href="#l1285" class="line" id="l1285">   1285</a> 		}
+<a href="#l1286" class="line" id="l1286">   1286</a> 		changed_tree(view);
+<a href="#l1287" class="line" id="l1287">   1287</a> 	}
+<a href="#l1288" class="line" id="l1288">   1288</a> }
+<a href="#l1289" class="line" id="l1289">   1289</a> 
+<a href="#l1290" class="line" id="l1290">   1290</a> static const struct view_handler_impl attached_handler = {
+<a href="#l1291" class="line" id="l1291">   1291</a>     .attach = handle_attached,
+<a href="#l1292" class="line" id="l1292">   1292</a> };
+<a href="#l1293" class="line" id="l1293">   1293</a> 
+<a href="#l1294" class="line" id="l1294">   1294</a> static bool
+<a href="#l1295" class="line" id="l1295">   1295</a> move(struct view *base, int32_t x, int32_t y)
+<a href="#l1296" class="line" id="l1296">   1296</a> {
+<a href="#l1297" class="line" id="l1297">   1297</a> 	struct compositor_view *view = (void *)base, *child;
+<a href="#l1298" class="line" id="l1298">   1298</a> 	int32_t dx = x - base-&gt;geometry.x, dy = y - base-&gt;geometry.y;
+<a href="#l1299" class="line" id="l1299">   1299</a> 
+<a href="#l1300" class="line" id="l1300">   1300</a> 	if (!view_set_position(base, x, y)) {
+<a href="#l1301" class="line" id="l1301">   1301</a> 		return true;
+<a href="#l1302" class="line" id="l1302">   1302</a> 	}
+<a href="#l1303" class="line" id="l1303">   1303</a> 	changed(view);
+<a href="#l1304" class="line" id="l1304">   1304</a> 	wl_list_for_each(child, &amp;view-&gt;children, sibling)
+<a href="#l1305" class="line" id="l1305">   1305</a> 	{
+<a href="#l1306" class="line" id="l1306">   1306</a> 		view_move(&amp;child-&gt;base, child-&gt;base.geometry.x + dx,
+<a href="#l1307" class="line" id="l1307">   1307</a> 		          child-&gt;base.geometry.y + dy);
+<a href="#l1308" class="line" id="l1308">   1308</a> 	}
+<a href="#l1309" class="line" id="l1309">   1309</a> 
+<a href="#l1310" class="line" id="l1310">   1310</a> 	return true;
+<a href="#l1311" class="line" id="l1311">   1311</a> }
+<a href="#l1312" class="line" id="l1312">   1312</a> 
+<a href="#l1313" class="line" id="l1313">   1313</a> static const struct view_impl view_impl = {
+<a href="#l1314" class="line" id="l1314">   1314</a>     .update = update,
+<a href="#l1315" class="line" id="l1315">   1315</a>     .attach = attach,
+<a href="#l1316" class="line" id="l1316">   1316</a>     .move = move,
+<a href="#l1317" class="line" id="l1317">   1317</a> };
+<a href="#l1318" class="line" id="l1318">   1318</a> 
+<a href="#l1319" class="line" id="l1319">   1319</a> struct compositor_view *
+<a href="#l1320" class="line" id="l1320">   1320</a> compositor_create_view(struct surface *surface)
+<a href="#l1321" class="line" id="l1321">   1321</a> {
+<a href="#l1322" class="line" id="l1322">   1322</a> 	struct compositor_view *view;
+<a href="#l1323" class="line" id="l1323">   1323</a> 
+<a href="#l1324" class="line" id="l1324">   1324</a> 	if (!(view = calloc(1, sizeof(*view)))) {
+<a href="#l1325" class="line" id="l1325">   1325</a> 		return NULL;
+<a href="#l1326" class="line" id="l1326">   1326</a> 	}
+<a href="#l1327" class="line" id="l1327">   1327</a> 	view_initialize(&amp;view-&gt;base, &amp;view_impl);
+<a href="#l1328" class="line" id="l1328">   1328</a> 	view-&gt;surface = surface;
+<a href="#l1329" class="line" id="l1329">   1329</a> 	view-&gt;stack_layer = STACK_LAYER_NORMAL;
+<a href="#l1330" class="line" id="l1330">   1330</a> 	view-&gt;look.alpha = 255;
+<a href="#l1331" class="line" id="l1331">   1331</a> 	view-&gt;look.scale = 1;
+<a href="#l1332" class="line" id="l1332">   1332</a> 	pixman_region32_init(&amp;view-&gt;clip);
+<a href="#l1333" class="line" id="l1333">   1333</a> 	wl_signal_init(&amp;view-&gt;destroy_signal);
+<a href="#l1334" class="line" id="l1334">   1334</a> 	wl_list_init(&amp;view-&gt;children);
+<a href="#l1335" class="line" id="l1335">   1335</a> 	wl_list_init(&amp;view-&gt;link);
+<a href="#l1336" class="line" id="l1336">   1336</a> 	wl_list_init(&amp;view-&gt;sibling);
+<a href="#l1337" class="line" id="l1337">   1337</a> 	view-&gt;handler.impl = &amp;attached_handler;
+<a href="#l1338" class="line" id="l1338">   1338</a> 	wl_list_insert(&amp;view-&gt;base.handlers, &amp;view-&gt;handler.link);
+<a href="#l1339" class="line" id="l1339">   1339</a> 	insert_view(view, true);
+<a href="#l1340" class="line" id="l1340">   1340</a> 	surface_set_view(surface, &amp;view-&gt;base);
+<a href="#l1341" class="line" id="l1341">   1341</a> 
+<a href="#l1342" class="line" id="l1342">   1342</a> 	return view;
+<a href="#l1343" class="line" id="l1343">   1343</a> }
+<a href="#l1344" class="line" id="l1344">   1344</a> 
+<a href="#l1345" class="line" id="l1345">   1345</a> void
+<a href="#l1346" class="line" id="l1346">   1346</a> compositor_view_destroy(struct compositor_view *view)
+<a href="#l1347" class="line" id="l1347">   1347</a> {
+<a href="#l1348" class="line" id="l1348">   1348</a> 	struct compositor_view *child, *tmp;
+<a href="#l1349" class="line" id="l1349">   1349</a> 
+<a href="#l1350" class="line" id="l1350">   1350</a> 	/* the focus moves on in here, and takes listeners away */
+<a href="#l1351" class="line" id="l1351">   1351</a> 	wl_signal_emit_mutable(&amp;view-&gt;destroy_signal, NULL);
+<a href="#l1352" class="line" id="l1352">   1352</a> 	compositor_view_hide(view);
+<a href="#l1353" class="line" id="l1353">   1353</a> 	wl_list_for_each_safe(child, tmp, &amp;view-&gt;children, sibling)
+<a href="#l1354" class="line" id="l1354">   1354</a> 	    compositor_view_set_parent(child, NULL);
+<a href="#l1355" class="line" id="l1355">   1355</a> 	surface_set_view(view-&gt;surface, NULL);
+<a href="#l1356" class="line" id="l1356">   1356</a> 	view_finalize(&amp;view-&gt;base);
+<a href="#l1357" class="line" id="l1357">   1357</a> 	if (view-&gt;look.frame) {
+<a href="#l1358" class="line" id="l1358">   1358</a> 		pixman_image_unref(view-&gt;look.frame);
+<a href="#l1359" class="line" id="l1359">   1359</a> 	}
+<a href="#l1360" class="line" id="l1360">   1360</a> 	gpu_contents_free(&amp;view-&gt;contents);
+<a href="#l1361" class="line" id="l1361">   1361</a> 	pixman_region32_fini(&amp;view-&gt;clip);
+<a href="#l1362" class="line" id="l1362">   1362</a> 	wl_list_remove(&amp;view-&gt;sibling);
+<a href="#l1363" class="line" id="l1363">   1363</a> 	wl_list_remove(&amp;view-&gt;link);
+<a href="#l1364" class="line" id="l1364">   1364</a> 	free(view);
+<a href="#l1365" class="line" id="l1365">   1365</a> }
+<a href="#l1366" class="line" id="l1366">   1366</a> 
+<a href="#l1367" class="line" id="l1367">   1367</a> struct compositor_view *
+<a href="#l1368" class="line" id="l1368">   1368</a> compositor_view(struct view *view)
+<a href="#l1369" class="line" id="l1369">   1369</a> {
+<a href="#l1370" class="line" id="l1370">   1370</a> 	return view &amp;&amp; view-&gt;impl == &amp;view_impl ? (struct compositor_view *)view
+<a href="#l1371" class="line" id="l1371">   1371</a> 	                                        : NULL;
+<a href="#l1372" class="line" id="l1372">   1372</a> }
+<a href="#l1373" class="line" id="l1373">   1373</a> 
+<a href="#l1374" class="line" id="l1374">   1374</a> void
+<a href="#l1375" class="line" id="l1375">   1375</a> compositor_view_set_parent(struct compositor_view *view,
+<a href="#l1376" class="line" id="l1376">   1376</a>                            struct compositor_view *parent)
+<a href="#l1377" class="line" id="l1377">   1377</a> {
+<a href="#l1378" class="line" id="l1378">   1378</a> 	view-&gt;parent = parent;
+<a href="#l1379" class="line" id="l1379">   1379</a> 	if (!parent) {
+<a href="#l1380" class="line" id="l1380">   1380</a> 		view-&gt;shown = false;
+<a href="#l1381" class="line" id="l1381">   1381</a> 	}
+<a href="#l1382" class="line" id="l1382">   1382</a> 	insert_view(view, true);
+<a href="#l1383" class="line" id="l1383">   1383</a> 	update_visible(view);
+<a href="#l1384" class="line" id="l1384">   1384</a> }
+<a href="#l1385" class="line" id="l1385">   1385</a> 
+<a href="#l1386" class="line" id="l1386">   1386</a> void
+<a href="#l1387" class="line" id="l1387">   1387</a> compositor_view_show(struct compositor_view *view)
+<a href="#l1388" class="line" id="l1388">   1388</a> {
+<a href="#l1389" class="line" id="l1389">   1389</a> 	view-&gt;shown = true;
+<a href="#l1390" class="line" id="l1390">   1390</a> 	update_visible(view);
+<a href="#l1391" class="line" id="l1391">   1391</a> }
+<a href="#l1392" class="line" id="l1392">   1392</a> 
+<a href="#l1393" class="line" id="l1393">   1393</a> void
+<a href="#l1394" class="line" id="l1394">   1394</a> compositor_view_hide(struct compositor_view *view)
+<a href="#l1395" class="line" id="l1395">   1395</a> {
+<a href="#l1396" class="line" id="l1396">   1396</a> 	forget_ghosts(view);
+<a href="#l1397" class="line" id="l1397">   1397</a> 	view-&gt;shown = false;
+<a href="#l1398" class="line" id="l1398">   1398</a> 	update_visible(view);
+<a href="#l1399" class="line" id="l1399">   1399</a> }
+<a href="#l1400" class="line" id="l1400">   1400</a> 
+<a href="#l1401" class="line" id="l1401">   1401</a> static struct compositor_view *
+<a href="#l1402" class="line" id="l1402">   1402</a> part_at(int32_t x, int32_t y, enum swc_part *part)
+<a href="#l1403" class="line" id="l1403">   1403</a> {
+<a href="#l1404" class="line" id="l1404">   1404</a> 	struct compositor_view *view;
+<a href="#l1405" class="line" id="l1405">   1405</a> 	struct swc_rectangle r;
+<a href="#l1406" class="line" id="l1406">   1406</a> 
+<a href="#l1407" class="line" id="l1407">   1407</a> 	restack();
+<a href="#l1408" class="line" id="l1408">   1408</a> 	wl_list_for_each(view, &amp;compositor.views, link)
+<a href="#l1409" class="line" id="l1409">   1409</a> 	{
+<a href="#l1410" class="line" id="l1410">   1410</a> 		if (view-&gt;ghost || shut_out(view) ||
+<a href="#l1411" class="line" id="l1411">   1411</a> 		    compositor_view_root(view)-&gt;look.scaled) {
+<a href="#l1412" class="line" id="l1412">   1412</a> 			continue;
+<a href="#l1413" class="line" id="l1413">   1413</a> 		}
+<a href="#l1414" class="line" id="l1414">   1414</a> 		r = content_rectangle(view);
+<a href="#l1415" class="line" id="l1415">   1415</a> 		if (rectangle_contains_point(&amp;r, x, y) &amp;&amp;
+<a href="#l1416" class="line" id="l1416">   1416</a> 		    pixman_region32_contains_point(
+<a href="#l1417" class="line" id="l1417">   1417</a> 		        &amp;view-&gt;surface-&gt;state.input,
+<a href="#l1418" class="line" id="l1418">   1418</a> 		        x - view-&gt;base.geometry.x + view-&gt;buffer_offset_x,
+<a href="#l1419" class="line" id="l1419">   1419</a> 		        y - view-&gt;base.geometry.y + view-&gt;buffer_offset_y, NULL)) {
+<a href="#l1420" class="line" id="l1420">   1420</a> 			*part = SWC_PART_CONTENTS;
+<a href="#l1421" class="line" id="l1421">   1421</a> 			return view;
+<a href="#l1422" class="line" id="l1422">   1422</a> 		}
+<a href="#l1423" class="line" id="l1423">   1423</a> 		if (!view-&gt;look.frame) {
+<a href="#l1424" class="line" id="l1424">   1424</a> 			continue;
+<a href="#l1425" class="line" id="l1425">   1425</a> 		}
+<a href="#l1426" class="line" id="l1426">   1426</a> 		r = outer_rectangle(view);
+<a href="#l1427" class="line" id="l1427">   1427</a> 		if (rectangle_contains_point(&amp;r, x, y)) {
+<a href="#l1428" class="line" id="l1428">   1428</a> 			*part = SWC_PART_FRAME;
+<a href="#l1429" class="line" id="l1429">   1429</a> 			return view;
+<a href="#l1430" class="line" id="l1430">   1430</a> 		}
+<a href="#l1431" class="line" id="l1431">   1431</a> 		r.x -= EDGE;
+<a href="#l1432" class="line" id="l1432">   1432</a> 		r.y -= EDGE;
+<a href="#l1433" class="line" id="l1433">   1433</a> 		r.width += 2 * EDGE;
+<a href="#l1434" class="line" id="l1434">   1434</a> 		r.height += 2 * EDGE;
+<a href="#l1435" class="line" id="l1435">   1435</a> 		if (rectangle_contains_point(&amp;r, x, y)) {
+<a href="#l1436" class="line" id="l1436">   1436</a> 			*part = SWC_PART_EDGE;
+<a href="#l1437" class="line" id="l1437">   1437</a> 			return view;
+<a href="#l1438" class="line" id="l1438">   1438</a> 		}
+<a href="#l1439" class="line" id="l1439">   1439</a> 	}
+<a href="#l1440" class="line" id="l1440">   1440</a> 
+<a href="#l1441" class="line" id="l1441">   1441</a> 	return NULL;
+<a href="#l1442" class="line" id="l1442">   1442</a> }
+<a href="#l1443" class="line" id="l1443">   1443</a> 
+<a href="#l1444" class="line" id="l1444">   1444</a> struct compositor_view *
+<a href="#l1445" class="line" id="l1445">   1445</a> compositor_view_at(int32_t x, int32_t y)
+<a href="#l1446" class="line" id="l1446">   1446</a> {
+<a href="#l1447" class="line" id="l1447">   1447</a> 	enum swc_part part;
+<a href="#l1448" class="line" id="l1448">   1448</a> 	struct compositor_view *view = part_at(x, y, &amp;part);
+<a href="#l1449" class="line" id="l1449">   1449</a> 
+<a href="#l1450" class="line" id="l1450">   1450</a> 	return view &amp;&amp; part == SWC_PART_CONTENTS ? view : NULL;
+<a href="#l1451" class="line" id="l1451">   1451</a> }
+<a href="#l1452" class="line" id="l1452">   1452</a> 
+<a href="#l1453" class="line" id="l1453">   1453</a> /* }}} */
+<a href="#l1454" class="line" id="l1454">   1454</a> 
+<a href="#l1455" class="line" id="l1455">   1455</a> /* Ghosts {{{ */
+<a href="#l1456" class="line" id="l1456">   1456</a> 
+<a href="#l1457" class="line" id="l1457">   1457</a> /* What has left the screen, or comes back to it, as a picture in motion. */
+<a href="#l1458" class="line" id="l1458">   1458</a> struct ghost {
+<a href="#l1459" class="line" id="l1459">   1459</a> 	struct wl_list link;
+<a href="#l1460" class="line" id="l1460">   1460</a> 	pixman_image_t *image;
+<a href="#l1461" class="line" id="l1461">   1461</a> 	int scale; /* its pixels to one of the desktop */
+<a href="#l1462" class="line" id="l1462">   1462</a> 	pixman_box32_t box, now;
+<a href="#l1463" class="line" id="l1463">   1463</a> 	pixman_region32_t clip;       /* what was above it */
+<a href="#l1464" class="line" id="l1464">   1464</a> 	struct swc_rectangle into;    /* genie: the place in the dock */
+<a href="#l1465" class="line" id="l1465">   1465</a> 	struct compositor_view *view; /* genie: until it is gone */
+<a href="#l1466" class="line" id="l1466">   1466</a> 	uint32_t start, length;
+<a href="#l1467" class="line" id="l1467">   1467</a> 	double t;
+<a href="#l1468" class="line" id="l1468">   1468</a> 	bool genie, back;
+<a href="#l1469" class="line" id="l1469">   1469</a> };
+<a href="#l1470" class="line" id="l1470">   1470</a> static struct wl_list ghosts = {&amp;ghosts, &amp;ghosts};
+<a href="#l1471" class="line" id="l1471">   1471</a> 
+<a href="#l1472" class="line" id="l1472">   1472</a> static void
+<a href="#l1473" class="line" id="l1473">   1473</a> paint_whole(pixman_image_t *dst, struct compositor_view *view,
+<a href="#l1474" class="line" id="l1474">   1474</a>             const struct swc_rectangle *at)
+<a href="#l1475" class="line" id="l1475">   1475</a> {
+<a href="#l1476" class="line" id="l1476">   1476</a> 	struct compositor_view *root = compositor_view_root(view), *child;
+<a href="#l1477" class="line" id="l1477">   1477</a> 	struct swc_rectangle r = content_rectangle(view);
+<a href="#l1478" class="line" id="l1478">   1478</a> 	struct crop c;
+<a href="#l1479" class="line" id="l1479">   1479</a> 	pixman_region32_t clip;
+<a href="#l1480" class="line" id="l1480">   1480</a> 	pixman_image_t *src;
+<a href="#l1481" class="line" id="l1481">   1481</a> 	int pass;
+<a href="#l1482" class="line" id="l1482">   1482</a> 
+<a href="#l1483" class="line" id="l1483">   1483</a> 	for (pass = 0; pass &lt; 3; ++pass) { /* below, above, popups */
+<a href="#l1484" class="line" id="l1484">   1484</a> 		if (pass == 1) {
+<a href="#l1485" class="line" id="l1485">   1485</a> 			pixman_region32_init_rect(&amp;clip, 0, 0, at-&gt;width * zoom,
+<a href="#l1486" class="line" id="l1486">   1486</a> 			                          at-&gt;height * zoom);
+<a href="#l1487" class="line" id="l1487">   1487</a> 			if (view == root) {
+<a href="#l1488" class="line" id="l1488">   1488</a> 				paint_look(dst, view, &amp;clip, at);
+<a href="#l1489" class="line" id="l1489">   1489</a> 			}
+<a href="#l1490" class="line" id="l1490">   1490</a> 			pixman_image_set_clip_region32(dst, &amp;clip);
+<a href="#l1491" class="line" id="l1491">   1491</a> 			if ((src = content_image(view, &amp;r, &amp;c))) {
+<a href="#l1492" class="line" id="l1492">   1492</a> 				gpu_contents_use(&amp;view-&gt;contents, view-&gt;base.buffer, src);
+<a href="#l1493" class="line" id="l1493">   1493</a> 				paint_image(dst, PIXMAN_OP_OVER, src, &amp;c, root, r, at);
+<a href="#l1494" class="line" id="l1494">   1494</a> 				pixman_image_unref(src);
+<a href="#l1495" class="line" id="l1495">   1495</a> 			}
+<a href="#l1496" class="line" id="l1496">   1496</a> 			pixman_region32_fini(&amp;clip);
+<a href="#l1497" class="line" id="l1497">   1497</a> 		}
+<a href="#l1498" class="line" id="l1498">   1498</a> 		wl_list_for_each_reverse(child, &amp;view-&gt;children, sibling)
+<a href="#l1499" class="line" id="l1499">   1499</a> 		{
+<a href="#l1500" class="line" id="l1500">   1500</a> 			if (child-&gt;shown &amp;&amp; pass == (child-&gt;below ? 0 : child-&gt;popup ? 2 : 1)) {
+<a href="#l1501" class="line" id="l1501">   1501</a> 				paint_whole(dst, child, at);
+<a href="#l1502" class="line" id="l1502">   1502</a> 			}
+<a href="#l1503" class="line" id="l1503">   1503</a> 		}
+<a href="#l1504" class="line" id="l1504">   1504</a> 	}
+<a href="#l1505" class="line" id="l1505">   1505</a> }
+<a href="#l1506" class="line" id="l1506">   1506</a> 
+<a href="#l1507" class="line" id="l1507">   1507</a> static struct ghost *
+<a href="#l1508" class="line" id="l1508">   1508</a> ghost_new(struct compositor_view *view, uint32_t length)
+<a href="#l1509" class="line" id="l1509">   1509</a> {
+<a href="#l1510" class="line" id="l1510">   1510</a> 	struct compositor_look *look = &amp;compositor_view_root(view)-&gt;look, was = *look;
+<a href="#l1511" class="line" id="l1511">   1511</a> 	struct screen *screen;
+<a href="#l1512" class="line" id="l1512">   1512</a> 	struct ghost *ghost;
+<a href="#l1513" class="line" id="l1513">   1513</a> 	pixman_box32_t *b;
+<a href="#l1514" class="line" id="l1514">   1514</a> 
+<a href="#l1515" class="line" id="l1515">   1515</a> 	if (!swc.active || !view-&gt;base.buffer ||
+<a href="#l1516" class="line" id="l1516">   1516</a> 	    !(ghost = calloc(1, sizeof(*ghost)))) {
+<a href="#l1517" class="line" id="l1517">   1517</a> 		return NULL;
+<a href="#l1518" class="line" id="l1518">   1518</a> 	}
+<a href="#l1519" class="line" id="l1519">   1519</a> 	look-&gt;scaled = false;
+<a href="#l1520" class="line" id="l1520">   1520</a> 	look-&gt;alpha = 255;
+<a href="#l1521" class="line" id="l1521">   1521</a> 	update_extents(view);
+<a href="#l1522" class="line" id="l1522">   1522</a> 	b = &amp;ghost-&gt;box;
+<a href="#l1523" class="line" id="l1523">   1523</a> 	*b = ghost-&gt;now = view-&gt;extents;
+<a href="#l1524" class="line" id="l1524">   1524</a> 	zoom = 1;
+<a href="#l1525" class="line" id="l1525">   1525</a> 	wl_list_for_each(screen, &amp;swc.screens, link)
+<a href="#l1526" class="line" id="l1526">   1526</a> 	{
+<a href="#l1527" class="line" id="l1527">   1527</a> 		if (view-&gt;base.screens &amp; screen_mask(screen)) {
+<a href="#l1528" class="line" id="l1528">   1528</a> 			zoom = MAX(zoom, screen-&gt;base.scale);
+<a href="#l1529" class="line" id="l1529">   1529</a> 		}
+<a href="#l1530" class="line" id="l1530">   1530</a> 	}
+<a href="#l1531" class="line" id="l1531">   1531</a> 	ghost-&gt;scale = zoom;
+<a href="#l1532" class="line" id="l1532">   1532</a> 	ghost-&gt;image =
+<a href="#l1533" class="line" id="l1533">   1533</a> 	    pixman_image_create_bits(PIXMAN_a8r8g8b8, (b-&gt;x2 - b-&gt;x1) * zoom,
+<a href="#l1534" class="line" id="l1534">   1534</a> 	                             (b-&gt;y2 - b-&gt;y1) * zoom, NULL, 0);
+<a href="#l1535" class="line" id="l1535">   1535</a> 	if (ghost-&gt;image) {
+<a href="#l1536" class="line" id="l1536">   1536</a> 		paint_whole(ghost-&gt;image, view,
+<a href="#l1537" class="line" id="l1537">   1537</a> 		            &amp;(struct swc_rectangle){b-&gt;x1, b-&gt;y1, b-&gt;x2 - b-&gt;x1,
+<a href="#l1538" class="line" id="l1538">   1538</a> 		                                    b-&gt;y2 - b-&gt;y1});
+<a href="#l1539" class="line" id="l1539">   1539</a> 	}
+<a href="#l1540" class="line" id="l1540">   1540</a> 	*look = was;
+<a href="#l1541" class="line" id="l1541">   1541</a> 	update_extents(view);
+<a href="#l1542" class="line" id="l1542">   1542</a> 	if (!ghost-&gt;image) {
+<a href="#l1543" class="line" id="l1543">   1543</a> 		free(ghost);
+<a href="#l1544" class="line" id="l1544">   1544</a> 		return NULL;
+<a href="#l1545" class="line" id="l1545">   1545</a> 	}
+<a href="#l1546" class="line" id="l1546">   1546</a> 	pixman_image_set_clip_region32(ghost-&gt;image, NULL);
+<a href="#l1547" class="line" id="l1547">   1547</a> 	pixman_region32_init(&amp;ghost-&gt;clip);
+<a href="#l1548" class="line" id="l1548">   1548</a> 	ghost-&gt;start = get_time();
+<a href="#l1549" class="line" id="l1549">   1549</a> 	ghost-&gt;length = length;
+<a href="#l1550" class="line" id="l1550">   1550</a> 	wl_list_insert(&amp;ghosts, &amp;ghost-&gt;link);
+<a href="#l1551" class="line" id="l1551">   1551</a> 	damage_box(&amp;ghost-&gt;now);
+<a href="#l1552" class="line" id="l1552">   1552</a> 	return ghost;
+<a href="#l1553" class="line" id="l1553">   1553</a> }
+<a href="#l1554" class="line" id="l1554">   1554</a> 
+<a href="#l1555" class="line" id="l1555">   1555</a> static void
+<a href="#l1556" class="line" id="l1556">   1556</a> ghost_free(struct ghost *ghost)
+<a href="#l1557" class="line" id="l1557">   1557</a> {
+<a href="#l1558" class="line" id="l1558">   1558</a> 	damage_box(&amp;ghost-&gt;now);
+<a href="#l1559" class="line" id="l1559">   1559</a> 	wl_list_remove(&amp;ghost-&gt;link);
+<a href="#l1560" class="line" id="l1560">   1560</a> 	pixman_image_unref(ghost-&gt;image);
+<a href="#l1561" class="line" id="l1561">   1561</a> 	pixman_region32_fini(&amp;ghost-&gt;clip);
+<a href="#l1562" class="line" id="l1562">   1562</a> 	free(ghost);
+<a href="#l1563" class="line" id="l1563">   1563</a> }
+<a href="#l1564" class="line" id="l1564">   1564</a> 
+<a href="#l1565" class="line" id="l1565">   1565</a> static void
+<a href="#l1566" class="line" id="l1566">   1566</a> forget_ghosts(struct compositor_view *view)
+<a href="#l1567" class="line" id="l1567">   1567</a> {
+<a href="#l1568" class="line" id="l1568">   1568</a> 	struct ghost *ghost, *tmp;
+<a href="#l1569" class="line" id="l1569">   1569</a> 
+<a href="#l1570" class="line" id="l1570">   1570</a> 	wl_list_for_each_safe(ghost, tmp, &amp;ghosts, link)
+<a href="#l1571" class="line" id="l1571">   1571</a> 	{
+<a href="#l1572" class="line" id="l1572">   1572</a> 		if (ghost-&gt;view == view) {
+<a href="#l1573" class="line" id="l1573">   1573</a> 			ghost_free(ghost);
+<a href="#l1574" class="line" id="l1574">   1574</a> 		}
+<a href="#l1575" class="line" id="l1575">   1575</a> 	}
+<a href="#l1576" class="line" id="l1576">   1576</a> }
+<a href="#l1577" class="line" id="l1577">   1577</a> 
+<a href="#l1578" class="line" id="l1578">   1578</a> /* Windows, layers and popups fade when they go. */
+<a href="#l1579" class="line" id="l1579">   1579</a> static void
+<a href="#l1580" class="line" id="l1580">   1580</a> leave_ghost(struct compositor_view *view)
+<a href="#l1581" class="line" id="l1581">   1581</a> {
+<a href="#l1582" class="line" id="l1582">   1582</a> 	struct compositor_view *other;
+<a href="#l1583" class="line" id="l1583">   1583</a> 	pixman_region32_t region;
+<a href="#l1584" class="line" id="l1584">   1584</a> 	struct ghost *ghost;
+<a href="#l1585" class="line" id="l1585">   1585</a> 
+<a href="#l1586" class="line" id="l1586">   1586</a> 	if (!view-&gt;visible || view-&gt;ghost || (view-&gt;parent &amp;&amp; !view-&gt;popup) ||
+<a href="#l1587" class="line" id="l1587">   1587</a> 	    !plain(compositor_view_root(view)) || !(ghost = ghost_new(view, 150))) {
+<a href="#l1588" class="line" id="l1588">   1588</a> 		return;
+<a href="#l1589" class="line" id="l1589">   1589</a> 	}
+<a href="#l1590" class="line" id="l1590">   1590</a> 	pixman_region32_copy(&amp;ghost-&gt;clip, &amp;view-&gt;clip);
+<a href="#l1591" class="line" id="l1591">   1591</a> 	/* the bar and the dock are not opaque */
+<a href="#l1592" class="line" id="l1592">   1592</a> 	wl_list_for_each(other, &amp;compositor.views, link)
+<a href="#l1593" class="line" id="l1593">   1593</a> 	{
+<a href="#l1594" class="line" id="l1594">   1594</a> 		if (other == view) {
+<a href="#l1595" class="line" id="l1595">   1595</a> 			break;
+<a href="#l1596" class="line" id="l1596">   1596</a> 		}
+<a href="#l1597" class="line" id="l1597">   1597</a> 		if (other-&gt;window || other-&gt;parent || !other-&gt;surface) {
+<a href="#l1598" class="line" id="l1598">   1598</a> 			continue;
+<a href="#l1599" class="line" id="l1599">   1599</a> 		}
+<a href="#l1600" class="line" id="l1600">   1600</a> 		pixman_region32_init(&amp;region);
+<a href="#l1601" class="line" id="l1601">   1601</a> 		pixman_region32_copy(&amp;region, &amp;other-&gt;surface-&gt;state.input);
+<a href="#l1602" class="line" id="l1602">   1602</a> 		pixman_region32_translate(&amp;region, other-&gt;base.geometry.x,
+<a href="#l1603" class="line" id="l1603">   1603</a> 		                          other-&gt;base.geometry.y);
+<a href="#l1604" class="line" id="l1604">   1604</a> 		pixman_region32_intersect_rect(
+<a href="#l1605" class="line" id="l1605">   1605</a> 		    &amp;region, &amp;region, other-&gt;base.geometry.x, other-&gt;base.geometry.y,
+<a href="#l1606" class="line" id="l1606">   1606</a> 		    other-&gt;base.geometry.width, other-&gt;base.geometry.height);
+<a href="#l1607" class="line" id="l1607">   1607</a> 		pixman_region32_union(&amp;ghost-&gt;clip, &amp;ghost-&gt;clip, &amp;region);
+<a href="#l1608" class="line" id="l1608">   1608</a> 		pixman_region32_fini(&amp;region);
+<a href="#l1609" class="line" id="l1609">   1609</a> 	}
+<a href="#l1610" class="line" id="l1610">   1610</a> }
+<a href="#l1611" class="line" id="l1611">   1611</a> 
+<a href="#l1612" class="line" id="l1612">   1612</a> static double
+<a href="#l1613" class="line" id="l1613">   1613</a> ease(double t)
+<a href="#l1614" class="line" id="l1614">   1614</a> {
+<a href="#l1615" class="line" id="l1615">   1615</a> 	t = t &lt; 0 ? 0 : t &gt; 1 ? 1 : t;
+<a href="#l1616" class="line" id="l1616">   1616</a> 	return t * t * (3 - 2 * t);
+<a href="#l1617" class="line" id="l1617">   1617</a> }
+<a href="#l1618" class="line" id="l1618">   1618</a> 
+<a href="#l1619" class="line" id="l1619">   1619</a> /* The sides bend towards the dock, then the picture runs down between them. */
+<a href="#l1620" class="line" id="l1620">   1620</a> static void
+<a href="#l1621" class="line" id="l1621">   1621</a> paint_genie(pixman_image_t *dst, struct ghost *ghost,
+<a href="#l1622" class="line" id="l1622">   1622</a>             const struct swc_rectangle *screen)
+<a href="#l1623" class="line" id="l1623">   1623</a> {
+<a href="#l1624" class="line" id="l1624">   1624</a> 	pixman_box32_t box = ghost-&gt;box, *b = &amp;box;
+<a href="#l1625" class="line" id="l1625">   1625</a> 	struct swc_rectangle into = ghost-&gt;into, *to = &amp;into;
+<a href="#l1626" class="line" id="l1626">   1626</a> 	double t = ghost-&gt;back ? 1 - ghost-&gt;t : ghost-&gt;t;
+<a href="#l1627" class="line" id="l1627">   1627</a> 	double bend = ease(t / 0.45), run = ease((t - 0.25) / 0.75);
+<a href="#l1628" class="line" id="l1628">   1628</a> 	int iw = pixman_image_get_width(ghost-&gt;image);
+<a href="#l1629" class="line" id="l1629">   1629</a> 	int ih = pixman_image_get_height(ghost-&gt;image);
+<a href="#l1630" class="line" id="l1630">   1630</a> 	int h, end, y;
+<a href="#l1631" class="line" id="l1631">   1631</a> 	double way, tall, top, k, x1, x2;
+<a href="#l1632" class="line" id="l1632">   1632</a> 	pixman_transform_t m;
+<a href="#l1633" class="line" id="l1633">   1633</a> 
+<a href="#l1634" class="line" id="l1634">   1634</a> 	/* in pixels of the screen */
+<a href="#l1635" class="line" id="l1635">   1635</a> 	b-&gt;x1 = (b-&gt;x1 - screen-&gt;x) * zoom;
+<a href="#l1636" class="line" id="l1636">   1636</a> 	b-&gt;y1 = (b-&gt;y1 - screen-&gt;y) * zoom;
+<a href="#l1637" class="line" id="l1637">   1637</a> 	b-&gt;x2 = (b-&gt;x2 - screen-&gt;x) * zoom;
+<a href="#l1638" class="line" id="l1638">   1638</a> 	b-&gt;y2 = (b-&gt;y2 - screen-&gt;y) * zoom;
+<a href="#l1639" class="line" id="l1639">   1639</a> 	to-&gt;x = (to-&gt;x - screen-&gt;x) * zoom;
+<a href="#l1640" class="line" id="l1640">   1640</a> 	to-&gt;y = (to-&gt;y - screen-&gt;y) * zoom;
+<a href="#l1641" class="line" id="l1641">   1641</a> 	to-&gt;width *= zoom;
+<a href="#l1642" class="line" id="l1642">   1642</a> 	to-&gt;height *= zoom;
+<a href="#l1643" class="line" id="l1643">   1643</a> 	h = b-&gt;y2 - b-&gt;y1;
+<a href="#l1644" class="line" id="l1644">   1644</a> 	end = to-&gt;y + to-&gt;height;
+<a href="#l1645" class="line" id="l1645">   1645</a> 	way = end - b-&gt;y1;
+<a href="#l1646" class="line" id="l1646">   1646</a> 	tall = h + (MAX(way, h) - h) * bend;
+<a href="#l1647" class="line" id="l1647">   1647</a> 	top = b-&gt;y1 + way * run;
+<a href="#l1648" class="line" id="l1648">   1648</a> 
+<a href="#l1649" class="line" id="l1649">   1649</a> 	pixman_transform_init_identity(&amp;m);
+<a href="#l1650" class="line" id="l1650">   1650</a> 	pixman_image_set_filter(ghost-&gt;image, PIXMAN_FILTER_BILINEAR, NULL, 0);
+<a href="#l1651" class="line" id="l1651">   1651</a> 	for (y = top; y &lt; end &amp;&amp; y &lt; top + tall; ++y) {
+<a href="#l1652" class="line" id="l1652">   1652</a> 		k = ease((y - b-&gt;y1) / way) * bend;
+<a href="#l1653" class="line" id="l1653">   1653</a> 		x1 = b-&gt;x1 + (to-&gt;x - b-&gt;x1) * k;
+<a href="#l1654" class="line" id="l1654">   1654</a> 		x2 = b-&gt;x2 + (to-&gt;x + (int)to-&gt;width - b-&gt;x2) * k;
+<a href="#l1655" class="line" id="l1655">   1655</a> 		if (x2 - x1 &lt; 1) {
+<a href="#l1656" class="line" id="l1656">   1656</a> 			continue;
+<a href="#l1657" class="line" id="l1657">   1657</a> 		}
+<a href="#l1658" class="line" id="l1658">   1658</a> 		m.matrix[0][0] = pixman_double_to_fixed(iw / (x2 - x1));
+<a href="#l1659" class="line" id="l1659">   1659</a> 		m.matrix[1][2] = pixman_int_to_fixed(
+<a href="#l1660" class="line" id="l1660">   1660</a> 		    MAX(MIN((int)((y - top) * ih / tall), ih - 1), 0));
+<a href="#l1661" class="line" id="l1661">   1661</a> 		pixman_image_set_transform(ghost-&gt;image, &amp;m);
+<a href="#l1662" class="line" id="l1662">   1662</a> 		pixman_image_composite32(PIXMAN_OP_OVER, ghost-&gt;image, NULL, dst, 0, 0,
+<a href="#l1663" class="line" id="l1663">   1663</a> 		                         0, 0, lround(x1), y, lround(x2 - x1), 1);
+<a href="#l1664" class="line" id="l1664">   1664</a> 	}
+<a href="#l1665" class="line" id="l1665">   1665</a> }
+<a href="#l1666" class="line" id="l1666">   1666</a> 
+<a href="#l1667" class="line" id="l1667">   1667</a> static void
+<a href="#l1668" class="line" id="l1668">   1668</a> paint_ghosts(pixman_image_t *dst, const struct swc_rectangle *screen)
+<a href="#l1669" class="line" id="l1669">   1669</a> {
+<a href="#l1670" class="line" id="l1670">   1670</a> 	pixman_region32_t clip;
+<a href="#l1671" class="line" id="l1671">   1671</a> 	struct ghost *ghost;
+<a href="#l1672" class="line" id="l1672">   1672</a> 	pixman_image_t *mask;
+<a href="#l1673" class="line" id="l1673">   1673</a> 	pixman_transform_t t;
+<a href="#l1674" class="line" id="l1674">   1674</a> 	double k;
+<a href="#l1675" class="line" id="l1675">   1675</a> 
+<a href="#l1676" class="line" id="l1676">   1676</a> 	wl_list_for_each_reverse(ghost, &amp;ghosts, link)
+<a href="#l1677" class="line" id="l1677">   1677</a> 	{
+<a href="#l1678" class="line" id="l1678">   1678</a> 		const pixman_box32_t *b = &amp;ghost-&gt;box;
+<a href="#l1679" class="line" id="l1679">   1679</a> 
+<a href="#l1680" class="line" id="l1680">   1680</a> 		if (ghost-&gt;genie) {
+<a href="#l1681" class="line" id="l1681">   1681</a> 			paint_genie(dst, ghost, screen);
+<a href="#l1682" class="line" id="l1682">   1682</a> 			continue;
+<a href="#l1683" class="line" id="l1683">   1683</a> 		}
+<a href="#l1684" class="line" id="l1684">   1684</a> 		pixman_region32_init_with_extents(&amp;clip, &amp;ghost-&gt;box);
+<a href="#l1685" class="line" id="l1685">   1685</a> 		pixman_region32_subtract(&amp;clip, &amp;clip, &amp;ghost-&gt;clip);
+<a href="#l1686" class="line" id="l1686">   1686</a> 		if (ghost-&gt;scale == zoom) {
+<a href="#l1687" class="line" id="l1687">   1687</a> 			to_pixels(&amp;clip, &amp;(struct swc_rectangle){b-&gt;x1, b-&gt;y1});
+<a href="#l1688" class="line" id="l1688">   1688</a> 			pixman_image_set_clip_region32(ghost-&gt;image, &amp;clip);
+<a href="#l1689" class="line" id="l1689">   1689</a> 			pixman_image_set_source_clipping(ghost-&gt;image, 1);
+<a href="#l1690" class="line" id="l1690">   1690</a> 			pixman_image_set_has_client_clip(ghost-&gt;image, 1); /* or it is ignored */
+<a href="#l1691" class="line" id="l1691">   1691</a> 			pixman_image_set_transform(ghost-&gt;image, NULL);
+<a href="#l1692" class="line" id="l1692">   1692</a> 		} else { /* shortcut: over what was above it, if a window that goes
+<a href="#l1693" class="line" id="l1693">   1693</a> 		          * lies on screens of two scales */
+<a href="#l1694" class="line" id="l1694">   1694</a> 			k = (double)ghost-&gt;scale / zoom;
+<a href="#l1695" class="line" id="l1695">   1695</a> 			pixman_transform_init_scale(&amp;t, pixman_double_to_fixed(k),
+<a href="#l1696" class="line" id="l1696">   1696</a> 			                            pixman_double_to_fixed(k));
+<a href="#l1697" class="line" id="l1697">   1697</a> 			pixman_image_set_source_clipping(ghost-&gt;image, 0);
+<a href="#l1698" class="line" id="l1698">   1698</a> 			pixman_image_set_transform(ghost-&gt;image, &amp;t);
+<a href="#l1699" class="line" id="l1699">   1699</a> 		}
+<a href="#l1700" class="line" id="l1700">   1700</a> 		pixman_region32_fini(&amp;clip);
+<a href="#l1701" class="line" id="l1701">   1701</a> 		mask = pixman_image_create_solid_fill(
+<a href="#l1702" class="line" id="l1702">   1702</a> 		    &amp;(pixman_color_t){.alpha = (1 - ghost-&gt;t) * 0xffff});
+<a href="#l1703" class="line" id="l1703">   1703</a> 		pixman_image_composite32(PIXMAN_OP_OVER, ghost-&gt;image, mask, dst, 0, 0,
+<a href="#l1704" class="line" id="l1704">   1704</a> 		                         0, 0, (b-&gt;x1 - screen-&gt;x) * zoom,
+<a href="#l1705" class="line" id="l1705">   1705</a> 		                         (b-&gt;y1 - screen-&gt;y) * zoom,
+<a href="#l1706" class="line" id="l1706">   1706</a> 		                         (b-&gt;x2 - b-&gt;x1) * zoom, (b-&gt;y2 - b-&gt;y1) * zoom);
+<a href="#l1707" class="line" id="l1707">   1707</a> 		pixman_image_unref(mask);
+<a href="#l1708" class="line" id="l1708">   1708</a> 	}
+<a href="#l1709" class="line" id="l1709">   1709</a> }
+<a href="#l1710" class="line" id="l1710">   1710</a> 
+<a href="#l1711" class="line" id="l1711">   1711</a> /* After every frame. */
+<a href="#l1712" class="line" id="l1712">   1712</a> static void
+<a href="#l1713" class="line" id="l1713">   1713</a> move_ghosts(void)
+<a href="#l1714" class="line" id="l1714">   1714</a> {
+<a href="#l1715" class="line" id="l1715">   1715</a> 	struct ghost *ghost, *tmp;
+<a href="#l1716" class="line" id="l1716">   1716</a> 	uint32_t now = get_time();
+<a href="#l1717" class="line" id="l1717">   1717</a> 
+<a href="#l1718" class="line" id="l1718">   1718</a> 	wl_list_for_each_safe(ghost, tmp, &amp;ghosts, link)
+<a href="#l1719" class="line" id="l1719">   1719</a> 	{
+<a href="#l1720" class="line" id="l1720">   1720</a> 		ghost-&gt;t = (double)(now - ghost-&gt;start) / ghost-&gt;length;
+<a href="#l1721" class="line" id="l1721">   1721</a> 		if (ghost-&gt;t &lt; 1) {
+<a href="#l1722" class="line" id="l1722">   1722</a> 			damage_box(&amp;ghost-&gt;now);
+<a href="#l1723" class="line" id="l1723">   1723</a> 			continue;
+<a href="#l1724" class="line" id="l1724">   1724</a> 		}
+<a href="#l1725" class="line" id="l1725">   1725</a> 		if (ghost-&gt;back) {
+<a href="#l1726" class="line" id="l1726">   1726</a> 			compositor_view_show(ghost-&gt;view);
+<a href="#l1727" class="line" id="l1727">   1727</a> 		}
+<a href="#l1728" class="line" id="l1728">   1728</a> 		ghost_free(ghost);
+<a href="#l1729" class="line" id="l1729">   1729</a> 	}
+<a href="#l1730" class="line" id="l1730">   1730</a> }
+<a href="#l1731" class="line" id="l1731">   1731</a> 
+<a href="#l1732" class="line" id="l1732">   1732</a> /* }}} */
+<a href="#l1733" class="line" id="l1733">   1733</a> 
+<a href="#l1734" class="line" id="l1734">   1734</a> static void
+<a href="#l1735" class="line" id="l1735">   1735</a> clip_views(void)
+<a href="#l1736" class="line" id="l1736">   1736</a> {
+<a href="#l1737" class="line" id="l1737">   1737</a> 	struct compositor_view *view;
+<a href="#l1738" class="line" id="l1738">   1738</a> 	pixman_region32_t opaque;
+<a href="#l1739" class="line" id="l1739">   1739</a> 
+<a href="#l1740" class="line" id="l1740">   1740</a> 	pixman_region32_clear(&amp;compositor.opaque);
+<a href="#l1741" class="line" id="l1741">   1741</a> 	wl_list_for_each(view, &amp;compositor.views, link)
+<a href="#l1742" class="line" id="l1742">   1742</a> 	{
+<a href="#l1743" class="line" id="l1743">   1743</a> 		pixman_region32_copy(&amp;view-&gt;clip, &amp;compositor.opaque);
+<a href="#l1744" class="line" id="l1744">   1744</a> 		if (view-&gt;base.buffer &amp;&amp; !shut_out(view) &amp;&amp;
+<a href="#l1745" class="line" id="l1745">   1745</a> 		    plain(compositor_view_root(view))) {
+<a href="#l1746" class="line" id="l1746">   1746</a> 			opaque_region(view, &amp;opaque);
+<a href="#l1747" class="line" id="l1747">   1747</a> 			pixman_region32_union(&amp;compositor.opaque, &amp;compositor.opaque,
+<a href="#l1748" class="line" id="l1748">   1748</a> 			                      &amp;opaque);
+<a href="#l1749" class="line" id="l1749">   1749</a> 			pixman_region32_fini(&amp;opaque);
+<a href="#l1750" class="line" id="l1750">   1750</a> 		}
+<a href="#l1751" class="line" id="l1751">   1751</a> 	}
+<a href="#l1752" class="line" id="l1752">   1752</a> }
+<a href="#l1753" class="line" id="l1753">   1753</a> 
+<a href="#l1754" class="line" id="l1754">   1754</a> static void
+<a href="#l1755" class="line" id="l1755">   1755</a> update_due(bool force)
+<a href="#l1756" class="line" id="l1756">   1756</a> {
+<a href="#l1757" class="line" id="l1757">   1757</a> 	struct screen *screen;
+<a href="#l1758" class="line" id="l1758">   1758</a> 	struct target *target;
+<a href="#l1759" class="line" id="l1759">   1759</a> 	bool clipped = false;
+<a href="#l1760" class="line" id="l1760">   1760</a> 
+<a href="#l1761" class="line" id="l1761">   1761</a> 	if (!swc.active) {
+<a href="#l1762" class="line" id="l1762">   1762</a> 		return;
+<a href="#l1763" class="line" id="l1763">   1763</a> 	}
+<a href="#l1764" class="line" id="l1764">   1764</a> 	restack();
+<a href="#l1765" class="line" id="l1765">   1765</a> 	wl_list_for_each(screen, &amp;swc.screens, link)
+<a href="#l1766" class="line" id="l1766">   1766</a> 	{
+<a href="#l1767" class="line" id="l1767">   1767</a> 		struct swc_rectangle *g = &amp;screen-&gt;base.geometry;
+<a href="#l1768" class="line" id="l1768">   1768</a> 		pixman_region32_t part;
+<a href="#l1769" class="line" id="l1769">   1769</a> 
+<a href="#l1770" class="line" id="l1770">   1770</a> 		if (!(target = target_get(screen))) {
+<a href="#l1771" class="line" id="l1771">   1771</a> 			continue;
+<a href="#l1772" class="line" id="l1772">   1772</a> 		}
+<a href="#l1773" class="line" id="l1773">   1773</a> 		if (!screen-&gt;mirror) { /* they get it from the first one */
+<a href="#l1774" class="line" id="l1774">   1774</a> 			pixman_region32_init(&amp;part);
+<a href="#l1775" class="line" id="l1775">   1775</a> 			pixman_region32_intersect_rect(&amp;part, &amp;compositor.damage, g-&gt;x,
+<a href="#l1776" class="line" id="l1776">   1776</a> 			                               g-&gt;y, g-&gt;width, g-&gt;height);
+<a href="#l1777" class="line" id="l1777">   1777</a> 			pixman_region32_union(&amp;target-&gt;damage, &amp;target-&gt;damage, &amp;part);
+<a href="#l1778" class="line" id="l1778">   1778</a> 			pixman_region32_fini(&amp;part);
+<a href="#l1779" class="line" id="l1779">   1779</a> 		}
+<a href="#l1780" class="line" id="l1780">   1780</a> 		if (!target-&gt;due &amp;&amp; !(compositor.wanted &amp; screen_mask(screen)) &amp;&amp;
+<a href="#l1781" class="line" id="l1781">   1781</a> 		    !pixman_region32_not_empty(&amp;target-&gt;damage)) {
+<a href="#l1782" class="line" id="l1782">   1782</a> 			continue;
+<a href="#l1783" class="line" id="l1783">   1783</a> 		}
+<a href="#l1784" class="line" id="l1784">   1784</a> 		target-&gt;due = true;
+<a href="#l1785" class="line" id="l1785">   1785</a> 		if (target-&gt;pending &amp;&amp; !force) {
+<a href="#l1786" class="line" id="l1786">   1786</a> 			continue;
+<a href="#l1787" class="line" id="l1787">   1787</a> 		}
+<a href="#l1788" class="line" id="l1788">   1788</a> 		if (!clipped) {
+<a href="#l1789" class="line" id="l1789">   1789</a> 			clip_views();
+<a href="#l1790" class="line" id="l1790">   1790</a> 			clipped = true;
+<a href="#l1791" class="line" id="l1791">   1791</a> 		}
+<a href="#l1792" class="line" id="l1792">   1792</a> 		target-&gt;due = false;
+<a href="#l1793" class="line" id="l1793">   1793</a> 		update_screen(target);
+<a href="#l1794" class="line" id="l1794">   1794</a> 	}
+<a href="#l1795" class="line" id="l1795">   1795</a> 	pixman_region32_clear(&amp;compositor.damage);
+<a href="#l1796" class="line" id="l1796">   1796</a> 	compositor.wanted = 0;
+<a href="#l1797" class="line" id="l1797">   1797</a> }
+<a href="#l1798" class="line" id="l1798">   1798</a> 
+<a href="#l1799" class="line" id="l1799">   1799</a> static void
+<a href="#l1800" class="line" id="l1800">   1800</a> perform_update(void *data)
+<a href="#l1801" class="line" id="l1801">   1801</a> {
+<a href="#l1802" class="line" id="l1802">   1802</a> 	compositor.idle = NULL;
+<a href="#l1803" class="line" id="l1803">   1803</a> 	update_due(false);
+<a href="#l1804" class="line" id="l1804">   1804</a> 	/* what is under the pointer may have changed */
+<a href="#l1805" class="line" id="l1805">   1805</a> 	if (swc.seat &amp;&amp; swc.seat-&gt;pointer-&gt;buttons.size == 0) {
+<a href="#l1806" class="line" id="l1806">   1806</a> 		handle_motion(&amp;pointer_handler, get_time(), swc.seat-&gt;pointer-&gt;x,
+<a href="#l1807" class="line" id="l1807">   1807</a> 		              swc.seat-&gt;pointer-&gt;y);
+<a href="#l1808" class="line" id="l1808">   1808</a> 	}
+<a href="#l1809" class="line" id="l1809">   1809</a> }
+<a href="#l1810" class="line" id="l1810">   1810</a> 
+<a href="#l1811" class="line" id="l1811">   1811</a> void
+<a href="#l1812" class="line" id="l1812">   1812</a> compositor_flush(void)
+<a href="#l1813" class="line" id="l1813">   1813</a> {
+<a href="#l1814" class="line" id="l1814">   1814</a> 	update_due(true);
+<a href="#l1815" class="line" id="l1815">   1815</a> }
+<a href="#l1816" class="line" id="l1816">   1816</a> 
+<a href="#l1817" class="line" id="l1817">   1817</a> struct wld_buffer *
+<a href="#l1818" class="line" id="l1818">   1818</a> compositor_get_buffer(struct screen *screen)
+<a href="#l1819" class="line" id="l1819">   1819</a> {
+<a href="#l1820" class="line" id="l1820">   1820</a> 	struct target *target = target_get(screen);
+<a href="#l1821" class="line" id="l1821">   1821</a> 
+<a href="#l1822" class="line" id="l1822">   1822</a> 	if (!target) {
+<a href="#l1823" class="line" id="l1823">   1823</a> 		return NULL;
+<a href="#l1824" class="line" id="l1824">   1824</a> 	}
+<a href="#l1825" class="line" id="l1825">   1825</a> 	gpu_read(target-&gt;gpu);
+<a href="#l1826" class="line" id="l1826">   1826</a> 	return target-&gt;buffer;
+<a href="#l1827" class="line" id="l1827">   1827</a> }
+<a href="#l1828" class="line" id="l1828">   1828</a> 
+<a href="#l1829" class="line" id="l1829">   1829</a> int
+<a href="#l1830" class="line" id="l1830">   1830</a> compositor_compare(struct screen *screen, pixman_region32_t *where, int most)
+<a href="#l1831" class="line" id="l1831">   1831</a> {
+<a href="#l1832" class="line" id="l1832">   1832</a> 	struct target *target = target_get(screen);
+<a href="#l1833" class="line" id="l1833">   1833</a> 	struct swc_rectangle *g = &amp;screen-&gt;base.geometry;
+<a href="#l1834" class="line" id="l1834">   1834</a> 	struct wld_buffer *b;
+<a href="#l1835" class="line" id="l1835">   1835</a> 	uint8_t *was, *p, *q;
+<a href="#l1836" class="line" id="l1836">   1836</a> 	pixman_region32_t all;
+<a href="#l1837" class="line" id="l1837">   1837</a> 	uint32_t x, y;
+<a href="#l1838" class="line" id="l1838">   1838</a> 	int d, worst = 0;
+<a href="#l1839" class="line" id="l1839">   1839</a> 
+<a href="#l1840" class="line" id="l1840">   1840</a> 	compositor_flush();
+<a href="#l1841" class="line" id="l1841">   1841</a> 	b = target-&gt;buffer;
+<a href="#l1842" class="line" id="l1842">   1842</a> 	if (!gpu_read(target-&gt;gpu) || !(was = malloc(b-&gt;pitch * b-&gt;height))) {
+<a href="#l1843" class="line" id="l1843">   1843</a> 		return -1;
+<a href="#l1844" class="line" id="l1844">   1844</a> 	}
+<a href="#l1845" class="line" id="l1845">   1845</a> 	memcpy(was, b-&gt;map, b-&gt;pitch * b-&gt;height);
+<a href="#l1846" class="line" id="l1846">   1846</a> 	pixman_region32_init_rect(&amp;all, g-&gt;x, g-&gt;y, g-&gt;width, g-&gt;height);
+<a href="#l1847" class="line" id="l1847">   1847</a> 	paint(target, &amp;all);
+<a href="#l1848" class="line" id="l1848">   1848</a> 	pixman_region32_fini(&amp;all);
+<a href="#l1849" class="line" id="l1849">   1849</a> 	for (y = 0; y &lt; b-&gt;height; ++y) {
+<a href="#l1850" class="line" id="l1850">   1850</a> 		p = was + y * b-&gt;pitch;
+<a href="#l1851" class="line" id="l1851">   1851</a> 		q = (uint8_t *)b-&gt;map + y * b-&gt;pitch;
+<a href="#l1852" class="line" id="l1852">   1852</a> 		for (x = 0; x &lt; b-&gt;width * 4; ++x) {
+<a href="#l1853" class="line" id="l1853">   1853</a> 			d = x % 4 == 3 ? 0 : abs(p[x] - q[x]);
+<a href="#l1854" class="line" id="l1854">   1854</a> 			worst = MAX(worst, d);
+<a href="#l1855" class="line" id="l1855">   1855</a> 			if (d &gt; most) {
+<a href="#l1856" class="line" id="l1856">   1856</a> 				pixman_region32_union_rect(where, where, x / 4, y, 1, 1);
+<a href="#l1857" class="line" id="l1857">   1857</a> 			}
+<a href="#l1858" class="line" id="l1858">   1858</a> 		}
+<a href="#l1859" class="line" id="l1859">   1859</a> 	}
+<a href="#l1860" class="line" id="l1860">   1860</a> 	free(was);
+<a href="#l1861" class="line" id="l1861">   1861</a> 	return worst;
+<a href="#l1862" class="line" id="l1862">   1862</a> }
+<a href="#l1863" class="line" id="l1863">   1863</a> 
+<a href="#l1864" class="line" id="l1864">   1864</a> static void
+<a href="#l1865" class="line" id="l1865">   1865</a> damage_rectangle(const struct swc_rectangle *r)
+<a href="#l1866" class="line" id="l1866">   1866</a> {
+<a href="#l1867" class="line" id="l1867">   1867</a> 	damage_box(&amp;(pixman_box32_t){r-&gt;x, r-&gt;y, r-&gt;x + (int)r-&gt;width,
+<a href="#l1868" class="line" id="l1868">   1868</a> 	                             r-&gt;y + (int)r-&gt;height});
+<a href="#l1869" class="line" id="l1869">   1869</a> }
+<a href="#l1870" class="line" id="l1870">   1870</a> 
+<a href="#l1871" class="line" id="l1871">   1871</a> void
+<a href="#l1872" class="line" id="l1872">   1872</a> compositor_damage_cursor(void)
+<a href="#l1873" class="line" id="l1873">   1873</a> {
+<a href="#l1874" class="line" id="l1874">   1874</a> 	damage_rectangle(&amp;compositor.cursor);
+<a href="#l1875" class="line" id="l1875">   1875</a> 	if (swc.seat) {
+<a href="#l1876" class="line" id="l1876">   1876</a> 		damage_rectangle(&amp;swc.seat-&gt;pointer-&gt;cursor.view.geometry);
+<a href="#l1877" class="line" id="l1877">   1877</a> 	}
+<a href="#l1878" class="line" id="l1878">   1878</a> }
+<a href="#l1879" class="line" id="l1879">   1879</a> 
+<a href="#l1880" class="line" id="l1880">   1880</a> void
+<a href="#l1881" class="line" id="l1881">   1881</a> compositor_list(char *buf, size_t size)
+<a href="#l1882" class="line" id="l1882">   1882</a> {
+<a href="#l1883" class="line" id="l1883">   1883</a> 	struct compositor_view *view;
+<a href="#l1884" class="line" id="l1884">   1884</a> 	size_t n = 0;
+<a href="#l1885" class="line" id="l1885">   1885</a> 
+<a href="#l1886" class="line" id="l1886">   1886</a> 	*buf = &#39;\0&#39;;
+<a href="#l1887" class="line" id="l1887">   1887</a> 	restack();
+<a href="#l1888" class="line" id="l1888">   1888</a> 	wl_list_for_each(view, &amp;compositor.views, link)
+<a href="#l1889" class="line" id="l1889">   1889</a> 	{
+<a href="#l1890" class="line" id="l1890">   1890</a> 		struct swc_rectangle *g = &amp;view-&gt;base.geometry;
+<a href="#l1891" class="line" id="l1891">   1891</a> 
+<a href="#l1892" class="line" id="l1892">   1892</a> 		if (view-&gt;window &amp;&amp; n &lt; size) {
+<a href="#l1893" class="line" id="l1893">   1893</a> 			n += snprintf(buf + n, size - n, &quot;\&quot;%s\&quot; %d %d %u %u; &quot;,
+<a href="#l1894" class="line" id="l1894">   1894</a> 			              view-&gt;window-&gt;base.title ? view-&gt;window-&gt;base.title
+<a href="#l1895" class="line" id="l1895">   1895</a> 			                                       : &quot;&quot;,
+<a href="#l1896" class="line" id="l1896">   1896</a> 			              g-&gt;x, g-&gt;y, g-&gt;width, g-&gt;height);
+<a href="#l1897" class="line" id="l1897">   1897</a> 		}
+<a href="#l1898" class="line" id="l1898">   1898</a> 	}
+<a href="#l1899" class="line" id="l1899">   1899</a> }
+<a href="#l1900" class="line" id="l1900">   1900</a> 
+<a href="#l1901" class="line" id="l1901">   1901</a> /* Public interface {{{ */
+<a href="#l1902" class="line" id="l1902">   1902</a> 
+<a href="#l1903" class="line" id="l1903">   1903</a> static void
+<a href="#l1904" class="line" id="l1904">   1904</a> damage_overlay(struct target *target)
+<a href="#l1905" class="line" id="l1905">   1905</a> {
+<a href="#l1906" class="line" id="l1906">   1906</a> 	const struct swc_screen *s = &amp;target-&gt;screen-&gt;base;
+<a href="#l1907" class="line" id="l1907">   1907</a> 	int32_t x = target-&gt;overlay_x, y = target-&gt;overlay_y;
+<a href="#l1908" class="line" id="l1908">   1908</a> 
+<a href="#l1909" class="line" id="l1909">   1909</a> 	if (target-&gt;overlay) {
+<a href="#l1910" class="line" id="l1910">   1910</a> 		damage_box(&amp;(pixman_box32_t){
+<a href="#l1911" class="line" id="l1911">   1911</a> 		    s-&gt;geometry.x + x / s-&gt;scale, s-&gt;geometry.y + y / s-&gt;scale,
+<a href="#l1912" class="line" id="l1912">   1912</a> 		    s-&gt;geometry.x +
+<a href="#l1913" class="line" id="l1913">   1913</a> 		        (x + pixman_image_get_width(target-&gt;overlay)) / s-&gt;scale + 1,
+<a href="#l1914" class="line" id="l1914">   1914</a> 		    s-&gt;geometry.y +
+<a href="#l1915" class="line" id="l1915">   1915</a> 		        (y + pixman_image_get_height(target-&gt;overlay)) / s-&gt;scale + 1});
+<a href="#l1916" class="line" id="l1916">   1916</a> 	}
+<a href="#l1917" class="line" id="l1917">   1917</a> }
+<a href="#l1918" class="line" id="l1918">   1918</a> 
+<a href="#l1919" class="line" id="l1919">   1919</a> static void
+<a href="#l1920" class="line" id="l1920">   1920</a> set_image(pixman_image_t **image, const struct swc_picture *p,
+<a href="#l1921" class="line" id="l1921">   1921</a>           pixman_format_code_t format)
+<a href="#l1922" class="line" id="l1922">   1922</a> {
+<a href="#l1923" class="line" id="l1923">   1923</a> 	if (*image) {
+<a href="#l1924" class="line" id="l1924">   1924</a> 		pixman_image_unref(*image);
+<a href="#l1925" class="line" id="l1925">   1925</a> 	}
+<a href="#l1926" class="line" id="l1926">   1926</a> 	*image = p ? pixman_image_create_bits_no_clear(format, p-&gt;width, p-&gt;height,
+<a href="#l1927" class="line" id="l1927">   1927</a> 	                                               (uint32_t *)p-&gt;data,
+<a href="#l1928" class="line" id="l1928">   1928</a> 	                                               p-&gt;stride)
+<a href="#l1929" class="line" id="l1929">   1929</a> 	           : NULL;
+<a href="#l1930" class="line" id="l1930">   1930</a> }
+<a href="#l1931" class="line" id="l1931">   1931</a> 
+<a href="#l1932" class="line" id="l1932">   1932</a> EXPORT void
+<a href="#l1933" class="line" id="l1933">   1933</a> swc_screen_set_overlay(struct swc_screen *base,
+<a href="#l1934" class="line" id="l1934">   1934</a>                        const struct swc_picture *picture, int32_t x, int32_t y)
+<a href="#l1935" class="line" id="l1935">   1935</a> {
+<a href="#l1936" class="line" id="l1936">   1936</a> 	struct target *target = target_get((struct screen *)base);
+<a href="#l1937" class="line" id="l1937">   1937</a> 
+<a href="#l1938" class="line" id="l1938">   1938</a> 	if (!target) {
+<a href="#l1939" class="line" id="l1939">   1939</a> 		return;
+<a href="#l1940" class="line" id="l1940">   1940</a> 	}
+<a href="#l1941" class="line" id="l1941">   1941</a> 	damage_overlay(target);
+<a href="#l1942" class="line" id="l1942">   1942</a> 	set_image(&amp;target-&gt;overlay, picture, PIXMAN_a8r8g8b8);
+<a href="#l1943" class="line" id="l1943">   1943</a> 	target-&gt;overlay_x = x;
+<a href="#l1944" class="line" id="l1944">   1944</a> 	target-&gt;overlay_y = y;
+<a href="#l1945" class="line" id="l1945">   1945</a> 	damage_overlay(target);
+<a href="#l1946" class="line" id="l1946">   1946</a> }
+<a href="#l1947" class="line" id="l1947">   1947</a> 
+<a href="#l1948" class="line" id="l1948">   1948</a> EXPORT void
+<a href="#l1949" class="line" id="l1949">   1949</a> swc_screen_set_background(struct swc_screen *base,
+<a href="#l1950" class="line" id="l1950">   1950</a>                           const struct swc_picture *picture)
+<a href="#l1951" class="line" id="l1951">   1951</a> {
+<a href="#l1952" class="line" id="l1952">   1952</a> 	struct screen *screen = (struct screen *)base;
+<a href="#l1953" class="line" id="l1953">   1953</a> 	struct target *target = target_get(screen);
+<a href="#l1954" class="line" id="l1954">   1954</a> 	const struct swc_rectangle *g = &amp;screen-&gt;base.geometry;
+<a href="#l1955" class="line" id="l1955">   1955</a> 
+<a href="#l1956" class="line" id="l1956">   1956</a> 	if (target) {
+<a href="#l1957" class="line" id="l1957">   1957</a> 		set_image(&amp;target-&gt;background, picture, PIXMAN_x8r8g8b8);
+<a href="#l1958" class="line" id="l1958">   1958</a> 		damage_box(&amp;(pixman_box32_t){g-&gt;x, g-&gt;y, g-&gt;x + (int)g-&gt;width,
+<a href="#l1959" class="line" id="l1959">   1959</a> 		                             g-&gt;y + (int)g-&gt;height});
+<a href="#l1960" class="line" id="l1960">   1960</a> 	}
+<a href="#l1961" class="line" id="l1961">   1961</a> }
+<a href="#l1962" class="line" id="l1962">   1962</a> 
+<a href="#l1963" class="line" id="l1963">   1963</a> EXPORT void
+<a href="#l1964" class="line" id="l1964">   1964</a> swc_set_lock(bool locked, struct wl_client *client)
+<a href="#l1965" class="line" id="l1965">   1965</a> {
+<a href="#l1966" class="line" id="l1966">   1966</a> 	compositor.locked = locked;
+<a href="#l1967" class="line" id="l1967">   1967</a> 	compositor.locker = locked ? client : NULL;
+<a href="#l1968" class="line" id="l1968">   1968</a> 	compositor.wm_pointer = false;
+<a href="#l1969" class="line" id="l1969">   1969</a> 	if (locked) {
+<a href="#l1970" class="line" id="l1970">   1970</a> 		data_device_cancel_drag();
+<a href="#l1971" class="line" id="l1971">   1971</a> 		touch_cancel();
+<a href="#l1972" class="line" id="l1972">   1972</a> 	}
+<a href="#l1973" class="line" id="l1973">   1973</a> 	pointer_set_focus(swc.seat-&gt;pointer, NULL);
+<a href="#l1974" class="line" id="l1974">   1974</a> 	if (locked) { /* a client&#39;s cursor surface can show anything */
+<a href="#l1975" class="line" id="l1975">   1975</a> 		pointer_set_cursor(swc.seat-&gt;pointer, cursor_left_ptr);
+<a href="#l1976" class="line" id="l1976">   1976</a> 	}
+<a href="#l1977" class="line" id="l1977">   1977</a> 	window_update_focus();
+<a href="#l1978" class="line" id="l1978">   1978</a> 	damage_all();
+<a href="#l1979" class="line" id="l1979">   1979</a> }
+<a href="#l1980" class="line" id="l1980">   1980</a> 
+<a href="#l1981" class="line" id="l1981">   1981</a> EXPORT void
+<a href="#l1982" class="line" id="l1982">   1982</a> swc_set_dim(int alpha)
+<a href="#l1983" class="line" id="l1983">   1983</a> {
+<a href="#l1984" class="line" id="l1984">   1984</a> 	if (compositor.dim != alpha) {
+<a href="#l1985" class="line" id="l1985">   1985</a> 		compositor.dim = alpha;
+<a href="#l1986" class="line" id="l1986">   1986</a> 		damage_all();
+<a href="#l1987" class="line" id="l1987">   1987</a> 	}
+<a href="#l1988" class="line" id="l1988">   1988</a> }
+<a href="#l1989" class="line" id="l1989">   1989</a> 
+<a href="#l1990" class="line" id="l1990">   1990</a> #define VIEW(w) (((struct window *)(w))-&gt;view)
+<a href="#l1991" class="line" id="l1991">   1991</a> 
+<a href="#l1992" class="line" id="l1992">   1992</a> EXPORT void
+<a href="#l1993" class="line" id="l1993">   1993</a> swc_window_set_frame(struct swc_window *window, const struct swc_picture *frame,
+<a href="#l1994" class="line" id="l1994">   1994</a>                      struct swc_shadow *shadow)
+<a href="#l1995" class="line" id="l1995">   1995</a> {
+<a href="#l1996" class="line" id="l1996">   1996</a> 	struct compositor_look *look = &amp;VIEW(window)-&gt;look;
+<a href="#l1997" class="line" id="l1997">   1997</a> 
+<a href="#l1998" class="line" id="l1998">   1998</a> 	set_image(&amp;look-&gt;frame, frame, PIXMAN_a8r8g8b8);
+<a href="#l1999" class="line" id="l1999">   1999</a> 	look-&gt;scale = frame ? MAX(frame-&gt;scale, 1) : 1;
+<a href="#l2000" class="line" id="l2000">   2000</a> 	look-&gt;top = frame ? frame-&gt;height / look-&gt;scale : 0;
+<a href="#l2001" class="line" id="l2001">   2001</a> 	look-&gt;shadow = shadow;
+<a href="#l2002" class="line" id="l2002">   2002</a> 	changed_tree(VIEW(window));
+<a href="#l2003" class="line" id="l2003">   2003</a> }
+<a href="#l2004" class="line" id="l2004">   2004</a> 
+<a href="#l2005" class="line" id="l2005">   2005</a> EXPORT void
+<a href="#l2006" class="line" id="l2006">   2006</a> swc_window_set_box(struct swc_window *window, const struct swc_rectangle *box,
+<a href="#l2007" class="line" id="l2007">   2007</a>                    int alpha)
+<a href="#l2008" class="line" id="l2008">   2008</a> {
+<a href="#l2009" class="line" id="l2009">   2009</a> 	struct compositor_look *look = &amp;VIEW(window)-&gt;look;
+<a href="#l2010" class="line" id="l2010">   2010</a> 
+<a href="#l2011" class="line" id="l2011">   2011</a> 	if (box) {
+<a href="#l2012" class="line" id="l2012">   2012</a> 		look-&gt;box = *box;
+<a href="#l2013" class="line" id="l2013">   2013</a> 	}
+<a href="#l2014" class="line" id="l2014">   2014</a> 	look-&gt;scaled = box != NULL;
+<a href="#l2015" class="line" id="l2015">   2015</a> 	look-&gt;alpha = alpha;
+<a href="#l2016" class="line" id="l2016">   2016</a> 	changed_tree(VIEW(window));
+<a href="#l2017" class="line" id="l2017">   2017</a> }
+<a href="#l2018" class="line" id="l2018">   2018</a> 
+<a href="#l2019" class="line" id="l2019">   2019</a> EXPORT void
+<a href="#l2020" class="line" id="l2020">   2020</a> swc_window_genie(struct swc_window *window, const struct swc_rectangle *into,
+<a href="#l2021" class="line" id="l2021">   2021</a>                  bool back)
+<a href="#l2022" class="line" id="l2022">   2022</a> {
+<a href="#l2023" class="line" id="l2023">   2023</a> 	struct compositor_view *view = VIEW(window);
+<a href="#l2024" class="line" id="l2024">   2024</a> 	struct ghost *ghost;
+<a href="#l2025" class="line" id="l2025">   2025</a> 
+<a href="#l2026" class="line" id="l2026">   2026</a> 	forget_ghosts(view);
+<a href="#l2027" class="line" id="l2027">   2027</a> 	if ((ghost = ghost_new(view, 420))) {
+<a href="#l2028" class="line" id="l2028">   2028</a> 		ghost-&gt;genie = true;
+<a href="#l2029" class="line" id="l2029">   2029</a> 		ghost-&gt;back = back;
+<a href="#l2030" class="line" id="l2030">   2030</a> 		ghost-&gt;t = 0;
+<a href="#l2031" class="line" id="l2031">   2031</a> 		ghost-&gt;into = *into;
+<a href="#l2032" class="line" id="l2032">   2032</a> 		ghost-&gt;now.x1 = MIN(ghost-&gt;box.x1, into-&gt;x);
+<a href="#l2033" class="line" id="l2033">   2033</a> 		ghost-&gt;now.x2 = MAX(ghost-&gt;box.x2, into-&gt;x + (int)into-&gt;width);
+<a href="#l2034" class="line" id="l2034">   2034</a> 		ghost-&gt;now.y2 = MAX(ghost-&gt;box.y2, into-&gt;y + (int)into-&gt;height);
+<a href="#l2035" class="line" id="l2035">   2035</a> 		damage_box(&amp;ghost-&gt;now);
+<a href="#l2036" class="line" id="l2036">   2036</a> 		view-&gt;look.alpha = 0; /* it goes without a fade */
+<a href="#l2037" class="line" id="l2037">   2037</a> 	}
+<a href="#l2038" class="line" id="l2038">   2038</a> 	compositor_view_hide(view);
+<a href="#l2039" class="line" id="l2039">   2039</a> 	if (ghost) {
+<a href="#l2040" class="line" id="l2040">   2040</a> 		ghost-&gt;view = view;
+<a href="#l2041" class="line" id="l2041">   2041</a> 	}
+<a href="#l2042" class="line" id="l2042">   2042</a> 	view-&gt;look.alpha = 255;
+<a href="#l2043" class="line" id="l2043">   2043</a> 	view-&gt;look.scaled = false;
+<a href="#l2044" class="line" id="l2044">   2044</a> 	if (back &amp;&amp; !ghost) {
+<a href="#l2045" class="line" id="l2045">   2045</a> 		compositor_view_show(view);
+<a href="#l2046" class="line" id="l2046">   2046</a> 	}
+<a href="#l2047" class="line" id="l2047">   2047</a> }
+<a href="#l2048" class="line" id="l2048">   2048</a> 
+<a href="#l2049" class="line" id="l2049">   2049</a> EXPORT void
+<a href="#l2050" class="line" id="l2050">   2050</a> swc_window_raise(struct swc_window *window)
+<a href="#l2051" class="line" id="l2051">   2051</a> {
+<a href="#l2052" class="line" id="l2052">   2052</a> 	compositor_view_raise(VIEW(window));
+<a href="#l2053" class="line" id="l2053">   2053</a> }
+<a href="#l2054" class="line" id="l2054">   2054</a> 
+<a href="#l2055" class="line" id="l2055">   2055</a> EXPORT void
+<a href="#l2056" class="line" id="l2056">   2056</a> swc_window_lower(struct swc_window *window)
+<a href="#l2057" class="line" id="l2057">   2057</a> {
+<a href="#l2058" class="line" id="l2058">   2058</a> 	compositor_view_lower(VIEW(window));
+<a href="#l2059" class="line" id="l2059">   2059</a> }
+<a href="#l2060" class="line" id="l2060">   2060</a> 
+<a href="#l2061" class="line" id="l2061">   2061</a> EXPORT struct swc_window *
+<a href="#l2062" class="line" id="l2062">   2062</a> swc_window_at(int32_t x, int32_t y, enum swc_part *part)
+<a href="#l2063" class="line" id="l2063">   2063</a> {
+<a href="#l2064" class="line" id="l2064">   2064</a> 	struct compositor_view *view = part_at(x, y, part);
+<a href="#l2065" class="line" id="l2065">   2065</a> 
+<a href="#l2066" class="line" id="l2066">   2066</a> 	if (view) {
+<a href="#l2067" class="line" id="l2067">   2067</a> 		view = compositor_view_root(view);
+<a href="#l2068" class="line" id="l2068">   2068</a> 	}
+<a href="#l2069" class="line" id="l2069">   2069</a> 	return view &amp;&amp; view-&gt;window ? &amp;view-&gt;window-&gt;base : NULL;
+<a href="#l2070" class="line" id="l2070">   2070</a> }
+<a href="#l2071" class="line" id="l2071">   2071</a> 
+<a href="#l2072" class="line" id="l2072">   2072</a> EXPORT struct swc_window *
+<a href="#l2073" class="line" id="l2073">   2073</a> swc_window_of(struct wl_resource *resource)
+<a href="#l2074" class="line" id="l2074">   2074</a> {
+<a href="#l2075" class="line" id="l2075">   2075</a> 	struct surface *surface = wl_resource_get_user_data(resource);
+<a href="#l2076" class="line" id="l2076">   2076</a> 	struct compositor_view *view = compositor_view(surface-&gt;view);
+<a href="#l2077" class="line" id="l2077">   2077</a> 
+<a href="#l2078" class="line" id="l2078">   2078</a> 	return view &amp;&amp; view-&gt;window ? &amp;view-&gt;window-&gt;base : NULL;
+<a href="#l2079" class="line" id="l2079">   2079</a> }
+<a href="#l2080" class="line" id="l2080">   2080</a> 
+<a href="#l2081" class="line" id="l2081">   2081</a> void
+<a href="#l2082" class="line" id="l2082">   2082</a> compositor_count_size(uint32_t ms)
+<a href="#l2083" class="line" id="l2083">   2083</a> {
+<a href="#l2084" class="line" id="l2084">   2084</a> 	++compositor.stats.sizes;
+<a href="#l2085" class="line" id="l2085">   2085</a> 	compositor.stats.sizes_ms += ms;
+<a href="#l2086" class="line" id="l2086">   2086</a> 	compositor.stats.max_size_ms = MAX(compositor.stats.max_size_ms, ms);
+<a href="#l2087" class="line" id="l2087">   2087</a> }
+<a href="#l2088" class="line" id="l2088">   2088</a> 
+<a href="#l2089" class="line" id="l2089">   2089</a> EXPORT void
+<a href="#l2090" class="line" id="l2090">   2090</a> swc_get_frame_stats(struct swc_frame_stats *stats)
+<a href="#l2091" class="line" id="l2091">   2091</a> {
+<a href="#l2092" class="line" id="l2092">   2092</a> 	*stats = compositor.stats;
+<a href="#l2093" class="line" id="l2093">   2093</a> 	memset(&amp;compositor.stats, 0, sizeof(compositor.stats));
+<a href="#l2094" class="line" id="l2094">   2094</a> }
+<a href="#l2095" class="line" id="l2095">   2095</a> 
+<a href="#l2096" class="line" id="l2096">   2096</a> EXPORT bool
+<a href="#l2097" class="line" id="l2097">   2097</a> swc_screen_picture(struct swc_screen *screen, struct swc_picture *p)
+<a href="#l2098" class="line" id="l2098">   2098</a> {
+<a href="#l2099" class="line" id="l2099">   2099</a> 	struct wld_buffer *b;
+<a href="#l2100" class="line" id="l2100">   2100</a> 
+<a href="#l2101" class="line" id="l2101">   2101</a> 	if (compositor.locked) {
+<a href="#l2102" class="line" id="l2102">   2102</a> 		return false;
+<a href="#l2103" class="line" id="l2103">   2103</a> 	}
+<a href="#l2104" class="line" id="l2104">   2104</a> 	compositor_flush();
+<a href="#l2105" class="line" id="l2105">   2105</a> 	if (!(b = compositor_get_buffer((struct screen *)screen)) || !b-&gt;map) {
+<a href="#l2106" class="line" id="l2106">   2106</a> 		return false;
+<a href="#l2107" class="line" id="l2107">   2107</a> 	}
+<a href="#l2108" class="line" id="l2108">   2108</a> 	*p = (struct swc_picture){b-&gt;width, b-&gt;height, b-&gt;pitch, b-&gt;map};
+<a href="#l2109" class="line" id="l2109">   2109</a> 	return true;
+<a href="#l2110" class="line" id="l2110">   2110</a> }
+<a href="#l2111" class="line" id="l2111">   2111</a> 
+<a href="#l2112" class="line" id="l2112">   2112</a> /* }}} */
+<a href="#l2113" class="line" id="l2113">   2113</a> 
+<a href="#l2114" class="line" id="l2114">   2114</a> /* Input {{{ */
+<a href="#l2115" class="line" id="l2115">   2115</a> 
+<a href="#l2116" class="line" id="l2116">   2116</a> static bool
+<a href="#l2117" class="line" id="l2117">   2117</a> handle_motion(struct pointer_handler *handler, uint32_t time, wl_fixed_t fx,
+<a href="#l2118" class="line" id="l2118">   2118</a>               wl_fixed_t fy)
+<a href="#l2119" class="line" id="l2119">   2119</a> {
+<a href="#l2120" class="line" id="l2120">   2120</a> 	int32_t x = wl_fixed_to_int(fx), y = wl_fixed_to_int(fy);
+<a href="#l2121" class="line" id="l2121">   2121</a> 	struct compositor_view *view;
+<a href="#l2122" class="line" id="l2122">   2122</a> 
+<a href="#l2123" class="line" id="l2123">   2123</a> 	/* the pressed surface keeps the pointer */
+<a href="#l2124" class="line" id="l2124">   2124</a> 	if (swc.seat-&gt;pointer-&gt;buttons.size &gt; 0 &amp;&amp; !compositor.wm_pointer) {
+<a href="#l2125" class="line" id="l2125">   2125</a> 		return false;
+<a href="#l2126" class="line" id="l2126">   2126</a> 	}
+<a href="#l2127" class="line" id="l2127">   2127</a> 	compositor.wm_pointer = !compositor.locked &amp;&amp; swc.manager-&gt;motion &amp;&amp;
+<a href="#l2128" class="line" id="l2128">   2128</a> 	                        swc.manager-&gt;motion(time, x, y);
+<a href="#l2129" class="line" id="l2129">   2129</a> 	view = compositor.wm_pointer ? NULL : compositor_view_at(x, y);
+<a href="#l2130" class="line" id="l2130">   2130</a> 	/* a finger, and the program will be told of it as one */
+<a href="#l2131" class="line" id="l2131">   2131</a> 	if (view &amp;&amp; swc.seat-&gt;pointer-&gt;touched &amp;&amp; touch_wanted(view)) {
+<a href="#l2132" class="line" id="l2132">   2132</a> 		view = NULL;
+<a href="#l2133" class="line" id="l2133">   2133</a> 	}
+<a href="#l2134" class="line" id="l2134">   2134</a> 	pointer_set_focus(swc.seat-&gt;pointer, view);
+<a href="#l2135" class="line" id="l2135">   2135</a> 
+<a href="#l2136" class="line" id="l2136">   2136</a> 	return compositor.wm_pointer;
+<a href="#l2137" class="line" id="l2137">   2137</a> }
+<a href="#l2138" class="line" id="l2138">   2138</a> 
+<a href="#l2139" class="line" id="l2139">   2139</a> static bool
+<a href="#l2140" class="line" id="l2140">   2140</a> handle_button(struct pointer_handler *handler, uint32_t time,
+<a href="#l2141" class="line" id="l2141">   2141</a>               struct button *button, uint32_t state)
+<a href="#l2142" class="line" id="l2142">   2142</a> {
+<a href="#l2143" class="line" id="l2143">   2143</a> 	return !compositor.locked &amp;&amp; swc.manager-&gt;button &amp;&amp;
+<a href="#l2144" class="line" id="l2144">   2144</a> 	       swc.manager-&gt;button(time, button-&gt;press.value, state);
+<a href="#l2145" class="line" id="l2145">   2145</a> }
+<a href="#l2146" class="line" id="l2146">   2146</a> 
+<a href="#l2147" class="line" id="l2147">   2147</a> static void
+<a href="#l2148" class="line" id="l2148">   2148</a> handle_switch_vt(void *data, uint32_t time, uint32_t value, uint32_t state)
+<a href="#l2149" class="line" id="l2149">   2149</a> {
+<a href="#l2150" class="line" id="l2150">   2150</a> 	if (state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+<a href="#l2151" class="line" id="l2151">   2151</a> 		launch_activate_vt(value - XKB_KEY_XF86Switch_VT_1 + 1);
+<a href="#l2152" class="line" id="l2152">   2152</a> 	}
+<a href="#l2153" class="line" id="l2153">   2153</a> }
+<a href="#l2154" class="line" id="l2154">   2154</a> 
+<a href="#l2155" class="line" id="l2155">   2155</a> /* }}} */
+<a href="#l2156" class="line" id="l2156">   2156</a> 
+<a href="#l2157" class="line" id="l2157">   2157</a> static void
+<a href="#l2158" class="line" id="l2158">   2158</a> handle_swc_event(struct wl_listener *listener, void *data)
+<a href="#l2159" class="line" id="l2159">   2159</a> {
+<a href="#l2160" class="line" id="l2160">   2160</a> 	struct event *event = data;
+<a href="#l2161" class="line" id="l2161">   2161</a> 	struct screen *screen;
+<a href="#l2162" class="line" id="l2162">   2162</a> 	struct target *target;
+<a href="#l2163" class="line" id="l2163">   2163</a> 
+<a href="#l2164" class="line" id="l2164">   2164</a> 	if (event-&gt;type == SWC_EVENT_ACTIVATED) {
+<a href="#l2165" class="line" id="l2165">   2165</a> 		/* flips that were under way are lost */
+<a href="#l2166" class="line" id="l2166">   2166</a> 		wl_list_for_each(screen, &amp;swc.screens, link)
+<a href="#l2167" class="line" id="l2167">   2167</a> 		{
+<a href="#l2168" class="line" id="l2168">   2168</a> 			if ((target = target_get(screen))) {
+<a href="#l2169" class="line" id="l2169">   2169</a> 				target-&gt;pending = false;
+<a href="#l2170" class="line" id="l2170">   2170</a> 				gpu_shown(target-&gt;gpu);
+<a href="#l2171" class="line" id="l2171">   2171</a> 			}
+<a href="#l2172" class="line" id="l2172">   2172</a> 		}
+<a href="#l2173" class="line" id="l2173">   2173</a> 		damage_all();
+<a href="#l2174" class="line" id="l2174">   2174</a> 	}
+<a href="#l2175" class="line" id="l2175">   2175</a> }
+<a href="#l2176" class="line" id="l2176">   2176</a> 
+<a href="#l2177" class="line" id="l2177">   2177</a> static void
+<a href="#l2178" class="line" id="l2178">   2178</a> create_surface(struct wl_client *client, struct wl_resource *resource,
+<a href="#l2179" class="line" id="l2179">   2179</a>                uint32_t id)
+<a href="#l2180" class="line" id="l2180">   2180</a> {
+<a href="#l2181" class="line" id="l2181">   2181</a> 	struct surface *surface;
+<a href="#l2182" class="line" id="l2182">   2182</a> 
+<a href="#l2183" class="line" id="l2183">   2183</a> 	surface = surface_new(client, wl_resource_get_version(resource), id);
+<a href="#l2184" class="line" id="l2184">   2184</a> 	if (!surface) {
+<a href="#l2185" class="line" id="l2185">   2185</a> 		wl_resource_post_no_memory(resource);
+<a href="#l2186" class="line" id="l2186">   2186</a> 		return;
+<a href="#l2187" class="line" id="l2187">   2187</a> 	}
+<a href="#l2188" class="line" id="l2188">   2188</a> 	wl_signal_emit(&amp;swc_compositor.signal.new_surface, surface);
+<a href="#l2189" class="line" id="l2189">   2189</a> }
+<a href="#l2190" class="line" id="l2190">   2190</a> 
+<a href="#l2191" class="line" id="l2191">   2191</a> static void
+<a href="#l2192" class="line" id="l2192">   2192</a> create_region(struct wl_client *client, struct wl_resource *resource,
+<a href="#l2193" class="line" id="l2193">   2193</a>               uint32_t id)
+<a href="#l2194" class="line" id="l2194">   2194</a> {
+<a href="#l2195" class="line" id="l2195">   2195</a> 	if (!region_new(client, wl_resource_get_version(resource), id)) {
+<a href="#l2196" class="line" id="l2196">   2196</a> 		wl_resource_post_no_memory(resource);
+<a href="#l2197" class="line" id="l2197">   2197</a> 	}
+<a href="#l2198" class="line" id="l2198">   2198</a> }
+<a href="#l2199" class="line" id="l2199">   2199</a> 
+<a href="#l2200" class="line" id="l2200">   2200</a> static const struct wl_compositor_interface compositor_impl = {
+<a href="#l2201" class="line" id="l2201">   2201</a>     .create_surface = create_surface,
+<a href="#l2202" class="line" id="l2202">   2202</a>     .create_region = create_region,
+<a href="#l2203" class="line" id="l2203">   2203</a> };
+<a href="#l2204" class="line" id="l2204">   2204</a> 
+<a href="#l2205" class="line" id="l2205">   2205</a> static void
+<a href="#l2206" class="line" id="l2206">   2206</a> bind_compositor(struct wl_client *client, void *data, uint32_t version,
+<a href="#l2207" class="line" id="l2207">   2207</a>                 uint32_t id)
+<a href="#l2208" class="line" id="l2208">   2208</a> {
+<a href="#l2209" class="line" id="l2209">   2209</a> 	struct wl_resource *resource;
+<a href="#l2210" class="line" id="l2210">   2210</a> 
+<a href="#l2211" class="line" id="l2211">   2211</a> 	resource =
+<a href="#l2212" class="line" id="l2212">   2212</a> 	    wl_resource_create(client, &amp;wl_compositor_interface, version, id);
+<a href="#l2213" class="line" id="l2213">   2213</a> 	if (!resource) {
+<a href="#l2214" class="line" id="l2214">   2214</a> 		wl_client_post_no_memory(client);
+<a href="#l2215" class="line" id="l2215">   2215</a> 		return;
+<a href="#l2216" class="line" id="l2216">   2216</a> 	}
+<a href="#l2217" class="line" id="l2217">   2217</a> 	wl_resource_set_implementation(resource, &amp;compositor_impl, NULL, NULL);
+<a href="#l2218" class="line" id="l2218">   2218</a> }
+<a href="#l2219" class="line" id="l2219">   2219</a> 
+<a href="#l2220" class="line" id="l2220">   2220</a> bool
+<a href="#l2221" class="line" id="l2221">   2221</a> compositor_initialize(void)
+<a href="#l2222" class="line" id="l2222">   2222</a> {
+<a href="#l2223" class="line" id="l2223">   2223</a> 	uint32_t keysym;
+<a href="#l2224" class="line" id="l2224">   2224</a> 
+<a href="#l2225" class="line" id="l2225">   2225</a> 	compositor.global = wl_global_create(swc.display, &amp;wl_compositor_interface,
+<a href="#l2226" class="line" id="l2226">   2226</a> 	                                     4, NULL, &amp;bind_compositor);
+<a href="#l2227" class="line" id="l2227">   2227</a> 	if (!compositor.global) {
+<a href="#l2228" class="line" id="l2228">   2228</a> 		return false;
+<a href="#l2229" class="line" id="l2229">   2229</a> 	}
+<a href="#l2230" class="line" id="l2230">   2230</a> 	pixman_region32_init(&amp;compositor.damage);
+<a href="#l2231" class="line" id="l2231">   2231</a> 	pixman_region32_init(&amp;compositor.opaque);
+<a href="#l2232" class="line" id="l2232">   2232</a> 	wl_list_init(&amp;compositor.roots);
+<a href="#l2233" class="line" id="l2233">   2233</a> 	wl_list_init(&amp;compositor.views);
+<a href="#l2234" class="line" id="l2234">   2234</a> 	wl_signal_init(&amp;swc_compositor.signal.new_surface);
+<a href="#l2235" class="line" id="l2235">   2235</a> 	compositor.swc_listener.notify = &amp;handle_swc_event;
+<a href="#l2236" class="line" id="l2236">   2236</a> 	wl_signal_add(&amp;swc.event_signal, &amp;compositor.swc_listener);
+<a href="#l2237" class="line" id="l2237">   2237</a> 
+<a href="#l2238" class="line" id="l2238">   2238</a> 	damage_all();
+<a href="#l2239" class="line" id="l2239">   2239</a> 
+<a href="#l2240" class="line" id="l2240">   2240</a> 	for (keysym = XKB_KEY_XF86Switch_VT_1; keysym &lt;= XKB_KEY_XF86Switch_VT_12;
+<a href="#l2241" class="line" id="l2241">   2241</a> 	     ++keysym) {
+<a href="#l2242" class="line" id="l2242">   2242</a> 		swc_add_binding(SWC_BINDING_KEY, SWC_MOD_ANY, keysym, &amp;handle_switch_vt,
+<a href="#l2243" class="line" id="l2243">   2243</a> 		                NULL);
+<a href="#l2244" class="line" id="l2244">   2244</a> 	}
+<a href="#l2245" class="line" id="l2245">   2245</a> 
+<a href="#l2246" class="line" id="l2246">   2246</a> 	return true;
+<a href="#l2247" class="line" id="l2247">   2247</a> }
+<a href="#l2248" class="line" id="l2248">   2248</a> 
+<a href="#l2249" class="line" id="l2249">   2249</a> void
+<a href="#l2250" class="line" id="l2250">   2250</a> compositor_finalize(void)
+<a href="#l2251" class="line" id="l2251">   2251</a> {
+<a href="#l2252" class="line" id="l2252">   2252</a> 	if (compositor.idle) {
+<a href="#l2253" class="line" id="l2253">   2253</a> 		wl_event_source_remove(compositor.idle);
+<a href="#l2254" class="line" id="l2254">   2254</a> 	}
+<a href="#l2255" class="line" id="l2255">   2255</a> 	pixman_region32_fini(&amp;compositor.damage);
+<a href="#l2256" class="line" id="l2256">   2256</a> 	pixman_region32_fini(&amp;compositor.opaque);
+<a href="#l2257" class="line" id="l2257">   2257</a> 	wl_global_destroy(compositor.global);
+<a href="#l2258" class="line" id="l2258">   2258</a> }
+</pre>
+</div>
+</body>
+</html>

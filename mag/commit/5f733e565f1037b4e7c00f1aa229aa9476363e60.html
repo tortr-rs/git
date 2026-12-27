@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>families run natively: links in /usr/local/bin, no chroot, only /proc, /sys and /dev mounted - mag - Chamesle&#39;s system management in one C file: packages, services, the init and the boot loader
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="mag.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="mag.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>mag</h1><span class="desc">Chamesle&#39;s system management in one C file: packages, services, the init and the boot loader
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/mag">https://github.com/tortr-rs/mag</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<pre><b>commit</b> <a href="../commit/5f733e565f1037b4e7c00f1aa229aa9476363e60.html">5f733e565f1037b4e7c00f1aa229aa9476363e60</a>
+<b>parent</b> <a href="../commit/c213dc04caa511d4bd407328499f46f571313f3f.html">c213dc04caa511d4bd407328499f46f571313f3f</a>
+<b>Author:</b> torter &lt;<a href="mailto:koubbamohamedrayan@gmail.com">koubbamohamedrayan@gmail.com</a>&gt;
+<b>Date:</b>   Fri, 25 Dec 2026 17:10:05 +0000
+
+families run natively: links in /usr/local/bin, no chroot, only /proc, /sys and /dev mounted
+
+<b>Diffstat:</b>
+<table><tr><td class="M">M</td><td><a href="#h0">mag.c</a></td><td> | </td><td class="num">119</td><td><span class="i">++++++++++++++++++++++++++++++++++++++++++++++</span><span class="d">---------------------------------</span></td></tr>
+</table></pre><pre>1 file changed, 69 insertions(+), 50 deletions(-)
+<hr/><b>diff --git a/<a id="h0" href="../file/mag.c.html">mag.c</a> b/<a href="../file/mag.c.html">mag.c</a></b>
+<a href="#h0-0" id="h0-0" class="h">@@ -7396,7 +7396,7 @@ static void usage(void)
+</a>          &quot;  -y  do not ask before installing or removing\n&quot;
+          &quot;\n&quot;
+          &quot;on Noel mag works on / itself, and Linux distributions have a root each: with repos in /compat/NAME/etc/mag/repos,\n&quot;
+<a href="#h0-0-3" id="h0-0-3" class="d">-         &quot;mag install NAME:PKG installs there (arch:htop) and mag run NAME PROGRAM runs what has no launcher in /usr/local/bin\n&quot;
+</a><a href="#h0-0-4" id="h0-0-4" class="i">+         &quot;mag install NAME:PKG installs there (arch:htop) and mag run NAME PROGRAM runs what has no link in /usr/local/bin\n&quot;
+</a>          &quot;/etc/mag/repos has one repo url a line, /etc/mag/keys the public keys they are signed with, /etc/mag/arch\n&quot;
+          &quot;which builds to get (written on the first install, the machine&#39;s own if it is not there). A line \&quot;crux URL\&quot; is a\n&quot;
+          &quot;CRUX port tree, like crux https://crux.nu/ports/crux-3.8/opt; its key, opt.pub, goes in /etc/mag/keys too.\n&quot;
+<a href="#h0-1" id="h0-1" class="h">@@ -7439,9 +7439,7 @@ static int called(const char *a0, const char *name)
+</a>  *
+  * a Linux distribution&#39;s packages want its libc, its shell and its names, which FreeBSD&#39;s would clash with. so every
+  * /compat/NAME with an etc/mag/repos is a root mag keeps like any other: NAME:PKG installs there, update, upgrade,
+<a href="#h0-1-3" id="h0-1-3" class="d">- * search and list go through them all, and a program gets a launcher in /usr/local/bin if that name is free. */
+</a><a href="#h0-1-4" id="h0-1-4" class="d">-
+</a><a href="#h0-1-5" id="h0-1-5" class="d">-static const char fam_mark[] = &quot;# made by mag for &quot;;
+</a><a href="#h0-1-6" id="h0-1-6" class="i">+ * search and list go through them all, and a program gets a link in /usr/local/bin if that name is free. */
+</a> 
+ static struct list families(void)
+ {
+<a href="#h0-2" id="h0-2" class="h">@@ -7493,28 +7491,29 @@ static int fam_mag(const char *fam, const char *cmd, int n, char **a)
+</a>     return i;
+ }
+ 
+<a href="#h0-2-3" id="h0-2-3" class="d">-/* what a family&#39;s programs see of the system: devices, /proc, /home, /tmp, the names of its users */
+</a><a href="#h0-2-4" id="h0-2-4" class="i">+/* a family&#39;s programs are the kernel&#39;s business: one in /compat/NAME finds absolute paths there first, then in /, with
+</a><a href="#h0-2-5" id="h0-2-5" class="i">+ * /home, /tmp, /dev and the like always the real ones. what is left is /proc and /sys as Linux has them, the names of
+</a><a href="#h0-2-6" id="h0-2-6" class="i">+ * the users, and a /dev for the packages&#39; scripts, which run in a chroot */
+</a> static int fam_mounts(void)
+ {
+     static const char sh[] =
+         &quot;r=/compat/$1; m() { mount -p | awk -v d=\&quot;$1\&quot; &#39;$2 == d { f = 1 } END { exit !f }&#39;; }\n&quot;
+         /* Gentoo&#39;s /bin and the rest are links into /usr, which its installer makes and not a package */
+         &quot;[ $1 != gentoo ] || [ -e $r/bin ] || { mkdir -p $r/usr/bin $r/usr/lib $r/usr/lib64; ln -s bin $r/usr/sbin; ln -s usr/bin $r/bin; ln -s usr/bin $r/sbin; ln -s usr/lib $r/lib; ln -s usr/lib64 $r/lib64; }\n&quot;
+<a href="#h0-2-13" id="h0-2-13" class="d">-        &quot;for d in dev proc sys tmp home root etc run; do mkdir -p $r/$d; done\n&quot;
+</a><a href="#h0-2-14" id="h0-2-14" class="d">-        /* a devfs of its own: reading a device through nullfs is ENXIO */
+</a><a href="#h0-2-15" id="h0-2-15" class="d">-        &quot;mount -p | awk -v d=$r/dev &#39;$2 == d &amp;&amp; $3 == \&quot;nullfs\&quot; { f = 1 } END { exit !f }&#39; &amp;&amp; umount -f $r/dev\n&quot;
+</a><a href="#h0-2-16" id="h0-2-16" class="i">+        &quot;for d in dev proc sys tmp home root etc run var/run; do [ -e $r/$d ] || mkdir -p $r/$d; done; chmod 1777 $r/tmp\n&quot;
+</a><a href="#h0-2-17" id="h0-2-17" class="i">+        /* what mag mounted when they ran in a chroot */
+</a><a href="#h0-2-18" id="h0-2-18" class="i">+        &quot;mount -p | awk -v r=$r/ &#39;$3 == \&quot;nullfs\&quot; &amp;&amp; index($2, r) == 1 { print $2 }&#39; | sort -r | while read d; do umount -f $d; done\n&quot;
+</a>         &quot;m $r/dev || { mount -t devfs devfs $r/dev; devfs -m $r/dev ruleset 10 2&gt;/dev/null &amp;&amp; devfs -m $r/dev rule applyset; }\n&quot;
+         &quot;case $1 in openbsd|netbsd|dragonfly) kldload -nq bsdpers;; *)\n&quot;
+<a href="#h0-2-21" id="h0-2-21" class="d">-        &quot;m $r/proc || mount -t linprocfs linprocfs $r/proc\n&quot;
+</a><a href="#h0-2-22" id="h0-2-22" class="d">-        &quot;m $r/sys || mount -t linsysfs linsysfs $r/sys;; esac\n&quot;
+</a><a href="#h0-2-23" id="h0-2-23" class="d">-        &quot;m $r/tmp || mount -t nullfs /tmp $r/tmp\n&quot;
+</a><a href="#h0-2-24" id="h0-2-24" class="d">-        &quot;m $r/root || mount -t nullfs /root $r/root\n&quot;
+</a><a href="#h0-2-25" id="h0-2-25" class="d">-        &quot;h=$(realpath /home); m $r/home || mount -t nullfs $h $r/home\n&quot;
+</a><a href="#h0-2-26" id="h0-2-26" class="d">-        &quot;mount -p | awk -v h=\&quot;$h/\&quot; &#39;index($2, h) == 1 { print $2 }&#39; | while read d; do\n&quot;
+</a><a href="#h0-2-27" id="h0-2-27" class="d">-        &quot;    t=$r/home/${d#$h/}; m $t || mount -t nullfs $d $t; done\n&quot;
+</a><a href="#h0-2-28" id="h0-2-28" class="i">+        &quot;    m $r/proc || mount -t linprocfs linprocfs $r/proc\n&quot;
+</a><a href="#h0-2-29" id="h0-2-29" class="i">+        &quot;    m $r/sys || mount -t linsysfs linsysfs $r/sys\n&quot;
+</a><a href="#h0-2-30" id="h0-2-30" class="i">+        &quot;    [ ! -d /dev/shm ] || m /dev/shm || mount -t tmpfs -o mode=1777 tmpfs /dev/shm\n&quot;
+</a><a href="#h0-2-31" id="h0-2-31" class="i">+        &quot;    [ -d $(sysctl -n compat.linux.emul_path)/usr/lib ] || [ ! -d $r/usr/lib ] || sysctl compat.linux.emul_path=$r &gt;/dev/null;; esac\n&quot;
+</a>         &quot;cp /etc/resolv.conf /etc/hosts /etc/localtime $r/etc/ 2&gt;/dev/null\n&quot;
+         &quot;awk -F: &#39;$3 &gt;= 1000 &amp;&amp; $3 &lt; 65000&#39; /etc/passwd | while IFS= read -r l; do\n&quot;
+         &quot;    grep -q \&quot;^${l%%:*}:\&quot; $r/etc/passwd 2&gt;/dev/null || echo \&quot;$l\&quot; | sed &#39;s|:[^:]*$|:/bin/sh|&#39; &gt;&gt;$r/etc/passwd; done\n&quot;
+<a href="#h0-2-35" id="h0-2-35" class="i">+        /* their ld.so knows /usr/local/lib from a file OpenBSD&#39;s boot scripts make */
+</a><a href="#h0-2-36" id="h0-2-36" class="i">+        &quot;[ $1 != openbsd ] || [ ! -x $r/sbin/ldconfig ] || $r/sbin/ldconfig $(for d in /usr/lib /usr/X11R6/lib /usr/local/lib; do [ -d $r$d ] &amp;&amp; echo $d; done)\n&quot;
+</a>         &quot;exit 0\n&quot;;
+     struct list f = families();
+     int i, bad = 0;
+<a href="#h0-3" id="h0-3" class="h">@@ -7531,23 +7530,44 @@ static int fam_mounts(void)
+</a>     return bad;
+ }
+ 
+<a href="#h0-3-3" id="h0-3-3" class="d">-/* mag run NAME PROGRAM ARG...: inside a family&#39;s root, as whoever asks */
+</a><a href="#h0-3-4" id="h0-3-4" class="i">+static const char *const fam_dirs[] = { &quot;usr/bin&quot;, &quot;bin&quot;, &quot;usr/sbin&quot;, &quot;sbin&quot;, &quot;usr/local/bin&quot;, &quot;usr/local/sbin&quot;, &quot;usr/pkg/bin&quot;, &quot;usr/pkg/sbin&quot; };
+</a><a href="#h0-3-5" id="h0-3-5" class="i">+
+</a><a href="#h0-3-6" id="h0-3-6" class="i">+/* an absolute link inside a family, as Alpine&#39;s /bin/sh -&gt; /bin/busybox, means the family&#39;s root and not ours: the file
+</a><a href="#h0-3-7" id="h0-3-7" class="i">+ * at the end of it. a path without one comes back as it is */
+</a><a href="#h0-3-8" id="h0-3-8" class="i">+static char *fam_real(const char *r, const char *path)
+</a><a href="#h0-3-9" id="h0-3-9" class="i">+{
+</a><a href="#h0-3-10" id="h0-3-10" class="i">+    char *p = xstrdup(path), b[4096], *s, *t;
+</a><a href="#h0-3-11" id="h0-3-11" class="i">+    struct stat st;
+</a><a href="#h0-3-12" id="h0-3-12" class="i">+    int i, abs = 0;
+</a><a href="#h0-3-13" id="h0-3-13" class="i">+    for (i = 0; i &lt; 16 &amp;&amp; lstat(p, &amp;st) == 0 &amp;&amp; S_ISLNK(st.st_mode); i++) {
+</a><a href="#h0-3-14" id="h0-3-14" class="i">+        ssize_t n = readlink(p, b, sizeof b - 1);
+</a><a href="#h0-3-15" id="h0-3-15" class="i">+        if (n &lt;= 0) break;
+</a><a href="#h0-3-16" id="h0-3-16" class="i">+        b[n] = 0;
+</a><a href="#h0-3-17" id="h0-3-17" class="i">+        if (*b == &#39;/&#39;) { t = strncmp(b, &quot;/compat/&quot;, 8) ? fmt(&quot;%s%s&quot;, r, b) : xstrdup(b); abs = 1; }
+</a><a href="#h0-3-18" id="h0-3-18" class="i">+        else { s = strrchr(p, &#39;/&#39;); *s = 0; t = fmt(&quot;%s/%s&quot;, p, b); }
+</a><a href="#h0-3-19" id="h0-3-19" class="i">+        free(p); p = t;
+</a><a href="#h0-3-20" id="h0-3-20" class="i">+    }
+</a><a href="#h0-3-21" id="h0-3-21" class="i">+    if (!abs) { free(p); p = xstrdup(path); }
+</a><a href="#h0-3-22" id="h0-3-22" class="i">+    return p;
+</a><a href="#h0-3-23" id="h0-3-23" class="i">+}
+</a><a href="#h0-3-24" id="h0-3-24" class="i">+
+</a><a href="#h0-3-25" id="h0-3-25" class="i">+/* mag run NAME PROGRAM ARG...: that family&#39;s, when another&#39;s has the name on PATH */
+</a> static int fam_run(int n, char **a)
+ {
+<a href="#h0-3-28" id="h0-3-28" class="d">-    char *r, cwd[4096];
+</a><a href="#h0-3-29" id="h0-3-29" class="d">-    int one = 1;
+</a><a href="#h0-3-30" id="h0-3-30" class="i">+    char *r, *p;
+</a><a href="#h0-3-31" id="h0-3-31" class="i">+    int i;
+</a>     if (n &lt; 2) { say(&quot;run what? mag run NAME PROGRAM ARG...&quot;); return 1; }
+     r = fmt(&quot;/compat/%s&quot;, a[0]);
+     if (strchr(a[0], &#39;/&#39;) || !exists(r)) die(&quot;there is no /compat/%s&quot;, a[0]);
+<a href="#h0-3-35" id="h0-3-35" class="d">-    if (!getcwd(cwd, sizeof cwd)) strcpy(cwd, &quot;/&quot;);
+</a><a href="#h0-3-36" id="h0-3-36" class="d">-    /* a user may chroot once nothing setuid can work any more: PROC_NO_NEW_PRIVS_CTL, security.bsd.unprivileged_chroot */
+</a><a href="#h0-3-37" id="h0-3-37" class="d">-    if (geteuid()) sys4(544, 0, getpid(), 19, (long)&amp;one);
+</a><a href="#h0-3-38" id="h0-3-38" class="d">-    if (chroot(r) &lt; 0) die(&quot;chroot %s: %s%s&quot;, r, strerror(errno), geteuid() ? &quot; (security.bsd.unprivileged_chroot must be 1)&quot; : &quot;&quot;);
+</a><a href="#h0-3-39" id="h0-3-39" class="d">-    if (chdir(cwd) &lt; 0) chdir(&quot;/&quot;);
+</a><a href="#h0-3-40" id="h0-3-40" class="d">-    setenv(&quot;PATH&quot;, &quot;/usr/local/sbin:/usr/local/bin:/usr/pkg/sbin:/usr/pkg/bin:/usr/sbin:/usr/bin:/sbin:/bin&quot;, 1);
+</a><a href="#h0-3-41" id="h0-3-41" class="d">-    /* OpenBSD&#39;s ld.so knows /usr/local/lib from a file its boot scripts make */
+</a><a href="#h0-3-42" id="h0-3-42" class="d">-    if (!strcmp(a[0], &quot;openbsd&quot;)) setenv(&quot;LD_LIBRARY_PATH&quot;, &quot;/usr/local/lib:/usr/X11R6/lib&quot;, 1); else unsetenv(&quot;LD_LIBRARY_PATH&quot;);
+</a><a href="#h0-3-43" id="h0-3-43" class="d">-    execvp(a[1], a + 1);
+</a><a href="#h0-3-44" id="h0-3-44" class="i">+    errno = ENOENT;
+</a><a href="#h0-3-45" id="h0-3-45" class="i">+    if (*a[1] == &#39;/&#39;) { p = fmt(&quot;%s%s&quot;, r, a[1]); execv(fam_real(r, p), a + 1); }
+</a><a href="#h0-3-46" id="h0-3-46" class="i">+    else for (i = 0; i &lt; 8; i++) {
+</a><a href="#h0-3-47" id="h0-3-47" class="i">+        char *q = fmt(&quot;%s/%s/%s&quot;, r, fam_dirs[i], a[1]);
+</a><a href="#h0-3-48" id="h0-3-48" class="i">+        p = fam_real(r, q);
+</a><a href="#h0-3-49" id="h0-3-49" class="i">+        free(q);
+</a><a href="#h0-3-50" id="h0-3-50" class="i">+        if (!access(p, X_OK)) { execv(p, a + 1); break; }
+</a><a href="#h0-3-51" id="h0-3-51" class="i">+        free(p);
+</a><a href="#h0-3-52" id="h0-3-52" class="i">+    }
+</a>     fprintf(stderr, &quot;%s: %s: %s\n&quot;, prog, a[1], strerror(errno));
+     return errno == ENOENT ? 127 : 126;
+ }
+<a href="#h0-4" id="h0-4" class="h">@@ -7560,7 +7580,8 @@ static int on_path(const char *b)
+</a>     return r;
+ }
+ 
+<a href="#h0-4-3" id="h0-4-3" class="d">-/* launchers for the programs of what was asked for by name; the ones whose program is gone go too */
+</a><a href="#h0-4-4" id="h0-4-4" class="i">+/* a link in /usr/local/bin for the programs of what was asked for by name. the ones whose program is gone go, and so
+</a><a href="#h0-4-5" id="h0-4-5" class="i">+ * do the scripts mag made there before */
+</a> static void fam_links(void)
+ {
+     struct list f = families(), all;
+<a href="#h0-5" id="h0-5" class="h">@@ -7569,19 +7590,19 @@ static void fam_links(void)
+</a>     int i, j, k;
+     if ((d = opendir(&quot;/usr/local/bin&quot;))) {
+         while ((e = readdir(d))) {
+<a href="#h0-5-3" id="h0-5-3" class="d">-            char *l = fmt(&quot;/usr/local/bin/%s&quot;, e-&gt;d_name), buf[512] = &quot;&quot;, *m, *x;
+</a><a href="#h0-5-4" id="h0-5-4" class="d">-            int fd = open(l, O_RDONLY);
+</a><a href="#h0-5-5" id="h0-5-5" class="d">-            ssize_t n = fd &lt; 0 ? 0 : read(fd, buf, sizeof buf - 1);
+</a><a href="#h0-5-6" id="h0-5-6" class="d">-            if (fd &gt;= 0) close(fd);
+</a><a href="#h0-5-7" id="h0-5-7" class="d">-            buf[n &gt; 0 ? n : 0] = 0;
+</a><a href="#h0-5-8" id="h0-5-8" class="d">-            if (n &gt; 0 &amp;&amp; (m = strstr(buf, fam_mark)) &amp;&amp; (x = strstr(buf, &quot;exec mag run &quot;))) {
+</a><a href="#h0-5-9" id="h0-5-9" class="d">-                char fam[64], prg[400], *t;
+</a><a href="#h0-5-10" id="h0-5-10" class="d">-                if (sscanf(x, &quot;exec mag run %63s %399s&quot;, fam, prg) == 2) {
+</a><a href="#h0-5-11" id="h0-5-11" class="d">-                    struct stat st;
+</a><a href="#h0-5-12" id="h0-5-12" class="d">-                    t = fmt(&quot;/compat/%s%s&quot;, fam, prg);
+</a><a href="#h0-5-13" id="h0-5-13" class="d">-                    if (lstat(t, &amp;st) &lt; 0) unlink(l);
+</a><a href="#h0-5-14" id="h0-5-14" class="d">-                    free(t);
+</a><a href="#h0-5-15" id="h0-5-15" class="d">-                }
+</a><a href="#h0-5-16" id="h0-5-16" class="i">+            char *l = fmt(&quot;/usr/local/bin/%s&quot;, e-&gt;d_name), buf[512];
+</a><a href="#h0-5-17" id="h0-5-17" class="i">+            struct stat st;
+</a><a href="#h0-5-18" id="h0-5-18" class="i">+            ssize_t n;
+</a><a href="#h0-5-19" id="h0-5-19" class="i">+            if (lstat(l, &amp;st) == 0 &amp;&amp; S_ISLNK(st.st_mode)) {
+</a><a href="#h0-5-20" id="h0-5-20" class="i">+                n = readlink(l, buf, sizeof buf - 1);
+</a><a href="#h0-5-21" id="h0-5-21" class="i">+                buf[n &gt; 0 ? n : 0] = 0;
+</a><a href="#h0-5-22" id="h0-5-22" class="i">+                if (!strncmp(buf, &quot;/compat/&quot;, 8) &amp;&amp; lstat(buf, &amp;st) &lt; 0) unlink(l);
+</a><a href="#h0-5-23" id="h0-5-23" class="i">+            } else if (S_ISREG(st.st_mode) &amp;&amp; st.st_size &lt; (off_t)sizeof buf) {
+</a><a href="#h0-5-24" id="h0-5-24" class="i">+                int fd = open(l, O_RDONLY);
+</a><a href="#h0-5-25" id="h0-5-25" class="i">+                n = fd &lt; 0 ? 0 : read(fd, buf, sizeof buf - 1);
+</a><a href="#h0-5-26" id="h0-5-26" class="i">+                if (fd &gt;= 0) close(fd);
+</a><a href="#h0-5-27" id="h0-5-27" class="i">+                buf[n &gt; 0 ? n : 0] = 0;
+</a><a href="#h0-5-28" id="h0-5-28" class="i">+                if (strstr(buf, &quot;# made by mag for &quot;) &amp;&amp; strstr(buf, &quot;exec mag run &quot;)) unlink(l);
+</a>             }
+             free(l);
+         }
+<a href="#h0-6" id="h0-6" class="h">@@ -7599,19 +7620,17 @@ static void fam_links(void)
+</a>             fs = db_read(all.v[j], &quot;files&quot;);
+             for (k = 0; k &lt; fs.n; k++) {
+                 const char *p = fs.v[k], *b = strrchr(p, &#39;/&#39;);
+<a href="#h0-6-3" id="h0-6-3" class="d">-                char *full, *l, *t;
+</a><a href="#h0-6-4" id="h0-6-4" class="i">+                char *full, *l;
+</a>                 struct stat st;
+<a href="#h0-6-6" id="h0-6-6" class="d">-                static const char *const dirs[] = { &quot;usr/bin&quot;, &quot;bin&quot;, &quot;usr/sbin&quot;, &quot;sbin&quot;, &quot;usr/local/bin&quot;, &quot;usr/local/sbin&quot;, &quot;usr/pkg/bin&quot;, &quot;usr/pkg/sbin&quot; };
+</a>                 int bin = 0, x;
+<a href="#h0-6-8" id="h0-6-8" class="d">-                for (x = 0; b &amp;&amp; x &lt; 8; x++) bin |= strlen(dirs[x]) == (size_t)(b - p) &amp;&amp; !strncmp(p, dirs[x], b - p);
+</a><a href="#h0-6-9" id="h0-6-9" class="i">+                for (x = 0; b &amp;&amp; x &lt; 8; x++) bin |= strlen(fam_dirs[x]) == (size_t)(b - p) &amp;&amp; !strncmp(p, fam_dirs[x], b - p);
+</a>                 if (!bin || on_path(b + 1)) continue;
+                 full = fmt(&quot;%s/%s&quot;, r, p);
+                 if (lstat(full, &amp;st) == 0 &amp;&amp; (S_ISLNK(st.st_mode) || (S_ISREG(st.st_mode) &amp;&amp; st.st_mode &amp; 0111))) {
+                     l = fmt(&quot;/usr/local/bin/%s&quot;, b + 1);
+<a href="#h0-6-14" id="h0-6-14" class="d">-                    t = fmt(&quot;#!/bin/sh\n%s%s:%s\nexec mag run %s /%s \&quot;$@\&quot;\n&quot;, fam_mark, f.v[i], all.v[j], f.v[i], p);
+</a><a href="#h0-6-15" id="h0-6-15" class="d">-                    int fd = open(l, O_WRONLY | O_CREAT | O_EXCL, 0755);
+</a><a href="#h0-6-16" id="h0-6-16" class="d">-                    if (fd &gt;= 0) { write(fd, t, strlen(t)); close(fd); printf(&quot;==&gt; %s runs from %s\n&quot;, b + 1, f.v[i]); }
+</a><a href="#h0-6-17" id="h0-6-17" class="d">-                    free(l); free(t);
+</a><a href="#h0-6-18" id="h0-6-18" class="i">+                    char *real = fam_real(r, full);
+</a><a href="#h0-6-19" id="h0-6-19" class="i">+                    if (!symlink(real, l)) printf(&quot;==&gt; %s is %s&#39;s\n&quot;, b + 1, f.v[i]);
+</a><a href="#h0-6-20" id="h0-6-20" class="i">+                    free(l); free(real);
+</a>                 }
+                 free(full);
+             }
+<a href="#h0-7" id="h0-7" class="h">@@ -7649,7 +7668,7 @@ static int fam_cmd(const char *cmd, int *n, char **a)
+</a>         free(mine);
+     }
+     list_free(&amp;f);
+<a href="#h0-7-3" id="h0-7-3" class="d">-    if (had &amp;&amp; !dry &amp;&amp; strcmp(cmd, &quot;info&quot;) &amp;&amp; strcmp(cmd, &quot;files&quot;) &amp;&amp; strcmp(cmd, &quot;fetch&quot;)) fam_links();
+</a><a href="#h0-7-4" id="h0-7-4" class="i">+    if (had &amp;&amp; !dry &amp;&amp; strcmp(cmd, &quot;info&quot;) &amp;&amp; strcmp(cmd, &quot;files&quot;) &amp;&amp; strcmp(cmd, &quot;fetch&quot;)) { fam_mounts(); fam_links(); }
+</a>     return had &amp;&amp; !*n ? rc : -1;
+ }
+ 
+<a href="#h0-8" id="h0-8" class="h">@@ -7665,7 +7684,7 @@ static int fam_after(const char *cmd, int n, char **a)
+</a>         else { char *d = fmt(&quot;/compat/%s/var/lib/mag&quot;, f.v[i]); int e = exists(d); free(d); if (!e) continue; printf(&quot;\n%s:\n&quot;, f.v[i]); }
+         rc |= fam_mag(f.v[i], cmd, n, a) &amp;&amp; strcmp(cmd, &quot;search&quot;);
+     }
+<a href="#h0-8-3" id="h0-8-3" class="d">-    if (!dry &amp;&amp; !strcmp(cmd, &quot;upgrade&quot;) &amp;&amp; f.n) fam_links();
+</a><a href="#h0-8-4" id="h0-8-4" class="i">+    if (!dry &amp;&amp; !strcmp(cmd, &quot;upgrade&quot;) &amp;&amp; f.n) { fam_mounts(); fam_links(); }
+</a>     list_free(&amp;f);
+     return rc;
+ }
+</pre>
+</div>
+</body>
+</html>

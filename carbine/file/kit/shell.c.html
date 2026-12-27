@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>shell.c - carbine - The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</title>
+<link rel="icon" type="image/png" href="../../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed" href="../../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed (tags)" href="../../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../../"><img src="../../logo.png" alt="" width="32" height="32" /></a></td><td><h1>carbine</h1><span class="desc">The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/carbine">https://github.com/tortr-rs/carbine</a></td></tr><tr><td></td><td>
+<a href="../../log.html">Log</a> | <a href="../../files.html">Files</a> | <a href="../../refs.html">Refs</a> | <a href="../../file/README.md.html">README</a> | <a href="../../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> shell.c (5922B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> /*-
+<a href="#l2" class="line" id="l2">      2</a>  * SPDX-License-Identifier: BSD-2-Clause
+<a href="#l3" class="line" id="l3">      3</a>  */
+<a href="#l4" class="line" id="l4">      4</a> 
+<a href="#l5" class="line" id="l5">      5</a> #include &lt;stdlib.h&gt;
+<a href="#l6" class="line" id="l6">      6</a> #include &lt;string.h&gt;
+<a href="#l7" class="line" id="l7">      7</a> 
+<a href="#l8" class="line" id="l8">      8</a> #include &quot;impl.h&quot;
+<a href="#l9" class="line" id="l9">      9</a> #include &quot;shell.h&quot;
+<a href="#l10" class="line" id="l10">     10</a> 
+<a href="#l11" class="line" id="l11">     11</a> struct flat { uint32_t id, up, flags; char *title, *key; };
+<a href="#l12" class="line" id="l12">     12</a> struct old { struct kitem *m; struct old *next; };
+<a href="#l13" class="line" id="l13">     13</a> 
+<a href="#l14" class="line" id="l14">     14</a> struct sapp *sh_apps;
+<a href="#l15" class="line" id="l15">     15</a> struct smin *sh_mins;
+<a href="#l16" class="line" id="l16">     16</a> struct kitem *sh_menus;
+<a href="#l17" class="line" id="l17">     17</a> uint32_t sh_menuapp;
+<a href="#l18" class="line" id="l18">     18</a> 
+<a href="#l19" class="line" id="l19">     19</a> static struct desk_shell_v1 *shell;
+<a href="#l20" class="line" id="l20">     20</a> int sh_lockable;
+<a href="#l21" class="line" id="l21">     21</a> void (*sh_reloaded)(void);
+<a href="#l22" class="line" id="l22">     22</a> static struct flat *flat;
+<a href="#l23" class="line" id="l23">     23</a> static int nflat, fresh;
+<a href="#l24" class="line" id="l24">     24</a> static uint32_t newapp;
+<a href="#l25" class="line" id="l25">     25</a> static struct old *olds;
+<a href="#l26" class="line" id="l26">     26</a> static void (*changed)(void);
+<a href="#l27" class="line" id="l27">     27</a> static void (*chosen)(struct kitem *);
+<a href="#l28" class="line" id="l28">     28</a> 
+<a href="#l29" class="line" id="l29">     29</a> struct sapp *
+<a href="#l30" class="line" id="l30">     30</a> sh_app(uint32_t id)
+<a href="#l31" class="line" id="l31">     31</a> {
+<a href="#l32" class="line" id="l32">     32</a> 	struct sapp *a;
+<a href="#l33" class="line" id="l33">     33</a> 
+<a href="#l34" class="line" id="l34">     34</a> 	for (a = sh_apps; a &amp;&amp; a-&gt;id != id; a = a-&gt;next)
+<a href="#l35" class="line" id="l35">     35</a> 		;
+<a href="#l36" class="line" id="l36">     36</a> 	return a;
+<a href="#l37" class="line" id="l37">     37</a> }
+<a href="#l38" class="line" id="l38">     38</a> 
+<a href="#l39" class="line" id="l39">     39</a> static void
+<a href="#l40" class="line" id="l40">     40</a> ev_app(void *u, struct desk_shell_v1 *s, uint32_t id, const char *app_id, const char *name,
+<a href="#l41" class="line" id="l41">     41</a>     const char *icon, int32_t pid)
+<a href="#l42" class="line" id="l42">     42</a> {
+<a href="#l43" class="line" id="l43">     43</a> 	struct sapp *a = sh_app(id), **p;
+<a href="#l44" class="line" id="l44">     44</a> 
+<a href="#l45" class="line" id="l45">     45</a> 	if (a == NULL) {
+<a href="#l46" class="line" id="l46">     46</a> 		for (p = &amp;sh_apps; *p; p = &amp;(*p)-&gt;next)
+<a href="#l47" class="line" id="l47">     47</a> 			;
+<a href="#l48" class="line" id="l48">     48</a> 		*p = a = xmalloc(sizeof *a);
+<a href="#l49" class="line" id="l49">     49</a> 		a-&gt;id = id;
+<a href="#l50" class="line" id="l50">     50</a> 	}
+<a href="#l51" class="line" id="l51">     51</a> 	free(a-&gt;app_id);
+<a href="#l52" class="line" id="l52">     52</a> 	free(a-&gt;name);
+<a href="#l53" class="line" id="l53">     53</a> 	free(a-&gt;icon);
+<a href="#l54" class="line" id="l54">     54</a> 	a-&gt;app_id = xstrdup(app_id);
+<a href="#l55" class="line" id="l55">     55</a> 	a-&gt;name = xstrdup(name);
+<a href="#l56" class="line" id="l56">     56</a> 	a-&gt;icon = xstrdup(icon);
+<a href="#l57" class="line" id="l57">     57</a> 	a-&gt;pid = pid;
+<a href="#l58" class="line" id="l58">     58</a> }
+<a href="#l59" class="line" id="l59">     59</a> 
+<a href="#l60" class="line" id="l60">     60</a> static void
+<a href="#l61" class="line" id="l61">     61</a> ev_state(void *u, struct desk_shell_v1 *s, uint32_t id, uint32_t windows, uint32_t state)
+<a href="#l62" class="line" id="l62">     62</a> {
+<a href="#l63" class="line" id="l63">     63</a> 	struct sapp *a = sh_app(id);
+<a href="#l64" class="line" id="l64">     64</a> 
+<a href="#l65" class="line" id="l65">     65</a> 	if (a) {
+<a href="#l66" class="line" id="l66">     66</a> 		a-&gt;windows = windows;
+<a href="#l67" class="line" id="l67">     67</a> 		a-&gt;state = state;
+<a href="#l68" class="line" id="l68">     68</a> 	}
+<a href="#l69" class="line" id="l69">     69</a> }
+<a href="#l70" class="line" id="l70">     70</a> 
+<a href="#l71" class="line" id="l71">     71</a> static void
+<a href="#l72" class="line" id="l72">     72</a> ev_gone(void *u, struct desk_shell_v1 *s, uint32_t id)
+<a href="#l73" class="line" id="l73">     73</a> {
+<a href="#l74" class="line" id="l74">     74</a> 	struct sapp *a, **p;
+<a href="#l75" class="line" id="l75">     75</a> 
+<a href="#l76" class="line" id="l76">     76</a> 	for (p = &amp;sh_apps; (a = *p); p = &amp;a-&gt;next)
+<a href="#l77" class="line" id="l77">     77</a> 		if (a-&gt;id == id) {
+<a href="#l78" class="line" id="l78">     78</a> 			*p = a-&gt;next;
+<a href="#l79" class="line" id="l79">     79</a> 			free(a-&gt;app_id);
+<a href="#l80" class="line" id="l80">     80</a> 			free(a-&gt;name);
+<a href="#l81" class="line" id="l81">     81</a> 			free(a-&gt;icon);
+<a href="#l82" class="line" id="l82">     82</a> 			free(a);
+<a href="#l83" class="line" id="l83">     83</a> 			return;
+<a href="#l84" class="line" id="l84">     84</a> 		}
+<a href="#l85" class="line" id="l85">     85</a> }
+<a href="#l86" class="line" id="l86">     86</a> 
+<a href="#l87" class="line" id="l87">     87</a> static void
+<a href="#l88" class="line" id="l88">     88</a> ev_min(void *u, struct desk_shell_v1 *s, uint32_t id, uint32_t app, const char *title)
+<a href="#l89" class="line" id="l89">     89</a> {
+<a href="#l90" class="line" id="l90">     90</a> 	struct smin **p;
+<a href="#l91" class="line" id="l91">     91</a> 
+<a href="#l92" class="line" id="l92">     92</a> 	for (p = &amp;sh_mins; *p &amp;&amp; (*p)-&gt;id != id; p = &amp;(*p)-&gt;next)
+<a href="#l93" class="line" id="l93">     93</a> 		;
+<a href="#l94" class="line" id="l94">     94</a> 	if (*p == NULL)
+<a href="#l95" class="line" id="l95">     95</a> 		*p = xmalloc(sizeof **p);
+<a href="#l96" class="line" id="l96">     96</a> 	free((*p)-&gt;title);
+<a href="#l97" class="line" id="l97">     97</a> 	(*p)-&gt;id = id;
+<a href="#l98" class="line" id="l98">     98</a> 	(*p)-&gt;app = app;
+<a href="#l99" class="line" id="l99">     99</a> 	(*p)-&gt;title = xstrdup(title);
+<a href="#l100" class="line" id="l100">    100</a> }
+<a href="#l101" class="line" id="l101">    101</a> 
+<a href="#l102" class="line" id="l102">    102</a> static void
+<a href="#l103" class="line" id="l103">    103</a> ev_restored(void *u, struct desk_shell_v1 *s, uint32_t id)
+<a href="#l104" class="line" id="l104">    104</a> {
+<a href="#l105" class="line" id="l105">    105</a> 	struct smin *m, **p;
+<a href="#l106" class="line" id="l106">    106</a> 
+<a href="#l107" class="line" id="l107">    107</a> 	for (p = &amp;sh_mins; (m = *p); p = &amp;m-&gt;next)
+<a href="#l108" class="line" id="l108">    108</a> 		if (m-&gt;id == id) {
+<a href="#l109" class="line" id="l109">    109</a> 			*p = m-&gt;next;
+<a href="#l110" class="line" id="l110">    110</a> 			free(m-&gt;title);
+<a href="#l111" class="line" id="l111">    111</a> 			free(m);
+<a href="#l112" class="line" id="l112">    112</a> 			return;
+<a href="#l113" class="line" id="l113">    113</a> 		}
+<a href="#l114" class="line" id="l114">    114</a> }
+<a href="#l115" class="line" id="l115">    115</a> 
+<a href="#l116" class="line" id="l116">    116</a> static void
+<a href="#l117" class="line" id="l117">    117</a> flat_clear(void)
+<a href="#l118" class="line" id="l118">    118</a> {
+<a href="#l119" class="line" id="l119">    119</a> 	while (nflat &gt; 0) {
+<a href="#l120" class="line" id="l120">    120</a> 		free(flat[--nflat].title);
+<a href="#l121" class="line" id="l121">    121</a> 		free(flat[nflat].key);
+<a href="#l122" class="line" id="l122">    122</a> 	}
+<a href="#l123" class="line" id="l123">    123</a> }
+<a href="#l124" class="line" id="l124">    124</a> 
+<a href="#l125" class="line" id="l125">    125</a> static void
+<a href="#l126" class="line" id="l126">    126</a> ev_begin(void *u, struct desk_shell_v1 *s, uint32_t app)
+<a href="#l127" class="line" id="l127">    127</a> {
+<a href="#l128" class="line" id="l128">    128</a> 	flat_clear();
+<a href="#l129" class="line" id="l129">    129</a> 	newapp = app;
+<a href="#l130" class="line" id="l130">    130</a> 	fresh = 1;
+<a href="#l131" class="line" id="l131">    131</a> }
+<a href="#l132" class="line" id="l132">    132</a> 
+<a href="#l133" class="line" id="l133">    133</a> static void
+<a href="#l134" class="line" id="l134">    134</a> ev_item(void *u, struct desk_shell_v1 *s, uint32_t id, uint32_t up, const char *title,
+<a href="#l135" class="line" id="l135">    135</a>     const char *key, uint32_t flags)
+<a href="#l136" class="line" id="l136">    136</a> {
+<a href="#l137" class="line" id="l137">    137</a> 	if ((flat = realloc(flat, (nflat + 1) * sizeof *flat)) == NULL)
+<a href="#l138" class="line" id="l138">    138</a> 		abort();
+<a href="#l139" class="line" id="l139">    139</a> 	flat[nflat++] = (struct flat){ id, up, flags, xstrdup(title), xstrdup(key) };
+<a href="#l140" class="line" id="l140">    140</a> }
+<a href="#l141" class="line" id="l141">    141</a> 
+<a href="#l142" class="line" id="l142">    142</a> static struct kitem *
+<a href="#l143" class="line" id="l143">    143</a> tree(uint32_t up, int depth)
+<a href="#l144" class="line" id="l144">    144</a> {
+<a href="#l145" class="line" id="l145">    145</a> 	struct kitem *v, *k;
+<a href="#l146" class="line" id="l146">    146</a> 	int i, n = 0;
+<a href="#l147" class="line" id="l147">    147</a> 
+<a href="#l148" class="line" id="l148">    148</a> 	for (i = 0; i &lt; nflat; i++)
+<a href="#l149" class="line" id="l149">    149</a> 		n += flat[i].up == up;
+<a href="#l150" class="line" id="l150">    150</a> 	if (n == 0 || depth &gt; 8)
+<a href="#l151" class="line" id="l151">    151</a> 		return NULL;
+<a href="#l152" class="line" id="l152">    152</a> 	v = k = xmalloc((n + 1) * sizeof *v);
+<a href="#l153" class="line" id="l153">    153</a> 	for (i = 0; i &lt; nflat; i++) {
+<a href="#l154" class="line" id="l154">    154</a> 		if (flat[i].up != up)
+<a href="#l155" class="line" id="l155">    155</a> 			continue;
+<a href="#l156" class="line" id="l156">    156</a> 		k-&gt;title = xstrdup(flat[i].flags &amp; DESK_APP_V1_FLAG_SEPARATOR ? &quot;-&quot; : flat[i].title);
+<a href="#l157" class="line" id="l157">    157</a> 		k-&gt;key = xstrdup(flat[i].key);
+<a href="#l158" class="line" id="l158">    158</a> 		k-&gt;flags = (flat[i].flags &amp; DESK_APP_V1_FLAG_DISABLED ? KOFF : 0) |
+<a href="#l159" class="line" id="l159">    159</a> 		    (flat[i].flags &amp; DESK_APP_V1_FLAG_CHECKED ? KTICK : 0);
+<a href="#l160" class="line" id="l160">    160</a> 		k-&gt;u = (void *)(uintptr_t)flat[i].id;
+<a href="#l161" class="line" id="l161">    161</a> 		k-&gt;f = chosen;
+<a href="#l162" class="line" id="l162">    162</a> 		k-&gt;sub = flat[i].id ? tree(flat[i].id, depth + 1) : NULL;
+<a href="#l163" class="line" id="l163">    163</a> 		k++;
+<a href="#l164" class="line" id="l164">    164</a> 	}
+<a href="#l165" class="line" id="l165">    165</a> 	return v;
+<a href="#l166" class="line" id="l166">    166</a> }
+<a href="#l167" class="line" id="l167">    167</a> 
+<a href="#l168" class="line" id="l168">    168</a> static void
+<a href="#l169" class="line" id="l169">    169</a> tree_free(struct kitem *v)
+<a href="#l170" class="line" id="l170">    170</a> {
+<a href="#l171" class="line" id="l171">    171</a> 	struct kitem *k;
+<a href="#l172" class="line" id="l172">    172</a> 
+<a href="#l173" class="line" id="l173">    173</a> 	for (k = v; k &amp;&amp; k-&gt;title; k++) {
+<a href="#l174" class="line" id="l174">    174</a> 		tree_free(k-&gt;sub);
+<a href="#l175" class="line" id="l175">    175</a> 		free((char *)k-&gt;title);
+<a href="#l176" class="line" id="l176">    176</a> 		free((char *)k-&gt;key);
+<a href="#l177" class="line" id="l177">    177</a> 	}
+<a href="#l178" class="line" id="l178">    178</a> 	free(v);
+<a href="#l179" class="line" id="l179">    179</a> }
+<a href="#l180" class="line" id="l180">    180</a> 
+<a href="#l181" class="line" id="l181">    181</a> static void
+<a href="#l182" class="line" id="l182">    182</a> ev_done(void *u, struct desk_shell_v1 *s)
+<a href="#l183" class="line" id="l183">    183</a> {
+<a href="#l184" class="line" id="l184">    184</a> 	struct old *o;
+<a href="#l185" class="line" id="l185">    185</a> 
+<a href="#l186" class="line" id="l186">    186</a> 	if (fresh) {
+<a href="#l187" class="line" id="l187">    187</a> 		o = xmalloc(sizeof *o);	/* one may still be open */
+<a href="#l188" class="line" id="l188">    188</a> 		o-&gt;m = sh_menus;
+<a href="#l189" class="line" id="l189">    189</a> 		o-&gt;next = olds;
+<a href="#l190" class="line" id="l190">    190</a> 		olds = o;
+<a href="#l191" class="line" id="l191">    191</a> 		sh_menus = tree(0, 0);
+<a href="#l192" class="line" id="l192">    192</a> 		sh_menuapp = newapp;
+<a href="#l193" class="line" id="l193">    193</a> 		flat_clear();
+<a href="#l194" class="line" id="l194">    194</a> 		fresh = 0;
+<a href="#l195" class="line" id="l195">    195</a> 	}
+<a href="#l196" class="line" id="l196">    196</a> 	while (!menu_open() &amp;&amp; (o = olds)) {
+<a href="#l197" class="line" id="l197">    197</a> 		olds = o-&gt;next;
+<a href="#l198" class="line" id="l198">    198</a> 		tree_free(o-&gt;m);
+<a href="#l199" class="line" id="l199">    199</a> 		free(o);
+<a href="#l200" class="line" id="l200">    200</a> 	}
+<a href="#l201" class="line" id="l201">    201</a> 	changed();
+<a href="#l202" class="line" id="l202">    202</a> }
+<a href="#l203" class="line" id="l203">    203</a> 
+<a href="#l204" class="line" id="l204">    204</a> static void
+<a href="#l205" class="line" id="l205">    205</a> ev_lockable(void *u, struct desk_shell_v1 *s)
+<a href="#l206" class="line" id="l206">    206</a> {
+<a href="#l207" class="line" id="l207">    207</a> 	sh_lockable = 1;
+<a href="#l208" class="line" id="l208">    208</a> }
+<a href="#l209" class="line" id="l209">    209</a> 
+<a href="#l210" class="line" id="l210">    210</a> static void
+<a href="#l211" class="line" id="l211">    211</a> ev_reload(void *u, struct desk_shell_v1 *s)
+<a href="#l212" class="line" id="l212">    212</a> {
+<a href="#l213" class="line" id="l213">    213</a> 	k_confload();
+<a href="#l214" class="line" id="l214">    214</a> 	if (sh_reloaded)
+<a href="#l215" class="line" id="l215">    215</a> 		sh_reloaded();
+<a href="#l216" class="line" id="l216">    216</a> }
+<a href="#l217" class="line" id="l217">    217</a> 
+<a href="#l218" class="line" id="l218">    218</a> static const struct desk_shell_v1_listener listener = {
+<a href="#l219" class="line" id="l219">    219</a> 	ev_app, ev_state, ev_gone, ev_min, ev_restored, ev_begin, ev_item, ev_done,
+<a href="#l220" class="line" id="l220">    220</a> 	ev_lockable, ev_reload
+<a href="#l221" class="line" id="l221">    221</a> };
+<a href="#l222" class="line" id="l222">    222</a> 
+<a href="#l223" class="line" id="l223">    223</a> static void
+<a href="#l224" class="line" id="l224">    224</a> global(void *u, struct wl_registry *r, uint32_t name, const char *iface, uint32_t v)
+<a href="#l225" class="line" id="l225">    225</a> {
+<a href="#l226" class="line" id="l226">    226</a> 	if (strcmp(iface, desk_shell_v1_interface.name) == 0 &amp;&amp; shell == NULL)
+<a href="#l227" class="line" id="l227">    227</a> 		shell = wl_registry_bind(r, name, &amp;desk_shell_v1_interface, MIN(v, 4));
+<a href="#l228" class="line" id="l228">    228</a> }
+<a href="#l229" class="line" id="l229">    229</a> 
+<a href="#l230" class="line" id="l230">    230</a> static void global_gone(void *u, struct wl_registry *r, uint32_t name) {}
+<a href="#l231" class="line" id="l231">    231</a> static const struct wl_registry_listener reg = { global, global_gone };
+<a href="#l232" class="line" id="l232">    232</a> 
+<a href="#l233" class="line" id="l233">    233</a> int
+<a href="#l234" class="line" id="l234">    234</a> sh_init(void (*f)(void), void (*g)(struct kitem *))
+<a href="#l235" class="line" id="l235">    235</a> {
+<a href="#l236" class="line" id="l236">    236</a> 	changed = f;
+<a href="#l237" class="line" id="l237">    237</a> 	chosen = g;
+<a href="#l238" class="line" id="l238">    238</a> 	wl_registry_add_listener(wl_display_get_registry(dpy), &amp;reg, NULL);
+<a href="#l239" class="line" id="l239">    239</a> 	wl_display_roundtrip(dpy);
+<a href="#l240" class="line" id="l240">    240</a> 	if (shell)
+<a href="#l241" class="line" id="l241">    241</a> 		desk_shell_v1_add_listener(shell, &amp;listener, NULL);
+<a href="#l242" class="line" id="l242">    242</a> 	return shell != NULL;
+<a href="#l243" class="line" id="l243">    243</a> }
+<a href="#l244" class="line" id="l244">    244</a> 
+<a href="#l245" class="line" id="l245">    245</a> void sh_activate(uint32_t a) { if (shell) desk_shell_v1_activate(shell, a); }
+<a href="#l246" class="line" id="l246">    246</a> void sh_hide(uint32_t a) { if (shell) desk_shell_v1_hide(shell, a); }
+<a href="#l247" class="line" id="l247">    247</a> void sh_quit(uint32_t a) { if (shell) desk_shell_v1_quit(shell, a); }
+<a href="#l248" class="line" id="l248">    248</a> void sh_choose(uint32_t a, uint32_t i) { if (shell) desk_shell_v1_choose(shell, a, i); }
+<a href="#l249" class="line" id="l249">    249</a> void sh_restore(uint32_t w) { if (shell) desk_shell_v1_restore(shell, w); }
+<a href="#l250" class="line" id="l250">    250</a> void
+<a href="#l251" class="line" id="l251">    251</a> sh_place(uint32_t w, int x, int up, int size)
+<a href="#l252" class="line" id="l252">    252</a> {
+<a href="#l253" class="line" id="l253">    253</a> 	if (shell &amp;&amp; desk_shell_v1_get_version(shell) &gt;= 2)
+<a href="#l254" class="line" id="l254">    254</a> 		desk_shell_v1_place(shell, w, x, up, size);
+<a href="#l255" class="line" id="l255">    255</a> }
+<a href="#l256" class="line" id="l256">    256</a> 
+<a href="#l257" class="line" id="l257">    257</a> void sh_spread(void) { if (shell) desk_shell_v1_spread(shell); }
+<a href="#l258" class="line" id="l258">    258</a> 
+<a href="#l259" class="line" id="l259">    259</a> void
+<a href="#l260" class="line" id="l260">    260</a> sh_lock(void)
+<a href="#l261" class="line" id="l261">    261</a> {
+<a href="#l262" class="line" id="l262">    262</a> 	if (shell &amp;&amp; sh_lockable)
+<a href="#l263" class="line" id="l263">    263</a> 		desk_shell_v1_lock(shell);
+<a href="#l264" class="line" id="l264">    264</a> }
+<a href="#l265" class="line" id="l265">    265</a> 
+<a href="#l266" class="line" id="l266">    266</a> void
+<a href="#l267" class="line" id="l267">    267</a> sh_reload(void)
+<a href="#l268" class="line" id="l268">    268</a> {
+<a href="#l269" class="line" id="l269">    269</a> 	if (shell &amp;&amp; desk_shell_v1_get_version(shell) &gt;= 4) {
+<a href="#l270" class="line" id="l270">    270</a> 		desk_shell_v1_reload(shell);
+<a href="#l271" class="line" id="l271">    271</a> 		wl_display_flush(dpy);
+<a href="#l272" class="line" id="l272">    272</a> 	}
+<a href="#l273" class="line" id="l273">    273</a> }
+<a href="#l274" class="line" id="l274">    274</a> 
+<a href="#l275" class="line" id="l275">    275</a> void
+<a href="#l276" class="line" id="l276">    276</a> sh_unlock(void)
+<a href="#l277" class="line" id="l277">    277</a> {
+<a href="#l278" class="line" id="l278">    278</a> 	if (shell &amp;&amp; desk_shell_v1_get_version(shell) &gt;= 3) {
+<a href="#l279" class="line" id="l279">    279</a> 		desk_shell_v1_unlock(shell);
+<a href="#l280" class="line" id="l280">    280</a> 		wl_display_roundtrip(dpy);	/* before we are gone */
+<a href="#l281" class="line" id="l281">    281</a> 	}
+<a href="#l282" class="line" id="l282">    282</a> }
+</pre>
+</div>
+</body>
+</html>

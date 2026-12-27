@@ -1,0 +1,746 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Windows and menus fade out, run into the dock and grow into a zoom; sheets slide back - carbine - The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>carbine</h1><span class="desc">The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/carbine">https://github.com/tortr-rs/carbine</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<pre><b>commit</b> <a href="../commit/d92ff64230ddfd05704330cb4151850d04e04ea2.html">d92ff64230ddfd05704330cb4151850d04e04ea2</a>
+<b>parent</b> <a href="../commit/f6327ecede314801f6c8c9e2262845c7a931812a.html">f6327ecede314801f6c8c9e2262845c7a931812a</a>
+<b>Author:</b> torter &lt;<a href="mailto:koubbamohamedrayan@gmail.com">koubbamohamedrayan@gmail.com</a>&gt;
+<b>Date:</b>   Sat, 26 Dec 2026 22:39:32 +0000
+
+Windows and menus fade out, run into the dock and grow into a zoom; sheets slide back
+
+<b>Diffstat:</b>
+<table><tr><td class="M">M</td><td><a href="#h0">dock/dock.c</a></td><td> | </td><td class="num">5</td><td><span class="i">+++++</span><span class="d"></span></td></tr>
+<tr><td class="M">M</td><td><a href="#h1">kit/impl.h</a></td><td> | </td><td class="num">1</td><td><span class="i">+</span><span class="d"></span></td></tr>
+<tr><td class="M">M</td><td><a href="#h2">kit/sheet.c</a></td><td> | </td><td class="num">67</td><td><span class="i">++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++</span><span class="d">-</span></td></tr>
+<tr><td class="M">M</td><td><a href="#h3">kit/shell.c</a></td><td> | </td><td class="num">9</td><td><span class="i">++++++++</span><span class="d">-</span></td></tr>
+<tr><td class="M">M</td><td><a href="#h4">kit/shell.h</a></td><td> | </td><td class="num">1</td><td><span class="i">+</span><span class="d"></span></td></tr>
+<tr><td class="M">M</td><td><a href="#h5">kit/widget.c</a></td><td> | </td><td class="num">2</td><td><span class="i">+</span><span class="d">-</span></td></tr>
+<tr><td class="M">M</td><td><a href="#h6">proto/desk.xml</a></td><td> | </td><td class="num">13</td><td><span class="i">++++++++++++</span><span class="d">-</span></td></tr>
+<tr><td class="M">M</td><td><a href="#h7">swc/libswc/compositor.c</a></td><td> | </td><td class="num">283</td><td><span class="i">+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++</span><span class="d"></span></td></tr>
+<tr><td class="M">M</td><td><a href="#h8">swc/libswc/swc.h</a></td><td> | </td><td class="num">6</td><td><span class="i">++++++</span><span class="d"></span></td></tr>
+<tr><td class="M">M</td><td><a href="#h9">wm/carbine.h</a></td><td> | </td><td class="num">2</td><td><span class="i">++</span><span class="d"></span></td></tr>
+<tr><td class="M">M</td><td><a href="#h10">wm/shell.c</a></td><td> | </td><td class="num">20</td><td><span class="i">+++++++++++++++++++</span><span class="d">-</span></td></tr>
+<tr><td class="M">M</td><td><a href="#h11">wm/win.c</a></td><td> | </td><td class="num">45</td><td><span class="i">++++++++++++++++++++</span><span class="d">-------------------------</span></td></tr>
+</table></pre><pre>12 files changed, 424 insertions(+), 30 deletions(-)
+<hr/><b>diff --git a/<a id="h0" href="../file/dock/dock.c.html">dock/dock.c</a> b/<a href="../file/dock/dock.c.html">dock/dock.c</a></b>
+<a href="#h0-0" id="h0-0" class="h">@@ -25,6 +25,7 @@ struct item {
+</a> 	char	*id, *name, *icon;
+ 	struct entry *e;
+ 	uint32_t app, win;		/* running, minimised window */
+<a href="#h0-0-3" id="h0-0-3" class="i">+	int	told;			/* the place the compositor knows */
+</a> 	uint32_t start;			/* started then, not here yet */
+ 	double	grow;			/* 0 to 1 as it comes */
+ 	double	x, w;			/* centre and slot, as drawn */
+<a href="#h0-1" id="h0-1" class="h">@@ -299,6 +300,10 @@ arrange(void)
+</a> 	for (x = px, i = items; i; i = i-&gt;next) {
+ 		i-&gt;x = x + i-&gt;w / 2;
+ 		x += i-&gt;w;
+<a href="#h0-1-3" id="h0-1-3" class="i">+		/* one more moves all the others by half a slot */
+</a><a href="#h0-1-4" id="h0-1-4" class="i">+		n = i-&gt;kind == TRASH ? i-&gt;x - i-&gt;w / 2 : i-&gt;x;
+</a><a href="#h0-1-5" id="h0-1-5" class="i">+		if ((i-&gt;kind == MIN_ || i-&gt;kind == TRASH) &amp;&amp; n != i-&gt;told)
+</a><a href="#h0-1-6" id="h0-1-6" class="i">+			sh_place(i-&gt;win, i-&gt;told = n, look.dockfoot + base / 2, base);
+</a> 	}
+ }
+ 
+<b>diff --git a/<a id="h1" href="../file/kit/impl.h.html">kit/impl.h</a> b/<a href="../file/kit/impl.h.html">kit/impl.h</a></b>
+<a href="#h1-0" id="h1-0" class="h">@@ -79,6 +79,7 @@ xkb_keysym_t latin(struct xkb_state *, xkb_keycode_t);
+</a> void	place(struct kw *, int x, int y, int w, int h);
+ struct kw *field_new(void (*enter)(struct kw *), void (*blur)(struct kw *), void *u);
+ void	win_cancel(struct kwin *);
+<a href="#h1-0-3" id="h1-0-3" class="i">+void	paint(struct kw *, cairo_t *);
+</a> void	win_draw(struct ksurf *, cairo_t *);
+ void	win_layout(struct kwin *);
+ void	win_pointer(struct kwin *, struct kev *);
+<b>diff --git a/<a id="h2" href="../file/kit/sheet.c.html">kit/sheet.c</a> b/<a href="../file/kit/sheet.c.html">kit/sheet.c</a></b>
+<a href="#h2-0" id="h2-0" class="h">@@ -70,7 +70,64 @@ sheet_event(struct kw *w, struct kev *e)
+</a> static struct kw *
+ sheet_of(struct kwin *win)
+ {
+<a href="#h2-0-3" id="h2-0-3" class="d">-	return win-&gt;root &amp;&amp; win-&gt;root-&gt;kids ? win-&gt;root-&gt;kids-&gt;next : NULL;
+</a><a href="#h2-0-4" id="h2-0-4" class="i">+	struct kw *k = win-&gt;root &amp;&amp; win-&gt;root-&gt;kids ? win-&gt;root-&gt;kids-&gt;next : NULL;
+</a><a href="#h2-0-5" id="h2-0-5" class="i">+
+</a><a href="#h2-0-6" id="h2-0-6" class="i">+	return k &amp;&amp; k-&gt;event == sheet_event ? k : NULL;
+</a><a href="#h2-0-7" id="h2-0-7" class="i">+}
+</a><a href="#h2-0-8" id="h2-0-8" class="i">+
+</a><a href="#h2-0-9" id="h2-0-9" class="i">+/* A sheet that is done slides back as a picture. */
+</a><a href="#h2-0-10" id="h2-0-10" class="i">+struct gone { struct kw w; cairo_surface_t *pic; int x, y; uint32_t t0; double t; };
+</a><a href="#h2-0-11" id="h2-0-11" class="i">+
+</a><a href="#h2-0-12" id="h2-0-12" class="i">+static void
+</a><a href="#h2-0-13" id="h2-0-13" class="i">+gone_draw(struct kw *w, cairo_t *cr)
+</a><a href="#h2-0-14" id="h2-0-14" class="i">+{
+</a><a href="#h2-0-15" id="h2-0-15" class="i">+	struct gone *g = (struct gone *)w;
+</a><a href="#h2-0-16" id="h2-0-16" class="i">+
+</a><a href="#h2-0-17" id="h2-0-17" class="i">+	cairo_rectangle(cr, 0, g-&gt;y, w-&gt;w, w-&gt;h - g-&gt;y);
+</a><a href="#h2-0-18" id="h2-0-18" class="i">+	cairo_clip(cr);
+</a><a href="#h2-0-19" id="h2-0-19" class="i">+	cairo_set_source_surface(cr, g-&gt;pic, g-&gt;x,
+</a><a href="#h2-0-20" id="h2-0-20" class="i">+	    g-&gt;y - g-&gt;t * g-&gt;t * cairo_image_surface_get_height(g-&gt;pic));
+</a><a href="#h2-0-21" id="h2-0-21" class="i">+	cairo_paint(cr);
+</a><a href="#h2-0-22" id="h2-0-22" class="i">+}
+</a><a href="#h2-0-23" id="h2-0-23" class="i">+
+</a><a href="#h2-0-24" id="h2-0-24" class="i">+static int
+</a><a href="#h2-0-25" id="h2-0-25" class="i">+gone_event(struct kw *w, struct kev *e)
+</a><a href="#h2-0-26" id="h2-0-26" class="i">+{
+</a><a href="#h2-0-27" id="h2-0-27" class="i">+	struct gone *g = (struct gone *)w;
+</a><a href="#h2-0-28" id="h2-0-28" class="i">+
+</a><a href="#h2-0-29" id="h2-0-29" class="i">+	if (e-&gt;type != KFRAME)
+</a><a href="#h2-0-30" id="h2-0-30" class="i">+		return 0;
+</a><a href="#h2-0-31" id="h2-0-31" class="i">+	if (g-&gt;t0 == 0)
+</a><a href="#h2-0-32" id="h2-0-32" class="i">+		g-&gt;t0 = e-&gt;time;
+</a><a href="#h2-0-33" id="h2-0-33" class="i">+	g-&gt;t = (e-&gt;time - g-&gt;t0) / (double)SLIDE;
+</a><a href="#h2-0-34" id="h2-0-34" class="i">+	k_dirty(w);
+</a><a href="#h2-0-35" id="h2-0-35" class="i">+	if (g-&gt;t &lt; 1)
+</a><a href="#h2-0-36" id="h2-0-36" class="i">+		k_animate(w);
+</a><a href="#h2-0-37" id="h2-0-37" class="i">+	else
+</a><a href="#h2-0-38" id="h2-0-38" class="i">+		k_remove(w);
+</a><a href="#h2-0-39" id="h2-0-39" class="i">+	return 1;
+</a><a href="#h2-0-40" id="h2-0-40" class="i">+}
+</a><a href="#h2-0-41" id="h2-0-41" class="i">+
+</a><a href="#h2-0-42" id="h2-0-42" class="i">+static void gone_free(struct kw *w) { cairo_surface_destroy(((struct gone *)w)-&gt;pic); }
+</a><a href="#h2-0-43" id="h2-0-43" class="i">+
+</a><a href="#h2-0-44" id="h2-0-44" class="i">+static struct gone *
+</a><a href="#h2-0-45" id="h2-0-45" class="i">+gone_new(struct sheet *s)
+</a><a href="#h2-0-46" id="h2-0-46" class="i">+{
+</a><a href="#h2-0-47" id="h2-0-47" class="i">+	struct kw *b = s-&gt;w.kids-&gt;kids;
+</a><a href="#h2-0-48" id="h2-0-48" class="i">+	struct gone *g = k_new(sizeof *g);
+</a><a href="#h2-0-49" id="h2-0-49" class="i">+	cairo_t *cr;
+</a><a href="#h2-0-50" id="h2-0-50" class="i">+
+</a><a href="#h2-0-51" id="h2-0-51" class="i">+	g-&gt;pic = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, MAX(b-&gt;w, 1), MAX(b-&gt;h, 1));
+</a><a href="#h2-0-52" id="h2-0-52" class="i">+	g-&gt;x = b-&gt;x - s-&gt;w.x;
+</a><a href="#h2-0-53" id="h2-0-53" class="i">+	g-&gt;y = s-&gt;w.kids-&gt;y - s-&gt;w.y;
+</a><a href="#h2-0-54" id="h2-0-54" class="i">+	cr = cairo_create(g-&gt;pic);
+</a><a href="#h2-0-55" id="h2-0-55" class="i">+	cairo_translate(cr, -b-&gt;x, -b-&gt;y);
+</a><a href="#h2-0-56" id="h2-0-56" class="i">+	paint(s-&gt;w.kids, cr);
+</a><a href="#h2-0-57" id="h2-0-57" class="i">+	cairo_destroy(cr);
+</a><a href="#h2-0-58" id="h2-0-58" class="i">+	g-&gt;w.draw = gone_draw;
+</a><a href="#h2-0-59" id="h2-0-59" class="i">+	g-&gt;w.event = gone_event;
+</a><a href="#h2-0-60" id="h2-0-60" class="i">+	g-&gt;w.free = gone_free;
+</a><a href="#h2-0-61" id="h2-0-61" class="i">+	return g;
+</a> }
+ 
+ void
+<a href="#h2-1" id="h2-1" class="h">@@ -78,11 +135,17 @@ k_unsheet(struct kwin *win)
+</a> {
+ 	struct sheet *s = (struct sheet *)sheet_of(win);
+ 	struct kw *was;
+<a href="#h2-1-3" id="h2-1-3" class="i">+	struct gone *g;
+</a> 
+ 	if (s == NULL)
+ 		return;
+ 	was = s-&gt;was;
+<a href="#h2-1-8" id="h2-1-8" class="i">+	g = win-&gt;s-&gt;top &amp;&amp; s-&gt;t == 1 ? gone_new(s) : NULL;
+</a> 	k_remove(&amp;s-&gt;w);
+<a href="#h2-1-10" id="h2-1-10" class="i">+	if (g) {
+</a><a href="#h2-1-11" id="h2-1-11" class="i">+		k_add(win-&gt;root, &amp;g-&gt;w, 0);
+</a><a href="#h2-1-12" id="h2-1-12" class="i">+		k_animate(&amp;g-&gt;w);
+</a><a href="#h2-1-13" id="h2-1-13" class="i">+	}
+</a> 	if (was)
+ 		k_focus(was);
+ }
+<a href="#h2-2" id="h2-2" class="h">@@ -109,6 +172,8 @@ k_sheet(struct kwin *win, struct kw *body, int cw, int ch)
+</a> 	if (sheet_of(win))	/* the one that is up hears that it is cancelled */
+ 		win_cancel(win);
+ 	k_unsheet(win);
+<a href="#h2-2-3" id="h2-2-3" class="i">+	if (win-&gt;root &amp;&amp; win-&gt;root-&gt;kids &amp;&amp; win-&gt;root-&gt;kids-&gt;next)
+</a><a href="#h2-2-4" id="h2-2-4" class="i">+		k_remove(win-&gt;root-&gt;kids-&gt;next);
+</a> 	if (win-&gt;root == NULL)
+ 		k_content(win, k_new(sizeof(struct kw)));
+ 	s-&gt;cw = cw;
+<b>diff --git a/<a id="h3" href="../file/kit/shell.c.html">kit/shell.c</a> b/<a href="../file/kit/shell.c.html">kit/shell.c</a></b>
+<a href="#h3-0" id="h3-0" class="h">@@ -207,7 +207,7 @@ static void
+</a> global(void *u, struct wl_registry *r, uint32_t name, const char *iface, uint32_t v)
+ {
+ 	if (strcmp(iface, desk_shell_v1_interface.name) == 0 &amp;&amp; shell == NULL)
+<a href="#h3-0-3" id="h3-0-3" class="d">-		shell = wl_registry_bind(r, name, &amp;desk_shell_v1_interface, 1);
+</a><a href="#h3-0-4" id="h3-0-4" class="i">+		shell = wl_registry_bind(r, name, &amp;desk_shell_v1_interface, MIN(v, 2));
+</a> }
+ 
+ static void global_gone(void *u, struct wl_registry *r, uint32_t name) {}
+<a href="#h3-1" id="h3-1" class="h">@@ -230,4 +230,11 @@ void sh_hide(uint32_t a) { if (shell) desk_shell_v1_hide(shell, a); }
+</a> void sh_quit(uint32_t a) { if (shell) desk_shell_v1_quit(shell, a); }
+ void sh_choose(uint32_t a, uint32_t i) { if (shell) desk_shell_v1_choose(shell, a, i); }
+ void sh_restore(uint32_t w) { if (shell) desk_shell_v1_restore(shell, w); }
+<a href="#h3-1-3" id="h3-1-3" class="i">+void
+</a><a href="#h3-1-4" id="h3-1-4" class="i">+sh_place(uint32_t w, int x, int up, int size)
+</a><a href="#h3-1-5" id="h3-1-5" class="i">+{
+</a><a href="#h3-1-6" id="h3-1-6" class="i">+	if (shell &amp;&amp; desk_shell_v1_get_version(shell) &gt;= 2)
+</a><a href="#h3-1-7" id="h3-1-7" class="i">+		desk_shell_v1_place(shell, w, x, up, size);
+</a><a href="#h3-1-8" id="h3-1-8" class="i">+}
+</a><a href="#h3-1-9" id="h3-1-9" class="i">+
+</a> void sh_spread(void) { if (shell) desk_shell_v1_spread(shell); }
+<b>diff --git a/<a id="h4" href="../file/kit/shell.h.html">kit/shell.h</a> b/<a href="../file/kit/shell.h.html">kit/shell.h</a></b>
+<a href="#h4-0" id="h4-0" class="h">@@ -36,5 +36,6 @@ void	sh_quit(uint32_t app);
+</a> void	sh_choose(uint32_t app, uint32_t item);
+ void	sh_restore(uint32_t win);
+ void	sh_spread(void);
+<a href="#h4-0-3" id="h4-0-3" class="i">+void	sh_place(uint32_t win, int x, int up, int size);	/* win 0: the next one */
+</a> 
+ #endif
+<b>diff --git a/<a id="h5" href="../file/kit/widget.c.html">kit/widget.c</a> b/<a href="../file/kit/widget.c.html">kit/widget.c</a></b>
+<a href="#h5-0" id="h5-0" class="h">@@ -918,7 +918,7 @@ win_gone(struct kwin *win)
+</a> 	free(win);
+ }
+ 
+<a href="#h5-0-3" id="h5-0-3" class="d">-static void
+</a><a href="#h5-0-4" id="h5-0-4" class="i">+void
+</a> paint(struct kw *w, cairo_t *cr)
+ {
+ 	struct kw *k;
+<b>diff --git a/<a id="h6" href="../file/proto/desk.xml.html">proto/desk.xml</a> b/<a href="../file/proto/desk.xml.html">proto/desk.xml</a></b>
+<a href="#h6-0" id="h6-0" class="h">@@ -108,7 +108,7 @@
+</a>     &lt;/request&gt;
+   &lt;/interface&gt;
+ 
+<a href="#h6-0-3" id="h6-0-3" class="d">-  &lt;interface name=&quot;desk_shell_v1&quot; version=&quot;1&quot;&gt;
+</a><a href="#h6-0-4" id="h6-0-4" class="i">+  &lt;interface name=&quot;desk_shell_v1&quot; version=&quot;2&quot;&gt;
+</a>     &lt;description summary=&quot;for the bar and the dock&quot;&gt;
+       Only programs started by the compositor see this global. On bind it
+       sends the whole state, then changes. Events up to done belong together.
+<a href="#h6-1" id="h6-1" class="h">@@ -201,5 +201,16 @@
+</a>     &lt;request name=&quot;spread&quot;&gt;
+       &lt;description summary=&quot;spread all windows, or put them back&quot;/&gt;
+     &lt;/request&gt;
+<a href="#h6-1-3" id="h6-1-3" class="i">+
+</a><a href="#h6-1-4" id="h6-1-4" class="i">+    &lt;request name=&quot;place&quot; since=&quot;2&quot;&gt;
+</a><a href="#h6-1-5" id="h6-1-5" class="i">+      &lt;description summary=&quot;where the dock keeps a minimised window&quot;&gt;
+</a><a href="#h6-1-6" id="h6-1-6" class="i">+        A square around x px from the left and up px from the foot of the
+</a><a href="#h6-1-7" id="h6-1-7" class="i">+        screen. Window 0 is the place the next one will get.
+</a><a href="#h6-1-8" id="h6-1-8" class="i">+      &lt;/description&gt;
+</a><a href="#h6-1-9" id="h6-1-9" class="i">+      &lt;arg name=&quot;window&quot; type=&quot;uint&quot;/&gt;
+</a><a href="#h6-1-10" id="h6-1-10" class="i">+      &lt;arg name=&quot;x&quot; type=&quot;int&quot;/&gt;
+</a><a href="#h6-1-11" id="h6-1-11" class="i">+      &lt;arg name=&quot;up&quot; type=&quot;int&quot;/&gt;
+</a><a href="#h6-1-12" id="h6-1-12" class="i">+      &lt;arg name=&quot;size&quot; type=&quot;int&quot;/&gt;
+</a><a href="#h6-1-13" id="h6-1-13" class="i">+    &lt;/request&gt;
+</a>   &lt;/interface&gt;
+ &lt;/protocol&gt;
+<b>diff --git a/<a id="h7" href="../file/swc/libswc/compositor.c.html">swc/libswc/compositor.c</a> b/<a href="../file/swc/libswc/compositor.c.html">swc/libswc/compositor.c</a></b>
+<a href="#h7-0" id="h7-0" class="h">@@ -72,6 +72,14 @@ handle_button(struct pointer_handler *handler, uint32_t time,
+</a>               struct button *button, uint32_t state);
+ static void
+ perform_update(void *data);
+<a href="#h7-0-3" id="h7-0-3" class="i">+static void
+</a><a href="#h7-0-4" id="h7-0-4" class="i">+paint_ghosts(pixman_image_t *dst, const struct swc_rectangle *screen);
+</a><a href="#h7-0-5" id="h7-0-5" class="i">+static void
+</a><a href="#h7-0-6" id="h7-0-6" class="i">+move_ghosts(void);
+</a><a href="#h7-0-7" id="h7-0-7" class="i">+static void
+</a><a href="#h7-0-8" id="h7-0-8" class="i">+leave_ghost(struct compositor_view *view);
+</a><a href="#h7-0-9" id="h7-0-9" class="i">+static void
+</a><a href="#h7-0-10" id="h7-0-10" class="i">+forget_ghosts(struct compositor_view *view);
+</a> 
+ static struct pointer_handler pointer_handler = {
+     .motion = handle_motion,
+<a href="#h7-1" id="h7-1" class="h">@@ -149,6 +157,7 @@ handle_screen_frame(struct view_handler *handler, uint32_t time)
+</a> 	if (target-&gt;due) {
+ 		schedule();
+ 	}
+<a href="#h7-1-3" id="h7-1-3" class="i">+	move_ghosts();
+</a> 	if (swc.manager-&gt;frame) {
+ 		swc.manager-&gt;frame(time);
+ 	}
+<a href="#h7-2" id="h7-2" class="h">@@ -573,6 +582,7 @@ paint_top(struct target *target)
+</a> 	struct view *cursor = swc.seat ? &amp;swc.seat-&gt;pointer-&gt;cursor.view : NULL;
+ 	pixman_image_t *src;
+ 
+<a href="#h7-2-3" id="h7-2-3" class="i">+	paint_ghosts(target-&gt;image, g);
+</a> 	if (compositor.overlay) {
+ 		pixman_image_composite32(
+ 		    PIXMAN_OP_OVER, compositor.overlay, NULL, target-&gt;image, 0, 0, 0, 0,
+<a href="#h7-3" id="h7-3" class="h">@@ -777,6 +787,9 @@ update_visible(struct compositor_view *view)
+</a> 
+ 	if (visible != view-&gt;visible) {
+ 		if (!visible) {
+<a href="#h7-3-3" id="h7-3-3" class="i">+			if (!view-&gt;shown) {
+</a><a href="#h7-3-4" id="h7-3-4" class="i">+				leave_ghost(view);
+</a><a href="#h7-3-5" id="h7-3-5" class="i">+			}
+</a> 			damage_box(&amp;view-&gt;extents);
+ 		}
+ 		view-&gt;visible = visible;
+<a href="#h7-4" id="h7-4" class="h">@@ -878,6 +891,9 @@ attach(struct view *base, struct wld_buffer *buffer)
+</a> 		width = s-&gt;window_width;
+ 		height = s-&gt;window_height;
+ 	}
+<a href="#h7-4-3" id="h7-4-3" class="i">+	if (!buffer) { /* that takes it off the screen */
+</a><a href="#h7-4-4" id="h7-4-4" class="i">+		leave_ghost(view);
+</a><a href="#h7-4-5" id="h7-4-5" class="i">+	}
+</a> 	if (x != view-&gt;buffer_offset_x || y != view-&gt;buffer_offset_y) {
+ 		view-&gt;buffer_offset_x = x;
+ 		view-&gt;buffer_offset_y = y;
+<a href="#h7-5" id="h7-5" class="h">@@ -1009,6 +1025,7 @@ compositor_view_show(struct compositor_view *view)
+</a> void
+ compositor_view_hide(struct compositor_view *view)
+ {
+<a href="#h7-5-3" id="h7-5-3" class="i">+	forget_ghosts(view);
+</a> 	view-&gt;shown = false;
+ 	update_visible(view);
+ }
+<a href="#h7-6" id="h7-6" class="h">@@ -1066,6 +1083,242 @@ compositor_view_at(int32_t x, int32_t y)
+</a> 
+ /* }}} */
+ 
+<a href="#h7-6-3" id="h7-6-3" class="i">+/* Ghosts {{{ */
+</a><a href="#h7-6-4" id="h7-6-4" class="i">+
+</a><a href="#h7-6-5" id="h7-6-5" class="i">+/* What has left the screen, or comes back to it, as a picture in motion. */
+</a><a href="#h7-6-6" id="h7-6-6" class="i">+struct ghost {
+</a><a href="#h7-6-7" id="h7-6-7" class="i">+	struct wl_list link;
+</a><a href="#h7-6-8" id="h7-6-8" class="i">+	pixman_image_t *image;
+</a><a href="#h7-6-9" id="h7-6-9" class="i">+	pixman_box32_t box, now;
+</a><a href="#h7-6-10" id="h7-6-10" class="i">+	pixman_region32_t clip;       /* what was above it */
+</a><a href="#h7-6-11" id="h7-6-11" class="i">+	struct swc_rectangle into;    /* genie: the place in the dock */
+</a><a href="#h7-6-12" id="h7-6-12" class="i">+	struct compositor_view *view; /* genie: until it is gone */
+</a><a href="#h7-6-13" id="h7-6-13" class="i">+	uint32_t start, length;
+</a><a href="#h7-6-14" id="h7-6-14" class="i">+	double t;
+</a><a href="#h7-6-15" id="h7-6-15" class="i">+	bool genie, back;
+</a><a href="#h7-6-16" id="h7-6-16" class="i">+};
+</a><a href="#h7-6-17" id="h7-6-17" class="i">+static struct wl_list ghosts = {&amp;ghosts, &amp;ghosts};
+</a><a href="#h7-6-18" id="h7-6-18" class="i">+
+</a><a href="#h7-6-19" id="h7-6-19" class="i">+static void
+</a><a href="#h7-6-20" id="h7-6-20" class="i">+paint_whole(pixman_image_t *dst, struct compositor_view *view,
+</a><a href="#h7-6-21" id="h7-6-21" class="i">+            const struct swc_rectangle *at)
+</a><a href="#h7-6-22" id="h7-6-22" class="i">+{
+</a><a href="#h7-6-23" id="h7-6-23" class="i">+	struct compositor_view *root = compositor_view_root(view), *child;
+</a><a href="#h7-6-24" id="h7-6-24" class="i">+	struct swc_rectangle r = content_rectangle(view);
+</a><a href="#h7-6-25" id="h7-6-25" class="i">+	pixman_region32_t clip;
+</a><a href="#h7-6-26" id="h7-6-26" class="i">+	pixman_image_t *src;
+</a><a href="#h7-6-27" id="h7-6-27" class="i">+	int pass;
+</a><a href="#h7-6-28" id="h7-6-28" class="i">+
+</a><a href="#h7-6-29" id="h7-6-29" class="i">+	for (pass = 0; pass &lt; 3; ++pass) { /* below, above, popups */
+</a><a href="#h7-6-30" id="h7-6-30" class="i">+		if (pass == 1) {
+</a><a href="#h7-6-31" id="h7-6-31" class="i">+			pixman_region32_init_rect(&amp;clip, 0, 0, at-&gt;width, at-&gt;height);
+</a><a href="#h7-6-32" id="h7-6-32" class="i">+			if (view == root) {
+</a><a href="#h7-6-33" id="h7-6-33" class="i">+				paint_look(dst, view, &amp;clip, at);
+</a><a href="#h7-6-34" id="h7-6-34" class="i">+			}
+</a><a href="#h7-6-35" id="h7-6-35" class="i">+			pixman_image_set_clip_region32(dst, &amp;clip);
+</a><a href="#h7-6-36" id="h7-6-36" class="i">+			if ((src = content_image(view, &amp;r))) {
+</a><a href="#h7-6-37" id="h7-6-37" class="i">+				paint_image(dst, PIXMAN_OP_OVER, src, root, r, at);
+</a><a href="#h7-6-38" id="h7-6-38" class="i">+				pixman_image_unref(src);
+</a><a href="#h7-6-39" id="h7-6-39" class="i">+			}
+</a><a href="#h7-6-40" id="h7-6-40" class="i">+			pixman_region32_fini(&amp;clip);
+</a><a href="#h7-6-41" id="h7-6-41" class="i">+		}
+</a><a href="#h7-6-42" id="h7-6-42" class="i">+		wl_list_for_each_reverse(child, &amp;view-&gt;children, sibling)
+</a><a href="#h7-6-43" id="h7-6-43" class="i">+		{
+</a><a href="#h7-6-44" id="h7-6-44" class="i">+			if (child-&gt;shown &amp;&amp; pass == (child-&gt;below ? 0 : child-&gt;popup ? 2 : 1)) {
+</a><a href="#h7-6-45" id="h7-6-45" class="i">+				paint_whole(dst, child, at);
+</a><a href="#h7-6-46" id="h7-6-46" class="i">+			}
+</a><a href="#h7-6-47" id="h7-6-47" class="i">+		}
+</a><a href="#h7-6-48" id="h7-6-48" class="i">+	}
+</a><a href="#h7-6-49" id="h7-6-49" class="i">+}
+</a><a href="#h7-6-50" id="h7-6-50" class="i">+
+</a><a href="#h7-6-51" id="h7-6-51" class="i">+static struct ghost *
+</a><a href="#h7-6-52" id="h7-6-52" class="i">+ghost_new(struct compositor_view *view, uint32_t length)
+</a><a href="#h7-6-53" id="h7-6-53" class="i">+{
+</a><a href="#h7-6-54" id="h7-6-54" class="i">+	struct compositor_look *look = &amp;compositor_view_root(view)-&gt;look, was = *look;
+</a><a href="#h7-6-55" id="h7-6-55" class="i">+	struct ghost *ghost;
+</a><a href="#h7-6-56" id="h7-6-56" class="i">+	pixman_box32_t *b;
+</a><a href="#h7-6-57" id="h7-6-57" class="i">+
+</a><a href="#h7-6-58" id="h7-6-58" class="i">+	if (!swc.active || !view-&gt;base.buffer ||
+</a><a href="#h7-6-59" id="h7-6-59" class="i">+	    !(ghost = calloc(1, sizeof(*ghost)))) {
+</a><a href="#h7-6-60" id="h7-6-60" class="i">+		return NULL;
+</a><a href="#h7-6-61" id="h7-6-61" class="i">+	}
+</a><a href="#h7-6-62" id="h7-6-62" class="i">+	look-&gt;scaled = false;
+</a><a href="#h7-6-63" id="h7-6-63" class="i">+	look-&gt;alpha = 255;
+</a><a href="#h7-6-64" id="h7-6-64" class="i">+	update_extents(view);
+</a><a href="#h7-6-65" id="h7-6-65" class="i">+	b = &amp;ghost-&gt;box;
+</a><a href="#h7-6-66" id="h7-6-66" class="i">+	*b = ghost-&gt;now = view-&gt;extents;
+</a><a href="#h7-6-67" id="h7-6-67" class="i">+	ghost-&gt;image = pixman_image_create_bits(PIXMAN_a8r8g8b8, b-&gt;x2 - b-&gt;x1,
+</a><a href="#h7-6-68" id="h7-6-68" class="i">+	                                        b-&gt;y2 - b-&gt;y1, NULL, 0);
+</a><a href="#h7-6-69" id="h7-6-69" class="i">+	if (ghost-&gt;image) {
+</a><a href="#h7-6-70" id="h7-6-70" class="i">+		paint_whole(ghost-&gt;image, view,
+</a><a href="#h7-6-71" id="h7-6-71" class="i">+		            &amp;(struct swc_rectangle){b-&gt;x1, b-&gt;y1, b-&gt;x2 - b-&gt;x1,
+</a><a href="#h7-6-72" id="h7-6-72" class="i">+		                                    b-&gt;y2 - b-&gt;y1});
+</a><a href="#h7-6-73" id="h7-6-73" class="i">+	}
+</a><a href="#h7-6-74" id="h7-6-74" class="i">+	*look = was;
+</a><a href="#h7-6-75" id="h7-6-75" class="i">+	update_extents(view);
+</a><a href="#h7-6-76" id="h7-6-76" class="i">+	if (!ghost-&gt;image) {
+</a><a href="#h7-6-77" id="h7-6-77" class="i">+		free(ghost);
+</a><a href="#h7-6-78" id="h7-6-78" class="i">+		return NULL;
+</a><a href="#h7-6-79" id="h7-6-79" class="i">+	}
+</a><a href="#h7-6-80" id="h7-6-80" class="i">+	pixman_image_set_clip_region32(ghost-&gt;image, NULL);
+</a><a href="#h7-6-81" id="h7-6-81" class="i">+	pixman_region32_init(&amp;ghost-&gt;clip);
+</a><a href="#h7-6-82" id="h7-6-82" class="i">+	ghost-&gt;start = get_time();
+</a><a href="#h7-6-83" id="h7-6-83" class="i">+	ghost-&gt;length = length;
+</a><a href="#h7-6-84" id="h7-6-84" class="i">+	wl_list_insert(&amp;ghosts, &amp;ghost-&gt;link);
+</a><a href="#h7-6-85" id="h7-6-85" class="i">+	damage_box(&amp;ghost-&gt;now);
+</a><a href="#h7-6-86" id="h7-6-86" class="i">+	return ghost;
+</a><a href="#h7-6-87" id="h7-6-87" class="i">+}
+</a><a href="#h7-6-88" id="h7-6-88" class="i">+
+</a><a href="#h7-6-89" id="h7-6-89" class="i">+static void
+</a><a href="#h7-6-90" id="h7-6-90" class="i">+ghost_free(struct ghost *ghost)
+</a><a href="#h7-6-91" id="h7-6-91" class="i">+{
+</a><a href="#h7-6-92" id="h7-6-92" class="i">+	damage_box(&amp;ghost-&gt;now);
+</a><a href="#h7-6-93" id="h7-6-93" class="i">+	wl_list_remove(&amp;ghost-&gt;link);
+</a><a href="#h7-6-94" id="h7-6-94" class="i">+	pixman_image_unref(ghost-&gt;image);
+</a><a href="#h7-6-95" id="h7-6-95" class="i">+	pixman_region32_fini(&amp;ghost-&gt;clip);
+</a><a href="#h7-6-96" id="h7-6-96" class="i">+	free(ghost);
+</a><a href="#h7-6-97" id="h7-6-97" class="i">+}
+</a><a href="#h7-6-98" id="h7-6-98" class="i">+
+</a><a href="#h7-6-99" id="h7-6-99" class="i">+static void
+</a><a href="#h7-6-100" id="h7-6-100" class="i">+forget_ghosts(struct compositor_view *view)
+</a><a href="#h7-6-101" id="h7-6-101" class="i">+{
+</a><a href="#h7-6-102" id="h7-6-102" class="i">+	struct ghost *ghost, *tmp;
+</a><a href="#h7-6-103" id="h7-6-103" class="i">+
+</a><a href="#h7-6-104" id="h7-6-104" class="i">+	wl_list_for_each_safe(ghost, tmp, &amp;ghosts, link)
+</a><a href="#h7-6-105" id="h7-6-105" class="i">+	{
+</a><a href="#h7-6-106" id="h7-6-106" class="i">+		if (ghost-&gt;view == view) {
+</a><a href="#h7-6-107" id="h7-6-107" class="i">+			ghost_free(ghost);
+</a><a href="#h7-6-108" id="h7-6-108" class="i">+		}
+</a><a href="#h7-6-109" id="h7-6-109" class="i">+	}
+</a><a href="#h7-6-110" id="h7-6-110" class="i">+}
+</a><a href="#h7-6-111" id="h7-6-111" class="i">+
+</a><a href="#h7-6-112" id="h7-6-112" class="i">+/* Windows, layers and popups fade when they go. */
+</a><a href="#h7-6-113" id="h7-6-113" class="i">+static void
+</a><a href="#h7-6-114" id="h7-6-114" class="i">+leave_ghost(struct compositor_view *view)
+</a><a href="#h7-6-115" id="h7-6-115" class="i">+{
+</a><a href="#h7-6-116" id="h7-6-116" class="i">+	struct compositor_view *other;
+</a><a href="#h7-6-117" id="h7-6-117" class="i">+	pixman_region32_t region;
+</a><a href="#h7-6-118" id="h7-6-118" class="i">+	struct ghost *ghost;
+</a><a href="#h7-6-119" id="h7-6-119" class="i">+
+</a><a href="#h7-6-120" id="h7-6-120" class="i">+	if (!view-&gt;visible || view-&gt;ghost || (view-&gt;parent &amp;&amp; !view-&gt;popup) ||
+</a><a href="#h7-6-121" id="h7-6-121" class="i">+	    !plain(compositor_view_root(view)) || !(ghost = ghost_new(view, 150))) {
+</a><a href="#h7-6-122" id="h7-6-122" class="i">+		return;
+</a><a href="#h7-6-123" id="h7-6-123" class="i">+	}
+</a><a href="#h7-6-124" id="h7-6-124" class="i">+	pixman_region32_copy(&amp;ghost-&gt;clip, &amp;view-&gt;clip);
+</a><a href="#h7-6-125" id="h7-6-125" class="i">+	/* the bar and the dock are not opaque */
+</a><a href="#h7-6-126" id="h7-6-126" class="i">+	wl_list_for_each(other, &amp;compositor.views, link)
+</a><a href="#h7-6-127" id="h7-6-127" class="i">+	{
+</a><a href="#h7-6-128" id="h7-6-128" class="i">+		if (other == view) {
+</a><a href="#h7-6-129" id="h7-6-129" class="i">+			break;
+</a><a href="#h7-6-130" id="h7-6-130" class="i">+		}
+</a><a href="#h7-6-131" id="h7-6-131" class="i">+		if (other-&gt;window || other-&gt;parent || !other-&gt;surface) {
+</a><a href="#h7-6-132" id="h7-6-132" class="i">+			continue;
+</a><a href="#h7-6-133" id="h7-6-133" class="i">+		}
+</a><a href="#h7-6-134" id="h7-6-134" class="i">+		pixman_region32_init(&amp;region);
+</a><a href="#h7-6-135" id="h7-6-135" class="i">+		pixman_region32_copy(&amp;region, &amp;other-&gt;surface-&gt;state.input);
+</a><a href="#h7-6-136" id="h7-6-136" class="i">+		pixman_region32_translate(&amp;region, other-&gt;base.geometry.x,
+</a><a href="#h7-6-137" id="h7-6-137" class="i">+		                          other-&gt;base.geometry.y);
+</a><a href="#h7-6-138" id="h7-6-138" class="i">+		pixman_region32_intersect_rect(
+</a><a href="#h7-6-139" id="h7-6-139" class="i">+		    &amp;region, &amp;region, other-&gt;base.geometry.x, other-&gt;base.geometry.y,
+</a><a href="#h7-6-140" id="h7-6-140" class="i">+		    other-&gt;base.geometry.width, other-&gt;base.geometry.height);
+</a><a href="#h7-6-141" id="h7-6-141" class="i">+		pixman_region32_union(&amp;ghost-&gt;clip, &amp;ghost-&gt;clip, &amp;region);
+</a><a href="#h7-6-142" id="h7-6-142" class="i">+		pixman_region32_fini(&amp;region);
+</a><a href="#h7-6-143" id="h7-6-143" class="i">+	}
+</a><a href="#h7-6-144" id="h7-6-144" class="i">+}
+</a><a href="#h7-6-145" id="h7-6-145" class="i">+
+</a><a href="#h7-6-146" id="h7-6-146" class="i">+static double
+</a><a href="#h7-6-147" id="h7-6-147" class="i">+ease(double t)
+</a><a href="#h7-6-148" id="h7-6-148" class="i">+{
+</a><a href="#h7-6-149" id="h7-6-149" class="i">+	t = t &lt; 0 ? 0 : t &gt; 1 ? 1 : t;
+</a><a href="#h7-6-150" id="h7-6-150" class="i">+	return t * t * (3 - 2 * t);
+</a><a href="#h7-6-151" id="h7-6-151" class="i">+}
+</a><a href="#h7-6-152" id="h7-6-152" class="i">+
+</a><a href="#h7-6-153" id="h7-6-153" class="i">+/* The sides bend towards the dock, then the picture runs down between them. */
+</a><a href="#h7-6-154" id="h7-6-154" class="i">+static void
+</a><a href="#h7-6-155" id="h7-6-155" class="i">+paint_genie(pixman_image_t *dst, struct ghost *ghost,
+</a><a href="#h7-6-156" id="h7-6-156" class="i">+            const struct swc_rectangle *screen)
+</a><a href="#h7-6-157" id="h7-6-157" class="i">+{
+</a><a href="#h7-6-158" id="h7-6-158" class="i">+	const pixman_box32_t *b = &amp;ghost-&gt;box;
+</a><a href="#h7-6-159" id="h7-6-159" class="i">+	const struct swc_rectangle *to = &amp;ghost-&gt;into;
+</a><a href="#h7-6-160" id="h7-6-160" class="i">+	double t = ghost-&gt;back ? 1 - ghost-&gt;t : ghost-&gt;t;
+</a><a href="#h7-6-161" id="h7-6-161" class="i">+	double bend = ease(t / 0.45), run = ease((t - 0.25) / 0.75);
+</a><a href="#h7-6-162" id="h7-6-162" class="i">+	int w = b-&gt;x2 - b-&gt;x1, h = b-&gt;y2 - b-&gt;y1, end = to-&gt;y + to-&gt;height, y;
+</a><a href="#h7-6-163" id="h7-6-163" class="i">+	double way = end - b-&gt;y1, tall = h + (MAX(way, h) - h) * bend;
+</a><a href="#h7-6-164" id="h7-6-164" class="i">+	double top = b-&gt;y1 + way * run, k, x1, x2;
+</a><a href="#h7-6-165" id="h7-6-165" class="i">+	pixman_transform_t m;
+</a><a href="#h7-6-166" id="h7-6-166" class="i">+
+</a><a href="#h7-6-167" id="h7-6-167" class="i">+	pixman_transform_init_identity(&amp;m);
+</a><a href="#h7-6-168" id="h7-6-168" class="i">+	pixman_image_set_filter(ghost-&gt;image, PIXMAN_FILTER_BILINEAR, NULL, 0);
+</a><a href="#h7-6-169" id="h7-6-169" class="i">+	for (y = top; y &lt; end &amp;&amp; y &lt; top + tall; ++y) {
+</a><a href="#h7-6-170" id="h7-6-170" class="i">+		k = ease((y - b-&gt;y1) / way) * bend;
+</a><a href="#h7-6-171" id="h7-6-171" class="i">+		x1 = b-&gt;x1 + (to-&gt;x - b-&gt;x1) * k;
+</a><a href="#h7-6-172" id="h7-6-172" class="i">+		x2 = b-&gt;x2 + (to-&gt;x + (int)to-&gt;width - b-&gt;x2) * k;
+</a><a href="#h7-6-173" id="h7-6-173" class="i">+		if (x2 - x1 &lt; 1) {
+</a><a href="#h7-6-174" id="h7-6-174" class="i">+			continue;
+</a><a href="#h7-6-175" id="h7-6-175" class="i">+		}
+</a><a href="#h7-6-176" id="h7-6-176" class="i">+		m.matrix[0][0] = pixman_double_to_fixed(w / (x2 - x1));
+</a><a href="#h7-6-177" id="h7-6-177" class="i">+		m.matrix[1][2] = pixman_int_to_fixed(
+</a><a href="#h7-6-178" id="h7-6-178" class="i">+		    MAX(MIN((int)((y - top) * h / tall), h - 1), 0));
+</a><a href="#h7-6-179" id="h7-6-179" class="i">+		pixman_image_set_transform(ghost-&gt;image, &amp;m);
+</a><a href="#h7-6-180" id="h7-6-180" class="i">+		pixman_image_composite32(PIXMAN_OP_OVER, ghost-&gt;image, NULL, dst, 0, 0,
+</a><a href="#h7-6-181" id="h7-6-181" class="i">+		                         0, 0, lround(x1) - screen-&gt;x, y - screen-&gt;y,
+</a><a href="#h7-6-182" id="h7-6-182" class="i">+		                         lround(x2 - x1), 1);
+</a><a href="#h7-6-183" id="h7-6-183" class="i">+	}
+</a><a href="#h7-6-184" id="h7-6-184" class="i">+}
+</a><a href="#h7-6-185" id="h7-6-185" class="i">+
+</a><a href="#h7-6-186" id="h7-6-186" class="i">+static void
+</a><a href="#h7-6-187" id="h7-6-187" class="i">+paint_ghosts(pixman_image_t *dst, const struct swc_rectangle *screen)
+</a><a href="#h7-6-188" id="h7-6-188" class="i">+{
+</a><a href="#h7-6-189" id="h7-6-189" class="i">+	pixman_region32_t clip;
+</a><a href="#h7-6-190" id="h7-6-190" class="i">+	struct ghost *ghost;
+</a><a href="#h7-6-191" id="h7-6-191" class="i">+	pixman_image_t *mask;
+</a><a href="#h7-6-192" id="h7-6-192" class="i">+
+</a><a href="#h7-6-193" id="h7-6-193" class="i">+	wl_list_for_each_reverse(ghost, &amp;ghosts, link)
+</a><a href="#h7-6-194" id="h7-6-194" class="i">+	{
+</a><a href="#h7-6-195" id="h7-6-195" class="i">+		const pixman_box32_t *b = &amp;ghost-&gt;box;
+</a><a href="#h7-6-196" id="h7-6-196" class="i">+
+</a><a href="#h7-6-197" id="h7-6-197" class="i">+		if (ghost-&gt;genie) {
+</a><a href="#h7-6-198" id="h7-6-198" class="i">+			paint_genie(dst, ghost, screen);
+</a><a href="#h7-6-199" id="h7-6-199" class="i">+			continue;
+</a><a href="#h7-6-200" id="h7-6-200" class="i">+		}
+</a><a href="#h7-6-201" id="h7-6-201" class="i">+		pixman_region32_init_with_extents(&amp;clip, &amp;ghost-&gt;box);
+</a><a href="#h7-6-202" id="h7-6-202" class="i">+		pixman_region32_subtract(&amp;clip, &amp;clip, &amp;ghost-&gt;clip);
+</a><a href="#h7-6-203" id="h7-6-203" class="i">+		pixman_region32_translate(&amp;clip, -b-&gt;x1, -b-&gt;y1);
+</a><a href="#h7-6-204" id="h7-6-204" class="i">+		pixman_image_set_clip_region32(ghost-&gt;image, &amp;clip);
+</a><a href="#h7-6-205" id="h7-6-205" class="i">+		pixman_image_set_source_clipping(ghost-&gt;image, 1);
+</a><a href="#h7-6-206" id="h7-6-206" class="i">+		pixman_region32_fini(&amp;clip);
+</a><a href="#h7-6-207" id="h7-6-207" class="i">+		mask = pixman_image_create_solid_fill(
+</a><a href="#h7-6-208" id="h7-6-208" class="i">+		    &amp;(pixman_color_t){.alpha = (1 - ghost-&gt;t) * 0xffff});
+</a><a href="#h7-6-209" id="h7-6-209" class="i">+		pixman_image_composite32(PIXMAN_OP_OVER, ghost-&gt;image, mask, dst, 0, 0,
+</a><a href="#h7-6-210" id="h7-6-210" class="i">+		                         0, 0, b-&gt;x1 - screen-&gt;x, b-&gt;y1 - screen-&gt;y,
+</a><a href="#h7-6-211" id="h7-6-211" class="i">+		                         b-&gt;x2 - b-&gt;x1, b-&gt;y2 - b-&gt;y1);
+</a><a href="#h7-6-212" id="h7-6-212" class="i">+		pixman_image_unref(mask);
+</a><a href="#h7-6-213" id="h7-6-213" class="i">+	}
+</a><a href="#h7-6-214" id="h7-6-214" class="i">+}
+</a><a href="#h7-6-215" id="h7-6-215" class="i">+
+</a><a href="#h7-6-216" id="h7-6-216" class="i">+/* After every frame. */
+</a><a href="#h7-6-217" id="h7-6-217" class="i">+static void
+</a><a href="#h7-6-218" id="h7-6-218" class="i">+move_ghosts(void)
+</a><a href="#h7-6-219" id="h7-6-219" class="i">+{
+</a><a href="#h7-6-220" id="h7-6-220" class="i">+	struct ghost *ghost, *tmp;
+</a><a href="#h7-6-221" id="h7-6-221" class="i">+	uint32_t now = get_time();
+</a><a href="#h7-6-222" id="h7-6-222" class="i">+
+</a><a href="#h7-6-223" id="h7-6-223" class="i">+	wl_list_for_each_safe(ghost, tmp, &amp;ghosts, link)
+</a><a href="#h7-6-224" id="h7-6-224" class="i">+	{
+</a><a href="#h7-6-225" id="h7-6-225" class="i">+		ghost-&gt;t = (double)(now - ghost-&gt;start) / ghost-&gt;length;
+</a><a href="#h7-6-226" id="h7-6-226" class="i">+		if (ghost-&gt;t &lt; 1) {
+</a><a href="#h7-6-227" id="h7-6-227" class="i">+			damage_box(&amp;ghost-&gt;now);
+</a><a href="#h7-6-228" id="h7-6-228" class="i">+			continue;
+</a><a href="#h7-6-229" id="h7-6-229" class="i">+		}
+</a><a href="#h7-6-230" id="h7-6-230" class="i">+		if (ghost-&gt;back) {
+</a><a href="#h7-6-231" id="h7-6-231" class="i">+			compositor_view_show(ghost-&gt;view);
+</a><a href="#h7-6-232" id="h7-6-232" class="i">+		}
+</a><a href="#h7-6-233" id="h7-6-233" class="i">+		ghost_free(ghost);
+</a><a href="#h7-6-234" id="h7-6-234" class="i">+	}
+</a><a href="#h7-6-235" id="h7-6-235" class="i">+}
+</a><a href="#h7-6-236" id="h7-6-236" class="i">+
+</a><a href="#h7-6-237" id="h7-6-237" class="i">+/* }}} */
+</a><a href="#h7-6-238" id="h7-6-238" class="i">+
+</a> static void
+ clip_views(void)
+ {
+<a href="#h7-7" id="h7-7" class="h">@@ -1267,6 +1520,36 @@ swc_window_set_box(struct swc_window *window, const struct swc_rectangle *box,
+</a> }
+ 
+ EXPORT void
+<a href="#h7-7-3" id="h7-7-3" class="i">+swc_window_genie(struct swc_window *window, const struct swc_rectangle *into,
+</a><a href="#h7-7-4" id="h7-7-4" class="i">+                 bool back)
+</a><a href="#h7-7-5" id="h7-7-5" class="i">+{
+</a><a href="#h7-7-6" id="h7-7-6" class="i">+	struct compositor_view *view = VIEW(window);
+</a><a href="#h7-7-7" id="h7-7-7" class="i">+	struct ghost *ghost;
+</a><a href="#h7-7-8" id="h7-7-8" class="i">+
+</a><a href="#h7-7-9" id="h7-7-9" class="i">+	forget_ghosts(view);
+</a><a href="#h7-7-10" id="h7-7-10" class="i">+	if ((ghost = ghost_new(view, 420))) {
+</a><a href="#h7-7-11" id="h7-7-11" class="i">+		ghost-&gt;genie = true;
+</a><a href="#h7-7-12" id="h7-7-12" class="i">+		ghost-&gt;back = back;
+</a><a href="#h7-7-13" id="h7-7-13" class="i">+		ghost-&gt;t = 0;
+</a><a href="#h7-7-14" id="h7-7-14" class="i">+		ghost-&gt;into = *into;
+</a><a href="#h7-7-15" id="h7-7-15" class="i">+		ghost-&gt;now.x1 = MIN(ghost-&gt;box.x1, into-&gt;x);
+</a><a href="#h7-7-16" id="h7-7-16" class="i">+		ghost-&gt;now.x2 = MAX(ghost-&gt;box.x2, into-&gt;x + (int)into-&gt;width);
+</a><a href="#h7-7-17" id="h7-7-17" class="i">+		ghost-&gt;now.y2 = MAX(ghost-&gt;box.y2, into-&gt;y + (int)into-&gt;height);
+</a><a href="#h7-7-18" id="h7-7-18" class="i">+		damage_box(&amp;ghost-&gt;now);
+</a><a href="#h7-7-19" id="h7-7-19" class="i">+		view-&gt;look.alpha = 0; /* it goes without a fade */
+</a><a href="#h7-7-20" id="h7-7-20" class="i">+	}
+</a><a href="#h7-7-21" id="h7-7-21" class="i">+	compositor_view_hide(view);
+</a><a href="#h7-7-22" id="h7-7-22" class="i">+	if (ghost) {
+</a><a href="#h7-7-23" id="h7-7-23" class="i">+		ghost-&gt;view = view;
+</a><a href="#h7-7-24" id="h7-7-24" class="i">+	}
+</a><a href="#h7-7-25" id="h7-7-25" class="i">+	view-&gt;look.alpha = 255;
+</a><a href="#h7-7-26" id="h7-7-26" class="i">+	view-&gt;look.scaled = false;
+</a><a href="#h7-7-27" id="h7-7-27" class="i">+	if (back &amp;&amp; !ghost) {
+</a><a href="#h7-7-28" id="h7-7-28" class="i">+		compositor_view_show(view);
+</a><a href="#h7-7-29" id="h7-7-29" class="i">+	}
+</a><a href="#h7-7-30" id="h7-7-30" class="i">+}
+</a><a href="#h7-7-31" id="h7-7-31" class="i">+
+</a><a href="#h7-7-32" id="h7-7-32" class="i">+EXPORT void
+</a> swc_window_raise(struct swc_window *window)
+ {
+ 	compositor_view_raise(VIEW(window));
+<b>diff --git a/<a id="h8" href="../file/swc/libswc/swc.h.html">swc/libswc/swc.h</a> b/<a href="../file/swc/libswc/swc.h.html">swc/libswc/swc.h</a></b>
+<a href="#h8-0" id="h8-0" class="h">@@ -333,6 +333,12 @@ void
+</a> swc_window_set_box(struct swc_window *window, const struct swc_rectangle *box,
+                    int alpha);
+ 
+<a href="#h8-0-3" id="h8-0-3" class="i">+/* Let the window run into a place in the dock and hide it, or come back out of
+</a><a href="#h8-0-4" id="h8-0-4" class="i">+ * there and show it at the end. */
+</a><a href="#h8-0-5" id="h8-0-5" class="i">+void
+</a><a href="#h8-0-6" id="h8-0-6" class="i">+swc_window_genie(struct swc_window *window, const struct swc_rectangle *into,
+</a><a href="#h8-0-7" id="h8-0-7" class="i">+                 bool back);
+</a><a href="#h8-0-8" id="h8-0-8" class="i">+
+</a> /**
+  * Begin an interactive move of the specified window.
+  */
+<b>diff --git a/<a id="h9" href="../file/wm/carbine.h.html">wm/carbine.h</a> b/<a href="../file/wm/carbine.h.html">wm/carbine.h</a></b>
+<a href="#h9-0" id="h9-0" class="h">@@ -61,6 +61,7 @@ struct win {
+</a> 	int	 toolbar;		/* height of the one that goes on from the title bar */
+ 	struct anim anim;
+ 	struct swc_rectangle slot;	/* its place in the spread */
+<a href="#h9-0-3" id="h9-0-3" class="i">+	struct swc_rectangle docked;	/* and in the dock */
+</a> };
+ 
+ /* what the pointer is on in a title bar */
+<a href="#h9-1" id="h9-1" class="h">@@ -80,6 +81,7 @@ extern struct app *front;
+</a> extern struct win *focused;
+ extern struct win *hot;			/* pointer on its buttons */
+ extern int pressed;			/* and one is held down */
+<a href="#h9-1-3" id="h9-1-3" class="i">+extern struct swc_rectangle dockplace;	/* for the next one minimised */
+</a> struct app *app_new(const char *app_id, struct wl_client *, pid_t);
+ void	app_describe(struct app *, const char *, const char *, const char *);
+ void	app_free(struct app *);
+<b>diff --git a/<a id="h10" href="../file/wm/shell.c.html">wm/shell.c</a> b/<a href="../file/wm/shell.c.html">wm/shell.c</a></b>
+<a href="#h10-0" id="h10-0" class="h">@@ -350,6 +350,23 @@ s_spread(struct wl_client *c, struct wl_resource *r)
+</a> 	spread(-1);
+ }
+ 
+<a href="#h10-0-3" id="h10-0-3" class="i">+static void
+</a><a href="#h10-0-4" id="h10-0-4" class="i">+s_place(struct wl_client *c, struct wl_resource *r, uint32_t id, int32_t x, int32_t up, int32_t size)
+</a><a href="#h10-0-5" id="h10-0-5" class="i">+{
+</a><a href="#h10-0-6" id="h10-0-6" class="i">+	struct swc_rectangle *g = &amp;screen-&gt;geometry;
+</a><a href="#h10-0-7" id="h10-0-7" class="i">+	struct win *w;
+</a><a href="#h10-0-8" id="h10-0-8" class="i">+
+</a><a href="#h10-0-9" id="h10-0-9" class="i">+	if (size &lt; 1 || size &gt; 512)
+</a><a href="#h10-0-10" id="h10-0-10" class="i">+		return;
+</a><a href="#h10-0-11" id="h10-0-11" class="i">+	x += g-&gt;x - size / 2;
+</a><a href="#h10-0-12" id="h10-0-12" class="i">+	up = g-&gt;y + (int)g-&gt;height - up - size / 2;
+</a><a href="#h10-0-13" id="h10-0-13" class="i">+	if (id == 0)
+</a><a href="#h10-0-14" id="h10-0-14" class="i">+		dockplace = (struct swc_rectangle){ x, up, size, size };
+</a><a href="#h10-0-15" id="h10-0-15" class="i">+	wl_list_for_each(w, &amp;wins, link)
+</a><a href="#h10-0-16" id="h10-0-16" class="i">+		if (w-&gt;id == id)
+</a><a href="#h10-0-17" id="h10-0-17" class="i">+			w-&gt;docked = (struct swc_rectangle){ x, up, size, size };
+</a><a href="#h10-0-18" id="h10-0-18" class="i">+}
+</a><a href="#h10-0-19" id="h10-0-19" class="i">+
+</a> static const struct desk_shell_v1_interface shell_impl = {
+ 	.destroy = destroy,
+ 	.activate = s_activate,
+<a href="#h10-1" id="h10-1" class="h">@@ -358,6 +375,7 @@ static const struct desk_shell_v1_interface shell_impl = {
+</a> 	.choose = s_choose,
+ 	.restore = s_restore,
+ 	.spread = s_spread,
+<a href="#h10-1-3" id="h10-1-3" class="i">+	.place = s_place,
+</a> };
+ 
+ static void
+<a href="#h10-2" id="h10-2" class="h">@@ -510,5 +528,5 @@ shell_init(void)
+</a> 	wl_list_init(&amp;shells);
+ 	wl_display_set_global_filter(server, allowed, NULL);
+ 	wl_global_create(server, &amp;desk_app_v1_interface, 2, NULL, bind_app);
+<a href="#h10-2-3" id="h10-2-3" class="d">-	wl_global_create(server, &amp;desk_shell_v1_interface, 1, NULL, bind_shell);
+</a><a href="#h10-2-4" id="h10-2-4" class="i">+	wl_global_create(server, &amp;desk_shell_v1_interface, 2, NULL, bind_shell);
+</a> }
+<b>diff --git a/<a id="h11" href="../file/wm/win.c.html">wm/win.c</a> b/<a href="../file/wm/win.c.html">wm/win.c</a></b>
+<a href="#h11-0" id="h11-0" class="h">@@ -16,6 +16,7 @@ struct wl_list apps, wins;
+</a> struct app *front;
+ struct win *focused, *hot;
+ int pressed = B_NONE;
+<a href="#h11-0-3" id="h11-0-3" class="i">+struct swc_rectangle dockplace;
+</a> 
+ static uint32_t lastid;
+ static struct {
+<a href="#h11-1" id="h11-1" class="h">@@ -220,8 +221,10 @@ app_hide(struct app *a, int hide)
+</a> 			continue;
+ 		if (hide)
+ 			swc_window_hide(w-&gt;swc);
+<a href="#h11-1-3" id="h11-1-3" class="d">-		else
+</a><a href="#h11-1-4" id="h11-1-4" class="i">+		else {
+</a><a href="#h11-1-5" id="h11-1-5" class="i">+			animate(w, win_outer(w), win_outer(w), 0, 255, NULL);
+</a> 			swc_window_show(w-&gt;swc);
+<a href="#h11-1-7" id="h11-1-7" class="i">+		}
+</a> 	}
+ 	if (hide &amp;&amp; front == a)
+ 		next_app(a);
+<a href="#h11-2" id="h11-2" class="h">@@ -298,32 +301,18 @@ win_outer(struct win *w)
+</a> 	return r;
+ }
+ 
+<a href="#h11-2-3" id="h11-2-3" class="d">-/* The place in the dock a minimised window goes to, more or less. */
+</a><a href="#h11-2-4" id="h11-2-4" class="d">-static struct swc_rectangle
+</a><a href="#h11-2-5" id="h11-2-5" class="d">-dock_box(struct win *w)
+</a><a href="#h11-2-6" id="h11-2-6" class="d">-{
+</a><a href="#h11-2-7" id="h11-2-7" class="d">-	struct swc_rectangle o = win_outer(w), *g = &amp;screen-&gt;geometry;
+</a><a href="#h11-2-8" id="h11-2-8" class="d">-
+</a><a href="#h11-2-9" id="h11-2-9" class="d">-	o.height = MAX(o.height * 64 / MAX(o.width, 1), 1);
+</a><a href="#h11-2-10" id="h11-2-10" class="d">-	o.width = 64;
+</a><a href="#h11-2-11" id="h11-2-11" class="d">-	o.x = g-&gt;x + g-&gt;width / 2 + 100;
+</a><a href="#h11-2-12" id="h11-2-12" class="d">-	o.y = g-&gt;y + g-&gt;height - 60;
+</a><a href="#h11-2-13" id="h11-2-13" class="d">-	return o;
+</a><a href="#h11-2-14" id="h11-2-14" class="d">-}
+</a><a href="#h11-2-15" id="h11-2-15" class="d">-
+</a><a href="#h11-2-16" id="h11-2-16" class="d">-static void
+</a><a href="#h11-2-17" id="h11-2-17" class="d">-gone_down(struct win *w)
+</a><a href="#h11-2-18" id="h11-2-18" class="d">-{
+</a><a href="#h11-2-19" id="h11-2-19" class="d">-	swc_window_hide(w-&gt;swc);
+</a><a href="#h11-2-20" id="h11-2-20" class="d">-}
+</a><a href="#h11-2-21" id="h11-2-21" class="d">-
+</a> void
+ win_minimise(struct win *w)
+ {
+ 	if (w-&gt;minimised)
+ 		return;
+ 	w-&gt;minimised = 1;
+<a href="#h11-2-28" id="h11-2-28" class="d">-	animate(w, win_outer(w), dock_box(w), 255, 255, gone_down);
+</a><a href="#h11-2-29" id="h11-2-29" class="i">+	w-&gt;anim.on = 0;
+</a><a href="#h11-2-30" id="h11-2-30" class="i">+	w-&gt;docked = dockplace;
+</a><a href="#h11-2-31" id="h11-2-31" class="i">+	if (w-&gt;docked.width == 0)	/* no dock */
+</a><a href="#h11-2-32" id="h11-2-32" class="i">+		w-&gt;docked = (struct swc_rectangle){ screen-&gt;geometry.x + screen-&gt;geometry.width / 2,
+</a><a href="#h11-2-33" id="h11-2-33" class="i">+		    screen-&gt;geometry.y + screen-&gt;geometry.height - 60, 48, 48 };
+</a><a href="#h11-2-34" id="h11-2-34" class="i">+	swc_window_genie(w-&gt;swc, &amp;w-&gt;docked, 0);
+</a> 	shell_minimised(w);
+ 	if (focused == w) {
+ 		if (first(w-&gt;app))
+<a href="#h11-3" id="h11-3" class="h">@@ -333,7 +322,6 @@ win_minimise(struct win *w)
+</a> 		else
+ 			next_app(w-&gt;app);
+ 	}
+<a href="#h11-3-3" id="h11-3-3" class="d">-	swc_window_raise(w-&gt;swc);	/* stays above them on its way down */
+</a> 	shell_changed();
+ }
+ 
+<a href="#h11-4" id="h11-4" class="h">@@ -344,8 +332,7 @@ win_restore(struct win *w)
+</a> 		app_hide(w-&gt;app, 0);
+ 	if (w-&gt;minimised) {
+ 		w-&gt;minimised = 0;
+<a href="#h11-4-3" id="h11-4-3" class="d">-		animate(w, dock_box(w), win_outer(w), 255, 255, NULL);
+</a><a href="#h11-4-4" id="h11-4-4" class="d">-		swc_window_show(w-&gt;swc);
+</a><a href="#h11-4-5" id="h11-4-5" class="i">+		swc_window_genie(w-&gt;swc, &amp;w-&gt;docked, 1);
+</a> 		shell_restored(w);
+ 	}
+ 	win_focus(w);
+<a href="#h11-5" id="h11-5" class="h">@@ -368,7 +355,7 @@ fill(struct win *w)
+</a> static void
+ set_size(struct win *w, int zoomed, int full)
+ {
+<a href="#h11-5-3" id="h11-5-3" class="d">-	struct swc_rectangle *u = &amp;screen-&gt;usable_geometry;
+</a><a href="#h11-5-4" id="h11-5-4" class="i">+	struct swc_rectangle *u = &amp;screen-&gt;usable_geometry, from = win_outer(w), to;
+</a> 
+ 	if (!w-&gt;zoomed &amp;&amp; !w-&gt;full) {
+ 		swc_window_get_geometry(w-&gt;swc, &amp;w-&gt;back);
+<a href="#h11-6" id="h11-6" class="h">@@ -384,6 +371,14 @@ set_size(struct win *w, int zoomed, int full)
+</a> 		fill(w);
+ 	else
+ 		swc_window_set_geometry(w-&gt;swc, &amp;w-&gt;back);
+<a href="#h11-6-3" id="h11-6-3" class="i">+	if (!win_shown(w) || spreading)
+</a><a href="#h11-6-4" id="h11-6-4" class="i">+		return;
+</a><a href="#h11-6-5" id="h11-6-5" class="i">+	to = full ? screen-&gt;geometry : zoomed ? *u : w-&gt;back;
+</a><a href="#h11-6-6" id="h11-6-6" class="i">+	if (!full &amp;&amp; !zoomed &amp;&amp; w-&gt;bar) {
+</a><a href="#h11-6-7" id="h11-6-7" class="i">+		to.y -= TITLE;
+</a><a href="#h11-6-8" id="h11-6-8" class="i">+		to.height += TITLE;
+</a><a href="#h11-6-9" id="h11-6-9" class="i">+	}
+</a><a href="#h11-6-10" id="h11-6-10" class="i">+	animate(w, w-&gt;anim.on ? w-&gt;anim.now : from, to, 255, 255, NULL);
+</a> }
+ 
+ void
+</pre>
+</div>
+</body>
+</html>

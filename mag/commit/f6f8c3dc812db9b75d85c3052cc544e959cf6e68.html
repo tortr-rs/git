@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Steam: a bwrap that runs the program beside the others; an empty directory gives way to a package&#39;s link - mag - Chamesle&#39;s system management in one C file: packages, services, the init and the boot loader
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="mag.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="mag.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>mag</h1><span class="desc">Chamesle&#39;s system management in one C file: packages, services, the init and the boot loader
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/mag">https://github.com/tortr-rs/mag</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<pre><b>commit</b> <a href="../commit/f6f8c3dc812db9b75d85c3052cc544e959cf6e68.html">f6f8c3dc812db9b75d85c3052cc544e959cf6e68</a>
+<b>parent</b> <a href="../commit/75c8bf5cafa4f446f38f75bd5eb8fd22e31c1223.html">75c8bf5cafa4f446f38f75bd5eb8fd22e31c1223</a>
+<b>Author:</b> torter &lt;<a href="mailto:koubbamohamedrayan@gmail.com">koubbamohamedrayan@gmail.com</a>&gt;
+<b>Date:</b>   Fri, 25 Dec 2026 18:33:27 +0000
+
+Steam: a bwrap that runs the program beside the others; an empty directory gives way to a package&#39;s link
+
+<b>Diffstat:</b>
+<table><tr><td class="M">M</td><td><a href="#h0">mag.c</a></td><td> | </td><td class="num">61</td><td><span class="i">+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++</span><span class="d"></span></td></tr>
+</table></pre><pre>1 file changed, 61 insertions(+), 0 deletions(-)
+<hr/><b>diff --git a/<a id="h0" href="../file/mag.c.html">mag.c</a> b/<a href="../file/mag.c.html">mag.c</a></b>
+<a href="#h0-0" id="h0-0" class="h">@@ -6620,6 +6620,9 @@ static void install_one(struct pkg *p, int explicit, const struct list *planned)
+</a>         else if (o &amp;&amp; strcmp(o, p-&gt;name) &amp;&amp; !has(planned, o)) { if (bad &lt; 5) say(&quot;%s wants /%s, which %s has&quot;, p-&gt;name, files.v[i], o); bad++; }
+         else if (!o &amp;&amp; exists(full) &amp;&amp; !in_etc(files.v[i]) &amp;&amp; !(lstat(full, &amp;st) == 0 &amp;&amp; S_ISLNK(st.st_mode))) {
+             char *from = fmt(&quot;%s/%s&quot;, stage, files.v[i]);
+<a href="#h0-0-3" id="h0-0-3" class="i">+            struct stat fs;
+</a><a href="#h0-0-4" id="h0-0-4" class="i">+            /* an empty directory where the package has a link or a file, like Arch&#39;s /var/run, is nobody&#39;s */
+</a><a href="#h0-0-5" id="h0-0-5" class="i">+            if (S_ISDIR(st.st_mode) &amp;&amp; !lstat(from, &amp;fs) &amp;&amp; !S_ISDIR(fs.st_mode) &amp;&amp; !rmdir(full)) { free(from); free(full); continue; }
+</a>             if (!same_file(from, full)) { if (bad &lt; 5) say(&quot;%s wants /%s, which is there already and is different&quot;, p-&gt;name, files.v[i]); bad++; }
+             free(from);
+         }
+<a href="#h0-1" id="h0-1" class="h">@@ -7580,6 +7583,63 @@ static int on_path(const char *b)
+</a>     return r;
+ }
+ 
+<a href="#h0-1-3" id="h0-1-3" class="i">+/* a container is not for here: programs run beside each other. a family&#39;s bwrap, which Steam and others insist on, is
+</a><a href="#h0-1-4" id="h0-1-4" class="i">+ * this one, which finds the program among its options and runs it */
+</a><a href="#h0-1-5" id="h0-1-5" class="i">+static const char bwrap_sh[] =
+</a><a href="#h0-1-6" id="h0-1-6" class="i">+    &quot;#!/bin/bash\n&quot;
+</a><a href="#h0-1-7" id="h0-1-7" class="i">+    &quot;# made by mag: on Noel a program runs beside the others and not in a container, so this bwrap only finds the command\n&quot;
+</a><a href="#h0-1-8" id="h0-1-8" class="i">+    &quot;a=(\&quot;$@\&quot;) b=() env=() cd=\n&quot;
+</a><a href="#h0-1-9" id="h0-1-9" class="i">+    &quot;while [ ${#a[@]} -gt 0 ]; do\n&quot;
+</a><a href="#h0-1-10" id="h0-1-10" class="i">+    &quot;\to=${a[0]}\n&quot;
+</a><a href="#h0-1-11" id="h0-1-11" class="i">+    &quot;\tcase $o in\n&quot;
+</a><a href="#h0-1-12" id="h0-1-12" class="i">+    &quot;\t--args) mapfile -d &#39;&#39; -t x &lt;&amp;\&quot;${a[1]}\&quot;; a=(\&quot;${x[@]}\&quot; \&quot;${a[@]:2}\&quot;); continue;;\n&quot;
+</a><a href="#h0-1-13" id="h0-1-13" class="i">+    &quot;\t--version) echo \&quot;bubblewrap 0.13.1\&quot;; exit 0;;\n&quot;
+</a><a href="#h0-1-14" id="h0-1-14" class="i">+    &quot;\t--setenv) case ${a[1]} in LD_*|PATH) ;; *) export \&quot;${a[1]}=${a[2]}\&quot;;; esac; n=3;;\n&quot;
+</a><a href="#h0-1-15" id="h0-1-15" class="i">+    &quot;\t--unsetenv) case ${a[1]} in LD_*|PATH) ;; *) unset \&quot;${a[1]}\&quot;;; esac; n=2;;\n&quot;
+</a><a href="#h0-1-16" id="h0-1-16" class="i">+    &quot;\t--bind|--bind-try|--dev-bind|--dev-bind-try|--ro-bind|--ro-bind-try) b+=(\&quot;${a[2]}\&quot; \&quot;${a[1]}\&quot;); n=3;;\n&quot;
+</a><a href="#h0-1-17" id="h0-1-17" class="i">+    &quot;\t--symlink|--file|--bind-data|--ro-bind-data|--chmod|--bind-fd|--ro-bind-fd) n=3;;\n&quot;
+</a><a href="#h0-1-18" id="h0-1-18" class="i">+    &quot;\t--overlay) n=4;;\n&quot;
+</a><a href="#h0-1-19" id="h0-1-19" class="i">+    &quot;\t--chdir) cd=${a[1]}; n=2;;\n&quot;
+</a><a href="#h0-1-20" id="h0-1-20" class="i">+    &quot;\t--unshare-*|--share-net|--die-with-parent|--as-pid-1|--new-session|--clearenv|--disable-userns|--assert-userns-disabled|--level-prefix) n=1;;\n&quot;
+</a><a href="#h0-1-21" id="h0-1-21" class="i">+    &quot;\t--) a=(\&quot;${a[@]:1}\&quot;); break;;\n&quot;
+</a><a href="#h0-1-22" id="h0-1-22" class="i">+    &quot;\t--*) n=2;;\n&quot;
+</a><a href="#h0-1-23" id="h0-1-23" class="i">+    &quot;\t*) break;;\n&quot;
+</a><a href="#h0-1-24" id="h0-1-24" class="i">+    &quot;\tesac\n&quot;
+</a><a href="#h0-1-25" id="h0-1-25" class="i">+    &quot;\ta=(\&quot;${a[@]:n}\&quot;)\n&quot;
+</a><a href="#h0-1-26" id="h0-1-26" class="i">+    &quot;done\n&quot;
+</a><a href="#h0-1-27" id="h0-1-27" class="i">+    &quot;# a name inside the container, as the file it was bound from\n&quot;
+</a><a href="#h0-1-28" id="h0-1-28" class="i">+    &quot;real() {\n&quot;
+</a><a href="#h0-1-29" id="h0-1-29" class="i">+    &quot;\tr=$1; l=0; i=0\n&quot;
+</a><a href="#h0-1-30" id="h0-1-30" class="i">+    &quot;\twhile [ $i -lt ${#b[@]} ]; do\n&quot;
+</a><a href="#h0-1-31" id="h0-1-31" class="i">+    &quot;\t\td=${b[i]%/}\n&quot;
+</a><a href="#h0-1-32" id="h0-1-32" class="i">+    &quot;\t\tcase $1/ in \&quot;$d\&quot;/*) [ ${#d} -gt $l ] &amp;&amp; { l=${#d}; r=${b[i+1]%/}${1#\&quot;$d\&quot;}; };; esac\n&quot;
+</a><a href="#h0-1-33" id="h0-1-33" class="i">+    &quot;\t\ti=$((i + 2))\n&quot;
+</a><a href="#h0-1-34" id="h0-1-34" class="i">+    &quot;\tdone\n&quot;
+</a><a href="#h0-1-35" id="h0-1-35" class="i">+    &quot;\t[ -e \&quot;$r\&quot; ] || r=$1\n&quot;
+</a><a href="#h0-1-36" id="h0-1-36" class="i">+    &quot;}\n&quot;
+</a><a href="#h0-1-37" id="h0-1-37" class="i">+    &quot;case ${a[0]} in\n&quot;
+</a><a href="#h0-1-38" id="h0-1-38" class="i">+    &quot;*/pv-adverb)\t# Steam&#39;s helper inside the container; the program is behind its --\n&quot;
+</a><a href="#h0-1-39" id="h0-1-39" class="i">+    &quot;\twhile [ ${#a[@]} -gt 0 ] &amp;&amp; [ \&quot;${a[0]}\&quot; != -- ]; do a=(\&quot;${a[@]:1}\&quot;); done\n&quot;
+</a><a href="#h0-1-40" id="h0-1-40" class="i">+    &quot;\ta=(\&quot;${a[@]:1}\&quot;);;\n&quot;
+</a><a href="#h0-1-41" id="h0-1-41" class="i">+    &quot;esac\n&quot;
+</a><a href="#h0-1-42" id="h0-1-42" class="i">+    &quot;case ${a[0]} in /*) real \&quot;${a[0]}\&quot;; a[0]=$r;; esac\n&quot;
+</a><a href="#h0-1-43" id="h0-1-43" class="i">+    &quot;[ -z \&quot;$cd\&quot; ] || { real \&quot;$cd\&quot;; cd \&quot;$r\&quot; 2&gt;/dev/null; }\n&quot;
+</a><a href="#h0-1-44" id="h0-1-44" class="i">+    &quot;[ ${#a[@]} -gt 0 ] || exit 1\n&quot;
+</a><a href="#h0-1-45" id="h0-1-45" class="i">+    &quot;exec \&quot;${a[@]}\&quot;\n&quot;;
+</a><a href="#h0-1-46" id="h0-1-46" class="i">+
+</a><a href="#h0-1-47" id="h0-1-47" class="i">+static void fam_bwrap(const char *r)
+</a><a href="#h0-1-48" id="h0-1-48" class="i">+{
+</a><a href="#h0-1-49" id="h0-1-49" class="i">+    char *f = fmt(&quot;%s/usr/bin/bwrap&quot;, r), *t = slurp(f, NULL), *n = fmt(&quot;%s.new&quot;, f), *sh = fmt(&quot;%s/usr/bin/bash&quot;, r);
+</a><a href="#h0-1-50" id="h0-1-50" class="i">+    int fd;
+</a><a href="#h0-1-51" id="h0-1-51" class="i">+    if (t &amp;&amp; exists(sh) &amp;&amp; strcmp(t, bwrap_sh) &amp;&amp; (fd = open(n, O_WRONLY | O_CREAT | O_TRUNC, 0755)) &gt;= 0) {
+</a><a href="#h0-1-52" id="h0-1-52" class="i">+        int ok = write(fd, bwrap_sh, sizeof bwrap_sh - 1) == (ssize_t)sizeof bwrap_sh - 1;
+</a><a href="#h0-1-53" id="h0-1-53" class="i">+        fchmod(fd, 0755);
+</a><a href="#h0-1-54" id="h0-1-54" class="i">+        close(fd);
+</a><a href="#h0-1-55" id="h0-1-55" class="i">+        if (!ok || rename(n, f) &lt; 0) unlink(n);
+</a><a href="#h0-1-56" id="h0-1-56" class="i">+    }
+</a><a href="#h0-1-57" id="h0-1-57" class="i">+    free(f); free(t); free(n); free(sh);
+</a><a href="#h0-1-58" id="h0-1-58" class="i">+}
+</a><a href="#h0-1-59" id="h0-1-59" class="i">+
+</a> /* a link in /usr/local/bin for the programs of what was asked for by name. the ones whose program is gone go, and so
+  * do the scripts mag made there before */
+ static void fam_links(void)
+<a href="#h0-2" id="h0-2" class="h">@@ -7610,6 +7670,7 @@ static void fam_links(void)
+</a>     }
+     for (i = 0; i &lt; f.n; i++) {
+         char *r = fmt(&quot;/compat/%s&quot;, f.v[i]);
+<a href="#h0-2-3" id="h0-2-3" class="i">+        fam_bwrap(r);
+</a>         root = r;
+         all = db_all();
+         for (j = 0; j &lt; all.n; j++) {
+</pre>
+</div>
+</body>
+</html>

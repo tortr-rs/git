@@ -1,0 +1,859 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>dock.c - carbine - The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</title>
+<link rel="icon" type="image/png" href="../../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed" href="../../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed (tags)" href="../../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../../"><img src="../../logo.png" alt="" width="32" height="32" /></a></td><td><h1>carbine</h1><span class="desc">The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/carbine">https://github.com/tortr-rs/carbine</a></td></tr><tr><td></td><td>
+<a href="../../log.html">Log</a> | <a href="../../files.html">Files</a> | <a href="../../refs.html">Refs</a> | <a href="../../file/README.md.html">README</a> | <a href="../../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> dock.c (18494B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> /*-
+<a href="#l2" class="line" id="l2">      2</a>  * SPDX-License-Identifier: BSD-2-Clause
+<a href="#l3" class="line" id="l3">      3</a>  */
+<a href="#l4" class="line" id="l4">      4</a> 
+<a href="#l5" class="line" id="l5">      5</a> #include &lt;sys/stat.h&gt;
+<a href="#l6" class="line" id="l6">      6</a> #include &lt;err.h&gt;
+<a href="#l7" class="line" id="l7">      7</a> #include &lt;errno.h&gt;
+<a href="#l8" class="line" id="l8">      8</a> #include &lt;limits.h&gt;
+<a href="#l9" class="line" id="l9">      9</a> #include &lt;math.h&gt;
+<a href="#l10" class="line" id="l10">     10</a> #include &lt;stdio.h&gt;
+<a href="#l11" class="line" id="l11">     11</a> #include &lt;stdlib.h&gt;
+<a href="#l12" class="line" id="l12">     12</a> #include &lt;string.h&gt;
+<a href="#l13" class="line" id="l13">     13</a> 
+<a href="#l14" class="line" id="l14">     14</a> #include &quot;dock.h&quot;
+<a href="#l15" class="line" id="l15">     15</a> #include &quot;look.h&quot;
+<a href="#l16" class="line" id="l16">     16</a> 
+<a href="#l17" class="line" id="l17">     17</a> #define TALL	210		/* of the surface: room for big icons and names */
+<a href="#l18" class="line" id="l18">     18</a> #define REACH	150.0		/* how far from the pointer icons still grow */
+<a href="#l19" class="line" id="l19">     19</a> #define BOUNCE	620.0		/* ms, up and down */
+<a href="#l20" class="line" id="l20">     20</a> 
+<a href="#l21" class="line" id="l21">     21</a> enum { APP, LINE, MIN_, TRASH };
+<a href="#l22" class="line" id="l22">     22</a> 
+<a href="#l23" class="line" id="l23">     23</a> struct item {
+<a href="#l24" class="line" id="l24">     24</a> 	int	kind, kept, gone;
+<a href="#l25" class="line" id="l25">     25</a> 	char	*id, *name, *icon;
+<a href="#l26" class="line" id="l26">     26</a> 	struct entry *e;
+<a href="#l27" class="line" id="l27">     27</a> 	uint32_t app, win;		/* running, minimised window */
+<a href="#l28" class="line" id="l28">     28</a> 	int	told;			/* the place the compositor knows */
+<a href="#l29" class="line" id="l29">     29</a> 	uint32_t start;			/* started then, not here yet */
+<a href="#l30" class="line" id="l30">     30</a> 	double	grow;			/* 0 to 1 as it comes */
+<a href="#l31" class="line" id="l31">     31</a> 	double	x, w;			/* centre and slot, as drawn */
+<a href="#l32" class="line" id="l32">     32</a> 	double	slide;			/* px off its place after a swap */
+<a href="#l33" class="line" id="l33">     33</a> 	struct item *next;
+<a href="#l34" class="line" id="l34">     34</a> };
+<a href="#l35" class="line" id="l35">     35</a> 
+<a href="#l36" class="line" id="l36">     36</a> static struct kwin *win, *askwin;
+<a href="#l37" class="line" id="l37">     37</a> static struct kw *dock;
+<a href="#l38" class="line" id="l38">     38</a> static struct item *items, *hot, *held, *menuof, *dropon;
+<a href="#l39" class="line" id="l39">     39</a> static int base, inside, menuopen, moved, dragoff, full, hide;
+<a href="#l40" class="line" id="l40">     40</a> static double up = 1;		/* 0: hidden below the edge */
+<a href="#l41" class="line" id="l41">     41</a> static int icon, big;		/* the settings&#39; sizes: at rest, under the pointer */
+<a href="#l42" class="line" id="l42">     42</a> static double mx, my, zoom, px, pw;
+<a href="#l43" class="line" id="l43">     43</a> static double downx, downy;
+<a href="#l44" class="line" id="l44">     44</a> static uint32_t last;
+<a href="#l45" class="line" id="l45">     45</a> static struct kitem menu[8];
+<a href="#l46" class="line" id="l46">     46</a> 
+<a href="#l47" class="line" id="l47">     47</a> static void wake(void) { k_animate(dock); }
+<a href="#l48" class="line" id="l48">     48</a> 
+<a href="#l49" class="line" id="l49">     49</a> static void
+<a href="#l50" class="line" id="l50">     50</a> set(char **p, const char *s)
+<a href="#l51" class="line" id="l51">     51</a> {
+<a href="#l52" class="line" id="l52">     52</a> 	char *new = strdup(s);
+<a href="#l53" class="line" id="l53">     53</a> 
+<a href="#l54" class="line" id="l54">     54</a> 	free(*p);
+<a href="#l55" class="line" id="l55">     55</a> 	*p = new;
+<a href="#l56" class="line" id="l56">     56</a> }
+<a href="#l57" class="line" id="l57">     57</a> 
+<a href="#l58" class="line" id="l58">     58</a> /* items */
+<a href="#l59" class="line" id="l59">     59</a> 
+<a href="#l60" class="line" id="l60">     60</a> static struct item *
+<a href="#l61" class="line" id="l61">     61</a> item_new(int kind, const char *id, struct item *before)
+<a href="#l62" class="line" id="l62">     62</a> {
+<a href="#l63" class="line" id="l63">     63</a> 	struct item *i = k_new(sizeof *i), **p;
+<a href="#l64" class="line" id="l64">     64</a> 
+<a href="#l65" class="line" id="l65">     65</a> 	i-&gt;kind = kind;
+<a href="#l66" class="line" id="l66">     66</a> 	i-&gt;id = strdup(id);
+<a href="#l67" class="line" id="l67">     67</a> 	set(&amp;i-&gt;name, id);
+<a href="#l68" class="line" id="l68">     68</a> 	set(&amp;i-&gt;icon, &quot;application-x-executable&quot;);
+<a href="#l69" class="line" id="l69">     69</a> 	if (kind == APP &amp;&amp; (i-&gt;e = entry_find(id))) {
+<a href="#l70" class="line" id="l70">     70</a> 		set(&amp;i-&gt;name, i-&gt;e-&gt;name);
+<a href="#l71" class="line" id="l71">     71</a> 		set(&amp;i-&gt;icon, i-&gt;e-&gt;icon);
+<a href="#l72" class="line" id="l72">     72</a> 	}
+<a href="#l73" class="line" id="l73">     73</a> 	for (p = &amp;items; *p &amp;&amp; *p != before; p = &amp;(*p)-&gt;next)
+<a href="#l74" class="line" id="l74">     74</a> 		;
+<a href="#l75" class="line" id="l75">     75</a> 	i-&gt;next = *p;
+<a href="#l76" class="line" id="l76">     76</a> 	*p = i;
+<a href="#l77" class="line" id="l77">     77</a> 	wake();
+<a href="#l78" class="line" id="l78">     78</a> 	return i;
+<a href="#l79" class="line" id="l79">     79</a> }
+<a href="#l80" class="line" id="l80">     80</a> 
+<a href="#l81" class="line" id="l81">     81</a> static struct item *
+<a href="#l82" class="line" id="l82">     82</a> line(void)
+<a href="#l83" class="line" id="l83">     83</a> {
+<a href="#l84" class="line" id="l84">     84</a> 	struct item *i;
+<a href="#l85" class="line" id="l85">     85</a> 
+<a href="#l86" class="line" id="l86">     86</a> 	for (i = items; i &amp;&amp; i-&gt;kind != LINE; i = i-&gt;next)
+<a href="#l87" class="line" id="l87">     87</a> 		;
+<a href="#l88" class="line" id="l88">     88</a> 	return i;
+<a href="#l89" class="line" id="l89">     89</a> }
+<a href="#l90" class="line" id="l90">     90</a> 
+<a href="#l91" class="line" id="l91">     91</a> static struct item *
+<a href="#l92" class="line" id="l92">     92</a> trash(void)
+<a href="#l93" class="line" id="l93">     93</a> {
+<a href="#l94" class="line" id="l94">     94</a> 	struct item *i;
+<a href="#l95" class="line" id="l95">     95</a> 
+<a href="#l96" class="line" id="l96">     96</a> 	for (i = items; i &amp;&amp; i-&gt;kind != TRASH; i = i-&gt;next)
+<a href="#l97" class="line" id="l97">     97</a> 		;
+<a href="#l98" class="line" id="l98">     98</a> 	return i;
+<a href="#l99" class="line" id="l99">     99</a> }
+<a href="#l100" class="line" id="l100">    100</a> 
+<a href="#l101" class="line" id="l101">    101</a> static const char *
+<a href="#l102" class="line" id="l102">    102</a> conf(void)
+<a href="#l103" class="line" id="l103">    103</a> {
+<a href="#l104" class="line" id="l104">    104</a> 	static char path[1024];
+<a href="#l105" class="line" id="l105">    105</a> 	const char *home = getenv(&quot;HOME&quot;), *xdg = getenv(&quot;XDG_CONFIG_HOME&quot;);
+<a href="#l106" class="line" id="l106">    106</a> 
+<a href="#l107" class="line" id="l107">    107</a> 	if (xdg &amp;&amp; *xdg)
+<a href="#l108" class="line" id="l108">    108</a> 		snprintf(path, sizeof path, &quot;%s/carbine&quot;, xdg);
+<a href="#l109" class="line" id="l109">    109</a> 	else
+<a href="#l110" class="line" id="l110">    110</a> 		snprintf(path, sizeof path, &quot;%s/.config/carbine&quot;, home ? home : &quot;&quot;);
+<a href="#l111" class="line" id="l111">    111</a> 	return path;
+<a href="#l112" class="line" id="l112">    112</a> }
+<a href="#l113" class="line" id="l113">    113</a> 
+<a href="#l114" class="line" id="l114">    114</a> static void
+<a href="#l115" class="line" id="l115">    115</a> save(void)
+<a href="#l116" class="line" id="l116">    116</a> {
+<a href="#l117" class="line" id="l117">    117</a> 	char path[1100], tmp[1100], *s;
+<a href="#l118" class="line" id="l118">    118</a> 	struct item *i;
+<a href="#l119" class="line" id="l119">    119</a> 	FILE *f;
+<a href="#l120" class="line" id="l120">    120</a> 
+<a href="#l121" class="line" id="l121">    121</a> 	snprintf(path, sizeof path, &quot;%s/dock&quot;, conf());
+<a href="#l122" class="line" id="l122">    122</a> 	snprintf(tmp, sizeof tmp, &quot;%s.new&quot;, path);
+<a href="#l123" class="line" id="l123">    123</a> 	for (s = path + 1; (s = strchr(s, &#39;/&#39;)); *s++ = &#39;/&#39;) {
+<a href="#l124" class="line" id="l124">    124</a> 		*s = 0;
+<a href="#l125" class="line" id="l125">    125</a> 		mkdir(path, 0755);
+<a href="#l126" class="line" id="l126">    126</a> 	}
+<a href="#l127" class="line" id="l127">    127</a> 	if ((f = fopen(tmp, &quot;w&quot;)) == NULL) {
+<a href="#l128" class="line" id="l128">    128</a> 		warn(&quot;%s&quot;, tmp);
+<a href="#l129" class="line" id="l129">    129</a> 		return;
+<a href="#l130" class="line" id="l130">    130</a> 	}
+<a href="#l131" class="line" id="l131">    131</a> 	for (i = items; i; i = i-&gt;next)
+<a href="#l132" class="line" id="l132">    132</a> 		if (i-&gt;kind == APP &amp;&amp; i-&gt;kept)
+<a href="#l133" class="line" id="l133">    133</a> 			fprintf(f, &quot;%s\n&quot;, i-&gt;id);
+<a href="#l134" class="line" id="l134">    134</a> 	if (fclose(f) == 0)
+<a href="#l135" class="line" id="l135">    135</a> 		rename(tmp, path);
+<a href="#l136" class="line" id="l136">    136</a> }
+<a href="#l137" class="line" id="l137">    137</a> 
+<a href="#l138" class="line" id="l138">    138</a> static void
+<a href="#l139" class="line" id="l139">    139</a> start(void)
+<a href="#l140" class="line" id="l140">    140</a> {
+<a href="#l141" class="line" id="l141">    141</a> 	static const char *const first[] = {
+<a href="#l142" class="line" id="l142">    142</a> 		&quot;carbine-files&quot;, &quot;firefox&quot;, &quot;thunderbird&quot;, &quot;libreoffice-startcenter&quot;, &quot;org.xfce.ristretto&quot;, &quot;audacious&quot;,
+<a href="#l143" class="line" id="l143">    143</a> 		&quot;mpv&quot;, &quot;featherpad&quot;, &quot;emacs&quot;, &quot;galculator&quot;, &quot;org.chamesle.barrel&quot;, &quot;magazine&quot;, &quot;carbine-settings&quot;
+<a href="#l144" class="line" id="l144">    144</a> 	};
+<a href="#l145" class="line" id="l145">    145</a> 	char path[1100], id[256];
+<a href="#l146" class="line" id="l146">    146</a> 	struct item *i;
+<a href="#l147" class="line" id="l147">    147</a> 	size_t n;
+<a href="#l148" class="line" id="l148">    148</a> 	FILE *f;
+<a href="#l149" class="line" id="l149">    149</a> 
+<a href="#l150" class="line" id="l150">    150</a> 	item_new(LINE, &quot;&quot;, NULL)-&gt;grow = 1;
+<a href="#l151" class="line" id="l151">    151</a> 	i = item_new(TRASH, &quot;&quot;, NULL);
+<a href="#l152" class="line" id="l152">    152</a> 	set(&amp;i-&gt;name, &quot;Trash&quot;);
+<a href="#l153" class="line" id="l153">    153</a> 	i-&gt;grow = 1;
+<a href="#l154" class="line" id="l154">    154</a> 	snprintf(path, sizeof path, &quot;%s/dock&quot;, conf());
+<a href="#l155" class="line" id="l155">    155</a> 	if ((f = fopen(path, &quot;r&quot;))) {
+<a href="#l156" class="line" id="l156">    156</a> 		while (fgets(id, sizeof id, f)) {
+<a href="#l157" class="line" id="l157">    157</a> 			id[strcspn(id, &quot;\n&quot;)] = 0;
+<a href="#l158" class="line" id="l158">    158</a> 			if (id[0])
+<a href="#l159" class="line" id="l159">    159</a> 				item_new(APP, id, line())-&gt;kept = 1;
+<a href="#l160" class="line" id="l160">    160</a> 		}
+<a href="#l161" class="line" id="l161">    161</a> 		fclose(f);
+<a href="#l162" class="line" id="l162">    162</a> 	} else
+<a href="#l163" class="line" id="l163">    163</a> 		for (n = 0; n &lt; sizeof first / sizeof first[0]; n++)
+<a href="#l164" class="line" id="l164">    164</a> 			if (entry_find(first[n]))
+<a href="#l165" class="line" id="l165">    165</a> 				item_new(APP, first[n], line())-&gt;kept = 1;
+<a href="#l166" class="line" id="l166">    166</a> 	for (i = items; i; i = i-&gt;next)
+<a href="#l167" class="line" id="l167">    167</a> 		i-&gt;grow = 1;
+<a href="#l168" class="line" id="l168">    168</a> }
+<a href="#l169" class="line" id="l169">    169</a> 
+<a href="#l170" class="line" id="l170">    170</a> static int
+<a href="#l171" class="line" id="l171">    171</a> same(struct item *i, struct sapp *a)
+<a href="#l172" class="line" id="l172">    172</a> {
+<a href="#l173" class="line" id="l173">    173</a> 	struct entry *e;
+<a href="#l174" class="line" id="l174">    174</a> 
+<a href="#l175" class="line" id="l175">    175</a> 	return strcasecmp(i-&gt;id, a-&gt;app_id) == 0 ||
+<a href="#l176" class="line" id="l176">    176</a> 	    (i-&gt;e &amp;&amp; (e = entry_find(a-&gt;app_id)) &amp;&amp; strcmp(e-&gt;id, i-&gt;e-&gt;id) == 0);
+<a href="#l177" class="line" id="l177">    177</a> }
+<a href="#l178" class="line" id="l178">    178</a> 
+<a href="#l179" class="line" id="l179">    179</a> static void
+<a href="#l180" class="line" id="l180">    180</a> changed(void)
+<a href="#l181" class="line" id="l181">    181</a> {
+<a href="#l182" class="line" id="l182">    182</a> 	struct item *i;
+<a href="#l183" class="line" id="l183">    183</a> 	struct sapp *a;
+<a href="#l184" class="line" id="l184">    184</a> 	struct smin *m;
+<a href="#l185" class="line" id="l185">    185</a> 
+<a href="#l186" class="line" id="l186">    186</a> 	for (a = sh_apps; a; a = a-&gt;next) {
+<a href="#l187" class="line" id="l187">    187</a> 		for (i = items; i &amp;&amp; (i-&gt;kind != APP || i-&gt;app != a-&gt;id); i = i-&gt;next)
+<a href="#l188" class="line" id="l188">    188</a> 			;
+<a href="#l189" class="line" id="l189">    189</a> 		if (i &amp;&amp; strcmp(i-&gt;id, a-&gt;app_id) != 0 &amp;&amp; (i-&gt;e == NULL || !same(i, a))) {	/* it said who it is only now */
+<a href="#l190" class="line" id="l190">    190</a> 			i-&gt;app = 0;
+<a href="#l191" class="line" id="l191">    191</a> 			i-&gt;gone = !i-&gt;kept;
+<a href="#l192" class="line" id="l192">    192</a> 			i = NULL;
+<a href="#l193" class="line" id="l193">    193</a> 		}
+<a href="#l194" class="line" id="l194">    194</a> 		if (i == NULL)
+<a href="#l195" class="line" id="l195">    195</a> 			for (i = items; i &amp;&amp; (i-&gt;kind != APP || (i-&gt;app &amp;&amp; sh_app(i-&gt;app)) || !same(i, a)); i = i-&gt;next)
+<a href="#l196" class="line" id="l196">    196</a> 				;
+<a href="#l197" class="line" id="l197">    197</a> 		if (i == NULL) {
+<a href="#l198" class="line" id="l198">    198</a> 			if (a-&gt;app_id[0] == 0 &amp;&amp; a-&gt;windows == 0)
+<a href="#l199" class="line" id="l199">    199</a> 				continue;
+<a href="#l200" class="line" id="l200">    200</a> 			i = item_new(APP, a-&gt;app_id, line());
+<a href="#l201" class="line" id="l201">    201</a> 		}
+<a href="#l202" class="line" id="l202">    202</a> 		i-&gt;app = a-&gt;id;
+<a href="#l203" class="line" id="l203">    203</a> 		i-&gt;start = 0;
+<a href="#l204" class="line" id="l204">    204</a> 		i-&gt;gone = 0;
+<a href="#l205" class="line" id="l205">    205</a> 		if (i-&gt;e == NULL) {
+<a href="#l206" class="line" id="l206">    206</a> 			set(&amp;i-&gt;name, a-&gt;name[0] ? a-&gt;name : a-&gt;app_id);
+<a href="#l207" class="line" id="l207">    207</a> 			if (a-&gt;icon[0])
+<a href="#l208" class="line" id="l208">    208</a> 				set(&amp;i-&gt;icon, a-&gt;icon);
+<a href="#l209" class="line" id="l209">    209</a> 		}
+<a href="#l210" class="line" id="l210">    210</a> 	}
+<a href="#l211" class="line" id="l211">    211</a> 	for (i = items; i; i = i-&gt;next)
+<a href="#l212" class="line" id="l212">    212</a> 		if (i-&gt;kind == APP &amp;&amp; i-&gt;app &amp;&amp; sh_app(i-&gt;app) == NULL) {
+<a href="#l213" class="line" id="l213">    213</a> 			i-&gt;app = 0;
+<a href="#l214" class="line" id="l214">    214</a> 			if (i-&gt;e == NULL)
+<a href="#l215" class="line" id="l215">    215</a> 				set(&amp;i-&gt;icon, &quot;application-x-executable&quot;);
+<a href="#l216" class="line" id="l216">    216</a> 			i-&gt;gone = !i-&gt;kept;
+<a href="#l217" class="line" id="l217">    217</a> 		}
+<a href="#l218" class="line" id="l218">    218</a> 	for (m = sh_mins; m; m = m-&gt;next) {
+<a href="#l219" class="line" id="l219">    219</a> 		for (i = items; i &amp;&amp; i-&gt;win != m-&gt;id; i = i-&gt;next)
+<a href="#l220" class="line" id="l220">    220</a> 			;
+<a href="#l221" class="line" id="l221">    221</a> 		if (i == NULL) {
+<a href="#l222" class="line" id="l222">    222</a> 			i = item_new(MIN_, &quot;&quot;, trash());
+<a href="#l223" class="line" id="l223">    223</a> 			i-&gt;win = m-&gt;id;
+<a href="#l224" class="line" id="l224">    224</a> 		}
+<a href="#l225" class="line" id="l225">    225</a> 		set(&amp;i-&gt;name, m-&gt;title);
+<a href="#l226" class="line" id="l226">    226</a> 	}
+<a href="#l227" class="line" id="l227">    227</a> 	for (i = items; i; i = i-&gt;next)
+<a href="#l228" class="line" id="l228">    228</a> 		if (i-&gt;kind == MIN_) {
+<a href="#l229" class="line" id="l229">    229</a> 			for (m = sh_mins; m &amp;&amp; m-&gt;id != i-&gt;win; m = m-&gt;next)
+<a href="#l230" class="line" id="l230">    230</a> 				;
+<a href="#l231" class="line" id="l231">    231</a> 			i-&gt;gone = m == NULL;
+<a href="#l232" class="line" id="l232">    232</a> 			i-&gt;app = m ? m-&gt;app : 0;
+<a href="#l233" class="line" id="l233">    233</a> 			set(&amp;i-&gt;icon, &quot;application-x-executable&quot;);
+<a href="#l234" class="line" id="l234">    234</a> 			for (struct item *j = items; m &amp;&amp; j; j = j-&gt;next)
+<a href="#l235" class="line" id="l235">    235</a> 				if (j-&gt;kind == APP &amp;&amp; j-&gt;app == m-&gt;app)
+<a href="#l236" class="line" id="l236">    236</a> 					set(&amp;i-&gt;icon, j-&gt;icon);
+<a href="#l237" class="line" id="l237">    237</a> 		}
+<a href="#l238" class="line" id="l238">    238</a> 	wake();
+<a href="#l239" class="line" id="l239">    239</a> }
+<a href="#l240" class="line" id="l240">    240</a> 
+<a href="#l241" class="line" id="l241">    241</a> static void
+<a href="#l242" class="line" id="l242">    242</a> launch(struct item *i, char **files)
+<a href="#l243" class="line" id="l243">    243</a> {
+<a href="#l244" class="line" id="l244">    244</a> 	if (i-&gt;e == NULL)
+<a href="#l245" class="line" id="l245">    245</a> 		return;
+<a href="#l246" class="line" id="l246">    246</a> 	if (entry_run(i-&gt;e, files) &lt; 0)
+<a href="#l247" class="line" id="l247">    247</a> 		warn(&quot;%s&quot;, i-&gt;e-&gt;exec);
+<a href="#l248" class="line" id="l248">    248</a> 	else if (i-&gt;app == 0 &amp;&amp; i-&gt;start == 0) {
+<a href="#l249" class="line" id="l249">    249</a> 		i-&gt;start = k_now();
+<a href="#l250" class="line" id="l250">    250</a> 		wake();
+<a href="#l251" class="line" id="l251">    251</a> 	}
+<a href="#l252" class="line" id="l252">    252</a> }
+<a href="#l253" class="line" id="l253">    253</a> 
+<a href="#l254" class="line" id="l254">    254</a> /* sizes and places */
+<a href="#l255" class="line" id="l255">    255</a> 
+<a href="#l256" class="line" id="l256">    256</a> static double
+<a href="#l257" class="line" id="l257">    257</a> slot(struct item *i)
+<a href="#l258" class="line" id="l258">    258</a> {
+<a href="#l259" class="line" id="l259">    259</a> 	return (i-&gt;kind == LINE ? look.dockline : base + look.dockgap) * i-&gt;grow;
+<a href="#l260" class="line" id="l260">    260</a> }
+<a href="#l261" class="line" id="l261">    261</a> 
+<a href="#l262" class="line" id="l262">    262</a> static double
+<a href="#l263" class="line" id="l263">    263</a> swell(struct item *i, double centre)
+<a href="#l264" class="line" id="l264">    264</a> {
+<a href="#l265" class="line" id="l265">    265</a> 	double d = fabs(mx - centre), t;
+<a href="#l266" class="line" id="l266">    266</a> 
+<a href="#l267" class="line" id="l267">    267</a> 	if (i-&gt;kind == LINE || d &gt; REACH || base &gt;= big)
+<a href="#l268" class="line" id="l268">    268</a> 		return 1;
+<a href="#l269" class="line" id="l269">    269</a> 	t = cos(d / REACH * M_PI / 2);
+<a href="#l270" class="line" id="l270">    270</a> 	return 1 + (big - base) / (double)base * t * t * zoom;
+<a href="#l271" class="line" id="l271">    271</a> }
+<a href="#l272" class="line" id="l272">    272</a> 
+<a href="#l273" class="line" id="l273">    273</a> /*
+<a href="#l274" class="line" id="l274">    274</a>  * Slots are laid out at rest first; the point under the pointer then stays
+<a href="#l275" class="line" id="l275">    275</a>  * where it is while the slots around it grow.
+<a href="#l276" class="line" id="l276">    276</a>  */
+<a href="#l277" class="line" id="l277">    277</a> static void
+<a href="#l278" class="line" id="l278">    278</a> arrange(void)
+<a href="#l279" class="line" id="l279">    279</a> {
+<a href="#l280" class="line" id="l280">    280</a> 	struct item *i;
+<a href="#l281" class="line" id="l281">    281</a> 	double all = 0, x, at, grown = 0, big = 0;
+<a href="#l282" class="line" id="l282">    282</a> 	int n = 0;
+<a href="#l283" class="line" id="l283">    283</a> 
+<a href="#l284" class="line" id="l284">    284</a> 	for (i = items; i; i = i-&gt;next)
+<a href="#l285" class="line" id="l285">    285</a> 		n += i-&gt;kind != LINE;
+<a href="#l286" class="line" id="l286">    286</a> 	base = MIN(icon, (dock-&gt;w - 120) / MAX(n, 1) - look.dockgap);
+<a href="#l287" class="line" id="l287">    287</a> 	base = MAX(base, 16);
+<a href="#l288" class="line" id="l288">    288</a> 	for (i = items; i; i = i-&gt;next)
+<a href="#l289" class="line" id="l289">    289</a> 		all += slot(i);
+<a href="#l290" class="line" id="l290">    290</a> 	x = (dock-&gt;w - all) / 2;
+<a href="#l291" class="line" id="l291">    291</a> 	at = CLAMP(mx, x, x + all);
+<a href="#l292" class="line" id="l292">    292</a> 	for (i = items; i; i = i-&gt;next) {
+<a href="#l293" class="line" id="l293">    293</a> 		double s = slot(i), c = x + s / 2;
+<a href="#l294" class="line" id="l294">    294</a> 
+<a href="#l295" class="line" id="l295">    295</a> 		i-&gt;w = s * swell(i, c);
+<a href="#l296" class="line" id="l296">    296</a> 		if (at &gt;= x + s)
+<a href="#l297" class="line" id="l297">    297</a> 			grown += i-&gt;w;
+<a href="#l298" class="line" id="l298">    298</a> 		else if (at &gt; x)
+<a href="#l299" class="line" id="l299">    299</a> 			grown += i-&gt;w * (at - x) / s;
+<a href="#l300" class="line" id="l300">    300</a> 		big += i-&gt;w;
+<a href="#l301" class="line" id="l301">    301</a> 		x += s;
+<a href="#l302" class="line" id="l302">    302</a> 	}
+<a href="#l303" class="line" id="l303">    303</a> 	px = at - grown;
+<a href="#l304" class="line" id="l304">    304</a> 	pw = big;
+<a href="#l305" class="line" id="l305">    305</a> 	for (x = px, i = items; i; i = i-&gt;next) {
+<a href="#l306" class="line" id="l306">    306</a> 		i-&gt;x = x + i-&gt;w / 2;
+<a href="#l307" class="line" id="l307">    307</a> 		x += i-&gt;w;
+<a href="#l308" class="line" id="l308">    308</a> 		/* one more moves all the others by half a slot */
+<a href="#l309" class="line" id="l309">    309</a> 		n = i-&gt;kind == TRASH ? i-&gt;x - i-&gt;w / 2 : i-&gt;x;
+<a href="#l310" class="line" id="l310">    310</a> 		if ((i-&gt;kind == MIN_ || i-&gt;kind == TRASH) &amp;&amp; n != i-&gt;told)
+<a href="#l311" class="line" id="l311">    311</a> 			sh_place(i-&gt;win, i-&gt;told = n, look.dockfoot + base / 2, base);
+<a href="#l312" class="line" id="l312">    312</a> 	}
+<a href="#l313" class="line" id="l313">    313</a> }
+<a href="#l314" class="line" id="l314">    314</a> 
+<a href="#l315" class="line" id="l315">    315</a> static int
+<a href="#l316" class="line" id="l316">    316</a> top(void)
+<a href="#l317" class="line" id="l317">    317</a> {
+<a href="#l318" class="line" id="l318">    318</a> 	return dock-&gt;h - look.dockfoot - base;
+<a href="#l319" class="line" id="l319">    319</a> }
+<a href="#l320" class="line" id="l320">    320</a> 
+<a href="#l321" class="line" id="l321">    321</a> static struct item *
+<a href="#l322" class="line" id="l322">    322</a> at(double x, double y)
+<a href="#l323" class="line" id="l323">    323</a> {
+<a href="#l324" class="line" id="l324">    324</a> 	struct item *i;
+<a href="#l325" class="line" id="l325">    325</a> 
+<a href="#l326" class="line" id="l326">    326</a> 	for (i = items; i; i = i-&gt;next)
+<a href="#l327" class="line" id="l327">    327</a> 		if (i-&gt;kind != LINE &amp;&amp; !i-&gt;gone &amp;&amp; fabs(x - i-&gt;x) &lt;= i-&gt;w / 2 &amp;&amp; y &gt; top() - MAX(big - base, 0) * zoom - 8)
+<a href="#l328" class="line" id="l328">    328</a> 			return i;
+<a href="#l329" class="line" id="l329">    329</a> 	return NULL;
+<a href="#l330" class="line" id="l330">    330</a> }
+<a href="#l331" class="line" id="l331">    331</a> 
+<a href="#l332" class="line" id="l332">    332</a> static double
+<a href="#l333" class="line" id="l333">    333</a> hop(struct item *i, uint32_t now)
+<a href="#l334" class="line" id="l334">    334</a> {
+<a href="#l335" class="line" id="l335">    335</a> 	double t;
+<a href="#l336" class="line" id="l336">    336</a> 
+<a href="#l337" class="line" id="l337">    337</a> 	if (i-&gt;start == 0)
+<a href="#l338" class="line" id="l338">    338</a> 		return 0;
+<a href="#l339" class="line" id="l339">    339</a> 	t = fmod(now - i-&gt;start, BOUNCE) / BOUNCE;
+<a href="#l340" class="line" id="l340">    340</a> 	return 4 * t * (1 - t) * base * 0.55;
+<a href="#l341" class="line" id="l341">    341</a> }
+<a href="#l342" class="line" id="l342">    342</a> 
+<a href="#l343" class="line" id="l343">    343</a> static void
+<a href="#l344" class="line" id="l344">    344</a> frame(uint32_t now)
+<a href="#l345" class="line" id="l345">    345</a> {
+<a href="#l346" class="line" id="l346">    346</a> 	static int ix, iw, iy;
+<a href="#l347" class="line" id="l347">    347</a> 	struct item *i, **p;
+<a href="#l348" class="line" id="l348">    348</a> 	double dt = last &amp;&amp; now - last &lt; 100 ? now - last : 16, k = 1 - exp(-dt / 55), goal;
+<a href="#l349" class="line" id="l349">    349</a> 	int busy = 0, x, y, w;
+<a href="#l350" class="line" id="l350">    350</a> 
+<a href="#l351" class="line" id="l351">    351</a> 	last = now;
+<a href="#l352" class="line" id="l352">    352</a> 	goal = !hide || inside || menuopen || dropon || held;
+<a href="#l353" class="line" id="l353">    353</a> 	if (fabs(goal - up) &gt; 0.01) {
+<a href="#l354" class="line" id="l354">    354</a> 		up += (goal - up) * k;
+<a href="#l355" class="line" id="l355">    355</a> 		busy = 1;
+<a href="#l356" class="line" id="l356">    356</a> 	} else
+<a href="#l357" class="line" id="l357">    357</a> 		up = goal;
+<a href="#l358" class="line" id="l358">    358</a> 	goal = (inside || menuopen || dropon) &amp;&amp; !dragoff ? 1 : 0;
+<a href="#l359" class="line" id="l359">    359</a> 	if (fabs(goal - zoom) &gt; 0.004) {
+<a href="#l360" class="line" id="l360">    360</a> 		zoom += (goal - zoom) * k;
+<a href="#l361" class="line" id="l361">    361</a> 		busy = 1;
+<a href="#l362" class="line" id="l362">    362</a> 	} else
+<a href="#l363" class="line" id="l363">    363</a> 		zoom = goal;
+<a href="#l364" class="line" id="l364">    364</a> 	for (p = &amp;items; (i = *p); ) {
+<a href="#l365" class="line" id="l365">    365</a> 		goal = i-&gt;gone || (i == held &amp;&amp; dragoff) ? 0 : 1;
+<a href="#l366" class="line" id="l366">    366</a> 		if (fabs(goal - i-&gt;grow) &gt; 0.01) {
+<a href="#l367" class="line" id="l367">    367</a> 			i-&gt;grow += (goal - i-&gt;grow) * k;
+<a href="#l368" class="line" id="l368">    368</a> 			busy = 1;
+<a href="#l369" class="line" id="l369">    369</a> 		} else
+<a href="#l370" class="line" id="l370">    370</a> 			i-&gt;grow = goal;
+<a href="#l371" class="line" id="l371">    371</a> 		if (fabs(i-&gt;slide) &gt; 0.5) {
+<a href="#l372" class="line" id="l372">    372</a> 			i-&gt;slide *= 1 - k;
+<a href="#l373" class="line" id="l373">    373</a> 			busy = 1;
+<a href="#l374" class="line" id="l374">    374</a> 		} else
+<a href="#l375" class="line" id="l375">    375</a> 			i-&gt;slide = 0;
+<a href="#l376" class="line" id="l376">    376</a> 		if (i-&gt;start &amp;&amp; now - i-&gt;start &gt; 15000)
+<a href="#l377" class="line" id="l377">    377</a> 			i-&gt;start = 0;
+<a href="#l378" class="line" id="l378">    378</a> 		busy |= i-&gt;start != 0;
+<a href="#l379" class="line" id="l379">    379</a> 		if (i-&gt;gone &amp;&amp; i-&gt;grow == 0) {
+<a href="#l380" class="line" id="l380">    380</a> 			*p = i-&gt;next;
+<a href="#l381" class="line" id="l381">    381</a> 			if (hot == i)
+<a href="#l382" class="line" id="l382">    382</a> 				hot = NULL;
+<a href="#l383" class="line" id="l383">    383</a> 			if (held == i)
+<a href="#l384" class="line" id="l384">    384</a> 				held = NULL;
+<a href="#l385" class="line" id="l385">    385</a> 			if (menuof == i)
+<a href="#l386" class="line" id="l386">    386</a> 				k_unpopup();
+<a href="#l387" class="line" id="l387">    387</a> 			free(i-&gt;id);
+<a href="#l388" class="line" id="l388">    388</a> 			free(i-&gt;icon);
+<a href="#l389" class="line" id="l389">    389</a> 			free(i-&gt;name);
+<a href="#l390" class="line" id="l390">    390</a> 			free(i);
+<a href="#l391" class="line" id="l391">    391</a> 		} else
+<a href="#l392" class="line" id="l392">    392</a> 			p = &amp;i-&gt;next;
+<a href="#l393" class="line" id="l393">    393</a> 	}
+<a href="#l394" class="line" id="l394">    394</a> 	arrange();
+<a href="#l395" class="line" id="l395">    395</a> 	if (inside &amp;&amp; !held)
+<a href="#l396" class="line" id="l396">    396</a> 		hot = at(mx, my);
+<a href="#l397" class="line" id="l397">    397</a> 	x = px - look_shelfside(base);
+<a href="#l398" class="line" id="l398">    398</a> 	w = pw + 2 * look_shelfside(base);
+<a href="#l399" class="line" id="l399">    399</a> 	y = top() - (zoom &gt; 0.02 ? MAX(big - base, 0) * zoom + 6 : 0);
+<a href="#l400" class="line" id="l400">    400</a> 	if (hide &amp;&amp; !inside &amp;&amp; !menuopen &amp;&amp; !dropon &amp;&amp; !held)
+<a href="#l401" class="line" id="l401">    401</a> 		y = dock-&gt;h - 2;
+<a href="#l402" class="line" id="l402">    402</a> 	if (x != ix || w != iw || y != iy)
+<a href="#l403" class="line" id="l403">    403</a> 		k_input(win, ix = x, iy = y, iw = w, dock-&gt;h);
+<a href="#l404" class="line" id="l404">    404</a> 	k_dirty(dock);
+<a href="#l405" class="line" id="l405">    405</a> 	if (busy || held)
+<a href="#l406" class="line" id="l406">    406</a> 		wake();
+<a href="#l407" class="line" id="l407">    407</a> 	else
+<a href="#l408" class="line" id="l408">    408</a> 		last = 0;
+<a href="#l409" class="line" id="l409">    409</a> }
+<a href="#l410" class="line" id="l410">    410</a> 
+<a href="#l411" class="line" id="l411">    411</a> /* drawing */
+<a href="#l412" class="line" id="l412">    412</a> 
+<a href="#l413" class="line" id="l413">    413</a> static void
+<a href="#l414" class="line" id="l414">    414</a> image(cairo_t *cr, const char *name, double x, double y, double size, double alpha)
+<a href="#l415" class="line" id="l415">    415</a> {
+<a href="#l416" class="line" id="l416">    416</a> 	cairo_surface_t *s;
+<a href="#l417" class="line" id="l417">    417</a> 
+<a href="#l418" class="line" id="l418">    418</a> 	if (size &lt; 1)
+<a href="#l419" class="line" id="l419">    419</a> 		return;
+<a href="#l420" class="line" id="l420">    420</a> 	if (size == base &amp;&amp; x == floor(x) &amp;&amp; y == floor(y) &amp;&amp; alpha == 1) {
+<a href="#l421" class="line" id="l421">    421</a> 		k_icon(cr, name, x, y, size);
+<a href="#l422" class="line" id="l422">    422</a> 		return;
+<a href="#l423" class="line" id="l423">    423</a> 	}
+<a href="#l424" class="line" id="l424">    424</a> 	if ((s = k_iconimg(name, big, win-&gt;scale)) == NULL &amp;&amp;
+<a href="#l425" class="line" id="l425">    425</a> 	    (s = k_iconimg(&quot;application-x-executable&quot;, big, win-&gt;scale)) == NULL)
+<a href="#l426" class="line" id="l426">    426</a> 		return;
+<a href="#l427" class="line" id="l427">    427</a> 	cairo_save(cr);
+<a href="#l428" class="line" id="l428">    428</a> 	cairo_translate(cr, x, y);
+<a href="#l429" class="line" id="l429">    429</a> 	cairo_scale(cr, size / (double)big, size / (double)big);
+<a href="#l430" class="line" id="l430">    430</a> 	cairo_set_source_surface(cr, s, 0, 0);
+<a href="#l431" class="line" id="l431">    431</a> 	cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_GOOD);
+<a href="#l432" class="line" id="l432">    432</a> 	cairo_paint_with_alpha(cr, alpha);
+<a href="#l433" class="line" id="l433">    433</a> 	cairo_restore(cr);
+<a href="#l434" class="line" id="l434">    434</a> }
+<a href="#l435" class="line" id="l435">    435</a> 
+<a href="#l436" class="line" id="l436">    436</a> static double size(struct item *i) { return MAX(i-&gt;w - look.dockgap * i-&gt;w / (base + look.dockgap), 0); }
+<a href="#l437" class="line" id="l437">    437</a> 
+<a href="#l438" class="line" id="l438">    438</a> static void
+<a href="#l439" class="line" id="l439">    439</a> draw_item(cairo_t *cr, struct item *i, uint32_t now)
+<a href="#l440" class="line" id="l440">    440</a> {
+<a href="#l441" class="line" id="l441">    441</a> 	double s = size(i), x = i-&gt;x + i-&gt;slide - s / 2, y = dock-&gt;h - look.dockfoot - s - hop(i, now);
+<a href="#l442" class="line" id="l442">    442</a> 
+<a href="#l443" class="line" id="l443">    443</a> 	if (i-&gt;kind == LINE || (i == held &amp;&amp; moved))
+<a href="#l444" class="line" id="l444">    444</a> 		return;
+<a href="#l445" class="line" id="l445">    445</a> 	if (i-&gt;w == base + look.dockgap) {
+<a href="#l446" class="line" id="l446">    446</a> 		x = round(x);
+<a href="#l447" class="line" id="l447">    447</a> 		y = round(y);
+<a href="#l448" class="line" id="l448">    448</a> 		s = base;
+<a href="#l449" class="line" id="l449">    449</a> 	}
+<a href="#l450" class="line" id="l450">    450</a> 	if (i-&gt;kind == MIN_) {
+<a href="#l451" class="line" id="l451">    451</a> 		look_mini(cr, x, y, s);
+<a href="#l452" class="line" id="l452">    452</a> 		image(cr, i-&gt;icon, x + s * 0.56, y + s * 0.56, s * 0.44, 0.999);
+<a href="#l453" class="line" id="l453">    453</a> 		return;
+<a href="#l454" class="line" id="l454">    454</a> 	}
+<a href="#l455" class="line" id="l455">    455</a> 	if (i == dropon)
+<a href="#l456" class="line" id="l456">    456</a> 		look_target(cr, x, y, s);
+<a href="#l457" class="line" id="l457">    457</a> 	image(cr, i-&gt;kind == TRASH ? (full ? &quot;user-trash-full&quot; : &quot;user-trash&quot;) : i-&gt;icon, x, y, s, 1);
+<a href="#l458" class="line" id="l458">    458</a> }
+<a href="#l459" class="line" id="l459">    459</a> 
+<a href="#l460" class="line" id="l460">    460</a> 
+<a href="#l461" class="line" id="l461">    461</a> static void
+<a href="#l462" class="line" id="l462">    462</a> draw(struct kw *w, cairo_t *cr)
+<a href="#l463" class="line" id="l463">    463</a> {
+<a href="#l464" class="line" id="l464">    464</a> 	uint32_t now = k_now();
+<a href="#l465" class="line" id="l465">    465</a> 	struct item *i;
+<a href="#l466" class="line" id="l466">    466</a> 
+<a href="#l467" class="line" id="l467">    467</a> 	/* clear of the shelf, the lights and the mirror */
+<a href="#l468" class="line" id="l468">    468</a> 	cairo_translate(cr, 0, round((1 - up) * (dock-&gt;h - top() + 16)));
+<a href="#l469" class="line" id="l469">    469</a> 	look_shelf(cr, round(px), round(pw), dock-&gt;h, base);
+<a href="#l470" class="line" id="l470">    470</a> 	look_mirror(cr, dock-&gt;h, base);
+<a href="#l471" class="line" id="l471">    471</a> 	for (i = items; i; i = i-&gt;next)
+<a href="#l472" class="line" id="l472">    472</a> 		draw_item(cr, i, now);
+<a href="#l473" class="line" id="l473">    473</a> 	look_mirrored(cr, dock-&gt;h);
+<a href="#l474" class="line" id="l474">    474</a> 	for (i = items; i; i = i-&gt;next)
+<a href="#l475" class="line" id="l475">    475</a> 		if (i-&gt;kind == LINE)
+<a href="#l476" class="line" id="l476">    476</a> 			look_shelfline(cr, i-&gt;x, dock-&gt;h, base);
+<a href="#l477" class="line" id="l477">    477</a> 		else if (i-&gt;kind == APP &amp;&amp; i-&gt;app &amp;&amp; !i-&gt;gone)
+<a href="#l478" class="line" id="l478">    478</a> 			look_light(cr, round(i-&gt;x + i-&gt;slide), dock-&gt;h);
+<a href="#l479" class="line" id="l479">    479</a> 	for (i = items; i; i = i-&gt;next)
+<a href="#l480" class="line" id="l480">    480</a> 		draw_item(cr, i, now);
+<a href="#l481" class="line" id="l481">    481</a> 	if (held &amp;&amp; moved)
+<a href="#l482" class="line" id="l482">    482</a> 		image(cr, held-&gt;icon, mx - base * 0.6, MAX(my - base * 0.6, 0), base * 1.2, 0.9);
+<a href="#l483" class="line" id="l483">    483</a> 	else if (hot &amp;&amp; !menuopen &amp;&amp; zoom &gt; 0.3)
+<a href="#l484" class="line" id="l484">    484</a> 		look_bubble(cr, hot-&gt;name, hot-&gt;x, dock-&gt;h - look.dockfoot - size(hot) - 6, dock-&gt;w);
+<a href="#l485" class="line" id="l485">    485</a> }
+<a href="#l486" class="line" id="l486">    486</a> 
+<a href="#l487" class="line" id="l487">    487</a> /* what the menu does */
+<a href="#l488" class="line" id="l488">    488</a> 
+<a href="#l489" class="line" id="l489">    489</a> static void
+<a href="#l490" class="line" id="l490">    490</a> mi_open(struct kitem *k)
+<a href="#l491" class="line" id="l491">    491</a> {
+<a href="#l492" class="line" id="l492">    492</a> 	struct item *i = k-&gt;u;
+<a href="#l493" class="line" id="l493">    493</a> 
+<a href="#l494" class="line" id="l494">    494</a> 	if (i-&gt;kind == TRASH) {
+<a href="#l495" class="line" id="l495">    495</a> 		struct entry *e = entry_find(&quot;carbine-files&quot;);
+<a href="#l496" class="line" id="l496">    496</a> 		char dir[1100];
+<a href="#l497" class="line" id="l497">    497</a> 
+<a href="#l498" class="line" id="l498">    498</a> 		snprintf(dir, sizeof dir, &quot;%s/files&quot;, k_trashdir());
+<a href="#l499" class="line" id="l499">    499</a> 		if (e)
+<a href="#l500" class="line" id="l500">    500</a> 			entry_run(e, (char *[]){ dir, NULL });
+<a href="#l501" class="line" id="l501">    501</a> 	} else if (i-&gt;kind == MIN_)
+<a href="#l502" class="line" id="l502">    502</a> 		sh_restore(i-&gt;win);
+<a href="#l503" class="line" id="l503">    503</a> 	else if (i-&gt;app)
+<a href="#l504" class="line" id="l504">    504</a> 		sh_activate(i-&gt;app);
+<a href="#l505" class="line" id="l505">    505</a> 	else
+<a href="#l506" class="line" id="l506">    506</a> 		launch(i, NULL);
+<a href="#l507" class="line" id="l507">    507</a> }
+<a href="#l508" class="line" id="l508">    508</a> 
+<a href="#l509" class="line" id="l509">    509</a> static void
+<a href="#l510" class="line" id="l510">    510</a> mi_keep(struct kitem *k)
+<a href="#l511" class="line" id="l511">    511</a> {
+<a href="#l512" class="line" id="l512">    512</a> 	struct item *i = k-&gt;u;
+<a href="#l513" class="line" id="l513">    513</a> 
+<a href="#l514" class="line" id="l514">    514</a> 	i-&gt;kept = !i-&gt;kept;
+<a href="#l515" class="line" id="l515">    515</a> 	i-&gt;gone = !i-&gt;kept &amp;&amp; !i-&gt;app;
+<a href="#l516" class="line" id="l516">    516</a> 	save();
+<a href="#l517" class="line" id="l517">    517</a> 	wake();
+<a href="#l518" class="line" id="l518">    518</a> }
+<a href="#l519" class="line" id="l519">    519</a> 
+<a href="#l520" class="line" id="l520">    520</a> static void mi_hide(struct kitem *k) { sh_hide(((struct item *)k-&gt;u)-&gt;app); }
+<a href="#l521" class="line" id="l521">    521</a> static void mi_quit(struct kitem *k) { sh_quit(((struct item *)k-&gt;u)-&gt;app); }
+<a href="#l522" class="line" id="l522">    522</a> 
+<a href="#l523" class="line" id="l523">    523</a> static void
+<a href="#l524" class="line" id="l524">    524</a> emptied(int n, void *u)
+<a href="#l525" class="line" id="l525">    525</a> {
+<a href="#l526" class="line" id="l526">    526</a> 	k_close(askwin);
+<a href="#l527" class="line" id="l527">    527</a> 	askwin = NULL;
+<a href="#l528" class="line" id="l528">    528</a> 	if (n == 0 &amp;&amp; k_trashempty() &lt; 0)
+<a href="#l529" class="line" id="l529">    529</a> 		warn(&quot;trash&quot;);
+<a href="#l530" class="line" id="l530">    530</a> 	full = k_trashcount() &gt; 0;
+<a href="#l531" class="line" id="l531">    531</a> 	wake();
+<a href="#l532" class="line" id="l532">    532</a> }
+<a href="#l533" class="line" id="l533">    533</a> 
+<a href="#l534" class="line" id="l534">    534</a> static void
+<a href="#l535" class="line" id="l535">    535</a> mi_empty(struct kitem *k)
+<a href="#l536" class="line" id="l536">    536</a> {
+<a href="#l537" class="line" id="l537">    537</a> 	static const char *const b[] = { &quot;Empty Trash&quot;, &quot;Cancel&quot;, NULL };
+<a href="#l538" class="line" id="l538">    538</a> 
+<a href="#l539" class="line" id="l539">    539</a> 	if (askwin)
+<a href="#l540" class="line" id="l540">    540</a> 		return;
+<a href="#l541" class="line" id="l541">    541</a> 	askwin = k_layer(&quot;ask&quot;, 3, 1 | 2 | 4 | 8, 0, 0, -1, 1);
+<a href="#l542" class="line" id="l542">    542</a> 	k_alert(askwin, &quot;Delete everything in the Trash?&quot;, &quot;It cannot be brought back.&quot;, b, emptied, NULL);
+<a href="#l543" class="line" id="l543">    543</a> }
+<a href="#l544" class="line" id="l544">    544</a> 
+<a href="#l545" class="line" id="l545">    545</a> static void
+<a href="#l546" class="line" id="l546">    546</a> menuclosed(void *u)
+<a href="#l547" class="line" id="l547">    547</a> {
+<a href="#l548" class="line" id="l548">    548</a> 	menuopen = 0;
+<a href="#l549" class="line" id="l549">    549</a> 	menuof = NULL;
+<a href="#l550" class="line" id="l550">    550</a> 	wake();
+<a href="#l551" class="line" id="l551">    551</a> }
+<a href="#l552" class="line" id="l552">    552</a> 
+<a href="#l553" class="line" id="l553">    553</a> static void
+<a href="#l554" class="line" id="l554">    554</a> context(struct item *i)
+<a href="#l555" class="line" id="l555">    555</a> {
+<a href="#l556" class="line" id="l556">    556</a> 	struct sapp *a = i-&gt;app ? sh_app(i-&gt;app) : NULL;
+<a href="#l557" class="line" id="l557">    557</a> 	int n = 0;
+<a href="#l558" class="line" id="l558">    558</a> 
+<a href="#l559" class="line" id="l559">    559</a> 	memset(menu, 0, sizeof menu);
+<a href="#l560" class="line" id="l560">    560</a> 	if (i-&gt;kind == MIN_)
+<a href="#l561" class="line" id="l561">    561</a> 		menu[n++] = (struct kitem){ &quot;Restore&quot;, NULL, mi_open, i };
+<a href="#l562" class="line" id="l562">    562</a> 	else if (i-&gt;kind == TRASH) {
+<a href="#l563" class="line" id="l563">    563</a> 		menu[n++] = (struct kitem){ &quot;Open&quot;, NULL, mi_open, i };
+<a href="#l564" class="line" id="l564">    564</a> 		menu[n++] = (struct kitem){ &quot;-&quot; };
+<a href="#l565" class="line" id="l565">    565</a> 		menu[n++] = (struct kitem){ &quot;Empty Trash…&quot;, NULL, mi_empty, i, .flags = full ? 0 : KOFF };
+<a href="#l566" class="line" id="l566">    566</a> 	} else {
+<a href="#l567" class="line" id="l567">    567</a> 		if (a)
+<a href="#l568" class="line" id="l568">    568</a> 			menu[n++] = (struct kitem){ &quot;Show All Windows&quot;, NULL, mi_open, i,
+<a href="#l569" class="line" id="l569">    569</a> 			    .flags = a-&gt;windows ? 0 : KOFF };
+<a href="#l570" class="line" id="l570">    570</a> 		else
+<a href="#l571" class="line" id="l571">    571</a> 			menu[n++] = (struct kitem){ &quot;Open&quot;, NULL, mi_open, i };
+<a href="#l572" class="line" id="l572">    572</a> 		menu[n++] = (struct kitem){ &quot;Keep in Dock&quot;, NULL, mi_keep, i,
+<a href="#l573" class="line" id="l573">    573</a> 		    .flags = (i-&gt;kept ? KTICK : 0) | (i-&gt;e ? 0 : KOFF) };
+<a href="#l574" class="line" id="l574">    574</a> 		if (a) {
+<a href="#l575" class="line" id="l575">    575</a> 			menu[n++] = (struct kitem){ &quot;-&quot; };
+<a href="#l576" class="line" id="l576">    576</a> 			menu[n++] = (struct kitem){ &quot;Hide&quot;, NULL, mi_hide, i, .flags = a-&gt;state &amp; SHIDDEN ? KOFF : 0 };
+<a href="#l577" class="line" id="l577">    577</a> 			menu[n++] = (struct kitem){ &quot;Quit&quot;, NULL, mi_quit, i };
+<a href="#l578" class="line" id="l578">    578</a> 		}
+<a href="#l579" class="line" id="l579">    579</a> 	}
+<a href="#l580" class="line" id="l580">    580</a> 	k_popup(dock, i-&gt;x - 60, dock-&gt;h - look.dockfoot - MAX(big, base) - 8, menu, menuclosed, NULL);
+<a href="#l581" class="line" id="l581">    581</a> 	menuopen = 1;
+<a href="#l582" class="line" id="l582">    582</a> 	menuof = i;
+<a href="#l583" class="line" id="l583">    583</a> }
+<a href="#l584" class="line" id="l584">    584</a> 
+<a href="#l585" class="line" id="l585">    585</a> /* the dock&#39;s own menu, on the line or the bare shelf */
+<a href="#l586" class="line" id="l586">    586</a> static void
+<a href="#l587" class="line" id="l587">    587</a> mi_hiding(struct kitem *k)
+<a href="#l588" class="line" id="l588">    588</a> {
+<a href="#l589" class="line" id="l589">    589</a> 	k_confset(&quot;dock.hide&quot;, hide ? &quot;0&quot; : &quot;1&quot;);
+<a href="#l590" class="line" id="l590">    590</a> 	sh_reload();		/* comes back to reloaded() */
+<a href="#l591" class="line" id="l591">    591</a> }
+<a href="#l592" class="line" id="l592">    592</a> 
+<a href="#l593" class="line" id="l593">    593</a> static void
+<a href="#l594" class="line" id="l594">    594</a> mi_settings(struct kitem *k)
+<a href="#l595" class="line" id="l595">    595</a> {
+<a href="#l596" class="line" id="l596">    596</a> 	char *prog = (char *)k_program(&quot;settings&quot;, &quot;carbine-settings&quot;);
+<a href="#l597" class="line" id="l597">    597</a> 
+<a href="#l598" class="line" id="l598">    598</a> 	if (k_spawn((char *[]){ prog, NULL }) &lt; 0)
+<a href="#l599" class="line" id="l599">    599</a> 		warn(&quot;%s&quot;, prog);
+<a href="#l600" class="line" id="l600">    600</a> }
+<a href="#l601" class="line" id="l601">    601</a> 
+<a href="#l602" class="line" id="l602">    602</a> static void
+<a href="#l603" class="line" id="l603">    603</a> dockmenu(double x)
+<a href="#l604" class="line" id="l604">    604</a> {
+<a href="#l605" class="line" id="l605">    605</a> 	memset(menu, 0, sizeof menu);
+<a href="#l606" class="line" id="l606">    606</a> 	menu[0] = (struct kitem){ hide ? &quot;Turn Hiding Off&quot; : &quot;Turn Hiding On&quot;, NULL, mi_hiding };
+<a href="#l607" class="line" id="l607">    607</a> 	menu[1] = (struct kitem){ &quot;Settings…&quot;, NULL, mi_settings };
+<a href="#l608" class="line" id="l608">    608</a> 	k_popup(dock, x - 60, dock-&gt;h - look.dockfoot - MAX(big, base) - 8, menu, menuclosed, NULL);
+<a href="#l609" class="line" id="l609">    609</a> 	menuopen = 1;
+<a href="#l610" class="line" id="l610">    610</a> }
+<a href="#l611" class="line" id="l611">    611</a> 
+<a href="#l612" class="line" id="l612">    612</a> /* moving an icon: it takes the place it is held over, the others make room */
+<a href="#l613" class="line" id="l613">    613</a> 
+<a href="#l614" class="line" id="l614">    614</a> static void
+<a href="#l615" class="line" id="l615">    615</a> shift(void)
+<a href="#l616" class="line" id="l616">    616</a> {
+<a href="#l617" class="line" id="l617">    617</a> 	struct item *i, **p;
+<a href="#l618" class="line" id="l618">    618</a> 	double was;
+<a href="#l619" class="line" id="l619">    619</a> 
+<a href="#l620" class="line" id="l620">    620</a> 	for (i = items; i; i = i-&gt;next)
+<a href="#l621" class="line" id="l621">    621</a> 		if (i-&gt;kind == APP &amp;&amp; i != held &amp;&amp; fabs(mx - i-&gt;x - i-&gt;slide) &lt; i-&gt;w / 3)
+<a href="#l622" class="line" id="l622">    622</a> 			break;
+<a href="#l623" class="line" id="l623">    623</a> 	if (i == NULL)
+<a href="#l624" class="line" id="l624">    624</a> 		return;
+<a href="#l625" class="line" id="l625">    625</a> 	was = i-&gt;x;
+<a href="#l626" class="line" id="l626">    626</a> 	if (held-&gt;x &lt; i-&gt;x) {
+<a href="#l627" class="line" id="l627">    627</a> 		for (p = &amp;items; *p != held; p = &amp;(*p)-&gt;next)
+<a href="#l628" class="line" id="l628">    628</a> 			;
+<a href="#l629" class="line" id="l629">    629</a> 		*p = held-&gt;next;
+<a href="#l630" class="line" id="l630">    630</a> 		held-&gt;next = i-&gt;next;
+<a href="#l631" class="line" id="l631">    631</a> 		i-&gt;next = held;
+<a href="#l632" class="line" id="l632">    632</a> 	} else {
+<a href="#l633" class="line" id="l633">    633</a> 		for (p = &amp;items; *p != held; p = &amp;(*p)-&gt;next)
+<a href="#l634" class="line" id="l634">    634</a> 			;
+<a href="#l635" class="line" id="l635">    635</a> 		*p = held-&gt;next;
+<a href="#l636" class="line" id="l636">    636</a> 		for (p = &amp;items; *p != i; p = &amp;(*p)-&gt;next)
+<a href="#l637" class="line" id="l637">    637</a> 			;
+<a href="#l638" class="line" id="l638">    638</a> 		held-&gt;next = i;
+<a href="#l639" class="line" id="l639">    639</a> 		*p = held;
+<a href="#l640" class="line" id="l640">    640</a> 	}
+<a href="#l641" class="line" id="l641">    641</a> 	arrange();
+<a href="#l642" class="line" id="l642">    642</a> 	i-&gt;slide += was - i-&gt;x;
+<a href="#l643" class="line" id="l643">    643</a> }
+<a href="#l644" class="line" id="l644">    644</a> 
+<a href="#l645" class="line" id="l645">    645</a> static void
+<a href="#l646" class="line" id="l646">    646</a> drop(void)
+<a href="#l647" class="line" id="l647">    647</a> {
+<a href="#l648" class="line" id="l648">    648</a> 	struct item *i = held;
+<a href="#l649" class="line" id="l649">    649</a> 
+<a href="#l650" class="line" id="l650">    650</a> 	held = NULL;
+<a href="#l651" class="line" id="l651">    651</a> 	if (dragoff &amp;&amp; i-&gt;kept) {
+<a href="#l652" class="line" id="l652">    652</a> 		i-&gt;kept = 0;
+<a href="#l653" class="line" id="l653">    653</a> 		i-&gt;gone = !i-&gt;app;
+<a href="#l654" class="line" id="l654">    654</a> 	} else if (!dragoff &amp;&amp; i-&gt;e)
+<a href="#l655" class="line" id="l655">    655</a> 		i-&gt;kept = 1;
+<a href="#l656" class="line" id="l656">    656</a> 	dragoff = 0;
+<a href="#l657" class="line" id="l657">    657</a> 	i-&gt;slide = moved ? mx - i-&gt;x : 0;
+<a href="#l658" class="line" id="l658">    658</a> 	moved = 0;
+<a href="#l659" class="line" id="l659">    659</a> 	save();
+<a href="#l660" class="line" id="l660">    660</a> 	wake();
+<a href="#l661" class="line" id="l661">    661</a> }
+<a href="#l662" class="line" id="l662">    662</a> 
+<a href="#l663" class="line" id="l663">    663</a> static void
+<a href="#l664" class="line" id="l664">    664</a> told(int n, void *u)
+<a href="#l665" class="line" id="l665">    665</a> {
+<a href="#l666" class="line" id="l666">    666</a> 	k_close(askwin);
+<a href="#l667" class="line" id="l667">    667</a> 	askwin = NULL;
+<a href="#l668" class="line" id="l668">    668</a> }
+<a href="#l669" class="line" id="l669">    669</a> 
+<a href="#l670" class="line" id="l670">    670</a> static void
+<a href="#l671" class="line" id="l671">    671</a> bin(char **paths)
+<a href="#l672" class="line" id="l672">    672</a> {
+<a href="#l673" class="line" id="l673">    673</a> 	static const char *const b[] = { &quot;OK&quot;, NULL };
+<a href="#l674" class="line" id="l674">    674</a> 	char msg[PATH_MAX + 64];
+<a href="#l675" class="line" id="l675">    675</a> 	const char *why;
+<a href="#l676" class="line" id="l676">    676</a> 
+<a href="#l677" class="line" id="l677">    677</a> 	for (; *paths; paths++) {
+<a href="#l678" class="line" id="l678">    678</a> 		if (k_trash(*paths) == 0)
+<a href="#l679" class="line" id="l679">    679</a> 			continue;
+<a href="#l680" class="line" id="l680">    680</a> 		why = errno == EXDEV ? &quot;It is on another disk, which has no Trash.&quot; : strerror(errno);
+<a href="#l681" class="line" id="l681">    681</a> 		snprintf(msg, sizeof msg, &quot;“%s” did not go to the Trash&quot;, strrchr(*paths, &#39;/&#39;) + 1);
+<a href="#l682" class="line" id="l682">    682</a> 		if (askwin == NULL) {
+<a href="#l683" class="line" id="l683">    683</a> 			askwin = k_layer(&quot;ask&quot;, 3, 1 | 2 | 4 | 8, 0, 0, -1, 1);
+<a href="#l684" class="line" id="l684">    684</a> 			k_alert(askwin, msg, why, b, told, NULL);
+<a href="#l685" class="line" id="l685">    685</a> 		}
+<a href="#l686" class="line" id="l686">    686</a> 		break;
+<a href="#l687" class="line" id="l687">    687</a> 	}
+<a href="#l688" class="line" id="l688">    688</a> 	full = k_trashcount() &gt; 0;
+<a href="#l689" class="line" id="l689">    689</a> }
+<a href="#l690" class="line" id="l690">    690</a> 
+<a href="#l691" class="line" id="l691">    691</a> static int
+<a href="#l692" class="line" id="l692">    692</a> event(struct kw *w, struct kev *e)
+<a href="#l693" class="line" id="l693">    693</a> {
+<a href="#l694" class="line" id="l694">    694</a> 	struct item *i;
+<a href="#l695" class="line" id="l695">    695</a> 
+<a href="#l696" class="line" id="l696">    696</a> 	switch (e-&gt;type) {
+<a href="#l697" class="line" id="l697">    697</a> 	case KFRAME:
+<a href="#l698" class="line" id="l698">    698</a> 		frame(e-&gt;time);
+<a href="#l699" class="line" id="l699">    699</a> 		return 1;
+<a href="#l700" class="line" id="l700">    700</a> 	case KLEAVE:
+<a href="#l701" class="line" id="l701">    701</a> 		inside = 0;
+<a href="#l702" class="line" id="l702">    702</a> 		if (!menuopen)
+<a href="#l703" class="line" id="l703">    703</a> 			hot = NULL;
+<a href="#l704" class="line" id="l704">    704</a> 		wake();
+<a href="#l705" class="line" id="l705">    705</a> 		return 1;
+<a href="#l706" class="line" id="l706">    706</a> 	case KMOVE:
+<a href="#l707" class="line" id="l707">    707</a> 		if (menuopen)
+<a href="#l708" class="line" id="l708">    708</a> 			return 1;
+<a href="#l709" class="line" id="l709">    709</a> 		mx = e-&gt;x;
+<a href="#l710" class="line" id="l710">    710</a> 		my = e-&gt;y;
+<a href="#l711" class="line" id="l711">    711</a> 		inside = 1;
+<a href="#l712" class="line" id="l712">    712</a> 		if (held &amp;&amp; !moved &amp;&amp; held-&gt;kind == APP &amp;&amp; fabs(mx - downx) + fabs(my - downy) &gt; 8)
+<a href="#l713" class="line" id="l713">    713</a> 			moved = 1;
+<a href="#l714" class="line" id="l714">    714</a> 		if (held &amp;&amp; moved) {
+<a href="#l715" class="line" id="l715">    715</a> 			dragoff = my &lt; top() - base;
+<a href="#l716" class="line" id="l716">    716</a> 			if (!dragoff)
+<a href="#l717" class="line" id="l717">    717</a> 				shift();
+<a href="#l718" class="line" id="l718">    718</a> 		} else if (!held)
+<a href="#l719" class="line" id="l719">    719</a> 			hot = at(mx, my);
+<a href="#l720" class="line" id="l720">    720</a> 		wake();
+<a href="#l721" class="line" id="l721">    721</a> 		return 1;
+<a href="#l722" class="line" id="l722">    722</a> 	case KDOWN:
+<a href="#l723" class="line" id="l723">    723</a> 		if ((i = at(e-&gt;x, e-&gt;y)) == NULL) {
+<a href="#l724" class="line" id="l724">    724</a> 			if (e-&gt;button == 3)
+<a href="#l725" class="line" id="l725">    725</a> 				dockmenu(e-&gt;x);
+<a href="#l726" class="line" id="l726">    726</a> 			return 1;
+<a href="#l727" class="line" id="l727">    727</a> 		}
+<a href="#l728" class="line" id="l728">    728</a> 		if (e-&gt;button == 3)
+<a href="#l729" class="line" id="l729">    729</a> 			context(i);
+<a href="#l730" class="line" id="l730">    730</a> 		else if (e-&gt;button == 1) {
+<a href="#l731" class="line" id="l731">    731</a> 			held = i;
+<a href="#l732" class="line" id="l732">    732</a> 			moved = 0;
+<a href="#l733" class="line" id="l733">    733</a> 			downx = e-&gt;x;
+<a href="#l734" class="line" id="l734">    734</a> 			downy = e-&gt;y;
+<a href="#l735" class="line" id="l735">    735</a> 		}
+<a href="#l736" class="line" id="l736">    736</a> 		return 1;
+<a href="#l737" class="line" id="l737">    737</a> 	case KUP:
+<a href="#l738" class="line" id="l738">    738</a> 		if (held == NULL)
+<a href="#l739" class="line" id="l739">    739</a> 			return 1;
+<a href="#l740" class="line" id="l740">    740</a> 		if (moved)
+<a href="#l741" class="line" id="l741">    741</a> 			drop();
+<a href="#l742" class="line" id="l742">    742</a> 		else {
+<a href="#l743" class="line" id="l743">    743</a> 			i = held;
+<a href="#l744" class="line" id="l744">    744</a> 			held = NULL;
+<a href="#l745" class="line" id="l745">    745</a> 			if (e-&gt;button == 1 &amp;&amp; i == at(e-&gt;x, e-&gt;y))
+<a href="#l746" class="line" id="l746">    746</a> 				mi_open(&amp;(struct kitem){ .u = i });
+<a href="#l747" class="line" id="l747">    747</a> 		}
+<a href="#l748" class="line" id="l748">    748</a> 		return 1;
+<a href="#l749" class="line" id="l749">    749</a> 	case KDRAGOVER:
+<a href="#l750" class="line" id="l750">    750</a> 	case KDROP:
+<a href="#l751" class="line" id="l751">    751</a> 		mx = e-&gt;x;
+<a href="#l752" class="line" id="l752">    752</a> 		my = e-&gt;y;
+<a href="#l753" class="line" id="l753">    753</a> 		i = at(mx, my);
+<a href="#l754" class="line" id="l754">    754</a> 		dropon = i &amp;&amp; (i-&gt;kind == TRASH || (i-&gt;kind == APP &amp;&amp; i-&gt;e)) ? i : NULL;
+<a href="#l755" class="line" id="l755">    755</a> 		i = dropon;
+<a href="#l756" class="line" id="l756">    756</a> 		if (e-&gt;type == KDROP) {
+<a href="#l757" class="line" id="l757">    757</a> 			dropon = NULL;
+<a href="#l758" class="line" id="l758">    758</a> 			if (i &amp;&amp; i-&gt;kind == TRASH)
+<a href="#l759" class="line" id="l759">    759</a> 				bin(e-&gt;paths);
+<a href="#l760" class="line" id="l760">    760</a> 			else if (i)
+<a href="#l761" class="line" id="l761">    761</a> 				launch(i, e-&gt;paths);
+<a href="#l762" class="line" id="l762">    762</a> 		}
+<a href="#l763" class="line" id="l763">    763</a> 		wake();
+<a href="#l764" class="line" id="l764">    764</a> 		return i != NULL;
+<a href="#l765" class="line" id="l765">    765</a> 	case KDRAGLEAVE:
+<a href="#l766" class="line" id="l766">    766</a> 		dropon = NULL;
+<a href="#l767" class="line" id="l767">    767</a> 		wake();
+<a href="#l768" class="line" id="l768">    768</a> 		return 1;
+<a href="#l769" class="line" id="l769">    769</a> 	}
+<a href="#l770" class="line" id="l770">    770</a> 	return 0;
+<a href="#l771" class="line" id="l771">    771</a> }
+<a href="#l772" class="line" id="l772">    772</a> 
+<a href="#l773" class="line" id="l773">    773</a> static void
+<a href="#l774" class="line" id="l774">    774</a> layout(struct kw *w)
+<a href="#l775" class="line" id="l775">    775</a> {
+<a href="#l776" class="line" id="l776">    776</a> 	mx = w-&gt;w / 2;
+<a href="#l777" class="line" id="l777">    777</a> 	arrange();
+<a href="#l778" class="line" id="l778">    778</a> 	wake();
+<a href="#l779" class="line" id="l779">    779</a> }
+<a href="#l780" class="line" id="l780">    780</a> 
+<a href="#l781" class="line" id="l781">    781</a> static void
+<a href="#l782" class="line" id="l782">    782</a> sizes(void)
+<a href="#l783" class="line" id="l783">    783</a> {
+<a href="#l784" class="line" id="l784">    784</a> 	icon = k_confnum(&quot;dock.size&quot;, look.dockicon, 32, 96);
+<a href="#l785" class="line" id="l785">    785</a> 	big = k_confnum(&quot;dock.magnify&quot;, 1, 0, 1) ?
+<a href="#l786" class="line" id="l786">    786</a> 	    k_confnum(&quot;dock.big&quot;, look.dockbig, 64, TALL - 50) : icon;
+<a href="#l787" class="line" id="l787">    787</a> 	big = MAX(big, icon);
+<a href="#l788" class="line" id="l788">    788</a> 	hide = k_confnum(&quot;dock.hide&quot;, 0, 0, 1);
+<a href="#l789" class="line" id="l789">    789</a> }
+<a href="#l790" class="line" id="l790">    790</a> 
+<a href="#l791" class="line" id="l791">    791</a> static void
+<a href="#l792" class="line" id="l792">    792</a> reloaded(void)
+<a href="#l793" class="line" id="l793">    793</a> {
+<a href="#l794" class="line" id="l794">    794</a> 	struct item *i;
+<a href="#l795" class="line" id="l795">    795</a> 
+<a href="#l796" class="line" id="l796">    796</a> 	sizes();
+<a href="#l797" class="line" id="l797">    797</a> 	for (i = items; i; i = i-&gt;next)
+<a href="#l798" class="line" id="l798">    798</a> 		i-&gt;told = 0;
+<a href="#l799" class="line" id="l799">    799</a> 	k_layer_size(win, 0, TALL, hide ? 0 : icon + look.dockfoot + 4);
+<a href="#l800" class="line" id="l800">    800</a> 	arrange();
+<a href="#l801" class="line" id="l801">    801</a> 	wake();
+<a href="#l802" class="line" id="l802">    802</a> }
+<a href="#l803" class="line" id="l803">    803</a> 
+<a href="#l804" class="line" id="l804">    804</a> static int
+<a href="#l805" class="line" id="l805">    805</a> check(void *u)
+<a href="#l806" class="line" id="l806">    806</a> {
+<a href="#l807" class="line" id="l807">    807</a> 	int was = full;
+<a href="#l808" class="line" id="l808">    808</a> 
+<a href="#l809" class="line" id="l809">    809</a> 	full = k_trashcount() &gt; 0;
+<a href="#l810" class="line" id="l810">    810</a> 	if (full != was)
+<a href="#l811" class="line" id="l811">    811</a> 		wake();
+<a href="#l812" class="line" id="l812">    812</a> 	return 1;
+<a href="#l813" class="line" id="l813">    813</a> }
+<a href="#l814" class="line" id="l814">    814</a> 
+<a href="#l815" class="line" id="l815">    815</a> int
+<a href="#l816" class="line" id="l816">    816</a> main(void)
+<a href="#l817" class="line" id="l817">    817</a> {
+<a href="#l818" class="line" id="l818">    818</a> 	k_init(&quot;carbine-dock&quot;);
+<a href="#l819" class="line" id="l819">    819</a> 	sizes();
+<a href="#l820" class="line" id="l820">    820</a> 	up = !hide;
+<a href="#l821" class="line" id="l821">    821</a> 	win = k_layer(&quot;dock&quot;, 2, 2 | 4 | 8, 0, TALL, hide ? 0 : icon + look.dockfoot + 4, 0);
+<a href="#l822" class="line" id="l822">    822</a> 	dock = k_new(sizeof *dock);
+<a href="#l823" class="line" id="l823">    823</a> 	dock-&gt;w = 1000;
+<a href="#l824" class="line" id="l824">    824</a> 	dock-&gt;h = TALL;
+<a href="#l825" class="line" id="l825">    825</a> 	full = k_trashcount() &gt; 0;
+<a href="#l826" class="line" id="l826">    826</a> 	start();
+<a href="#l827" class="line" id="l827">    827</a> 	dock-&gt;draw = draw;
+<a href="#l828" class="line" id="l828">    828</a> 	dock-&gt;event = event;
+<a href="#l829" class="line" id="l829">    829</a> 	dock-&gt;layout = layout;
+<a href="#l830" class="line" id="l830">    830</a> 	k_content(win, dock);
+<a href="#l831" class="line" id="l831">    831</a> 	sh_reloaded = reloaded;
+<a href="#l832" class="line" id="l832">    832</a> 	if (!sh_init(changed, NULL))
+<a href="#l833" class="line" id="l833">    833</a> 		warnx(&quot;no desk_shell_v1: only starts programs&quot;);
+<a href="#l834" class="line" id="l834">    834</a> 	k_timer(2000, check, NULL);
+<a href="#l835" class="line" id="l835">    835</a> 	return k_loop();
+<a href="#l836" class="line" id="l836">    836</a> }
+</pre>
+</div>
+</body>
+</html>

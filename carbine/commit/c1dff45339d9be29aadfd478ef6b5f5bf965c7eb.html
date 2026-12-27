@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>A picture of the screen does not cost a frame, and is of what the GPU painted - carbine - The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>carbine</h1><span class="desc">The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/carbine">https://github.com/tortr-rs/carbine</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<pre><b>commit</b> <a href="../commit/c1dff45339d9be29aadfd478ef6b5f5bf965c7eb.html">c1dff45339d9be29aadfd478ef6b5f5bf965c7eb</a>
+<b>parent</b> <a href="../commit/c3a5027edf0e429d1cdf0aa06e8db7de2329ded6.html">c3a5027edf0e429d1cdf0aa06e8db7de2329ded6</a>
+<b>Author:</b> torter &lt;<a href="mailto:koubbamohamedrayan@gmail.com">koubbamohamedrayan@gmail.com</a>&gt;
+<b>Date:</b>   Sun, 27 Dec 2026 14:05:06 +0000
+
+A picture of the screen does not cost a frame, and is of what the GPU painted
+
+<b>Diffstat:</b>
+<table><tr><td class="M">M</td><td><a href="#h0">swc/libswc/backend.c</a></td><td> | </td><td class="num">2</td><td><span class="i">++</span><span class="d"></span></td></tr>
+<tr><td class="M">M</td><td><a href="#h1">swc/libswc/compositor.c</a></td><td> | </td><td class="num">7</td><td><span class="i">+++++++</span><span class="d"></span></td></tr>
+<tr><td class="M">M</td><td><a href="#h2">swc/libswc/gpu.c</a></td><td> | </td><td class="num">11</td><td><span class="i">+++++++++</span><span class="d">--</span></td></tr>
+<tr><td class="M">M</td><td><a href="#h3">swc/libswc/gpu.h</a></td><td> | </td><td class="num">5</td><td><span class="i">++++</span><span class="d">-</span></td></tr>
+<tr><td class="M">M</td><td><a href="#h4">swc/libswc/mem.c</a></td><td> | </td><td class="num">4</td><td><span class="i">++++</span><span class="d"></span></td></tr>
+<tr><td class="M">M</td><td><a href="#h5">swc/libswc/primary_plane.h</a></td><td> | </td><td class="num">1</td><td><span class="i">+</span><span class="d"></span></td></tr>
+<tr><td class="M">M</td><td><a href="#h6">swc/test</a></td><td> | </td><td class="num">13</td><td><span class="i">+++++++++++</span><span class="d">--</span></td></tr>
+</table></pre><pre>7 files changed, 38 insertions(+), 5 deletions(-)
+<hr/><b>diff --git a/<a id="h0" href="../file/swc/libswc/backend.c.html">swc/libswc/backend.c</a> b/<a href="../file/swc/libswc/backend.c.html">swc/libswc/backend.c</a></b>
+<a href="#h0-0" id="h0-0" class="h">@@ -40,6 +40,7 @@ frame_timer(void *data)
+</a> {
+ 	struct primary_plane *plane = data;
+ 
+<a href="#h0-0-3" id="h0-0-3" class="i">+	plane-&gt;waits = false;
+</a> 	plane-&gt;last_frame = get_time();
+ 	view_frame(&amp;plane-&gt;view, plane-&gt;last_frame);
+ 	return 0;
+<a href="#h0-1" id="h0-1" class="h">@@ -53,5 +54,6 @@ backend_frame_later(struct primary_plane *plane)
+</a> 	if (!plane-&gt;timer)
+ 		plane-&gt;timer = wl_event_loop_add_timer(swc.event_loop, frame_timer,
+ 		                                       plane);
+<a href="#h0-1-3" id="h0-1-3" class="i">+	plane-&gt;waits = true;
+</a> 	wl_event_source_timer_update(plane-&gt;timer, since &lt; 16 ? 16 - since : 1);
+ }
+<b>diff --git a/<a id="h1" href="../file/swc/libswc/compositor.c.html">swc/libswc/compositor.c</a> b/<a href="../file/swc/libswc/compositor.c.html">swc/libswc/compositor.c</a></b>
+<a href="#h1-0" id="h1-0" class="h">@@ -737,6 +737,12 @@ update_screen(struct target *target)
+</a> 		gpu_begin(&amp;target-&gt;gpu, target-&gt;image, &amp;damage, g);
+ 		paint(target, &amp;damage);
+ 	} while (!gpu_end(target-&gt;gpu, &amp;target-&gt;screen-&gt;planes.primary.gpu_frame));
+<a href="#h1-0-3" id="h1-0-3" class="i">+	if (target-&gt;pending) { /* it is for a picture, and is shown after that */
+</a><a href="#h1-0-4" id="h1-0-4" class="i">+		target-&gt;due = true;
+</a><a href="#h1-0-5" id="h1-0-5" class="i">+		pixman_region32_fini(&amp;damage);
+</a><a href="#h1-0-6" id="h1-0-6" class="i">+		return;
+</a><a href="#h1-0-7" id="h1-0-7" class="i">+	}
+</a><a href="#h1-0-8" id="h1-0-8" class="i">+	gpu_shows(target-&gt;gpu);
+</a> 	pixman_region32_clear(&amp;target-&gt;damage);
+ 
+ 	target-&gt;pending = true;
+<a href="#h1-1" id="h1-1" class="h">@@ -1836,6 +1842,7 @@ handle_swc_event(struct wl_listener *listener, void *data)
+</a> 		{
+ 			if ((target = target_get(screen))) {
+ 				target-&gt;pending = false;
+<a href="#h1-1-3" id="h1-1-3" class="i">+				gpu_shown(target-&gt;gpu);
+</a> 			}
+ 		}
+ 		damage_all();
+<b>diff --git a/<a id="h2" href="../file/swc/libswc/gpu.c.html">swc/libswc/gpu.c</a> b/<a href="../file/swc/libswc/gpu.c.html">swc/libswc/gpu.c</a></b>
+<a href="#h2-0" id="h2-0" class="h">@@ -1101,12 +1101,19 @@ gpu_end(struct gpu_screen *screen, uint32_t *framebuffer)
+</a> 		gpu.lost = true;
+ 		return false;
+ 	}
+<a href="#h2-0-3" id="h2-0-3" class="d">-	screen-&gt;next = screen-&gt;drawn;
+</a><a href="#h2-0-4" id="h2-0-4" class="d">-	*framebuffer = screen-&gt;next-&gt;id;
+</a><a href="#h2-0-5" id="h2-0-5" class="i">+	*framebuffer = screen-&gt;drawn-&gt;id;
+</a> 	return true;
+ }
+ 
+ void
+<a href="#h2-0-10" id="h2-0-10" class="i">+gpu_shows(struct gpu_screen *screen)
+</a><a href="#h2-0-11" id="h2-0-11" class="i">+{
+</a><a href="#h2-0-12" id="h2-0-12" class="i">+	if (screen) {
+</a><a href="#h2-0-13" id="h2-0-13" class="i">+		screen-&gt;next = screen-&gt;drawn;
+</a><a href="#h2-0-14" id="h2-0-14" class="i">+	}
+</a><a href="#h2-0-15" id="h2-0-15" class="i">+}
+</a><a href="#h2-0-16" id="h2-0-16" class="i">+
+</a><a href="#h2-0-17" id="h2-0-17" class="i">+void
+</a> gpu_shown(struct gpu_screen *screen)
+ {
+ 	if (screen &amp;&amp; screen-&gt;next) {
+<b>diff --git a/<a id="h3" href="../file/swc/libswc/gpu.h.html">swc/libswc/gpu.h</a> b/<a href="../file/swc/libswc/gpu.h.html">swc/libswc/gpu.h</a></b>
+<a href="#h3-0" id="h3-0" class="h">@@ -71,7 +71,10 @@ gpu_begin(struct gpu_screen **screen, pixman_image_t *image,
+</a>  * is 0 if pixman has painted or there is no screen. */
+ bool
+ gpu_end(struct gpu_screen *screen, uint32_t *framebuffer);
+<a href="#h3-0-3" id="h3-0-3" class="d">-/* the last frame is on the screen, or will never be */
+</a><a href="#h3-0-4" id="h3-0-4" class="i">+/* the last frame goes to the screen */
+</a><a href="#h3-0-5" id="h3-0-5" class="i">+void
+</a><a href="#h3-0-6" id="h3-0-6" class="i">+gpu_shows(struct gpu_screen *screen);
+</a><a href="#h3-0-7" id="h3-0-7" class="i">+/* it is there, or will never be */
+</a> void
+ gpu_shown(struct gpu_screen *screen);
+ void
+<b>diff --git a/<a id="h4" href="../file/swc/libswc/mem.c.html">swc/libswc/mem.c</a> b/<a href="../file/swc/libswc/mem.c.html">swc/libswc/mem.c</a></b>
+<a href="#h4-0" id="h4-0" class="h">@@ -227,6 +227,10 @@ present(struct primary_plane *plane, struct wld_buffer *buffer,
+</a> 		--mem.refuse;
+ 		return -EINVAL;
+ 	}
+<a href="#h4-0-3" id="h4-0-3" class="i">+	if (plane-&gt;waits) { /* as KMS has it */
+</a><a href="#h4-0-4" id="h4-0-4" class="i">+		ERROR(&quot;Could not show frame: one is under way\n&quot;);
+</a><a href="#h4-0-5" id="h4-0-5" class="i">+		return -EBUSY;
+</a><a href="#h4-0-6" id="h4-0-6" class="i">+	}
+</a> 	backend_frame_later(plane);
+ 	return 0;
+ }
+<b>diff --git a/<a id="h5" href="../file/swc/libswc/primary_plane.h.html">swc/libswc/primary_plane.h</a> b/<a href="../file/swc/libswc/primary_plane.h.html">swc/libswc/primary_plane.h</a></b>
+<a href="#h5-0" id="h5-0" class="h">@@ -49,6 +49,7 @@ struct primary_plane {
+</a> 	bool gpu;           /* was the last one */
+ 
+ 	struct wl_event_source *timer;
+<a href="#h5-0-3" id="h5-0-3" class="i">+	bool waits; /* for the timer */
+</a> 	uint32_t last_frame;
+ };
+ 
+<b>diff --git a/<a id="h6" href="../file/swc/test.html">swc/test</a> b/<a href="../file/swc/test.html">swc/test</a></b>
+<a href="#h6-0" id="h6-0" class="h">@@ -3,7 +3,7 @@
+</a> out=$(cd &quot;$1&quot; &amp;&amp; pwd) || exit 1
+ [ -w /dev/dri/renderD128 ] || { echo &#39;--	no GPU here&#39;; exit 0; }
+ dir=$(mktemp -d /tmp/gputest.XXXXXX) || exit 1
+<a href="#h6-0-3" id="h6-0-3" class="d">-export XDG_RUNTIME_DIR=$dir SWC_HEADLESS=800x600 CARBINE_DATA=${CARBINE_DATA:-$out/../kit/share}
+</a><a href="#h6-0-4" id="h6-0-4" class="i">+export HOME=$dir XDG_RUNTIME_DIR=$dir SWC_HEADLESS=800x600 CARBINE_DATA=${CARBINE_DATA:-$out/../kit/share}
+</a> unset DISPLAY WAYLAND_DISPLAY SWC_SOCKET
+ trap &#39;kill $pid 2&gt;/dev/null; wait $pid 2&gt;/dev/null; rm -rf $dir&#39; EXIT
+ bad=0 pid=
+<a href="#h6-1" id="h6-1" class="h">@@ -75,8 +75,16 @@ show() {
+</a> 	i=0
+ 	until [ -s $dir/said ]; do i=$((i + 1)); [ $i -gt 50 ] &amp;&amp; break; sleep .1; done
+ }
+<a href="#h6-1-3" id="h6-1-3" class="d">-start 1 &quot;$out/kit/demo&quot;
+</a> clients=
+<a href="#h6-1-5" id="h6-1-5" class="i">+start 1
+</a><a href="#h6-1-6" id="h6-1-6" class="i">+show any 40
+</a><a href="#h6-1-7" id="h6-1-7" class="i">+say &#39;key down Super_L&#39; &#39;key down Shift_L&#39; &#39;key tap 3&#39; &#39;key up Shift_L&#39; &#39;key up Super_L&#39; &gt;/dev/null
+</a><a href="#h6-1-8" id="h6-1-8" class="i">+sleep 1
+</a><a href="#h6-1-9" id="h6-1-9" class="i">+for f in $dir/Pictures/Screenshot*.png; do
+</a><a href="#h6-1-10" id="h6-1-10" class="i">+	ok &#39;a screenshot has what the GPU painted&#39; &#39;&quot;$out/gputest&quot; same $dir/shm.png &quot;$f&quot; 0 $x $y $w $h &gt;/dev/null &amp;&amp; say compare | grep -q ^ok&#39;
+</a><a href="#h6-1-11" id="h6-1-11" class="i">+done
+</a><a href="#h6-1-12" id="h6-1-12" class="i">+kill $clients; wait $clients 2&gt;/dev/null; clients=
+</a><a href="#h6-1-13" id="h6-1-13" class="i">+start 1 &quot;$out/kit/demo&quot;
+</a> alike &#39;the GPU paints a window as pixman does&#39; 1
+ show any 5
+ alike &#39;a buffer of the GPU&#39; 2
+<a href="#h6-2" id="h6-2" class="h">@@ -92,6 +100,7 @@ say &#39;key tap F3&#39; &gt;/dev/null; alike &#39;and back&#39; 5; sleep .3
+</a> say &#39;key down Super_L&#39; &#39;key tap Tab&#39; &gt;/dev/null; alike &#39;the switcher&#39; 1; say &#39;key up Super_L&#39; &gt;/dev/null
+ super m; alike &#39;a window runs into the dock&#39; 10; sleep .3
+ super Tab; alike &#39;and out of it&#39; 10; sleep .3
+<a href="#h6-2-3" id="h6-2-3" class="i">+ok &#39;pictures of the screen do not cost a frame&#39; &#39;! grep &quot;Could not show&quot; $dir/log&#39;
+</a> say &quot;shot $dir/gpu.png&quot; break &quot;shot $dir/broken.png&quot; &gt;/dev/null
+ ok &#39;after an error pixman goes on&#39; &#39;grep -q &quot;does not paint any more&quot; $dir/log &amp;&amp; say compare | grep -q &quot;does not paint$&quot; &amp;&amp;
+     &quot;$out/gputest&quot; same $dir/gpu.png $dir/broken.png 3 0 0 800 600 &gt;/dev/null&#39;
+</pre>
+</div>
+</body>
+</html>

@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>The screen no longer flashes black when i915 lets go of a buffer - carbine - The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>carbine</h1><span class="desc">The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/carbine">https://github.com/tortr-rs/carbine</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<pre><b>commit</b> <a href="../commit/3e62c04936246ef78ccfde4dbd9f9ec79d7dd444.html">3e62c04936246ef78ccfde4dbd9f9ec79d7dd444</a>
+<b>parent</b> <a href="../commit/fcef39a57d73de6294a4cc4fcb1f4e875aacd845.html">fcef39a57d73de6294a4cc4fcb1f4e875aacd845</a>
+<b>Author:</b> torter &lt;<a href="mailto:koubbamohamedrayan@gmail.com">koubbamohamedrayan@gmail.com</a>&gt;
+<b>Date:</b>   Sun, 27 Dec 2026 03:56:09 +0000
+
+The screen no longer flashes black when i915 lets go of a buffer
+
+linuxkpi moves the pages of a mapped GEM object out of the object that backs
+it. When the page daemon wants memory, which the ZFS cache growing is enough
+for, i915 unbinds what is not pinned, and that is the screen buffer that is not
+shown: its next use finds zeros, black but for what is painted from then on.
+A mark in a row below the picture tells, and all of it is copied again.
+
+<b>Diffstat:</b>
+<table><tr><td class="M">M</td><td><a href="#h0">Makefile</a></td><td> | </td><td class="num">7</td><td><span class="i">++++++</span><span class="d">-</span></td></tr>
+<tr><td class="M">M</td><td><a href="#h1">swc/libswc/primary_plane.c</a></td><td> | </td><td class="num">4</td><td><span class="i">++++</span><span class="d"></span></td></tr>
+<tr><td class="A">A</td><td><a href="#h2">swc/planetest.c</a></td><td> | </td><td class="num">114</td><td><span class="i">+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++</span><span class="d"></span></td></tr>
+<tr><td class="M">M</td><td><a href="#h3">wld/drm.h</a></td><td> | </td><td class="num">5</td><td><span class="i">+++++</span><span class="d"></span></td></tr>
+<tr><td class="M">M</td><td><a href="#h4">wld/dumb.c</a></td><td> | </td><td class="num">35</td><td><span class="i">+++++++++++++++++++++++++++++</span><span class="d">------</span></td></tr>
+</table></pre><pre>5 files changed, 158 insertions(+), 7 deletions(-)
+<hr/><b>diff --git a/<a id="h0" href="../file/Makefile.html">Makefile</a> b/<a href="../file/Makefile.html">Makefile</a></b>
+<a href="#h0-0" id="h0-0" class="h">@@ -117,8 +117,13 @@ ${O}/locktest/carbine: ${O}/carbine wm/main.c
+</a> 	${CC} -o ${.TARGET} ${O}/locktest/main.o ${WMOBJ:N*/main.o} ${O}/libswc.a \
+ 	    ${O}/libwld.a ${O}/kit/libkit.a ${WLIB} -lwayland-client -lwayland-cursor -lm
+ 
+<a href="#h0-0-3" id="h0-0-3" class="i">+${O}/planetest: swc/planetest.c ${O}/libswc.a ${O}/libwld.a
+</a><a href="#h0-0-4" id="h0-0-4" class="i">+	${CC} ${CFLAGS} -Iswc/libswc -I${O}/include ${WCF} -o ${.TARGET} swc/planetest.c \
+</a><a href="#h0-0-5" id="h0-0-5" class="i">+	    ${O}/libswc.a ${O}/libwld.a ${WLIB} -lm
+</a><a href="#h0-0-6" id="h0-0-6" class="i">+
+</a> # in memory, with a few windows of kit&#39;s demo
+<a href="#h0-0-8" id="h0-0-8" class="d">-test: all ${O}/locktest/carbine
+</a><a href="#h0-0-9" id="h0-0-9" class="i">+test: all ${O}/locktest/carbine ${O}/planetest
+</a><a href="#h0-0-10" id="h0-0-10" class="i">+	${O}/planetest
+</a> 	cd kit &amp;&amp; ${MAKE} ../${O}/kit/conftest &amp;&amp; ../${O}/kit/conftest
+ 	sh wm/test ${O}
+ 	cd term &amp;&amp; ${MAKE} test
+<b>diff --git a/<a id="h1" href="../file/swc/libswc/primary_plane.c.html">swc/libswc/primary_plane.c</a> b/<a href="../file/swc/libswc/primary_plane.c.html">swc/libswc/primary_plane.c</a></b>
+<a href="#h1-0" id="h1-0" class="h">@@ -91,6 +91,10 @@ primary_plane_flip(struct primary_plane *plane, struct wld_buffer *buffer,
+</a> 	    !wld_set_target_surface(swc.shm-&gt;renderer, plane-&gt;surface)) {
+ 		return -ENOMEM;
+ 	}
+<a href="#h1-0-3" id="h1-0-3" class="i">+	if (wld_dumb_lost(swc.shm-&gt;renderer-&gt;target)) {
+</a><a href="#h1-0-4" id="h1-0-4" class="i">+		pixman_region32_union_rect(total, total, 0, 0, buffer-&gt;width,
+</a><a href="#h1-0-5" id="h1-0-5" class="i">+		                           buffer-&gt;height);
+</a><a href="#h1-0-6" id="h1-0-6" class="i">+	}
+</a> 	wld_copy_region(swc.shm-&gt;renderer, buffer, 0, 0, total);
+ 	wld_flush(swc.shm-&gt;renderer);
+ 	plane-&gt;next = wld_surface_take(plane-&gt;surface);
+<b>diff --git a/<a id="h2" href="../file/swc/planetest.c.html">swc/planetest.c</a> b/<a href="../file/swc/planetest.c.html">swc/planetest.c</a></b>
+<a href="#h2-0" id="h2-0" class="h">@@ -0,0 +1,114 @@
+</a><a href="#h2-0-0" id="h2-0-0" class="i">+/* The screen&#39;s dumb buffers against a pretended device that loses one of them. */
+</a><a href="#h2-0-1" id="h2-0-1" class="i">+#include &quot;drm.h&quot;
+</a><a href="#h2-0-2" id="h2-0-2" class="i">+#include &quot;internal.h&quot;
+</a><a href="#h2-0-3" id="h2-0-3" class="i">+#include &quot;primary_plane.h&quot;
+</a><a href="#h2-0-4" id="h2-0-4" class="i">+#include &quot;shm.h&quot;
+</a><a href="#h2-0-5" id="h2-0-5" class="i">+
+</a><a href="#h2-0-6" id="h2-0-6" class="i">+#include &lt;assert.h&gt;
+</a><a href="#h2-0-7" id="h2-0-7" class="i">+#include &lt;stdio.h&gt;
+</a><a href="#h2-0-8" id="h2-0-8" class="i">+#include &lt;string.h&gt;
+</a><a href="#h2-0-9" id="h2-0-9" class="i">+#include &lt;sys/mman.h&gt;
+</a><a href="#h2-0-10" id="h2-0-10" class="i">+#include &lt;unistd.h&gt;
+</a><a href="#h2-0-11" id="h2-0-11" class="i">+#include &lt;wld/drm.h&gt;
+</a><a href="#h2-0-12" id="h2-0-12" class="i">+#include &lt;wld/wld.h&gt;
+</a><a href="#h2-0-13" id="h2-0-13" class="i">+#include &lt;xf86drm.h&gt;
+</a><a href="#h2-0-14" id="h2-0-14" class="i">+#include &lt;xf86drmMode.h&gt;
+</a><a href="#h2-0-15" id="h2-0-15" class="i">+
+</a><a href="#h2-0-16" id="h2-0-16" class="i">+enum { W = 64, H = 40, ROOM = 1 &lt;&lt; 16 };
+</a><a href="#h2-0-17" id="h2-0-17" class="i">+
+</a><a href="#h2-0-18" id="h2-0-18" class="i">+static uint32_t handles, shown;
+</a><a href="#h2-0-19" id="h2-0-19" class="i">+
+</a><a href="#h2-0-20" id="h2-0-20" class="i">+int
+</a><a href="#h2-0-21" id="h2-0-21" class="i">+drmIoctl(int fd, unsigned long request, void *arg)
+</a><a href="#h2-0-22" id="h2-0-22" class="i">+{
+</a><a href="#h2-0-23" id="h2-0-23" class="i">+	struct drm_mode_create_dumb *c = arg;
+</a><a href="#h2-0-24" id="h2-0-24" class="i">+	struct drm_mode_map_dumb *m = arg;
+</a><a href="#h2-0-25" id="h2-0-25" class="i">+
+</a><a href="#h2-0-26" id="h2-0-26" class="i">+	if (request == DRM_IOCTL_MODE_CREATE_DUMB) {
+</a><a href="#h2-0-27" id="h2-0-27" class="i">+		c-&gt;pitch = c-&gt;width * 4;
+</a><a href="#h2-0-28" id="h2-0-28" class="i">+		c-&gt;size = c-&gt;pitch * c-&gt;height;
+</a><a href="#h2-0-29" id="h2-0-29" class="i">+		c-&gt;handle = ++handles;
+</a><a href="#h2-0-30" id="h2-0-30" class="i">+		return ftruncate(fd, (handles + 1) * ROOM);
+</a><a href="#h2-0-31" id="h2-0-31" class="i">+	}
+</a><a href="#h2-0-32" id="h2-0-32" class="i">+	if (request == DRM_IOCTL_MODE_MAP_DUMB) {
+</a><a href="#h2-0-33" id="h2-0-33" class="i">+		m-&gt;offset = m-&gt;handle * ROOM;
+</a><a href="#h2-0-34" id="h2-0-34" class="i">+	}
+</a><a href="#h2-0-35" id="h2-0-35" class="i">+	return 0;
+</a><a href="#h2-0-36" id="h2-0-36" class="i">+}
+</a><a href="#h2-0-37" id="h2-0-37" class="i">+
+</a><a href="#h2-0-38" id="h2-0-38" class="i">+int
+</a><a href="#h2-0-39" id="h2-0-39" class="i">+drmModeAddFB2(int fd, uint32_t w, uint32_t h, uint32_t format,
+</a><a href="#h2-0-40" id="h2-0-40" class="i">+              const uint32_t handle[4], const uint32_t pitch[4],
+</a><a href="#h2-0-41" id="h2-0-41" class="i">+              const uint32_t offset[4], uint32_t *id, uint32_t flags)
+</a><a href="#h2-0-42" id="h2-0-42" class="i">+{
+</a><a href="#h2-0-43" id="h2-0-43" class="i">+	*id = handle[0];
+</a><a href="#h2-0-44" id="h2-0-44" class="i">+	return 0;
+</a><a href="#h2-0-45" id="h2-0-45" class="i">+}
+</a><a href="#h2-0-46" id="h2-0-46" class="i">+
+</a><a href="#h2-0-47" id="h2-0-47" class="i">+int
+</a><a href="#h2-0-48" id="h2-0-48" class="i">+drmModeSetCrtc(int fd, uint32_t crtc, uint32_t fb, uint32_t x, uint32_t y,
+</a><a href="#h2-0-49" id="h2-0-49" class="i">+               uint32_t *connectors, int count, drmModeModeInfoPtr mode)
+</a><a href="#h2-0-50" id="h2-0-50" class="i">+{
+</a><a href="#h2-0-51" id="h2-0-51" class="i">+	shown = fb;
+</a><a href="#h2-0-52" id="h2-0-52" class="i">+	return 0;
+</a><a href="#h2-0-53" id="h2-0-53" class="i">+}
+</a><a href="#h2-0-54" id="h2-0-54" class="i">+
+</a><a href="#h2-0-55" id="h2-0-55" class="i">+int
+</a><a href="#h2-0-56" id="h2-0-56" class="i">+drmModePageFlip(int fd, uint32_t crtc, uint32_t fb, uint32_t flags, void *data)
+</a><a href="#h2-0-57" id="h2-0-57" class="i">+{
+</a><a href="#h2-0-58" id="h2-0-58" class="i">+	shown = fb;
+</a><a href="#h2-0-59" id="h2-0-59" class="i">+	return 0;
+</a><a href="#h2-0-60" id="h2-0-60" class="i">+}
+</a><a href="#h2-0-61" id="h2-0-61" class="i">+
+</a><a href="#h2-0-62" id="h2-0-62" class="i">+drmModeCrtcPtr
+</a><a href="#h2-0-63" id="h2-0-63" class="i">+drmModeGetCrtc(int fd, uint32_t crtc)
+</a><a href="#h2-0-64" id="h2-0-64" class="i">+{
+</a><a href="#h2-0-65" id="h2-0-65" class="i">+	return drmMalloc(sizeof(drmModeCrtc));
+</a><a href="#h2-0-66" id="h2-0-66" class="i">+}
+</a><a href="#h2-0-67" id="h2-0-67" class="i">+
+</a><a href="#h2-0-68" id="h2-0-68" class="i">+int
+</a><a href="#h2-0-69" id="h2-0-69" class="i">+main(void)
+</a><a href="#h2-0-70" id="h2-0-70" class="i">+{
+</a><a href="#h2-0-71" id="h2-0-71" class="i">+	struct primary_plane plane;
+</a><a href="#h2-0-72" id="h2-0-72" class="i">+	struct mode mode = {.width = W, .height = H};
+</a><a href="#h2-0-73" id="h2-0-73" class="i">+	struct wld_buffer *picture;
+</a><a href="#h2-0-74" id="h2-0-74" class="i">+	pixman_region32_t damage;
+</a><a href="#h2-0-75" id="h2-0-75" class="i">+	uint32_t connector = 1, *screens;
+</a><a href="#h2-0-76" id="h2-0-76" class="i">+	int i, frame;
+</a><a href="#h2-0-77" id="h2-0-77" class="i">+
+</a><a href="#h2-0-78" id="h2-0-78" class="i">+	swc.display = wl_display_create();
+</a><a href="#h2-0-79" id="h2-0-79" class="i">+	swc.event_loop = wl_display_get_event_loop(swc.display);
+</a><a href="#h2-0-80" id="h2-0-80" class="i">+	wl_signal_init(&amp;swc.event_signal);
+</a><a href="#h2-0-81" id="h2-0-81" class="i">+	swc.shm = shm_create(swc.display);
+</a><a href="#h2-0-82" id="h2-0-82" class="i">+	swc.drm-&gt;fd = memfd_create(&quot;drm&quot;, 0);
+</a><a href="#h2-0-83" id="h2-0-83" class="i">+	swc.drm-&gt;context = wld_drm_create_context(swc.drm-&gt;fd);
+</a><a href="#h2-0-84" id="h2-0-84" class="i">+	assert(primary_plane_initialize(&amp;plane, 1, &amp;mode, &amp;connector, 1));
+</a><a href="#h2-0-85" id="h2-0-85" class="i">+	picture = wld_create_buffer(swc.shm-&gt;context, W, H, WLD_FORMAT_XRGB8888,
+</a><a href="#h2-0-86" id="h2-0-86" class="i">+	                            WLD_FLAG_MAP);
+</a><a href="#h2-0-87" id="h2-0-87" class="i">+	for (i = 0; i &lt; W * H; ++i) {
+</a><a href="#h2-0-88" id="h2-0-88" class="i">+		((uint32_t *)picture-&gt;map)[i] = 0x010101 + i;
+</a><a href="#h2-0-89" id="h2-0-89" class="i">+	}
+</a><a href="#h2-0-90" id="h2-0-90" class="i">+	pixman_region32_init_rect(&amp;damage, 0, 0, W, H);
+</a><a href="#h2-0-91" id="h2-0-91" class="i">+	for (frame = 0; frame &lt; 8; ++frame) {
+</a><a href="#h2-0-92" id="h2-0-92" class="i">+		if (frame == 4) { /* the one that is not on the screen */
+</a><a href="#h2-0-93" id="h2-0-93" class="i">+			assert(handles == 2);
+</a><a href="#h2-0-94" id="h2-0-94" class="i">+			screens = mmap(NULL, 3 * ROOM, PROT_READ | PROT_WRITE, MAP_SHARED,
+</a><a href="#h2-0-95" id="h2-0-95" class="i">+			               swc.drm-&gt;fd, 0);
+</a><a href="#h2-0-96" id="h2-0-96" class="i">+			memset((uint8_t *)screens + (3 - shown) * ROOM, 0, ROOM);
+</a><a href="#h2-0-97" id="h2-0-97" class="i">+		}
+</a><a href="#h2-0-98" id="h2-0-98" class="i">+		assert(primary_plane_flip(&amp;plane, picture, &amp;damage) == 0);
+</a><a href="#h2-0-99" id="h2-0-99" class="i">+		if (frame == 0) {
+</a><a href="#h2-0-100" id="h2-0-100" class="i">+			wl_event_loop_dispatch_idle(swc.event_loop);
+</a><a href="#h2-0-101" id="h2-0-101" class="i">+			pixman_region32_fini(&amp;damage);
+</a><a href="#h2-0-102" id="h2-0-102" class="i">+			pixman_region32_init_rect(&amp;damage, 3, 3, 1, 1);
+</a><a href="#h2-0-103" id="h2-0-103" class="i">+		} else {
+</a><a href="#h2-0-104" id="h2-0-104" class="i">+			plane.drm_handler.page_flip(&amp;plane.drm_handler, 0);
+</a><a href="#h2-0-105" id="h2-0-105" class="i">+		}
+</a><a href="#h2-0-106" id="h2-0-106" class="i">+		if (frame &gt;= 4) {
+</a><a href="#h2-0-107" id="h2-0-107" class="i">+			assert(memcmp((uint8_t *)screens + shown * ROOM, picture-&gt;map,
+</a><a href="#h2-0-108" id="h2-0-108" class="i">+			              W * H * 4) == 0);
+</a><a href="#h2-0-109" id="h2-0-109" class="i">+		}
+</a><a href="#h2-0-110" id="h2-0-110" class="i">+	}
+</a><a href="#h2-0-111" id="h2-0-111" class="i">+	puts(&quot;ok	a screen buffer that the kernel has emptied is painted again&quot;);
+</a><a href="#h2-0-112" id="h2-0-112" class="i">+	return 0;
+</a><a href="#h2-0-113" id="h2-0-113" class="i">+}
+</a><b>diff --git a/<a id="h3" href="../file/wld/drm.h.html">wld/drm.h</a> b/<a href="../file/wld/drm.h.html">wld/drm.h</a></b>
+<a href="#h3-0" id="h3-0" class="h">@@ -46,4 +46,9 @@ struct wld_context *wld_drm_create_context(int fd);
+</a> 
+ bool wld_drm_is_dumb(struct wld_context *context);
+ 
+<a href="#h3-0-3" id="h3-0-3" class="i">+/**
+</a><a href="#h3-0-4" id="h3-0-4" class="i">+ * Whether a mapped dumb buffer has lost its contents since the last call.
+</a><a href="#h3-0-5" id="h3-0-5" class="i">+ */
+</a><a href="#h3-0-6" id="h3-0-6" class="i">+bool wld_dumb_lost(struct wld_buffer *buffer);
+</a><a href="#h3-0-7" id="h3-0-7" class="i">+
+</a> #endif
+<b>diff --git a/<a id="h4" href="../file/wld/dumb.c.html">wld/dumb.c</a> b/<a href="../file/wld/dumb.c.html">wld/dumb.c</a></b>
+<a href="#h4-0" id="h4-0" class="h">@@ -47,6 +47,8 @@ struct dumb_buffer {
+</a> 	bool shadowed;
+ };
+ 
+<a href="#h4-0-3" id="h4-0-3" class="i">+#define KEPT 0x4b455054 /* in the row below the picture */
+</a><a href="#h4-0-4" id="h4-0-4" class="i">+
+</a> #define BUFFER_IMPLEMENTS_FLUSH
+ #include &quot;interface/buffer.h&quot;
+ #include &quot;interface/context.h&quot;
+<a href="#h4-1" id="h4-1" class="h">@@ -136,7 +138,7 @@ context_create_buffer(struct wld_context *base,
+</a> 	struct dumb_context *context = dumb_context(base);
+ 	struct buffer *buffer;
+ 	struct drm_mode_create_dumb create_dumb = {
+<a href="#h4-1-3" id="h4-1-3" class="d">-		.height = height,
+</a><a href="#h4-1-4" id="h4-1-4" class="i">+		.height = height + 1,
+</a> 		.width = width,
+ 		.bpp = format_bytes_per_pixel(format) * 8,
+ 	};
+<a href="#h4-2" id="h4-2" class="h">@@ -196,6 +198,29 @@ context_destroy(struct wld_context *base)
+</a> 
+ /**** Buffer ****/
+ 
+<a href="#h4-2-3" id="h4-2-3" class="i">+static size_t
+</a><a href="#h4-2-4" id="h4-2-4" class="i">+map_size(struct dumb_buffer *buffer)
+</a><a href="#h4-2-5" id="h4-2-5" class="i">+{
+</a><a href="#h4-2-6" id="h4-2-6" class="i">+	return (size_t)buffer-&gt;base.base.pitch * (buffer-&gt;base.base.height + 1);
+</a><a href="#h4-2-7" id="h4-2-7" class="i">+}
+</a><a href="#h4-2-8" id="h4-2-8" class="i">+
+</a><a href="#h4-2-9" id="h4-2-9" class="i">+/* linuxkpi moves the pages of a mapped i915 buffer out of the object that backs
+</a><a href="#h4-2-10" id="h4-2-10" class="i">+ * it, so when the kernel is short of memory and i915 lets go of a buffer that is
+</a><a href="#h4-2-11" id="h4-2-11" class="i">+ * not on the screen, its contents are gone: the next access finds zeros. */
+</a><a href="#h4-2-12" id="h4-2-12" class="i">+EXPORT
+</a><a href="#h4-2-13" id="h4-2-13" class="i">+bool
+</a><a href="#h4-2-14" id="h4-2-14" class="i">+wld_dumb_lost(struct wld_buffer *base)
+</a><a href="#h4-2-15" id="h4-2-15" class="i">+{
+</a><a href="#h4-2-16" id="h4-2-16" class="i">+	struct dumb_buffer *buffer = dumb_buffer(base);
+</a><a href="#h4-2-17" id="h4-2-17" class="i">+	volatile uint32_t *kept = (void *)((uint8_t *)buffer-&gt;scanout +
+</a><a href="#h4-2-18" id="h4-2-18" class="i">+	                                   (size_t)base-&gt;pitch * base-&gt;height);
+</a><a href="#h4-2-19" id="h4-2-19" class="i">+
+</a><a href="#h4-2-20" id="h4-2-20" class="i">+	if (*kept == KEPT)
+</a><a href="#h4-2-21" id="h4-2-21" class="i">+		return false;
+</a><a href="#h4-2-22" id="h4-2-22" class="i">+	*kept = KEPT;
+</a><a href="#h4-2-23" id="h4-2-23" class="i">+	return true;
+</a><a href="#h4-2-24" id="h4-2-24" class="i">+}
+</a><a href="#h4-2-25" id="h4-2-25" class="i">+
+</a> bool
+ buffer_map(struct buffer *base)
+ {
+<a href="#h4-3" id="h4-3" class="h">@@ -209,7 +234,7 @@ buffer_map(struct buffer *base)
+</a> 		return false;
+ 	}
+ 
+<a href="#h4-3-3" id="h4-3-3" class="d">-	data = mmap(NULL, buffer-&gt;base.base.pitch * buffer-&gt;base.base.height,
+</a><a href="#h4-3-4" id="h4-3-4" class="i">+	data = mmap(NULL, map_size(buffer),
+</a> 	            PROT_READ | PROT_WRITE, MAP_SHARED,
+ 	            buffer-&gt;context-&gt;fd, map_dumb.offset);
+ 
+<a href="#h4-4" id="h4-4" class="h">@@ -221,7 +246,7 @@ buffer_map(struct buffer *base)
+</a> 		buffer-&gt;base.base.map = calloc(buffer-&gt;base.base.height,
+ 		                               buffer-&gt;base.base.pitch);
+ 		if (!buffer-&gt;base.base.map) {
+<a href="#h4-4-3" id="h4-4-3" class="d">-			munmap(data, buffer-&gt;base.base.pitch * buffer-&gt;base.base.height);
+</a><a href="#h4-4-4" id="h4-4-4" class="i">+			munmap(data, map_size(buffer));
+</a> 			buffer-&gt;scanout = NULL;
+ 			return false;
+ 		}
+<a href="#h4-5" id="h4-5" class="h">@@ -263,9 +288,7 @@ buffer_unmap(struct buffer *buffer)
+</a> {
+ 	struct dumb_buffer *dumb = dumb_buffer(&amp;buffer-&gt;base);
+ 
+<a href="#h4-5-3" id="h4-5-3" class="d">-	if (munmap(dumb-&gt;scanout,
+</a><a href="#h4-5-4" id="h4-5-4" class="d">-	           buffer-&gt;base.pitch * buffer-&gt;base.height)
+</a><a href="#h4-5-5" id="h4-5-5" class="d">-	    == -1) {
+</a><a href="#h4-5-6" id="h4-5-6" class="i">+	if (munmap(dumb-&gt;scanout, map_size(dumb)) == -1) {
+</a> 		return false;
+ 	}
+ 
+</pre>
+</div>
+</body>
+</html>

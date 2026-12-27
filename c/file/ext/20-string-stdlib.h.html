@@ -16,7 +16,7 @@
 <a href="../../log.html">Log</a> | <a href="../../files.html">Files</a> | <a href="../../refs.html">Refs</a> | <a href="../../file/README.md.html">README</a> | <a href="../../file/LICENSE.html">LICENSE</a></td></tr></table>
 <hr/>
 <div id="content">
-<p> 20-string-stdlib.h (17958B)</p><hr/><pre id="blob">
+<p> 20-string-stdlib.h (19216B)</p><hr/><pre id="blob">
 <a href="#l1" class="line" id="l1">      1</a> /* ---- string, ctype, stdlib, time: what real programs reach for [chamesle] ---- */
 <a href="#l2" class="line" id="l2">      2</a> 
 <a href="#l3" class="line" id="l3">      3</a> /* strings */
@@ -212,17 +212,17 @@
 <a href="#l193" class="line" id="l193">    193</a> __attribute__((noreturn)) void quick_exit(int code) { exit(code); }
 <a href="#l194" class="line" id="l194">    194</a> 
 <a href="#l195" class="line" id="l195">    195</a> /* memory */
-<a href="#l196" class="line" id="l196">    196</a> int posix_memalign(void **out, size_t align, size_t size)
-<a href="#l197" class="line" id="l197">    197</a> {
-<a href="#l198" class="line" id="l198">    198</a>     char *p;
-<a href="#l199" class="line" id="l199">    199</a>     if (align &lt; sizeof(void *) || (align &amp; (align - 1))) return EINVAL;
-<a href="#l200" class="line" id="l200">    200</a>     p = malloc(size + align + sizeof(void *));
-<a href="#l201" class="line" id="l201">    201</a>     if (!p) return ENOMEM;
-<a href="#l202" class="line" id="l202">    202</a>     {
-<a href="#l203" class="line" id="l203">    203</a>         char *a = (char *)(((unsigned long)p + sizeof(void *) + align - 1) &amp; ~(align - 1));
-<a href="#l204" class="line" id="l204">    204</a>         ((void **)a)[-1] = p;
-<a href="#l205" class="line" id="l205">    205</a>         *out = a;
-<a href="#l206" class="line" id="l206">    206</a>     }
+<a href="#l196" class="line" id="l196">    196</a> /* over 16-aligned: a header block, size 1 and the real start */
+<a href="#l197" class="line" id="l197">    197</a> int posix_memalign(void **out, size_t align, size_t size)
+<a href="#l198" class="line" id="l198">    198</a> {
+<a href="#l199" class="line" id="l199">    199</a>     char *p, *a;
+<a href="#l200" class="line" id="l200">    200</a>     if (align &lt; sizeof(void *) || (align &amp; (align - 1))) return EINVAL;
+<a href="#l201" class="line" id="l201">    201</a>     if (align &lt;= 16) return (*out = malloc(size)) ? 0 : ENOMEM;
+<a href="#l202" class="line" id="l202">    202</a>     if (size + align + 16 &lt; size || !(p = malloc(size + align + 16))) return ENOMEM;
+<a href="#l203" class="line" id="l203">    203</a>     a = (char *)(((unsigned long)p + 16 + align - 1) &amp; ~(unsigned long)(align - 1));
+<a href="#l204" class="line" id="l204">    204</a>     *(size_t *)(a - 16) = 1;
+<a href="#l205" class="line" id="l205">    205</a>     *(char **)(a - 8) = p;
+<a href="#l206" class="line" id="l206">    206</a>     *out = a;
 <a href="#l207" class="line" id="l207">    207</a>     return 0;
 <a href="#l208" class="line" id="l208">    208</a> }
 <a href="#l209" class="line" id="l209">    209</a> void *aligned_alloc(size_t align, size_t size) { void *p; return posix_memalign(&amp;p, align, size) ? NULL : p; }
@@ -345,92 +345,117 @@
 <a href="#l326" class="line" id="l326">    326</a> int fputs_unlocked(const char *s, FILE *f) { return fputs(s, f); }
 <a href="#l327" class="line" id="l327">    327</a> 
 <a href="#l328" class="line" id="l328">    328</a> /* time */
-<a href="#l329" class="line" id="l329">    329</a> #define CLOCK_REALTIME 0
-<a href="#l330" class="line" id="l330">    330</a> #define CLOCK_MONOTONIC 1
-<a href="#l331" class="line" id="l331">    331</a> #define CLOCK_PROCESS_CPUTIME_ID 2
-<a href="#l332" class="line" id="l332">    332</a> #define CLOCK_THREAD_CPUTIME_ID 3
-<a href="#l333" class="line" id="l333">    333</a> #define CLOCK_MONOTONIC_RAW 4
-<a href="#l334" class="line" id="l334">    334</a> #define CLOCK_REALTIME_COARSE 5
-<a href="#l335" class="line" id="l335">    335</a> #define CLOCK_MONOTONIC_COARSE 6
-<a href="#l336" class="line" id="l336">    336</a> #define CLOCK_BOOTTIME 7
-<a href="#l337" class="line" id="l337">    337</a> #define TIMER_ABSTIME 1
-<a href="#l338" class="line" id="l338">    338</a> long timezone;
-<a href="#l339" class="line" id="l339">    339</a> int daylight;
-<a href="#l340" class="line" id="l340">    340</a> char *tzname[2] = { &quot;UTC&quot;, &quot;UTC&quot; };
-<a href="#l341" class="line" id="l341">    341</a> void tzset(void) { }
-<a href="#l342" class="line" id="l342">    342</a> struct tm *gmtime_r(const time_t *t, struct tm *out) { *out = *gmtime(t); return out; }
-<a href="#l343" class="line" id="l343">    343</a> struct tm *localtime_r(const time_t *t, struct tm *out) { *out = *localtime(t); return out; }
-<a href="#l344" class="line" id="l344">    344</a> double difftime(time_t a, time_t b) { return (double)(a - b); }
-<a href="#l345" class="line" id="l345">    345</a> char *asctime_r(const struct tm *t, char *buf)
-<a href="#l346" class="line" id="l346">    346</a> {
-<a href="#l347" class="line" id="l347">    347</a>     static const char wd[] = &quot;SunMonTueWedThuFriSat&quot;, mo[] = &quot;JanFebMarAprMayJunJulAugSepOctNovDec&quot;;
-<a href="#l348" class="line" id="l348">    348</a>     sprintf(buf, &quot;%.3s %.3s %2d %02d:%02d:%02d %d\n&quot;, wd + 3 * (t-&gt;tm_wday % 7), mo + 3 * (t-&gt;tm_mon % 12), t-&gt;tm_mday, t-&gt;tm_hour, t-&gt;tm_min, t-&gt;tm_sec, t-&gt;tm_year + 1900);
-<a href="#l349" class="line" id="l349">    349</a>     return buf;
-<a href="#l350" class="line" id="l350">    350</a> }
-<a href="#l351" class="line" id="l351">    351</a> char *asctime(const struct tm *t) { static char buf[32]; return asctime_r(t, buf); }
-<a href="#l352" class="line" id="l352">    352</a> char *ctime_r(const time_t *t, char *buf) { return asctime_r(localtime(t), buf); }
-<a href="#l353" class="line" id="l353">    353</a> char *ctime(const time_t *t) { static char buf[32]; return ctime_r(t, buf); }
-<a href="#l354" class="line" id="l354">    354</a> int clock_settime(int clk, const struct timespec *t) { return fail(sys2(227, clk, t)); }
-<a href="#l355" class="line" id="l355">    355</a> int settimeofday(const struct timeval *tv, const void *tz) { return fail(sys2(164, tv, tz)); }
-<a href="#l356" class="line" id="l356">    356</a> int timespec_get(struct timespec *t, int base) { if (base != 1) return 0; return clock_gettime(CLOCK_REALTIME, t) &lt; 0 ? 0 : base; }
-<a href="#l357" class="line" id="l357">    357</a> struct itimerval { struct timeval it_interval, it_value; };
-<a href="#l358" class="line" id="l358">    358</a> #define ITIMER_REAL 0
-<a href="#l359" class="line" id="l359">    359</a> #define ITIMER_VIRTUAL 1
-<a href="#l360" class="line" id="l360">    360</a> #define ITIMER_PROF 2
-<a href="#l361" class="line" id="l361">    361</a> int setitimer(int which, const struct itimerval *nw, struct itimerval *old) { return fail(sys3(SYS_setitimer, which, nw, old)); }
-<a href="#l362" class="line" id="l362">    362</a> int getitimer(int which, struct itimerval *cur) { return fail(sys2(SYS_getitimer, which, cur)); }
-<a href="#l363" class="line" id="l363">    363</a> #define timeradd(a, b, r) do { (r)-&gt;tv_sec = (a)-&gt;tv_sec + (b)-&gt;tv_sec; (r)-&gt;tv_usec = (a)-&gt;tv_usec + (b)-&gt;tv_usec; if ((r)-&gt;tv_usec &gt;= 1000000) { (r)-&gt;tv_sec++; (r)-&gt;tv_usec -= 1000000; } } while (0)
-<a href="#l364" class="line" id="l364">    364</a> #define timersub(a, b, r) do { (r)-&gt;tv_sec = (a)-&gt;tv_sec - (b)-&gt;tv_sec; (r)-&gt;tv_usec = (a)-&gt;tv_usec - (b)-&gt;tv_usec; if ((r)-&gt;tv_usec &lt; 0) { (r)-&gt;tv_sec--; (r)-&gt;tv_usec += 1000000; } } while (0)
-<a href="#l365" class="line" id="l365">    365</a> #define timercmp(a, b, op) (((a)-&gt;tv_sec == (b)-&gt;tv_sec) ? ((a)-&gt;tv_usec op (b)-&gt;tv_usec) : ((a)-&gt;tv_sec op (b)-&gt;tv_sec))
-<a href="#l366" class="line" id="l366">    366</a> #define timerclear(t) ((t)-&gt;tv_sec = (t)-&gt;tv_usec = 0)
-<a href="#l367" class="line" id="l367">    367</a> #define timerisset(t) ((t)-&gt;tv_sec || (t)-&gt;tv_usec)
-<a href="#l368" class="line" id="l368">    368</a> 
-<a href="#l369" class="line" id="l369">    369</a> char *strptime(const char *s, const char *fmt, struct tm *tm)
-<a href="#l370" class="line" id="l370">    370</a> {
-<a href="#l371" class="line" id="l371">    371</a>     static const char *const mon[] = { &quot;jan&quot;, &quot;feb&quot;, &quot;mar&quot;, &quot;apr&quot;, &quot;may&quot;, &quot;jun&quot;, &quot;jul&quot;, &quot;aug&quot;, &quot;sep&quot;, &quot;oct&quot;, &quot;nov&quot;, &quot;dec&quot; };
-<a href="#l372" class="line" id="l372">    372</a>     static const char *const day[] = { &quot;sun&quot;, &quot;mon&quot;, &quot;tue&quot;, &quot;wed&quot;, &quot;thu&quot;, &quot;fri&quot;, &quot;sat&quot; };
-<a href="#l373" class="line" id="l373">    373</a>     for (; *fmt; fmt++) {
-<a href="#l374" class="line" id="l374">    374</a>         char *e;
-<a href="#l375" class="line" id="l375">    375</a>         long v;
-<a href="#l376" class="line" id="l376">    376</a>         int i;
-<a href="#l377" class="line" id="l377">    377</a>         if (isspace((unsigned char)*fmt)) { while (isspace((unsigned char)*s)) s++; continue; }
-<a href="#l378" class="line" id="l378">    378</a>         if (*fmt != &#39;%&#39;) { if (*s++ != *fmt) return NULL; continue; }
-<a href="#l379" class="line" id="l379">    379</a>         fmt++;
-<a href="#l380" class="line" id="l380">    380</a>         if (*fmt == &#39;E&#39; || *fmt == &#39;O&#39;) fmt++;
-<a href="#l381" class="line" id="l381">    381</a>         switch (*fmt) {
-<a href="#l382" class="line" id="l382">    382</a>         case &#39;Y&#39;: v = strtol(s, &amp;e, 10); if (e == s) return NULL; tm-&gt;tm_year = v - 1900; s = e; break;
-<a href="#l383" class="line" id="l383">    383</a>         case &#39;y&#39;: v = strtol(s, &amp;e, 10); if (e == s) return NULL; tm-&gt;tm_year = v &lt; 69 ? v + 100 : v; s = e; break;
-<a href="#l384" class="line" id="l384">    384</a>         case &#39;m&#39;: v = strtol(s, &amp;e, 10); if (e == s || v &lt; 1 || v &gt; 12) return NULL; tm-&gt;tm_mon = v - 1; s = e; break;
-<a href="#l385" class="line" id="l385">    385</a>         case &#39;d&#39;: case &#39;e&#39;: while (*s == &#39; &#39;) s++; v = strtol(s, &amp;e, 10); if (e == s || v &lt; 1 || v &gt; 31) return NULL; tm-&gt;tm_mday = v; s = e; break;
-<a href="#l386" class="line" id="l386">    386</a>         case &#39;H&#39;: v = strtol(s, &amp;e, 10); if (e == s || v &gt; 23) return NULL; tm-&gt;tm_hour = v; s = e; break;
-<a href="#l387" class="line" id="l387">    387</a>         case &#39;M&#39;: v = strtol(s, &amp;e, 10); if (e == s || v &gt; 59) return NULL; tm-&gt;tm_min = v; s = e; break;
-<a href="#l388" class="line" id="l388">    388</a>         case &#39;S&#39;: v = strtol(s, &amp;e, 10); if (e == s || v &gt; 61) return NULL; tm-&gt;tm_sec = v; s = e; break;
-<a href="#l389" class="line" id="l389">    389</a>         case &#39;j&#39;: v = strtol(s, &amp;e, 10); if (e == s) return NULL; tm-&gt;tm_yday = v - 1; s = e; break;
-<a href="#l390" class="line" id="l390">    390</a>         case &#39;b&#39;: case &#39;B&#39;: case &#39;h&#39;:
-<a href="#l391" class="line" id="l391">    391</a>             for (i = 0; i &lt; 12; i++) if (!strncasecmp(s, mon[i], 3)) break;
-<a href="#l392" class="line" id="l392">    392</a>             if (i == 12) return NULL;
-<a href="#l393" class="line" id="l393">    393</a>             tm-&gt;tm_mon = i; s += 3;
-<a href="#l394" class="line" id="l394">    394</a>             while (isalpha((unsigned char)*s)) s++;
-<a href="#l395" class="line" id="l395">    395</a>             break;
-<a href="#l396" class="line" id="l396">    396</a>         case &#39;a&#39;: case &#39;A&#39;:
-<a href="#l397" class="line" id="l397">    397</a>             for (i = 0; i &lt; 7; i++) if (!strncasecmp(s, day[i], 3)) break;
-<a href="#l398" class="line" id="l398">    398</a>             if (i == 7) return NULL;
-<a href="#l399" class="line" id="l399">    399</a>             tm-&gt;tm_wday = i; s += 3;
-<a href="#l400" class="line" id="l400">    400</a>             while (isalpha((unsigned char)*s)) s++;
-<a href="#l401" class="line" id="l401">    401</a>             break;
-<a href="#l402" class="line" id="l402">    402</a>         case &#39;T&#39;: s = strptime(s, &quot;%H:%M:%S&quot;, tm); if (!s) return NULL; break;
-<a href="#l403" class="line" id="l403">    403</a>         case &#39;R&#39;: s = strptime(s, &quot;%H:%M&quot;, tm); if (!s) return NULL; break;
-<a href="#l404" class="line" id="l404">    404</a>         case &#39;F&#39;: s = strptime(s, &quot;%Y-%m-%d&quot;, tm); if (!s) return NULL; break;
-<a href="#l405" class="line" id="l405">    405</a>         case &#39;D&#39;: s = strptime(s, &quot;%m/%d/%y&quot;, tm); if (!s) return NULL; break;
-<a href="#l406" class="line" id="l406">    406</a>         case &#39;n&#39;: case &#39;t&#39;: while (isspace((unsigned char)*s)) s++; break;
-<a href="#l407" class="line" id="l407">    407</a>         case &#39;z&#39;: if (*s == &#39;Z&#39;) { s++; break; } if (*s != &#39;+&#39; &amp;&amp; *s != &#39;-&#39;) return NULL; s++; while (isdigit((unsigned char)*s) || *s == &#39;:&#39;) s++; break;
-<a href="#l408" class="line" id="l408">    408</a>         case &#39;Z&#39;: while (isalpha((unsigned char)*s)) s++; break;
-<a href="#l409" class="line" id="l409">    409</a>         case &#39;%&#39;: if (*s++ != &#39;%&#39;) return NULL; break;
-<a href="#l410" class="line" id="l410">    410</a>         default: return NULL;
-<a href="#l411" class="line" id="l411">    411</a>         }
-<a href="#l412" class="line" id="l412">    412</a>     }
-<a href="#l413" class="line" id="l413">    413</a>     return (char *)s;
-<a href="#l414" class="line" id="l414">    414</a> }
+<a href="#l329" class="line" id="l329">    329</a> #ifdef __FreeBSD__
+<a href="#l330" class="line" id="l330">    330</a> #define CLOCK_REALTIME 0
+<a href="#l331" class="line" id="l331">    331</a> #define CLOCK_MONOTONIC 4
+<a href="#l332" class="line" id="l332">    332</a> #define CLOCK_PROCESS_CPUTIME_ID 15
+<a href="#l333" class="line" id="l333">    333</a> #define CLOCK_THREAD_CPUTIME_ID 14
+<a href="#l334" class="line" id="l334">    334</a> #define CLOCK_MONOTONIC_RAW 4
+<a href="#l335" class="line" id="l335">    335</a> #define CLOCK_REALTIME_COARSE 10
+<a href="#l336" class="line" id="l336">    336</a> #define CLOCK_MONOTONIC_COARSE 12
+<a href="#l337" class="line" id="l337">    337</a> #define CLOCK_BOOTTIME 4
+<a href="#l338" class="line" id="l338">    338</a> #define TIMER_ABSTIME 1
+<a href="#l339" class="line" id="l339">    339</a> #else
+<a href="#l340" class="line" id="l340">    340</a> #define CLOCK_REALTIME 0
+<a href="#l341" class="line" id="l341">    341</a> #define CLOCK_MONOTONIC 1
+<a href="#l342" class="line" id="l342">    342</a> #define CLOCK_PROCESS_CPUTIME_ID 2
+<a href="#l343" class="line" id="l343">    343</a> #define CLOCK_THREAD_CPUTIME_ID 3
+<a href="#l344" class="line" id="l344">    344</a> #define CLOCK_MONOTONIC_RAW 4
+<a href="#l345" class="line" id="l345">    345</a> #define CLOCK_REALTIME_COARSE 5
+<a href="#l346" class="line" id="l346">    346</a> #define CLOCK_MONOTONIC_COARSE 6
+<a href="#l347" class="line" id="l347">    347</a> #define CLOCK_BOOTTIME 7
+<a href="#l348" class="line" id="l348">    348</a> #define TIMER_ABSTIME 1
+<a href="#l349" class="line" id="l349">    349</a> #endif
+<a href="#l350" class="line" id="l350">    350</a> double difftime(time_t a, time_t b) { return (double)(a - b); }
+<a href="#l351" class="line" id="l351">    351</a> char *asctime_r(const struct tm *t, char *buf)
+<a href="#l352" class="line" id="l352">    352</a> {
+<a href="#l353" class="line" id="l353">    353</a>     static const char wd[] = &quot;SunMonTueWedThuFriSat&quot;, mo[] = &quot;JanFebMarAprMayJunJulAugSepOctNovDec&quot;;
+<a href="#l354" class="line" id="l354">    354</a>     sprintf(buf, &quot;%.3s %.3s %2d %02d:%02d:%02d %d\n&quot;, wd + 3 * (t-&gt;tm_wday % 7), mo + 3 * (t-&gt;tm_mon % 12), t-&gt;tm_mday, t-&gt;tm_hour, t-&gt;tm_min, t-&gt;tm_sec, t-&gt;tm_year + 1900);
+<a href="#l355" class="line" id="l355">    355</a>     return buf;
+<a href="#l356" class="line" id="l356">    356</a> }
+<a href="#l357" class="line" id="l357">    357</a> char *asctime(const struct tm *t) { static char buf[32]; return asctime_r(t, buf); }
+<a href="#l358" class="line" id="l358">    358</a> char *ctime_r(const time_t *t, char *buf) { struct tm r; return localtime_r(t, &amp;r) ? asctime_r(&amp;r, buf) : NULL; }
+<a href="#l359" class="line" id="l359">    359</a> char *ctime(const time_t *t) { static char buf[32]; tzset(); return ctime_r(t, buf); }
+<a href="#l360" class="line" id="l360">    360</a> #ifdef __FreeBSD__
+<a href="#l361" class="line" id="l361">    361</a> int clock_settime(int clk, const struct timespec *t) { return fail(sys2(SYS_clock_settime, clk, t)); }
+<a href="#l362" class="line" id="l362">    362</a> #else
+<a href="#l363" class="line" id="l363">    363</a> int clock_settime(int clk, const struct timespec *t) { return fail(sys2(227, clk, t)); }
+<a href="#l364" class="line" id="l364">    364</a> #endif
+<a href="#l365" class="line" id="l365">    365</a> #ifdef __FreeBSD__
+<a href="#l366" class="line" id="l366">    366</a> int settimeofday(const struct timeval *tv, const void *tz) { return fail(sys2(SYS_settimeofday, tv, tz)); }
+<a href="#l367" class="line" id="l367">    367</a> #else
+<a href="#l368" class="line" id="l368">    368</a> int settimeofday(const struct timeval *tv, const void *tz) { return fail(sys2(164, tv, tz)); }
+<a href="#l369" class="line" id="l369">    369</a> #endif
+<a href="#l370" class="line" id="l370">    370</a> int timespec_get(struct timespec *t, int base) { if (base != 1) return 0; return clock_gettime(CLOCK_REALTIME, t) &lt; 0 ? 0 : base; }
+<a href="#l371" class="line" id="l371">    371</a> struct itimerval { struct timeval it_interval, it_value; };
+<a href="#l372" class="line" id="l372">    372</a> #define ITIMER_REAL 0
+<a href="#l373" class="line" id="l373">    373</a> #define ITIMER_VIRTUAL 1
+<a href="#l374" class="line" id="l374">    374</a> #define ITIMER_PROF 2
+<a href="#l375" class="line" id="l375">    375</a> int setitimer(int which, const struct itimerval *nw, struct itimerval *old) { return fail(sys3(SYS_setitimer, which, nw, old)); }
+<a href="#l376" class="line" id="l376">    376</a> int getitimer(int which, struct itimerval *cur) { return fail(sys2(SYS_getitimer, which, cur)); }
+<a href="#l377" class="line" id="l377">    377</a> #define timeradd(a, b, r) do { (r)-&gt;tv_sec = (a)-&gt;tv_sec + (b)-&gt;tv_sec; (r)-&gt;tv_usec = (a)-&gt;tv_usec + (b)-&gt;tv_usec; if ((r)-&gt;tv_usec &gt;= 1000000) { (r)-&gt;tv_sec++; (r)-&gt;tv_usec -= 1000000; } } while (0)
+<a href="#l378" class="line" id="l378">    378</a> #define timersub(a, b, r) do { (r)-&gt;tv_sec = (a)-&gt;tv_sec - (b)-&gt;tv_sec; (r)-&gt;tv_usec = (a)-&gt;tv_usec - (b)-&gt;tv_usec; if ((r)-&gt;tv_usec &lt; 0) { (r)-&gt;tv_sec--; (r)-&gt;tv_usec += 1000000; } } while (0)
+<a href="#l379" class="line" id="l379">    379</a> #define timercmp(a, b, op) (((a)-&gt;tv_sec == (b)-&gt;tv_sec) ? ((a)-&gt;tv_usec op (b)-&gt;tv_usec) : ((a)-&gt;tv_sec op (b)-&gt;tv_sec))
+<a href="#l380" class="line" id="l380">    380</a> #define timerclear(t) ((t)-&gt;tv_sec = (t)-&gt;tv_usec = 0)
+<a href="#l381" class="line" id="l381">    381</a> #define timerisset(t) ((t)-&gt;tv_sec || (t)-&gt;tv_usec)
+<a href="#l382" class="line" id="l382">    382</a> 
+<a href="#l383" class="line" id="l383">    383</a> char *strptime(const char *s, const char *fmt, struct tm *tm)
+<a href="#l384" class="line" id="l384">    384</a> {
+<a href="#l385" class="line" id="l385">    385</a>     static const char *const mon[] = { &quot;jan&quot;, &quot;feb&quot;, &quot;mar&quot;, &quot;apr&quot;, &quot;may&quot;, &quot;jun&quot;, &quot;jul&quot;, &quot;aug&quot;, &quot;sep&quot;, &quot;oct&quot;, &quot;nov&quot;, &quot;dec&quot; };
+<a href="#l386" class="line" id="l386">    386</a>     static const char *const day[] = { &quot;sun&quot;, &quot;mon&quot;, &quot;tue&quot;, &quot;wed&quot;, &quot;thu&quot;, &quot;fri&quot;, &quot;sat&quot; };
+<a href="#l387" class="line" id="l387">    387</a>     for (; *fmt; fmt++) {
+<a href="#l388" class="line" id="l388">    388</a>         char *e;
+<a href="#l389" class="line" id="l389">    389</a>         long v;
+<a href="#l390" class="line" id="l390">    390</a>         int i;
+<a href="#l391" class="line" id="l391">    391</a>         if (isspace((unsigned char)*fmt)) { while (isspace((unsigned char)*s)) s++; continue; }
+<a href="#l392" class="line" id="l392">    392</a>         if (*fmt != &#39;%&#39;) { if (*s++ != *fmt) return NULL; continue; }
+<a href="#l393" class="line" id="l393">    393</a>         fmt++;
+<a href="#l394" class="line" id="l394">    394</a>         if (*fmt == &#39;E&#39; || *fmt == &#39;O&#39;) fmt++;
+<a href="#l395" class="line" id="l395">    395</a>         switch (*fmt) {
+<a href="#l396" class="line" id="l396">    396</a>         case &#39;Y&#39;: v = strtol(s, &amp;e, 10); if (e == s) return NULL; tm-&gt;tm_year = v - 1900; s = e; break;
+<a href="#l397" class="line" id="l397">    397</a>         case &#39;y&#39;: v = strtol(s, &amp;e, 10); if (e == s) return NULL; tm-&gt;tm_year = v &lt; 69 ? v + 100 : v; s = e; break;
+<a href="#l398" class="line" id="l398">    398</a>         case &#39;m&#39;: v = strtol(s, &amp;e, 10); if (e == s || v &lt; 1 || v &gt; 12) return NULL; tm-&gt;tm_mon = v - 1; s = e; break;
+<a href="#l399" class="line" id="l399">    399</a>         case &#39;d&#39;: case &#39;e&#39;: while (*s == &#39; &#39;) s++; v = strtol(s, &amp;e, 10); if (e == s || v &lt; 1 || v &gt; 31) return NULL; tm-&gt;tm_mday = v; s = e; break;
+<a href="#l400" class="line" id="l400">    400</a>         case &#39;H&#39;: v = strtol(s, &amp;e, 10); if (e == s || v &gt; 23) return NULL; tm-&gt;tm_hour = v; s = e; break;
+<a href="#l401" class="line" id="l401">    401</a>         case &#39;M&#39;: v = strtol(s, &amp;e, 10); if (e == s || v &gt; 59) return NULL; tm-&gt;tm_min = v; s = e; break;
+<a href="#l402" class="line" id="l402">    402</a>         case &#39;S&#39;: v = strtol(s, &amp;e, 10); if (e == s || v &gt; 61) return NULL; tm-&gt;tm_sec = v; s = e; break;
+<a href="#l403" class="line" id="l403">    403</a>         case &#39;j&#39;: v = strtol(s, &amp;e, 10); if (e == s) return NULL; tm-&gt;tm_yday = v - 1; s = e; break;
+<a href="#l404" class="line" id="l404">    404</a>         case &#39;b&#39;: case &#39;B&#39;: case &#39;h&#39;:
+<a href="#l405" class="line" id="l405">    405</a>             for (i = 0; i &lt; 12; i++) if (!strncasecmp(s, mon[i], 3)) break;
+<a href="#l406" class="line" id="l406">    406</a>             if (i == 12) return NULL;
+<a href="#l407" class="line" id="l407">    407</a>             tm-&gt;tm_mon = i; s += 3;
+<a href="#l408" class="line" id="l408">    408</a>             while (isalpha((unsigned char)*s)) s++;
+<a href="#l409" class="line" id="l409">    409</a>             break;
+<a href="#l410" class="line" id="l410">    410</a>         case &#39;a&#39;: case &#39;A&#39;:
+<a href="#l411" class="line" id="l411">    411</a>             for (i = 0; i &lt; 7; i++) if (!strncasecmp(s, day[i], 3)) break;
+<a href="#l412" class="line" id="l412">    412</a>             if (i == 7) return NULL;
+<a href="#l413" class="line" id="l413">    413</a>             tm-&gt;tm_wday = i; s += 3;
+<a href="#l414" class="line" id="l414">    414</a>             while (isalpha((unsigned char)*s)) s++;
+<a href="#l415" class="line" id="l415">    415</a>             break;
+<a href="#l416" class="line" id="l416">    416</a>         case &#39;T&#39;: s = strptime(s, &quot;%H:%M:%S&quot;, tm); if (!s) return NULL; break;
+<a href="#l417" class="line" id="l417">    417</a>         case &#39;R&#39;: s = strptime(s, &quot;%H:%M&quot;, tm); if (!s) return NULL; break;
+<a href="#l418" class="line" id="l418">    418</a>         case &#39;F&#39;: s = strptime(s, &quot;%Y-%m-%d&quot;, tm); if (!s) return NULL; break;
+<a href="#l419" class="line" id="l419">    419</a>         case &#39;D&#39;: s = strptime(s, &quot;%m/%d/%y&quot;, tm); if (!s) return NULL; break;
+<a href="#l420" class="line" id="l420">    420</a>         case &#39;n&#39;: case &#39;t&#39;: while (isspace((unsigned char)*s)) s++; break;
+<a href="#l421" class="line" id="l421">    421</a>         case &#39;z&#39;:
+<a href="#l422" class="line" id="l422">    422</a>             if (*s == &#39;Z&#39;) { s++; tm-&gt;tm_gmtoff = 0; break; }
+<a href="#l423" class="line" id="l423">    423</a>             if (*s != &#39;+&#39; &amp;&amp; *s != &#39;-&#39;) return NULL;
+<a href="#l424" class="line" id="l424">    424</a>             for (v = i = 0, e = (char *)s + 1; i &lt; 4 &amp;&amp; (isdigit((unsigned char)*e) || (*e == &#39;:&#39; &amp;&amp; i == 2)); e++) if (*e != &#39;:&#39;) { v = v * 10 + *e - &#39;0&#39;; i++; }
+<a href="#l425" class="line" id="l425">    425</a>             if (i != 2 &amp;&amp; i != 4) return NULL;
+<a href="#l426" class="line" id="l426">    426</a>             if (i == 2) v *= 100;
+<a href="#l427" class="line" id="l427">    427</a>             tm-&gt;tm_gmtoff = (v / 100 * 60 + v % 100) * (*s == &#39;-&#39; ? -60 : 60); s = e; break;
+<a href="#l428" class="line" id="l428">    428</a>         case &#39;s&#39;: { time_t c = strtoll(s, &amp;e, 10); if (e == s || !localtime_r(&amp;c, tm)) return NULL; s = e; break; }
+<a href="#l429" class="line" id="l429">    429</a>         case &#39;I&#39;: v = strtol(s, &amp;e, 10); if (e == s || v &lt; 1 || v &gt; 12) return NULL; tm-&gt;tm_hour = tm-&gt;tm_hour / 12 * 12 + v % 12; s = e; break;
+<a href="#l430" class="line" id="l430">    430</a>         case &#39;p&#39;:
+<a href="#l431" class="line" id="l431">    431</a>             if (strncasecmp(s, &quot;am&quot;, 2) &amp;&amp; strncasecmp(s, &quot;pm&quot;, 2)) return NULL;
+<a href="#l432" class="line" id="l432">    432</a>             tm-&gt;tm_hour = tm-&gt;tm_hour % 12 + ((*s | 32) == &#39;p&#39; ? 12 : 0); s += 2; break;
+<a href="#l433" class="line" id="l433">    433</a>         case &#39;Z&#39;: while (isalpha((unsigned char)*s)) s++; break;
+<a href="#l434" class="line" id="l434">    434</a>         case &#39;%&#39;: if (*s++ != &#39;%&#39;) return NULL; break;
+<a href="#l435" class="line" id="l435">    435</a>         default: return NULL;
+<a href="#l436" class="line" id="l436">    436</a>         }
+<a href="#l437" class="line" id="l437">    437</a>     }
+<a href="#l438" class="line" id="l438">    438</a>     return (char *)s;
+<a href="#l439" class="line" id="l439">    439</a> }
 </pre>
 </div>
 </body>

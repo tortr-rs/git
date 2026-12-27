@@ -1,0 +1,570 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>main.c - carbine - The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</title>
+<link rel="icon" type="image/png" href="../../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed" href="../../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed (tags)" href="../../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../../"><img src="../../logo.png" alt="" width="32" height="32" /></a></td><td><h1>carbine</h1><span class="desc">The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/carbine">https://github.com/tortr-rs/carbine</a></td></tr><tr><td></td><td>
+<a href="../../log.html">Log</a> | <a href="../../files.html">Files</a> | <a href="../../refs.html">Refs</a> | <a href="../../file/README.md.html">README</a> | <a href="../../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> main.c (12369B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> /*-
+<a href="#l2" class="line" id="l2">      2</a>  * SPDX-License-Identifier: BSD-2-Clause
+<a href="#l3" class="line" id="l3">      3</a>  *
+<a href="#l4" class="line" id="l4">      4</a>  * Copyright (c) 2026 The Chamesle Project
+<a href="#l5" class="line" id="l5">      5</a>  */
+<a href="#l6" class="line" id="l6">      6</a> 
+<a href="#l7" class="line" id="l7">      7</a> #include &lt;sys/socket.h&gt;
+<a href="#l8" class="line" id="l8">      8</a> #include &lt;sys/stat.h&gt;
+<a href="#l9" class="line" id="l9">      9</a> #include &lt;sys/sysctl.h&gt;
+<a href="#l10" class="line" id="l10">     10</a> #include &lt;sys/wait.h&gt;
+<a href="#l11" class="line" id="l11">     11</a> #include &lt;X11/Xcursor/Xcursor.h&gt;
+<a href="#l12" class="line" id="l12">     12</a> #include &lt;errno.h&gt;
+<a href="#l13" class="line" id="l13">     13</a> #include &lt;fcntl.h&gt;
+<a href="#l14" class="line" id="l14">     14</a> #include &lt;libinput.h&gt;
+<a href="#l15" class="line" id="l15">     15</a> #include &lt;limits.h&gt;
+<a href="#l16" class="line" id="l16">     16</a> #include &lt;signal.h&gt;
+<a href="#l17" class="line" id="l17">     17</a> #include &lt;stdio.h&gt;
+<a href="#l18" class="line" id="l18">     18</a> #include &lt;stdlib.h&gt;
+<a href="#l19" class="line" id="l19">     19</a> #include &lt;string.h&gt;
+<a href="#l20" class="line" id="l20">     20</a> #include &lt;unistd.h&gt;
+<a href="#l21" class="line" id="l21">     21</a> 
+<a href="#l22" class="line" id="l22">     22</a> #include &quot;kit.h&quot;
+<a href="#l23" class="line" id="l23">     23</a> #include &quot;carbine.h&quot;
+<a href="#l24" class="line" id="l24">     24</a> 
+<a href="#l25" class="line" id="l25">     25</a> struct wl_display *server;
+<a href="#l26" class="line" id="l26">     26</a> 
+<a href="#l27" class="line" id="l27">     27</a> /* The bar, the dock and, while locked, the lock: started again if they end. */
+<a href="#l28" class="line" id="l28">     28</a> static struct part {
+<a href="#l29" class="line" id="l29">     29</a> 	const char *name;
+<a href="#l30" class="line" id="l30">     30</a> 	pid_t pid;
+<a href="#l31" class="line" id="l31">     31</a> 	struct wl_client *client;
+<a href="#l32" class="line" id="l32">     32</a> 	struct wl_listener gone;
+<a href="#l33" class="line" id="l33">     33</a> 	struct wl_event_source *timer;
+<a href="#l34" class="line" id="l34">     34</a> 	int fails;
+<a href="#l35" class="line" id="l35">     35</a> } parts[] = { { &quot;bar&quot; }, { &quot;dock&quot; }, { &quot;lock&quot; }, { &quot;install&quot; } };
+<a href="#l36" class="line" id="l36">     36</a> enum { LOCK = 2, INSTALL };
+<a href="#l37" class="line" id="l37">     37</a> static int locked;
+<a href="#l38" class="line" id="l38">     38</a> int alone;				/* -i: the installer and nothing else */
+<a href="#l39" class="line" id="l39">     39</a> static int status;
+<a href="#l40" class="line" id="l40">     40</a> 
+<a href="#l41" class="line" id="l41">     41</a> char here[PATH_MAX];		/* where our own program is */
+<a href="#l42" class="line" id="l42">     42</a> 
+<a href="#l43" class="line" id="l43">     43</a> int
+<a href="#l44" class="line" id="l44">     44</a> is_shell(const struct wl_client *c)
+<a href="#l45" class="line" id="l45">     45</a> {
+<a href="#l46" class="line" id="l46">     46</a> 	size_t i;
+<a href="#l47" class="line" id="l47">     47</a> 
+<a href="#l48" class="line" id="l48">     48</a> 	for (i = 0; i &lt; nitems(parts); i++)
+<a href="#l49" class="line" id="l49">     49</a> 		if (parts[i].client == c)
+<a href="#l50" class="line" id="l50">     50</a> 			return 1;
+<a href="#l51" class="line" id="l51">     51</a> 	return 0;
+<a href="#l52" class="line" id="l52">     52</a> }
+<a href="#l53" class="line" id="l53">     53</a> 
+<a href="#l54" class="line" id="l54">     54</a> static void
+<a href="#l55" class="line" id="l55">     55</a> part_gone(struct wl_listener *l, void *data)
+<a href="#l56" class="line" id="l56">     56</a> {
+<a href="#l57" class="line" id="l57">     57</a> 	struct part *p = wl_container_of(l, p, gone);
+<a href="#l58" class="line" id="l58">     58</a> 
+<a href="#l59" class="line" id="l59">     59</a> 	p-&gt;client = NULL;
+<a href="#l60" class="line" id="l60">     60</a> 	if (p == &amp;parts[LOCK] &amp;&amp; locked)
+<a href="#l61" class="line" id="l61">     61</a> 		swc_set_lock(true, NULL);
+<a href="#l62" class="line" id="l62">     62</a> }
+<a href="#l63" class="line" id="l63">     63</a> 
+<a href="#l64" class="line" id="l64">     64</a> static void
+<a href="#l65" class="line" id="l65">     65</a> child(void)
+<a href="#l66" class="line" id="l66">     66</a> {
+<a href="#l67" class="line" id="l67">     67</a> 	sigset_t none;
+<a href="#l68" class="line" id="l68">     68</a> 
+<a href="#l69" class="line" id="l69">     69</a> 	setsid();
+<a href="#l70" class="line" id="l70">     70</a> 	sigemptyset(&amp;none);
+<a href="#l71" class="line" id="l71">     71</a> 	sigprocmask(SIG_SETMASK, &amp;none, NULL);
+<a href="#l72" class="line" id="l72">     72</a> 	signal(SIGPIPE, SIG_DFL);
+<a href="#l73" class="line" id="l73">     73</a> }
+<a href="#l74" class="line" id="l74">     74</a> 
+<a href="#l75" class="line" id="l75">     75</a> /* installed, all in one directory, or as built in dir */
+<a href="#l76" class="line" id="l76">     76</a> static int
+<a href="#l77" class="line" id="l77">     77</a> find_part(const char *dir, const char *name, char *path, size_t size)
+<a href="#l78" class="line" id="l78">     78</a> {
+<a href="#l79" class="line" id="l79">     79</a> 	static const char *const where[] = { &quot;../libexec&quot;, &quot;.&quot;, &quot;&quot; };
+<a href="#l80" class="line" id="l80">     80</a> 	size_t i;
+<a href="#l81" class="line" id="l81">     81</a> 
+<a href="#l82" class="line" id="l82">     82</a> 	for (i = 0; i &lt; nitems(where); i++) {
+<a href="#l83" class="line" id="l83">     83</a> 		snprintf(path, size, &quot;%s/%s%s/carbine-%s&quot;, here, where[i],
+<a href="#l84" class="line" id="l84">     84</a> 		    i == 2 ? dir : &quot;&quot;, name);
+<a href="#l85" class="line" id="l85">     85</a> 		if (access(path, X_OK) == 0)
+<a href="#l86" class="line" id="l86">     86</a> 			return 1;
+<a href="#l87" class="line" id="l87">     87</a> 	}
+<a href="#l88" class="line" id="l88">     88</a> 	return 0;
+<a href="#l89" class="line" id="l89">     89</a> }
+<a href="#l90" class="line" id="l90">     90</a> 
+<a href="#l91" class="line" id="l91">     91</a> /* in the child */
+<a href="#l92" class="line" id="l92">     92</a> static void
+<a href="#l93" class="line" id="l93">     93</a> run(const char *name)
+<a href="#l94" class="line" id="l94">     94</a> {
+<a href="#l95" class="line" id="l95">     95</a> 	char path[PATH_MAX + 64];
+<a href="#l96" class="line" id="l96">     96</a> 
+<a href="#l97" class="line" id="l97">     97</a> 	if (find_part(name, name, path, sizeof(path)))
+<a href="#l98" class="line" id="l98">     98</a> 		execl(path, name, NULL);
+<a href="#l99" class="line" id="l99">     99</a> 	_exit(127);
+<a href="#l100" class="line" id="l100">    100</a> }
+<a href="#l101" class="line" id="l101">    101</a> 
+<a href="#l102" class="line" id="l102">    102</a> /* Without a checker that can read the password nobody would get in again. */
+<a href="#l103" class="line" id="l103">    103</a> int
+<a href="#l104" class="line" id="l104">    104</a> can_lock(void)
+<a href="#l105" class="line" id="l105">    105</a> {
+<a href="#l106" class="line" id="l106">    106</a> 	char path[PATH_MAX + 64];
+<a href="#l107" class="line" id="l107">    107</a> 
+<a href="#l108" class="line" id="l108">    108</a> 	if (!find_part(&quot;lock&quot;, &quot;lock&quot;, path, sizeof(path)) ||
+<a href="#l109" class="line" id="l109">    109</a> 	    !find_part(&quot;lock&quot;, &quot;check&quot;, path, sizeof(path)))
+<a href="#l110" class="line" id="l110">    110</a> 		return 0;
+<a href="#l111" class="line" id="l111">    111</a> #ifdef LOCK_TEST		/* a build of its own, for wm/test */
+<a href="#l112" class="line" id="l112">    112</a> 	return 1;
+<a href="#l113" class="line" id="l113">    113</a> #else
+<a href="#l114" class="line" id="l114">    114</a> 	struct stat st;
+<a href="#l115" class="line" id="l115">    115</a> 
+<a href="#l116" class="line" id="l116">    116</a> 	return stat(path, &amp;st) == 0 &amp;&amp; st.st_uid == 0 &amp;&amp; (st.st_mode &amp; S_ISUID);
+<a href="#l117" class="line" id="l117">    117</a> #endif
+<a href="#l118" class="line" id="l118">    118</a> }
+<a href="#l119" class="line" id="l119">    119</a> 
+<a href="#l120" class="line" id="l120">    120</a> void
+<a href="#l121" class="line" id="l121">    121</a> start_part(const char *name)
+<a href="#l122" class="line" id="l122">    122</a> {
+<a href="#l123" class="line" id="l123">    123</a> 	if (fork() == 0) {
+<a href="#l124" class="line" id="l124">    124</a> 		child();
+<a href="#l125" class="line" id="l125">    125</a> 		run(name);
+<a href="#l126" class="line" id="l126">    126</a> 	}
+<a href="#l127" class="line" id="l127">    127</a> }
+<a href="#l128" class="line" id="l128">    128</a> 
+<a href="#l129" class="line" id="l129">    129</a> /* the bar knows the players */
+<a href="#l130" class="line" id="l130">    130</a> void
+<a href="#l131" class="line" id="l131">    131</a> start_media(const char *what)
+<a href="#l132" class="line" id="l132">    132</a> {
+<a href="#l133" class="line" id="l133">    133</a> 	char path[PATH_MAX + 64];
+<a href="#l134" class="line" id="l134">    134</a> 
+<a href="#l135" class="line" id="l135">    135</a> 	if (fork() == 0) {
+<a href="#l136" class="line" id="l136">    136</a> 		child();
+<a href="#l137" class="line" id="l137">    137</a> 		if (find_part(&quot;bar&quot;, &quot;bar&quot;, path, sizeof(path)))
+<a href="#l138" class="line" id="l138">    138</a> 			execl(path, &quot;bar&quot;, &quot;-m&quot;, what, NULL);
+<a href="#l139" class="line" id="l139">    139</a> 		_exit(127);
+<a href="#l140" class="line" id="l140">    140</a> 	}
+<a href="#l141" class="line" id="l141">    141</a> }
+<a href="#l142" class="line" id="l142">    142</a> 
+<a href="#l143" class="line" id="l143">    143</a> void
+<a href="#l144" class="line" id="l144">    144</a> start_command(const char *cmd)
+<a href="#l145" class="line" id="l145">    145</a> {
+<a href="#l146" class="line" id="l146">    146</a> 	if (fork() == 0) {
+<a href="#l147" class="line" id="l147">    147</a> 		child();
+<a href="#l148" class="line" id="l148">    148</a> 		execl(&quot;/bin/sh&quot;, &quot;sh&quot;, &quot;-c&quot;, cmd, NULL);
+<a href="#l149" class="line" id="l149">    149</a> 		_exit(127);
+<a href="#l150" class="line" id="l150">    150</a> 	}
+<a href="#l151" class="line" id="l151">    151</a> }
+<a href="#l152" class="line" id="l152">    152</a> 
+<a href="#l153" class="line" id="l153">    153</a> /* The same, with what it prints to be read from the descriptor. */
+<a href="#l154" class="line" id="l154">    154</a> int
+<a href="#l155" class="line" id="l155">    155</a> start_reading(const char *cmd)
+<a href="#l156" class="line" id="l156">    156</a> {
+<a href="#l157" class="line" id="l157">    157</a> 	int p[2];
+<a href="#l158" class="line" id="l158">    158</a> 
+<a href="#l159" class="line" id="l159">    159</a> 	if (pipe2(p, O_CLOEXEC) &lt; 0)
+<a href="#l160" class="line" id="l160">    160</a> 		return -1;
+<a href="#l161" class="line" id="l161">    161</a> 	if (fork() == 0) {
+<a href="#l162" class="line" id="l162">    162</a> 		child();
+<a href="#l163" class="line" id="l163">    163</a> 		dup2(p[1], 1);
+<a href="#l164" class="line" id="l164">    164</a> 		execl(&quot;/bin/sh&quot;, &quot;sh&quot;, &quot;-c&quot;, cmd, NULL);
+<a href="#l165" class="line" id="l165">    165</a> 		_exit(127);
+<a href="#l166" class="line" id="l166">    166</a> 	}
+<a href="#l167" class="line" id="l167">    167</a> 	close(p[1]);
+<a href="#l168" class="line" id="l168">    168</a> 	return p[0];
+<a href="#l169" class="line" id="l169">    169</a> }
+<a href="#l170" class="line" id="l170">    170</a> 
+<a href="#l171" class="line" id="l171">    171</a> static pid_t finder;
+<a href="#l172" class="line" id="l172">    172</a> 
+<a href="#l173" class="line" id="l173">    173</a> void
+<a href="#l174" class="line" id="l174">    174</a> launcher(void)
+<a href="#l175" class="line" id="l175">    175</a> {
+<a href="#l176" class="line" id="l176">    176</a> 	if (finder &gt; 0)
+<a href="#l177" class="line" id="l177">    177</a> 		kill(finder, SIGTERM);
+<a href="#l178" class="line" id="l178">    178</a> 	else if ((finder = fork()) == 0) {
+<a href="#l179" class="line" id="l179">    179</a> 		child();
+<a href="#l180" class="line" id="l180">    180</a> 		run(&quot;find&quot;);
+<a href="#l181" class="line" id="l181">    181</a> 	}
+<a href="#l182" class="line" id="l182">    182</a> }
+<a href="#l183" class="line" id="l183">    183</a> 
+<a href="#l184" class="line" id="l184">    184</a> static int
+<a href="#l185" class="line" id="l185">    185</a> start(void *data)
+<a href="#l186" class="line" id="l186">    186</a> {
+<a href="#l187" class="line" id="l187">    187</a> 	struct part *p = data;
+<a href="#l188" class="line" id="l188">    188</a> 	char num[16];
+<a href="#l189" class="line" id="l189">    189</a> 	int sv[2];
+<a href="#l190" class="line" id="l190">    190</a> 
+<a href="#l191" class="line" id="l191">    191</a> 	if (p == &amp;parts[LOCK] &amp;&amp; !locked)
+<a href="#l192" class="line" id="l192">    192</a> 		return 0;
+<a href="#l193" class="line" id="l193">    193</a> 	if (p-&gt;client)		/* the last one may not have hung up yet */
+<a href="#l194" class="line" id="l194">    194</a> 		wl_client_destroy(p-&gt;client);
+<a href="#l195" class="line" id="l195">    195</a> 	if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sv) &lt; 0)
+<a href="#l196" class="line" id="l196">    196</a> 		return 0;
+<a href="#l197" class="line" id="l197">    197</a> 	switch (p-&gt;pid = fork()) {
+<a href="#l198" class="line" id="l198">    198</a> 	case 0:
+<a href="#l199" class="line" id="l199">    199</a> 		child();
+<a href="#l200" class="line" id="l200">    200</a> 		fcntl(sv[1], F_SETFD, 0);
+<a href="#l201" class="line" id="l201">    201</a> 		snprintf(num, sizeof(num), &quot;%d&quot;, sv[1]);
+<a href="#l202" class="line" id="l202">    202</a> 		setenv(&quot;WAYLAND_SOCKET&quot;, num, 1);
+<a href="#l203" class="line" id="l203">    203</a> 		run(p-&gt;name);
+<a href="#l204" class="line" id="l204">    204</a> 	case -1:
+<a href="#l205" class="line" id="l205">    205</a> 		close(sv[0]);
+<a href="#l206" class="line" id="l206">    206</a> 		break;
+<a href="#l207" class="line" id="l207">    207</a> 	default:
+<a href="#l208" class="line" id="l208">    208</a> 		if ((p-&gt;client = wl_client_create(server, sv[0]))) {
+<a href="#l209" class="line" id="l209">    209</a> 			p-&gt;gone.notify = part_gone;
+<a href="#l210" class="line" id="l210">    210</a> 			wl_client_add_destroy_listener(p-&gt;client, &amp;p-&gt;gone);
+<a href="#l211" class="line" id="l211">    211</a> 			if (p == &amp;parts[LOCK])
+<a href="#l212" class="line" id="l212">    212</a> 				swc_set_lock(true, p-&gt;client);
+<a href="#l213" class="line" id="l213">    213</a> 		} else
+<a href="#l214" class="line" id="l214">    214</a> 			close(sv[0]);
+<a href="#l215" class="line" id="l215">    215</a> 	}
+<a href="#l216" class="line" id="l216">    216</a> 	close(sv[1]);
+<a href="#l217" class="line" id="l217">    217</a> 	return 0;
+<a href="#l218" class="line" id="l218">    218</a> }
+<a href="#l219" class="line" id="l219">    219</a> 
+<a href="#l220" class="line" id="l220">    220</a> void
+<a href="#l221" class="line" id="l221">    221</a> lock(void)
+<a href="#l222" class="line" id="l222">    222</a> {
+<a href="#l223" class="line" id="l223">    223</a> 	if (locked)
+<a href="#l224" class="line" id="l224">    224</a> 		return;
+<a href="#l225" class="line" id="l225">    225</a> 	if (!can_lock()) {
+<a href="#l226" class="line" id="l226">    226</a> 		fprintf(stderr, &quot;carbine: no setuid carbine-check: not locking\n&quot;);
+<a href="#l227" class="line" id="l227">    227</a> 		return;
+<a href="#l228" class="line" id="l228">    228</a> 	}
+<a href="#l229" class="line" id="l229">    229</a> 	locked = 1;
+<a href="#l230" class="line" id="l230">    230</a> 	keys_reset();
+<a href="#l231" class="line" id="l231">    231</a> 	spread(0);
+<a href="#l232" class="line" id="l232">    232</a> 	shot_cancel();
+<a href="#l233" class="line" id="l233">    233</a> 	if (finder &gt; 0)
+<a href="#l234" class="line" id="l234">    234</a> 		kill(finder, SIGTERM);
+<a href="#l235" class="line" id="l235">    235</a> 	win_lock();
+<a href="#l236" class="line" id="l236">    236</a> 	cursor(NULL);
+<a href="#l237" class="line" id="l237">    237</a> 	swc_set_lock(true, NULL);
+<a href="#l238" class="line" id="l238">    238</a> 	parts[LOCK].fails = 0;
+<a href="#l239" class="line" id="l239">    239</a> 	start(&amp;parts[LOCK]);
+<a href="#l240" class="line" id="l240">    240</a> }
+<a href="#l241" class="line" id="l241">    241</a> 
+<a href="#l242" class="line" id="l242">    242</a> /* Only the lock that we started may, over the connection we gave it. */
+<a href="#l243" class="line" id="l243">    243</a> void
+<a href="#l244" class="line" id="l244">    244</a> unlock(const struct wl_client *c)
+<a href="#l245" class="line" id="l245">    245</a> {
+<a href="#l246" class="line" id="l246">    246</a> 	if (!locked || c != parts[LOCK].client)
+<a href="#l247" class="line" id="l247">    247</a> 		return;
+<a href="#l248" class="line" id="l248">    248</a> 	locked = 0;
+<a href="#l249" class="line" id="l249">    249</a> 	parts[LOCK].pid = 0;
+<a href="#l250" class="line" id="l250">    250</a> 	wl_event_source_timer_update(parts[LOCK].timer, 0);
+<a href="#l251" class="line" id="l251">    251</a> 	swc_set_lock(false, NULL);
+<a href="#l252" class="line" id="l252">    252</a> 	win_unlock();
+<a href="#l253" class="line" id="l253">    253</a> }
+<a href="#l254" class="line" id="l254">    254</a> 
+<a href="#l255" class="line" id="l255">    255</a> static int
+<a href="#l256" class="line" id="l256">    256</a> reap(int sig, void *data)
+<a href="#l257" class="line" id="l257">    257</a> {
+<a href="#l258" class="line" id="l258">    258</a> 	pid_t pid;
+<a href="#l259" class="line" id="l259">    259</a> 	int st;
+<a href="#l260" class="line" id="l260">    260</a> 	size_t i;
+<a href="#l261" class="line" id="l261">    261</a> 
+<a href="#l262" class="line" id="l262">    262</a> 	while ((pid = waitpid(-1, &amp;st, WNOHANG)) &gt; 0) {
+<a href="#l263" class="line" id="l263">    263</a> 		if (pid == finder)
+<a href="#l264" class="line" id="l264">    264</a> 			finder = 0;
+<a href="#l265" class="line" id="l265">    265</a> 		for (i = 0; i &lt; nitems(parts); i++) {
+<a href="#l266" class="line" id="l266">    266</a> 			struct part *p = &amp;parts[i];
+<a href="#l267" class="line" id="l267">    267</a> 
+<a href="#l268" class="line" id="l268">    268</a> 			if (p-&gt;pid != pid)
+<a href="#l269" class="line" id="l269">    269</a> 				continue;
+<a href="#l270" class="line" id="l270">    270</a> 			p-&gt;pid = 0;
+<a href="#l271" class="line" id="l271">    271</a> 			if (i == LOCK &amp;&amp; !locked)
+<a href="#l272" class="line" id="l272">    272</a> 				continue;
+<a href="#l273" class="line" id="l273">    273</a> 			/* it says how it wants to go on, or does not work here */
+<a href="#l274" class="line" id="l274">    274</a> 			if (i == INSTALL &amp;&amp; ((WIFEXITED(st) &amp;&amp; WEXITSTATUS(st) &gt;= 10) || p-&gt;fails == 3)) {
+<a href="#l275" class="line" id="l275">    275</a> 				status = WIFEXITED(st) &amp;&amp; WEXITSTATUS(st) &gt;= 10 ? WEXITSTATUS(st) : 1;
+<a href="#l276" class="line" id="l276">    276</a> 				wl_display_terminate(server);
+<a href="#l277" class="line" id="l277">    277</a> 				return 0;
+<a href="#l278" class="line" id="l278">    278</a> 			}
+<a href="#l279" class="line" id="l279">    279</a> 			if (WIFEXITED(st) &amp;&amp; WEXITSTATUS(st) == 127) {
+<a href="#l280" class="line" id="l280">    280</a> 				fprintf(stderr, &quot;carbine: no %s\n&quot;, p-&gt;name);
+<a href="#l281" class="line" id="l281">    281</a> 				if (i != LOCK)	/* the screen waits for it */
+<a href="#l282" class="line" id="l282">    282</a> 					continue;
+<a href="#l283" class="line" id="l283">    283</a> 			}
+<a href="#l284" class="line" id="l284">    284</a> 			fprintf(stderr, &quot;carbine: the %s ended, starting it again\n&quot;,
+<a href="#l285" class="line" id="l285">    285</a> 			    p-&gt;name);
+<a href="#l286" class="line" id="l286">    286</a> 			/* 0.2 s, and longer if it keeps failing */
+<a href="#l287" class="line" id="l287">    287</a> 			wl_event_source_timer_update(p-&gt;timer, 200 &lt;&lt; MIN(p-&gt;fails, i == LOCK ? 3 : 6));
+<a href="#l288" class="line" id="l288">    288</a> 			p-&gt;fails++;
+<a href="#l289" class="line" id="l289">    289</a> 		}
+<a href="#l290" class="line" id="l290">    290</a> 	}
+<a href="#l291" class="line" id="l291">    291</a> 	return 0;
+<a href="#l292" class="line" id="l292">    292</a> }
+<a href="#l293" class="line" id="l293">    293</a> 
+<a href="#l294" class="line" id="l294">    294</a> static int
+<a href="#l295" class="line" id="l295">    295</a> quit(int sig, void *data)
+<a href="#l296" class="line" id="l296">    296</a> {
+<a href="#l297" class="line" id="l297">    297</a> 	wl_display_terminate(server);
+<a href="#l298" class="line" id="l298">    298</a> 	return 0;
+<a href="#l299" class="line" id="l299">    299</a> }
+<a href="#l300" class="line" id="l300">    300</a> 
+<a href="#l301" class="line" id="l301">    301</a> static int
+<a href="#l302" class="line" id="l302">    302</a> load_at(const char *name, int scale, struct swc_cursor *c)
+<a href="#l303" class="line" id="l303">    303</a> {
+<a href="#l304" class="line" id="l304">    304</a> 	const char *size = getenv(&quot;XCURSOR_SIZE&quot;), *theme = getenv(&quot;XCURSOR_THEME&quot;);
+<a href="#l305" class="line" id="l305">    305</a> 	int want = (size ? atoi(size) : 24) * scale;
+<a href="#l306" class="line" id="l306">    306</a> 	XcursorImage *im = XcursorLibraryLoadImage(name, theme ? theme : &quot;Adwaita&quot;, want);
+<a href="#l307" class="line" id="l307">    307</a> 
+<a href="#l308" class="line" id="l308">    308</a> 	if (!im)
+<a href="#l309" class="line" id="l309">    309</a> 		return 0;
+<a href="#l310" class="line" id="l310">    310</a> 	/* a theme gives the nearest that it has */
+<a href="#l311" class="line" id="l311">    311</a> 	if (im-&gt;width &gt; 64 || im-&gt;height &gt; 64 || (scale &gt; 1 &amp;&amp; (int)im-&gt;size != want)) {
+<a href="#l312" class="line" id="l312">    312</a> 		XcursorImageDestroy(im);
+<a href="#l313" class="line" id="l313">    313</a> 		return 0;
+<a href="#l314" class="line" id="l314">    314</a> 	}
+<a href="#l315" class="line" id="l315">    315</a> 	*c = (struct swc_cursor){ { im-&gt;width, im-&gt;height, im-&gt;width * 4, im-&gt;pixels, scale },
+<a href="#l316" class="line" id="l316">    316</a> 	    im-&gt;xhot, im-&gt;yhot };
+<a href="#l317" class="line" id="l317">    317</a> 	return 1;
+<a href="#l318" class="line" id="l318">    318</a> }
+<a href="#l319" class="line" id="l319">    319</a> 
+<a href="#l320" class="line" id="l320">    320</a> /* From the theme that clients use, too. */
+<a href="#l321" class="line" id="l321">    321</a> static struct swc_cursor *
+<a href="#l322" class="line" id="l322">    322</a> load(const char *name)
+<a href="#l323" class="line" id="l323">    323</a> {
+<a href="#l324" class="line" id="l324">    324</a> 	static struct {
+<a href="#l325" class="line" id="l325">    325</a> 		const char *name;
+<a href="#l326" class="line" id="l326">    326</a> 		struct swc_cursor c, sharp;
+<a href="#l327" class="line" id="l327">    327</a> 	} loaded[48];
+<a href="#l328" class="line" id="l328">    328</a> 	size_t i;
+<a href="#l329" class="line" id="l329">    329</a> 
+<a href="#l330" class="line" id="l330">    330</a> 	for (i = 0; i &lt; nitems(loaded) &amp;&amp; loaded[i].name; i++)
+<a href="#l331" class="line" id="l331">    331</a> 		if (strcmp(loaded[i].name, name) == 0)
+<a href="#l332" class="line" id="l332">    332</a> 			return &amp;loaded[i].c;
+<a href="#l333" class="line" id="l333">    333</a> 	if (i == nitems(loaded) || !load_at(name, 1, &amp;loaded[i].c))
+<a href="#l334" class="line" id="l334">    334</a> 		return NULL;
+<a href="#l335" class="line" id="l335">    335</a> 	loaded[i].name = name;
+<a href="#l336" class="line" id="l336">    336</a> 	if (load_at(name, 2, &amp;loaded[i].sharp))
+<a href="#l337" class="line" id="l337">    337</a> 		loaded[i].c.sharp = &amp;loaded[i].sharp;
+<a href="#l338" class="line" id="l338">    338</a> 	return &amp;loaded[i].c;
+<a href="#l339" class="line" id="l339">    339</a> }
+<a href="#l340" class="line" id="l340">    340</a> 
+<a href="#l341" class="line" id="l341">    341</a> /* For while the pointer is ours; NULL to give it back. */
+<a href="#l342" class="line" id="l342">    342</a> void
+<a href="#l343" class="line" id="l343">    343</a> cursor(const char *name)
+<a href="#l344" class="line" id="l344">    344</a> {
+<a href="#l345" class="line" id="l345">    345</a> 	static const char *ours;
+<a href="#l346" class="line" id="l346">    346</a> 
+<a href="#l347" class="line" id="l347">    347</a> 	if (name == ours)
+<a href="#l348" class="line" id="l348">    348</a> 		return;
+<a href="#l349" class="line" id="l349">    349</a> 	ours = name;
+<a href="#l350" class="line" id="l350">    350</a> 	swc_set_cursor(name ? load(name) : NULL);
+<a href="#l351" class="line" id="l351">    351</a> }
+<a href="#l352" class="line" id="l352">    352</a> 
+<a href="#l353" class="line" id="l353">    353</a> static void
+<a href="#l354" class="line" id="l354">    354</a> client_cursor(const char *name)
+<a href="#l355" class="line" id="l355">    355</a> {
+<a href="#l356" class="line" id="l356">    356</a> 	swc_set_cursor(load(name));
+<a href="#l357" class="line" id="l357">    357</a> }
+<a href="#l358" class="line" id="l358">    358</a> 
+<a href="#l359" class="line" id="l359">    359</a> /* every input device, to apply the settings again */
+<a href="#l360" class="line" id="l360">    360</a> static struct libinput_device **devices;
+<a href="#l361" class="line" id="l361">    361</a> static size_t ndevices;
+<a href="#l362" class="line" id="l362">    362</a> 
+<a href="#l363" class="line" id="l363">    363</a> static void
+<a href="#l364" class="line" id="l364">    364</a> configure(struct libinput_device *d)
+<a href="#l365" class="line" id="l365">    365</a> {
+<a href="#l366" class="line" id="l366">    366</a> 	if (libinput_device_config_accel_is_available(d))
+<a href="#l367" class="line" id="l367">    367</a> 		libinput_device_config_accel_set_speed(d,
+<a href="#l368" class="line" id="l368">    368</a> 		    k_confnum(&quot;pointer.speed&quot;, 0, -100, 100) / 100.0);
+<a href="#l369" class="line" id="l369">    369</a> 	if (libinput_device_config_tap_get_finger_count(d) &gt; 0) {
+<a href="#l370" class="line" id="l370">    370</a> 		libinput_device_config_tap_set_enabled(d, k_confnum(&quot;touch.tap&quot;, 1, 0, 1) ?
+<a href="#l371" class="line" id="l371">    371</a> 		    LIBINPUT_CONFIG_TAP_ENABLED : LIBINPUT_CONFIG_TAP_DISABLED);
+<a href="#l372" class="line" id="l372">    372</a> 		libinput_device_config_scroll_set_natural_scroll_enabled(d,
+<a href="#l373" class="line" id="l373">    373</a> 		    k_confnum(&quot;touch.natural&quot;, 1, 0, 1));
+<a href="#l374" class="line" id="l374">    374</a> 	}
+<a href="#l375" class="line" id="l375">    375</a> }
+<a href="#l376" class="line" id="l376">    376</a> 
+<a href="#l377" class="line" id="l377">    377</a> static void
+<a href="#l378" class="line" id="l378">    378</a> new_device(struct libinput_device *d)
+<a href="#l379" class="line" id="l379">    379</a> {
+<a href="#l380" class="line" id="l380">    380</a> 	struct libinput_device **v = realloc(devices, (ndevices + 1) * sizeof(*v));
+<a href="#l381" class="line" id="l381">    381</a> 
+<a href="#l382" class="line" id="l382">    382</a> 	if (v) {
+<a href="#l383" class="line" id="l383">    383</a> 		devices = v;
+<a href="#l384" class="line" id="l384">    384</a> 		devices[ndevices++] = libinput_device_ref(d);
+<a href="#l385" class="line" id="l385">    385</a> 	}
+<a href="#l386" class="line" id="l386">    386</a> 	configure(d);
+<a href="#l387" class="line" id="l387">    387</a> }
+<a href="#l388" class="line" id="l388">    388</a> 
+<a href="#l389" class="line" id="l389">    389</a> static void
+<a href="#l390" class="line" id="l390">    390</a> remove_device(struct libinput_device *d)
+<a href="#l391" class="line" id="l391">    391</a> {
+<a href="#l392" class="line" id="l392">    392</a> 	size_t i;
+<a href="#l393" class="line" id="l393">    393</a> 
+<a href="#l394" class="line" id="l394">    394</a> 	for (i = 0; i &lt; ndevices; i++)
+<a href="#l395" class="line" id="l395">    395</a> 		if (devices[i] == d) {
+<a href="#l396" class="line" id="l396">    396</a> 			libinput_device_unref(d);
+<a href="#l397" class="line" id="l397">    397</a> 			devices[i] = devices[--ndevices];
+<a href="#l398" class="line" id="l398">    398</a> 			return;
+<a href="#l399" class="line" id="l399">    399</a> 		}
+<a href="#l400" class="line" id="l400">    400</a> }
+<a href="#l401" class="line" id="l401">    401</a> 
+<a href="#l402" class="line" id="l402">    402</a> /* The keyboard: what xkb does not know stays as it was. */
+<a href="#l403" class="line" id="l403">    403</a> static void
+<a href="#l404" class="line" id="l404">    404</a> keyboard(void)
+<a href="#l405" class="line" id="l405">    405</a> {
+<a href="#l406" class="line" id="l406">    406</a> 	const char *layout = k_conf(&quot;kbd.layout&quot;), *variant = k_conf(&quot;kbd.variant&quot;);
+<a href="#l407" class="line" id="l407">    407</a> 
+<a href="#l408" class="line" id="l408">    408</a> 	if (layout &amp;&amp; (strlen(layout) &gt; 16 ||
+<a href="#l409" class="line" id="l409">    409</a> 	    layout[strspn(layout, &quot;abcdefghijklmnopqrstuvwxyz0123456789_,&quot;)]))
+<a href="#l410" class="line" id="l410">    410</a> 		layout = NULL;
+<a href="#l411" class="line" id="l411">    411</a> 	if (variant &amp;&amp; (strlen(variant) &gt; 32 ||
+<a href="#l412" class="line" id="l412">    412</a> 	    variant[strspn(variant, &quot;abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-,&quot;)]))
+<a href="#l413" class="line" id="l413">    413</a> 		variant = NULL;
+<a href="#l414" class="line" id="l414">    414</a> 	swc_set_keyboard(layout, variant, k_confnum(&quot;kbd.rate&quot;, 40, 1, 80),
+<a href="#l415" class="line" id="l415">    415</a> 	    k_confnum(&quot;kbd.delay&quot;, 500, 150, 2000));
+<a href="#l416" class="line" id="l416">    416</a> }
+<a href="#l417" class="line" id="l417">    417</a> 
+<a href="#l418" class="line" id="l418">    418</a> void
+<a href="#l419" class="line" id="l419">    419</a> settings_reload(void)
+<a href="#l420" class="line" id="l420">    420</a> {
+<a href="#l421" class="line" id="l421">    421</a> 	size_t i;
+<a href="#l422" class="line" id="l422">    422</a> 
+<a href="#l423" class="line" id="l423">    423</a> 	k_confload();
+<a href="#l424" class="line" id="l424">    424</a> 	keyboard();
+<a href="#l425" class="line" id="l425">    425</a> 	for (i = 0; i &lt; ndevices; i++)
+<a href="#l426" class="line" id="l426">    426</a> 		configure(devices[i]);
+<a href="#l427" class="line" id="l427">    427</a> 	screens_reload();
+<a href="#l428" class="line" id="l428">    428</a> 	shell_reload();
+<a href="#l429" class="line" id="l429">    429</a> }
+<a href="#l430" class="line" id="l430">    430</a> 
+<a href="#l431" class="line" id="l431">    431</a> static void
+<a href="#l432" class="line" id="l432">    432</a> swipe(int direction)
+<a href="#l433" class="line" id="l433">    433</a> {
+<a href="#l434" class="line" id="l434">    434</a> 	if (!alone)
+<a href="#l435" class="line" id="l435">    435</a> 		spread(direction &gt; 0);
+<a href="#l436" class="line" id="l436">    436</a> }
+<a href="#l437" class="line" id="l437">    437</a> 
+<a href="#l438" class="line" id="l438">    438</a> static const struct swc_manager manager = {
+<a href="#l439" class="line" id="l439">    439</a> 	.new_screen = screen_come,
+<a href="#l440" class="line" id="l440">    440</a> 	.new_window = win_new,
+<a href="#l441" class="line" id="l441">    441</a> 	.new_device = new_device,
+<a href="#l442" class="line" id="l442">    442</a> 	.remove_device = remove_device,
+<a href="#l443" class="line" id="l443">    443</a> 	.motion = motion,
+<a href="#l444" class="line" id="l444">    444</a> 	.button = button,
+<a href="#l445" class="line" id="l445">    445</a> 	.key = key,
+<a href="#l446" class="line" id="l446">    446</a> 	.sees_logo = sees_cmd,
+<a href="#l447" class="line" id="l447">    447</a> 	.frame = frame,
+<a href="#l448" class="line" id="l448">    448</a> 	.swipe = swipe,
+<a href="#l449" class="line" id="l449">    449</a> 	.cursor = client_cursor,
+<a href="#l450" class="line" id="l450">    450</a> };
+<a href="#l451" class="line" id="l451">    451</a> 
+<a href="#l452" class="line" id="l452">    452</a> /* What the bus starts must find us too.  $1 is our directory. */
+<a href="#l453" class="line" id="l453">    453</a> static const char notifier[] =
+<a href="#l454" class="line" id="l454">    454</a>     &quot;dbus-update-activation-environment WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP\n&quot;
+<a href="#l455" class="line" id="l455">    455</a>     &quot;[ -e \&quot;${XDG_CONFIG_HOME:-$HOME/.config}/mako/config\&quot; ] &amp;&amp; exec mako\n&quot;
+<a href="#l456" class="line" id="l456">    456</a>     &quot;for f in \&quot;$1/../share/carbine/mako\&quot; \&quot;$1/../art/mako/config\&quot;; do\n&quot;
+<a href="#l457" class="line" id="l457">    457</a>     &quot;	[ -e \&quot;$f\&quot; ] &amp;&amp; exec mako -c \&quot;$f\&quot;\n&quot;
+<a href="#l458" class="line" id="l458">    458</a>     &quot;done\n&quot;;
+<a href="#l459" class="line" id="l459">    459</a> 
+<a href="#l460" class="line" id="l460">    460</a> /* Settings of its own, and the breeze behind it. */
+<a href="#l461" class="line" id="l461">    461</a> static void
+<a href="#l462" class="line" id="l462">    462</a> install_only(void)
+<a href="#l463" class="line" id="l463">    463</a> {
+<a href="#l464" class="line" id="l464">    464</a> 	static const char *const files[] = { &quot;../share/carbine/breeze.svg&quot;, &quot;../install/breeze.svg&quot; };
+<a href="#l465" class="line" id="l465">    465</a> 	char path[PATH_MAX + 64];
+<a href="#l466" class="line" id="l466">    466</a> 	size_t i;
+<a href="#l467" class="line" id="l467">    467</a> 
+<a href="#l468" class="line" id="l468">    468</a> 	alone = 1;
+<a href="#l469" class="line" id="l469">    469</a> 	setenv(&quot;XDG_CONFIG_HOME&quot;, getenv(&quot;XDG_RUNTIME_DIR&quot;), 1);
+<a href="#l470" class="line" id="l470">    470</a> 	for (i = 0; i &lt; nitems(files); i++) {
+<a href="#l471" class="line" id="l471">    471</a> 		snprintf(path, sizeof(path), &quot;%s/%s&quot;, here, files[i]);
+<a href="#l472" class="line" id="l472">    472</a> 		if (access(path, R_OK) == 0) {
+<a href="#l473" class="line" id="l473">    473</a> 			setenv(&quot;CARBINE_BACKGROUND&quot;, path, 1);
+<a href="#l474" class="line" id="l474">    474</a> 			break;
+<a href="#l475" class="line" id="l475">    475</a> 		}
+<a href="#l476" class="line" id="l476">    476</a> 	}
+<a href="#l477" class="line" id="l477">    477</a> }
+<a href="#l478" class="line" id="l478">    478</a> 
+<a href="#l479" class="line" id="l479">    479</a> int
+<a href="#l480" class="line" id="l480">    480</a> main(int argc, char *argv[])
+<a href="#l481" class="line" id="l481">    481</a> {
+<a href="#l482" class="line" id="l482">    482</a> 	int mib[] = { CTL_KERN, KERN_PROC, KERN_PROC_PATHNAME, -1 };
+<a href="#l483" class="line" id="l483">    483</a> 	struct wl_event_loop *loop;
+<a href="#l484" class="line" id="l484">    484</a> 	size_t i, n = sizeof(here);
+<a href="#l485" class="line" id="l485">    485</a> 	const char *sock;
+<a href="#l486" class="line" id="l486">    486</a> 	int lockit;
+<a href="#l487" class="line" id="l487">    487</a> 
+<a href="#l488" class="line" id="l488">    488</a> 	if (sysctl(mib, 4, here, &amp;n, NULL, 0) == 0 &amp;&amp; strrchr(here, &#39;/&#39;))
+<a href="#l489" class="line" id="l489">    489</a> 		*strrchr(here, &#39;/&#39;) = &#39;\0&#39;;
+<a href="#l490" class="line" id="l490">    490</a> 	signal(SIGPIPE, SIG_IGN);
+<a href="#l491" class="line" id="l491">    491</a> 	if ((lockit = argc &gt; 1 &amp;&amp; strcmp(argv[1], &quot;-l&quot;) == 0))
+<a href="#l492" class="line" id="l492">    492</a> 		argc--, argv++;
+<a href="#l493" class="line" id="l493">    493</a> 	if (!getenv(&quot;XDG_RUNTIME_DIR&quot;)) {
+<a href="#l494" class="line" id="l494">    494</a> 		fprintf(stderr, &quot;carbine: XDG_RUNTIME_DIR is not set\n&quot;);
+<a href="#l495" class="line" id="l495">    495</a> 		return 1;
+<a href="#l496" class="line" id="l496">    496</a> 	}
+<a href="#l497" class="line" id="l497">    497</a> 	if (argc &gt; 1 &amp;&amp; strcmp(argv[1], &quot;-i&quot;) == 0) {
+<a href="#l498" class="line" id="l498">    498</a> 		install_only();
+<a href="#l499" class="line" id="l499">    499</a> 		argc = 1;
+<a href="#l500" class="line" id="l500">    500</a> 	}
+<a href="#l501" class="line" id="l501">    501</a> 	server = wl_display_create();
+<a href="#l502" class="line" id="l502">    502</a> 	loop = wl_display_get_event_loop(server);
+<a href="#l503" class="line" id="l503">    503</a> 	wl_list_init(&amp;apps);
+<a href="#l504" class="line" id="l504">    504</a> 	wl_list_init(&amp;wins);
+<a href="#l505" class="line" id="l505">    505</a> 	wl_event_loop_add_signal(loop, SIGTERM, quit, NULL);
+<a href="#l506" class="line" id="l506">    506</a> 	wl_event_loop_add_signal(loop, SIGINT, quit, NULL);
+<a href="#l507" class="line" id="l507">    507</a> 	wl_event_loop_add_signal(loop, SIGHUP, quit, NULL);
+<a href="#l508" class="line" id="l508">    508</a> 	wl_event_loop_add_signal(loop, SIGCHLD, reap, NULL);
+<a href="#l509" class="line" id="l509">    509</a> 	if (!(sock = wl_display_add_socket_auto(server)) ||
+<a href="#l510" class="line" id="l510">    510</a> 	    !swc_initialize(server, NULL, &amp;manager))
+<a href="#l511" class="line" id="l511">    511</a> 		return 1;
+<a href="#l512" class="line" id="l512">    512</a> 	shell_init();
+<a href="#l513" class="line" id="l513">    513</a> 	keyboard();
+<a href="#l514" class="line" id="l514">    514</a> 	setenv(&quot;WAYLAND_DISPLAY&quot;, sock, 1);
+<a href="#l515" class="line" id="l515">    515</a> 	setenv(&quot;XDG_CURRENT_DESKTOP&quot;, &quot;Carbine&quot;, 1);
+<a href="#l516" class="line" id="l516">    516</a> 	/* there are no GPU buffers: keep GTK 4 from trying Vulkan */
+<a href="#l517" class="line" id="l517">    517</a> 	setenv(&quot;GSK_RENDERER&quot;, &quot;cairo&quot;, 0);
+<a href="#l518" class="line" id="l518">    518</a> 	setenv(&quot;MOZ_DISABLE_WAYLAND_PROXY&quot;, &quot;1&quot;, 0);
+<a href="#l519" class="line" id="l519">    519</a> 	fprintf(stderr, &quot;carbine: WAYLAND_DISPLAY=%s DISPLAY=%s\n&quot;, sock,
+<a href="#l520" class="line" id="l520">    520</a> 	    getenv(&quot;DISPLAY&quot;) ? getenv(&quot;DISPLAY&quot;) : &quot;&quot;);
+<a href="#l521" class="line" id="l521">    521</a> 	swc_set_default_cursor(load(&quot;default&quot;));
+<a href="#l522" class="line" id="l522">    522</a> 	look_init();
+<a href="#l523" class="line" id="l523">    523</a> 	screens_reload();
+<a href="#l524" class="line" id="l524">    524</a> 	for (i = 0; i &lt; nitems(parts); i++) {
+<a href="#l525" class="line" id="l525">    525</a> 		parts[i].timer = wl_event_loop_add_timer(loop, start, &amp;parts[i]);
+<a href="#l526" class="line" id="l526">    526</a> 		if (alone == (i == INSTALL))
+<a href="#l527" class="line" id="l527">    527</a> 			start(&amp;parts[i]);
+<a href="#l528" class="line" id="l528">    528</a> 	}
+<a href="#l529" class="line" id="l529">    529</a> 	if (lockit)
+<a href="#l530" class="line" id="l530">    530</a> 		lock();
+<a href="#l531" class="line" id="l531">    531</a> 	if (!alone &amp;&amp; getenv(&quot;DBUS_SESSION_BUS_ADDRESS&quot;) &amp;&amp; fork() == 0) {
+<a href="#l532" class="line" id="l532">    532</a> 		child();
+<a href="#l533" class="line" id="l533">    533</a> 		execl(&quot;/bin/sh&quot;, &quot;sh&quot;, &quot;-c&quot;, notifier, &quot;sh&quot;, here, NULL);
+<a href="#l534" class="line" id="l534">    534</a> 		_exit(127);
+<a href="#l535" class="line" id="l535">    535</a> 	}
+<a href="#l536" class="line" id="l536">    536</a> 	if (argc &gt; 1 &amp;&amp; fork() == 0) {
+<a href="#l537" class="line" id="l537">    537</a> 		child();
+<a href="#l538" class="line" id="l538">    538</a> 		execvp(argv[1], argv + 1);
+<a href="#l539" class="line" id="l539">    539</a> 		perror(argv[1]);
+<a href="#l540" class="line" id="l540">    540</a> 		_exit(127);
+<a href="#l541" class="line" id="l541">    541</a> 	}
+<a href="#l542" class="line" id="l542">    542</a> 	wl_display_run(server);
+<a href="#l543" class="line" id="l543">    543</a> 	wl_display_destroy_clients(server);
+<a href="#l544" class="line" id="l544">    544</a> 	swc_finalize();
+<a href="#l545" class="line" id="l545">    545</a> 	wl_display_destroy(server);
+<a href="#l546" class="line" id="l546">    546</a> 	return status;
+<a href="#l547" class="line" id="l547">    547</a> }
+</pre>
+</div>
+</body>
+</html>

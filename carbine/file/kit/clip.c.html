@@ -1,0 +1,578 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>clip.c - carbine - The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</title>
+<link rel="icon" type="image/png" href="../../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed" href="../../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed (tags)" href="../../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../../"><img src="../../logo.png" alt="" width="32" height="32" /></a></td><td><h1>carbine</h1><span class="desc">The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/carbine">https://github.com/tortr-rs/carbine</a></td></tr><tr><td></td><td>
+<a href="../../log.html">Log</a> | <a href="../../files.html">Files</a> | <a href="../../refs.html">Refs</a> | <a href="../../file/README.md.html">README</a> | <a href="../../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> clip.c (12543B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> /*-
+<a href="#l2" class="line" id="l2">      2</a>  * SPDX-License-Identifier: BSD-2-Clause
+<a href="#l3" class="line" id="l3">      3</a>  */
+<a href="#l4" class="line" id="l4">      4</a> 
+<a href="#l5" class="line" id="l5">      5</a> #include &lt;ctype.h&gt;
+<a href="#l6" class="line" id="l6">      6</a> #include &lt;errno.h&gt;
+<a href="#l7" class="line" id="l7">      7</a> #include &lt;fcntl.h&gt;
+<a href="#l8" class="line" id="l8">      8</a> #include &lt;stdio.h&gt;
+<a href="#l9" class="line" id="l9">      9</a> #include &lt;stdlib.h&gt;
+<a href="#l10" class="line" id="l10">     10</a> #include &lt;string.h&gt;
+<a href="#l11" class="line" id="l11">     11</a> #include &lt;unistd.h&gt;
+<a href="#l12" class="line" id="l12">     12</a> 
+<a href="#l13" class="line" id="l13">     13</a> #include &quot;impl.h&quot;
+<a href="#l14" class="line" id="l14">     14</a> #include &quot;primary-selection-client.h&quot;
+<a href="#l15" class="line" id="l15">     15</a> 
+<a href="#l16" class="line" id="l16">     16</a> #define TEXT	&quot;text/plain;charset=utf-8&quot;
+<a href="#l17" class="line" id="l17">     17</a> #define URIS	&quot;text/uri-list&quot;
+<a href="#l18" class="line" id="l18">     18</a> 
+<a href="#l19" class="line" id="l19">     19</a> typedef struct zwp_primary_selection_source_v1 psource;
+<a href="#l20" class="line" id="l20">     20</a> typedef struct zwp_primary_selection_offer_v1 poffer;
+<a href="#l21" class="line" id="l21">     21</a> 
+<a href="#l22" class="line" id="l22">     22</a> /* either wl or p; p: what is only selected, for the middle button */
+<a href="#l23" class="line" id="l23">     23</a> struct src { struct wl_data_source *wl; psource *p; char *text, *uris; };
+<a href="#l24" class="line" id="l24">     24</a> struct offer { struct wl_data_offer *wl; poffer *p; int text, uris; uint32_t actions; };
+<a href="#l25" class="line" id="l25">     25</a> struct writer { char *buf; size_t n, at; };
+<a href="#l26" class="line" id="l26">     26</a> struct reader {
+<a href="#l27" class="line" id="l27">     27</a> 	char	*buf;
+<a href="#l28" class="line" id="l28">     28</a> 	size_t	n;
+<a href="#l29" class="line" id="l29">     29</a> 	void	(*text)(const char *, void *);
+<a href="#l30" class="line" id="l30">     30</a> 	void	(*files)(char **, void *);
+<a href="#l31" class="line" id="l31">     31</a> 	void	*u;
+<a href="#l32" class="line" id="l32">     32</a> 	int	fd;
+<a href="#l33" class="line" id="l33">     33</a> 	struct reader *next;
+<a href="#l34" class="line" id="l34">     34</a> };
+<a href="#l35" class="line" id="l35">     35</a> 
+<a href="#l36" class="line" id="l36">     36</a> static struct wl_data_device_manager *man;
+<a href="#l37" class="line" id="l37">     37</a> static struct wl_data_device *dev;
+<a href="#l38" class="line" id="l38">     38</a> static struct zwp_primary_selection_device_manager_v1 *pman;
+<a href="#l39" class="line" id="l39">     39</a> static struct zwp_primary_selection_device_v1 *pdev;
+<a href="#l40" class="line" id="l40">     40</a> static struct src *own, *picked;	/* what this process copied, and selected */
+<a href="#l41" class="line" id="l41">     41</a> static struct reader *readers;
+<a href="#l42" class="line" id="l42">     42</a> static struct offer *sel, *psel, *drag;
+<a href="#l43" class="line" id="l43">     43</a> static struct ksurf *over, *icon;
+<a href="#l44" class="line" id="l44">     44</a> static struct kev at;			/* where the drag is */
+<a href="#l45" class="line" id="l45">     45</a> static uint32_t action;
+<a href="#l46" class="line" id="l46">     46</a> 
+<a href="#l47" class="line" id="l47">     47</a> void
+<a href="#l48" class="line" id="l48">     48</a> k_freepaths(char **p)
+<a href="#l49" class="line" id="l49">     49</a> {
+<a href="#l50" class="line" id="l50">     50</a> 	int i;
+<a href="#l51" class="line" id="l51">     51</a> 
+<a href="#l52" class="line" id="l52">     52</a> 	for (i = 0; p &amp;&amp; p[i]; i++)
+<a href="#l53" class="line" id="l53">     53</a> 		free(p[i]);
+<a href="#l54" class="line" id="l54">     54</a> 	free(p);
+<a href="#l55" class="line" id="l55">     55</a> }
+<a href="#l56" class="line" id="l56">     56</a> 
+<a href="#l57" class="line" id="l57">     57</a> static char *
+<a href="#l58" class="line" id="l58">     58</a> uri_list(char **paths)
+<a href="#l59" class="line" id="l59">     59</a> {
+<a href="#l60" class="line" id="l60">     60</a> 	static const char ok[] = &quot;-_.~/&quot;;
+<a href="#l61" class="line" id="l61">     61</a> 	size_t n = 1;
+<a href="#l62" class="line" id="l62">     62</a> 	int i;
+<a href="#l63" class="line" id="l63">     63</a> 	char *s, *o;
+<a href="#l64" class="line" id="l64">     64</a> 	const char *p;
+<a href="#l65" class="line" id="l65">     65</a> 
+<a href="#l66" class="line" id="l66">     66</a> 	for (i = 0; paths[i]; i++)
+<a href="#l67" class="line" id="l67">     67</a> 		n += 3 * strlen(paths[i]) + 9;
+<a href="#l68" class="line" id="l68">     68</a> 	s = o = xmalloc(n);
+<a href="#l69" class="line" id="l69">     69</a> 	for (i = 0; paths[i]; i++) {
+<a href="#l70" class="line" id="l70">     70</a> 		o = stpcpy(o, &quot;file://&quot;);
+<a href="#l71" class="line" id="l71">     71</a> 		for (p = paths[i]; *p; p++)
+<a href="#l72" class="line" id="l72">     72</a> 			if (isalnum((unsigned char)*p) || strchr(ok, *p))
+<a href="#l73" class="line" id="l73">     73</a> 				*o++ = *p;
+<a href="#l74" class="line" id="l74">     74</a> 			else
+<a href="#l75" class="line" id="l75">     75</a> 				o += sprintf(o, &quot;%%%02X&quot;, (unsigned char)*p);
+<a href="#l76" class="line" id="l76">     76</a> 		o = stpcpy(o, &quot;\r\n&quot;);
+<a href="#l77" class="line" id="l77">     77</a> 	}
+<a href="#l78" class="line" id="l78">     78</a> 	return s;
+<a href="#l79" class="line" id="l79">     79</a> }
+<a href="#l80" class="line" id="l80">     80</a> 
+<a href="#l81" class="line" id="l81">     81</a> char **
+<a href="#l82" class="line" id="l82">     82</a> uri_parse(const char *s)
+<a href="#l83" class="line" id="l83">     83</a> {
+<a href="#l84" class="line" id="l84">     84</a> 	char **v = xmalloc(sizeof *v), *o;
+<a href="#l85" class="line" id="l85">     85</a> 	const char *e;
+<a href="#l86" class="line" id="l86">     86</a> 	unsigned c;
+<a href="#l87" class="line" id="l87">     87</a> 	int n = 0;
+<a href="#l88" class="line" id="l88">     88</a> 
+<a href="#l89" class="line" id="l89">     89</a> 	for (; *s; s = e + strspn(e, &quot;\r\n&quot;)) {
+<a href="#l90" class="line" id="l90">     90</a> 		e = s + strcspn(s, &quot;\r\n&quot;);
+<a href="#l91" class="line" id="l91">     91</a> 		if (strncmp(s, &quot;file://&quot;, 7) != 0)
+<a href="#l92" class="line" id="l92">     92</a> 			continue;
+<a href="#l93" class="line" id="l93">     93</a> 		for (s += 7; s &lt; e &amp;&amp; *s != &#39;/&#39;; s++)
+<a href="#l94" class="line" id="l94">     94</a> 			;
+<a href="#l95" class="line" id="l95">     95</a> 		v = realloc(v, (n + 2) * sizeof *v);
+<a href="#l96" class="line" id="l96">     96</a> 		v[n++] = o = xmalloc(e - s + 1);
+<a href="#l97" class="line" id="l97">     97</a> 		v[n] = NULL;
+<a href="#l98" class="line" id="l98">     98</a> 		while (s &lt; e)
+<a href="#l99" class="line" id="l99">     99</a> 			if (*s == &#39;%&#39; &amp;&amp; isxdigit((unsigned char)s[1]) &amp;&amp; isxdigit((unsigned char)s[2])) {
+<a href="#l100" class="line" id="l100">    100</a> 				sscanf(s + 1, &quot;%2x&quot;, &amp;c);
+<a href="#l101" class="line" id="l101">    101</a> 				*o++ = c;
+<a href="#l102" class="line" id="l102">    102</a> 				s += 3;
+<a href="#l103" class="line" id="l103">    103</a> 			} else
+<a href="#l104" class="line" id="l104">    104</a> 				*o++ = *s++;
+<a href="#l105" class="line" id="l105">    105</a> 	}
+<a href="#l106" class="line" id="l106">    106</a> 	return v;
+<a href="#l107" class="line" id="l107">    107</a> }
+<a href="#l108" class="line" id="l108">    108</a> 
+<a href="#l109" class="line" id="l109">    109</a> /* sources */
+<a href="#l110" class="line" id="l110">    110</a> 
+<a href="#l111" class="line" id="l111">    111</a> static void
+<a href="#l112" class="line" id="l112">    112</a> write_some(int fd, void *u)
+<a href="#l113" class="line" id="l113">    113</a> {
+<a href="#l114" class="line" id="l114">    114</a> 	struct writer *w = u;
+<a href="#l115" class="line" id="l115">    115</a> 	ssize_t r = 0;
+<a href="#l116" class="line" id="l116">    116</a> 
+<a href="#l117" class="line" id="l117">    117</a> 	while (w-&gt;at &lt; w-&gt;n &amp;&amp; (r = write(fd, w-&gt;buf + w-&gt;at, w-&gt;n - w-&gt;at)) &gt; 0)
+<a href="#l118" class="line" id="l118">    118</a> 		w-&gt;at += r;
+<a href="#l119" class="line" id="l119">    119</a> 	if (w-&gt;at &lt; w-&gt;n &amp;&amp; r &lt; 0 &amp;&amp; (errno == EAGAIN || errno == EINTR))
+<a href="#l120" class="line" id="l120">    120</a> 		return;
+<a href="#l121" class="line" id="l121">    121</a> 	k_unwatch(fd);
+<a href="#l122" class="line" id="l122">    122</a> 	close(fd);
+<a href="#l123" class="line" id="l123">    123</a> 	free(w-&gt;buf);
+<a href="#l124" class="line" id="l124">    124</a> 	free(w);
+<a href="#l125" class="line" id="l125">    125</a> }
+<a href="#l126" class="line" id="l126">    126</a> 
+<a href="#l127" class="line" id="l127">    127</a> static void
+<a href="#l128" class="line" id="l128">    128</a> src_write(struct src *s, const char *mime, int fd)
+<a href="#l129" class="line" id="l129">    129</a> {
+<a href="#l130" class="line" id="l130">    130</a> 	struct writer *w = xmalloc(sizeof *w);
+<a href="#l131" class="line" id="l131">    131</a> 
+<a href="#l132" class="line" id="l132">    132</a> 	w-&gt;buf = xstrdup(strcmp(mime, URIS) == 0 ? s-&gt;uris : s-&gt;text ? s-&gt;text : s-&gt;uris);
+<a href="#l133" class="line" id="l133">    133</a> 	w-&gt;n = strlen(w-&gt;buf);
+<a href="#l134" class="line" id="l134">    134</a> 	fcntl(fd, F_SETFL, O_NONBLOCK);
+<a href="#l135" class="line" id="l135">    135</a> 	watch_out(fd, write_some, w);
+<a href="#l136" class="line" id="l136">    136</a> 	write_some(fd, w);
+<a href="#l137" class="line" id="l137">    137</a> }
+<a href="#l138" class="line" id="l138">    138</a> 
+<a href="#l139" class="line" id="l139">    139</a> static void
+<a href="#l140" class="line" id="l140">    140</a> src_send(void *u, struct wl_data_source *wl, const char *mime, int fd)
+<a href="#l141" class="line" id="l141">    141</a> {
+<a href="#l142" class="line" id="l142">    142</a> 	src_write(u, mime, fd);
+<a href="#l143" class="line" id="l143">    143</a> }
+<a href="#l144" class="line" id="l144">    144</a> 
+<a href="#l145" class="line" id="l145">    145</a> static void
+<a href="#l146" class="line" id="l146">    146</a> src_free(struct src *s)
+<a href="#l147" class="line" id="l147">    147</a> {
+<a href="#l148" class="line" id="l148">    148</a> 	if (s-&gt;wl)
+<a href="#l149" class="line" id="l149">    149</a> 		wl_data_source_destroy(s-&gt;wl);
+<a href="#l150" class="line" id="l150">    150</a> 	if (s-&gt;p)
+<a href="#l151" class="line" id="l151">    151</a> 		zwp_primary_selection_source_v1_destroy(s-&gt;p);
+<a href="#l152" class="line" id="l152">    152</a> 	free(s-&gt;text);
+<a href="#l153" class="line" id="l153">    153</a> 	free(s-&gt;uris);
+<a href="#l154" class="line" id="l154">    154</a> 	free(s);
+<a href="#l155" class="line" id="l155">    155</a> }
+<a href="#l156" class="line" id="l156">    156</a> 
+<a href="#l157" class="line" id="l157">    157</a> static void
+<a href="#l158" class="line" id="l158">    158</a> src_cancelled(void *u, struct wl_data_source *wl)
+<a href="#l159" class="line" id="l159">    159</a> {
+<a href="#l160" class="line" id="l160">    160</a> 	if (u == own)
+<a href="#l161" class="line" id="l161">    161</a> 		own = NULL;
+<a href="#l162" class="line" id="l162">    162</a> 	else if (icon) {
+<a href="#l163" class="line" id="l163">    163</a> 		surf_free(icon);
+<a href="#l164" class="line" id="l164">    164</a> 		icon = NULL;
+<a href="#l165" class="line" id="l165">    165</a> 	}
+<a href="#l166" class="line" id="l166">    166</a> 	src_free(u);
+<a href="#l167" class="line" id="l167">    167</a> }
+<a href="#l168" class="line" id="l168">    168</a> 
+<a href="#l169" class="line" id="l169">    169</a> static void
+<a href="#l170" class="line" id="l170">    170</a> src_finished(void *u, struct wl_data_source *wl)
+<a href="#l171" class="line" id="l171">    171</a> {
+<a href="#l172" class="line" id="l172">    172</a> 	src_cancelled(u, wl);
+<a href="#l173" class="line" id="l173">    173</a> }
+<a href="#l174" class="line" id="l174">    174</a> 
+<a href="#l175" class="line" id="l175">    175</a> static void src_target(void *u, struct wl_data_source *wl, const char *mime) {}
+<a href="#l176" class="line" id="l176">    176</a> static void src_dropped(void *u, struct wl_data_source *wl) {}
+<a href="#l177" class="line" id="l177">    177</a> static void src_action(void *u, struct wl_data_source *wl, uint32_t a) {}
+<a href="#l178" class="line" id="l178">    178</a> 
+<a href="#l179" class="line" id="l179">    179</a> static const struct wl_data_source_listener src_listener = {
+<a href="#l180" class="line" id="l180">    180</a> 	src_target, src_send, src_cancelled, src_dropped, src_finished, src_action
+<a href="#l181" class="line" id="l181">    181</a> };
+<a href="#l182" class="line" id="l182">    182</a> 
+<a href="#l183" class="line" id="l183">    183</a> static struct src *
+<a href="#l184" class="line" id="l184">    184</a> src_new(const char *text, char **paths)
+<a href="#l185" class="line" id="l185">    185</a> {
+<a href="#l186" class="line" id="l186">    186</a> 	struct src *s = xmalloc(sizeof *s);
+<a href="#l187" class="line" id="l187">    187</a> 
+<a href="#l188" class="line" id="l188">    188</a> 	s-&gt;wl = wl_data_device_manager_create_data_source(man);
+<a href="#l189" class="line" id="l189">    189</a> 	wl_data_source_add_listener(s-&gt;wl, &amp;src_listener, s);
+<a href="#l190" class="line" id="l190">    190</a> 	if (paths) {
+<a href="#l191" class="line" id="l191">    191</a> 		s-&gt;uris = uri_list(paths);
+<a href="#l192" class="line" id="l192">    192</a> 		wl_data_source_offer(s-&gt;wl, URIS);
+<a href="#l193" class="line" id="l193">    193</a> 	}
+<a href="#l194" class="line" id="l194">    194</a> 	if (text)
+<a href="#l195" class="line" id="l195">    195</a> 		s-&gt;text = xstrdup(text);
+<a href="#l196" class="line" id="l196">    196</a> 	wl_data_source_offer(s-&gt;wl, TEXT);
+<a href="#l197" class="line" id="l197">    197</a> 	wl_data_source_offer(s-&gt;wl, &quot;UTF8_STRING&quot;);
+<a href="#l198" class="line" id="l198">    198</a> 	wl_data_source_offer(s-&gt;wl, &quot;text/plain&quot;);
+<a href="#l199" class="line" id="l199">    199</a> 	return s;
+<a href="#l200" class="line" id="l200">    200</a> }
+<a href="#l201" class="line" id="l201">    201</a> 
+<a href="#l202" class="line" id="l202">    202</a> void
+<a href="#l203" class="line" id="l203">    203</a> k_copy(const char *text, char **paths)
+<a href="#l204" class="line" id="l204">    204</a> {
+<a href="#l205" class="line" id="l205">    205</a> 	struct src *old = own;
+<a href="#l206" class="line" id="l206">    206</a> 
+<a href="#l207" class="line" id="l207">    207</a> 	if (dev == NULL)
+<a href="#l208" class="line" id="l208">    208</a> 		return;
+<a href="#l209" class="line" id="l209">    209</a> 	own = src_new(text, paths);
+<a href="#l210" class="line" id="l210">    210</a> 	wl_data_device_set_selection(dev, own-&gt;wl, seat.serial);
+<a href="#l211" class="line" id="l211">    211</a> 	if (old)
+<a href="#l212" class="line" id="l212">    212</a> 		src_free(old);
+<a href="#l213" class="line" id="l213">    213</a> }
+<a href="#l214" class="line" id="l214">    214</a> 
+<a href="#l215" class="line" id="l215">    215</a> static void psrc_send(void *u, psource *p, const char *mime, int fd) { src_write(u, mime, fd); }
+<a href="#l216" class="line" id="l216">    216</a> 
+<a href="#l217" class="line" id="l217">    217</a> static void
+<a href="#l218" class="line" id="l218">    218</a> psrc_cancelled(void *u, psource *p)
+<a href="#l219" class="line" id="l219">    219</a> {
+<a href="#l220" class="line" id="l220">    220</a> 	if (u == picked)
+<a href="#l221" class="line" id="l221">    221</a> 		picked = NULL;
+<a href="#l222" class="line" id="l222">    222</a> 	src_free(u);
+<a href="#l223" class="line" id="l223">    223</a> }
+<a href="#l224" class="line" id="l224">    224</a> 
+<a href="#l225" class="line" id="l225">    225</a> static const struct zwp_primary_selection_source_v1_listener psrc_listener = { psrc_send, psrc_cancelled };
+<a href="#l226" class="line" id="l226">    226</a> 
+<a href="#l227" class="line" id="l227">    227</a> void
+<a href="#l228" class="line" id="l228">    228</a> k_select(const char *text)
+<a href="#l229" class="line" id="l229">    229</a> {
+<a href="#l230" class="line" id="l230">    230</a> 	struct src *old = picked;
+<a href="#l231" class="line" id="l231">    231</a> 
+<a href="#l232" class="line" id="l232">    232</a> 	if (pdev == NULL)
+<a href="#l233" class="line" id="l233">    233</a> 		return;
+<a href="#l234" class="line" id="l234">    234</a> 	picked = xmalloc(sizeof *picked);
+<a href="#l235" class="line" id="l235">    235</a> 	picked-&gt;text = xstrdup(text);
+<a href="#l236" class="line" id="l236">    236</a> 	picked-&gt;p = zwp_primary_selection_device_manager_v1_create_source(pman);
+<a href="#l237" class="line" id="l237">    237</a> 	zwp_primary_selection_source_v1_add_listener(picked-&gt;p, &amp;psrc_listener, picked);
+<a href="#l238" class="line" id="l238">    238</a> 	zwp_primary_selection_source_v1_offer(picked-&gt;p, TEXT);
+<a href="#l239" class="line" id="l239">    239</a> 	zwp_primary_selection_source_v1_offer(picked-&gt;p, &quot;UTF8_STRING&quot;);
+<a href="#l240" class="line" id="l240">    240</a> 	zwp_primary_selection_source_v1_offer(picked-&gt;p, &quot;text/plain&quot;);
+<a href="#l241" class="line" id="l241">    241</a> 	zwp_primary_selection_device_v1_set_selection(pdev, picked-&gt;p, seat.serial);
+<a href="#l242" class="line" id="l242">    242</a> 	if (old)
+<a href="#l243" class="line" id="l243">    243</a> 		src_free(old);
+<a href="#l244" class="line" id="l244">    244</a> }
+<a href="#l245" class="line" id="l245">    245</a> 
+<a href="#l246" class="line" id="l246">    246</a> static void
+<a href="#l247" class="line" id="l247">    247</a> draw_icon(struct ksurf *s, cairo_t *cr)
+<a href="#l248" class="line" id="l248">    248</a> {
+<a href="#l249" class="line" id="l249">    249</a> 	k_icon(cr, s-&gt;u, 0, 0, s-&gt;w);
+<a href="#l250" class="line" id="l250">    250</a> }
+<a href="#l251" class="line" id="l251">    251</a> 
+<a href="#l252" class="line" id="l252">    252</a> int
+<a href="#l253" class="line" id="l253">    253</a> k_drag(struct kw *w, char **paths, const char *name)
+<a href="#l254" class="line" id="l254">    254</a> {
+<a href="#l255" class="line" id="l255">    255</a> 	struct src *s;
+<a href="#l256" class="line" id="l256">    256</a> 
+<a href="#l257" class="line" id="l257">    257</a> 	if (dev == NULL || wl_data_device_manager_get_version(man) &lt; 3)
+<a href="#l258" class="line" id="l258">    258</a> 		return 0;
+<a href="#l259" class="line" id="l259">    259</a> 	s = src_new(NULL, paths);
+<a href="#l260" class="line" id="l260">    260</a> 	wl_data_source_set_actions(s-&gt;wl, WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY |
+<a href="#l261" class="line" id="l261">    261</a> 	    WL_DATA_DEVICE_MANAGER_DND_ACTION_MOVE);
+<a href="#l262" class="line" id="l262">    262</a> 	icon = surf_new(draw_icon);
+<a href="#l263" class="line" id="l263">    263</a> 	icon-&gt;u = (void *)name;
+<a href="#l264" class="line" id="l264">    264</a> 	wl_data_device_start_drag(dev, s-&gt;wl, w-&gt;win-&gt;s-&gt;wl, icon-&gt;wl, seat.serial);
+<a href="#l265" class="line" id="l265">    265</a> 	surf_resize(icon, 48, 48);
+<a href="#l266" class="line" id="l266">    266</a> 	icon-&gt;ready = 1;
+<a href="#l267" class="line" id="l267">    267</a> 	seat.down = NULL;
+<a href="#l268" class="line" id="l268">    268</a> 	return 1;
+<a href="#l269" class="line" id="l269">    269</a> }
+<a href="#l270" class="line" id="l270">    270</a> 
+<a href="#l271" class="line" id="l271">    271</a> /* offers */
+<a href="#l272" class="line" id="l272">    272</a> 
+<a href="#l273" class="line" id="l273">    273</a> static void
+<a href="#l274" class="line" id="l274">    274</a> reader_end(struct reader *r)
+<a href="#l275" class="line" id="l275">    275</a> {
+<a href="#l276" class="line" id="l276">    276</a> 	struct reader **p;
+<a href="#l277" class="line" id="l277">    277</a> 
+<a href="#l278" class="line" id="l278">    278</a> 	for (p = &amp;readers; *p != r; p = &amp;(*p)-&gt;next)
+<a href="#l279" class="line" id="l279">    279</a> 		;
+<a href="#l280" class="line" id="l280">    280</a> 	*p = r-&gt;next;
+<a href="#l281" class="line" id="l281">    281</a> 	k_unwatch(r-&gt;fd);
+<a href="#l282" class="line" id="l282">    282</a> 	close(r-&gt;fd);
+<a href="#l283" class="line" id="l283">    283</a> }
+<a href="#l284" class="line" id="l284">    284</a> 
+<a href="#l285" class="line" id="l285">    285</a> /* u is going away, and would have got something */
+<a href="#l286" class="line" id="l286">    286</a> void
+<a href="#l287" class="line" id="l287">    287</a> clip_forget(void *u)
+<a href="#l288" class="line" id="l288">    288</a> {
+<a href="#l289" class="line" id="l289">    289</a> 	struct reader *r, *next;
+<a href="#l290" class="line" id="l290">    290</a> 
+<a href="#l291" class="line" id="l291">    291</a> 	for (r = readers; r; r = next) {
+<a href="#l292" class="line" id="l292">    292</a> 		next = r-&gt;next;
+<a href="#l293" class="line" id="l293">    293</a> 		if (r-&gt;u == u) {
+<a href="#l294" class="line" id="l294">    294</a> 			reader_end(r);
+<a href="#l295" class="line" id="l295">    295</a> 			free(r-&gt;buf);
+<a href="#l296" class="line" id="l296">    296</a> 			free(r);
+<a href="#l297" class="line" id="l297">    297</a> 		}
+<a href="#l298" class="line" id="l298">    298</a> 	}
+<a href="#l299" class="line" id="l299">    299</a> }
+<a href="#l300" class="line" id="l300">    300</a> 
+<a href="#l301" class="line" id="l301">    301</a> static void
+<a href="#l302" class="line" id="l302">    302</a> read_some(int fd, void *u)
+<a href="#l303" class="line" id="l303">    303</a> {
+<a href="#l304" class="line" id="l304">    304</a> 	struct reader *r = u;
+<a href="#l305" class="line" id="l305">    305</a> 	char buf[8192], **v;
+<a href="#l306" class="line" id="l306">    306</a> 	ssize_t n = read(fd, buf, sizeof buf);
+<a href="#l307" class="line" id="l307">    307</a> 
+<a href="#l308" class="line" id="l308">    308</a> 	if (n &gt; 0) {
+<a href="#l309" class="line" id="l309">    309</a> 		if ((r-&gt;buf = realloc(r-&gt;buf, r-&gt;n + n + 1)) == NULL)
+<a href="#l310" class="line" id="l310">    310</a> 			abort();
+<a href="#l311" class="line" id="l311">    311</a> 		memcpy(r-&gt;buf + r-&gt;n, buf, n);
+<a href="#l312" class="line" id="l312">    312</a> 		r-&gt;n += n;
+<a href="#l313" class="line" id="l313">    313</a> 		r-&gt;buf[r-&gt;n] = 0;
+<a href="#l314" class="line" id="l314">    314</a> 		return;
+<a href="#l315" class="line" id="l315">    315</a> 	}
+<a href="#l316" class="line" id="l316">    316</a> 	reader_end(r);
+<a href="#l317" class="line" id="l317">    317</a> 	if (r-&gt;text)
+<a href="#l318" class="line" id="l318">    318</a> 		r-&gt;text(r-&gt;buf ? r-&gt;buf : &quot;&quot;, r-&gt;u);
+<a href="#l319" class="line" id="l319">    319</a> 	else {
+<a href="#l320" class="line" id="l320">    320</a> 		v = uri_parse(r-&gt;buf ? r-&gt;buf : &quot;&quot;);
+<a href="#l321" class="line" id="l321">    321</a> 		r-&gt;files(v[0] ? v : NULL, r-&gt;u);
+<a href="#l322" class="line" id="l322">    322</a> 		k_freepaths(v);
+<a href="#l323" class="line" id="l323">    323</a> 	}
+<a href="#l324" class="line" id="l324">    324</a> 	free(r-&gt;buf);
+<a href="#l325" class="line" id="l325">    325</a> 	free(r);
+<a href="#l326" class="line" id="l326">    326</a> }
+<a href="#l327" class="line" id="l327">    327</a> 
+<a href="#l328" class="line" id="l328">    328</a> static void
+<a href="#l329" class="line" id="l329">    329</a> receive(struct offer *o, const char *mime, struct reader r)
+<a href="#l330" class="line" id="l330">    330</a> {
+<a href="#l331" class="line" id="l331">    331</a> 	struct reader *p;
+<a href="#l332" class="line" id="l332">    332</a> 	int fd[2];
+<a href="#l333" class="line" id="l333">    333</a> 
+<a href="#l334" class="line" id="l334">    334</a> 	if (pipe2(fd, O_CLOEXEC) &lt; 0)
+<a href="#l335" class="line" id="l335">    335</a> 		return;
+<a href="#l336" class="line" id="l336">    336</a> 	p = xmalloc(sizeof *p);
+<a href="#l337" class="line" id="l337">    337</a> 	*p = r;
+<a href="#l338" class="line" id="l338">    338</a> 	p-&gt;fd = fd[0];
+<a href="#l339" class="line" id="l339">    339</a> 	p-&gt;next = readers;
+<a href="#l340" class="line" id="l340">    340</a> 	readers = p;
+<a href="#l341" class="line" id="l341">    341</a> 	if (o-&gt;p)
+<a href="#l342" class="line" id="l342">    342</a> 		zwp_primary_selection_offer_v1_receive(o-&gt;p, mime, fd[1]);
+<a href="#l343" class="line" id="l343">    343</a> 	else
+<a href="#l344" class="line" id="l344">    344</a> 		wl_data_offer_receive(o-&gt;wl, mime, fd[1]);
+<a href="#l345" class="line" id="l345">    345</a> 	close(fd[1]);
+<a href="#l346" class="line" id="l346">    346</a> 	k_watch(fd[0], read_some, p);
+<a href="#l347" class="line" id="l347">    347</a> }
+<a href="#l348" class="line" id="l348">    348</a> 
+<a href="#l349" class="line" id="l349">    349</a> static void
+<a href="#l350" class="line" id="l350">    350</a> paste(struct src *mine, struct offer *o, void (*f)(const char *, void *), void *u)
+<a href="#l351" class="line" id="l351">    351</a> {
+<a href="#l352" class="line" id="l352">    352</a> 	if (mine)
+<a href="#l353" class="line" id="l353">    353</a> 		f(mine-&gt;text ? mine-&gt;text : mine-&gt;uris, u);
+<a href="#l354" class="line" id="l354">    354</a> 	else if (o &amp;&amp; o-&gt;text)
+<a href="#l355" class="line" id="l355">    355</a> 		receive(o, o-&gt;text == 1 ? TEXT : &quot;text/plain&quot;, (struct reader){ .text = f, .u = u });
+<a href="#l356" class="line" id="l356">    356</a> 	else
+<a href="#l357" class="line" id="l357">    357</a> 		f(NULL, u);
+<a href="#l358" class="line" id="l358">    358</a> }
+<a href="#l359" class="line" id="l359">    359</a> 
+<a href="#l360" class="line" id="l360">    360</a> void
+<a href="#l361" class="line" id="l361">    361</a> k_paste(void (*f)(const char *, void *), void *u)
+<a href="#l362" class="line" id="l362">    362</a> {
+<a href="#l363" class="line" id="l363">    363</a> 	paste(own, sel, f, u);
+<a href="#l364" class="line" id="l364">    364</a> }
+<a href="#l365" class="line" id="l365">    365</a> 
+<a href="#l366" class="line" id="l366">    366</a> void
+<a href="#l367" class="line" id="l367">    367</a> k_pasteselected(void (*f)(const char *, void *), void *u)
+<a href="#l368" class="line" id="l368">    368</a> {
+<a href="#l369" class="line" id="l369">    369</a> 	paste(picked, psel, f, u);
+<a href="#l370" class="line" id="l370">    370</a> }
+<a href="#l371" class="line" id="l371">    371</a> 
+<a href="#l372" class="line" id="l372">    372</a> void
+<a href="#l373" class="line" id="l373">    373</a> k_pastefiles(void (*f)(char **, void *), void *u)
+<a href="#l374" class="line" id="l374">    374</a> {
+<a href="#l375" class="line" id="l375">    375</a> 	char **v;
+<a href="#l376" class="line" id="l376">    376</a> 
+<a href="#l377" class="line" id="l377">    377</a> 	if (own &amp;&amp; own-&gt;uris) {
+<a href="#l378" class="line" id="l378">    378</a> 		v = uri_parse(own-&gt;uris);
+<a href="#l379" class="line" id="l379">    379</a> 		f(v, u);
+<a href="#l380" class="line" id="l380">    380</a> 		k_freepaths(v);
+<a href="#l381" class="line" id="l381">    381</a> 	} else if (!own &amp;&amp; sel &amp;&amp; sel-&gt;uris)
+<a href="#l382" class="line" id="l382">    382</a> 		receive(sel, URIS, (struct reader){ .files = f, .u = u });
+<a href="#l383" class="line" id="l383">    383</a> 	else
+<a href="#l384" class="line" id="l384">    384</a> 		f(NULL, u);
+<a href="#l385" class="line" id="l385">    385</a> }
+<a href="#l386" class="line" id="l386">    386</a> 
+<a href="#l387" class="line" id="l387">    387</a> static void
+<a href="#l388" class="line" id="l388">    388</a> add_mime(struct offer *o, const char *mime)
+<a href="#l389" class="line" id="l389">    389</a> {
+<a href="#l390" class="line" id="l390">    390</a> 	if (strcmp(mime, TEXT) == 0)
+<a href="#l391" class="line" id="l391">    391</a> 		o-&gt;text = 1;
+<a href="#l392" class="line" id="l392">    392</a> 	else if (strcmp(mime, &quot;text/plain&quot;) == 0 &amp;&amp; !o-&gt;text)
+<a href="#l393" class="line" id="l393">    393</a> 		o-&gt;text = 2;
+<a href="#l394" class="line" id="l394">    394</a> 	else if (strcmp(mime, URIS) == 0)
+<a href="#l395" class="line" id="l395">    395</a> 		o-&gt;uris = 1;
+<a href="#l396" class="line" id="l396">    396</a> }
+<a href="#l397" class="line" id="l397">    397</a> 
+<a href="#l398" class="line" id="l398">    398</a> static void offer_mime(void *u, struct wl_data_offer *wl, const char *mime) { add_mime(u, mime); }
+<a href="#l399" class="line" id="l399">    399</a> static void poffer_mime(void *u, poffer *p, const char *mime) { add_mime(u, mime); }
+<a href="#l400" class="line" id="l400">    400</a> 
+<a href="#l401" class="line" id="l401">    401</a> static void offer_src(void *u, struct wl_data_offer *wl, uint32_t a) { ((struct offer *)u)-&gt;actions = a; }
+<a href="#l402" class="line" id="l402">    402</a> static void offer_action(void *u, struct wl_data_offer *wl, uint32_t a) { action = a; }
+<a href="#l403" class="line" id="l403">    403</a> 
+<a href="#l404" class="line" id="l404">    404</a> static const struct wl_data_offer_listener offer_listener = { offer_mime, offer_src, offer_action };
+<a href="#l405" class="line" id="l405">    405</a> static const struct zwp_primary_selection_offer_v1_listener poffer_listener = { poffer_mime };
+<a href="#l406" class="line" id="l406">    406</a> 
+<a href="#l407" class="line" id="l407">    407</a> static void
+<a href="#l408" class="line" id="l408">    408</a> offer_free(struct offer *o)
+<a href="#l409" class="line" id="l409">    409</a> {
+<a href="#l410" class="line" id="l410">    410</a> 	if (o == NULL)
+<a href="#l411" class="line" id="l411">    411</a> 		return;
+<a href="#l412" class="line" id="l412">    412</a> 	if (o-&gt;wl)
+<a href="#l413" class="line" id="l413">    413</a> 		wl_data_offer_destroy(o-&gt;wl);
+<a href="#l414" class="line" id="l414">    414</a> 	if (o-&gt;p)
+<a href="#l415" class="line" id="l415">    415</a> 		zwp_primary_selection_offer_v1_destroy(o-&gt;p);
+<a href="#l416" class="line" id="l416">    416</a> 	free(o);
+<a href="#l417" class="line" id="l417">    417</a> }
+<a href="#l418" class="line" id="l418">    418</a> 
+<a href="#l419" class="line" id="l419">    419</a> static void
+<a href="#l420" class="line" id="l420">    420</a> dev_offer(void *u, struct wl_data_device *d, struct wl_data_offer *wl)
+<a href="#l421" class="line" id="l421">    421</a> {
+<a href="#l422" class="line" id="l422">    422</a> 	struct offer *o = xmalloc(sizeof *o);
+<a href="#l423" class="line" id="l423">    423</a> 
+<a href="#l424" class="line" id="l424">    424</a> 	o-&gt;wl = wl;
+<a href="#l425" class="line" id="l425">    425</a> 	wl_data_offer_add_listener(wl, &amp;offer_listener, o);
+<a href="#l426" class="line" id="l426">    426</a> }
+<a href="#l427" class="line" id="l427">    427</a> 
+<a href="#l428" class="line" id="l428">    428</a> static void
+<a href="#l429" class="line" id="l429">    429</a> dev_selection(void *u, struct wl_data_device *d, struct wl_data_offer *wl)
+<a href="#l430" class="line" id="l430">    430</a> {
+<a href="#l431" class="line" id="l431">    431</a> 	offer_free(sel);
+<a href="#l432" class="line" id="l432">    432</a> 	sel = wl ? wl_data_offer_get_user_data(wl) : NULL;
+<a href="#l433" class="line" id="l433">    433</a> }
+<a href="#l434" class="line" id="l434">    434</a> 
+<a href="#l435" class="line" id="l435">    435</a> static void
+<a href="#l436" class="line" id="l436">    436</a> pdev_offer(void *u, struct zwp_primary_selection_device_v1 *d, poffer *p)
+<a href="#l437" class="line" id="l437">    437</a> {
+<a href="#l438" class="line" id="l438">    438</a> 	struct offer *o = xmalloc(sizeof *o);
+<a href="#l439" class="line" id="l439">    439</a> 
+<a href="#l440" class="line" id="l440">    440</a> 	o-&gt;p = p;
+<a href="#l441" class="line" id="l441">    441</a> 	zwp_primary_selection_offer_v1_add_listener(p, &amp;poffer_listener, o);
+<a href="#l442" class="line" id="l442">    442</a> }
+<a href="#l443" class="line" id="l443">    443</a> 
+<a href="#l444" class="line" id="l444">    444</a> static void
+<a href="#l445" class="line" id="l445">    445</a> pdev_selection(void *u, struct zwp_primary_selection_device_v1 *d, poffer *p)
+<a href="#l446" class="line" id="l446">    446</a> {
+<a href="#l447" class="line" id="l447">    447</a> 	offer_free(psel);
+<a href="#l448" class="line" id="l448">    448</a> 	psel = p ? zwp_primary_selection_offer_v1_get_user_data(p) : NULL;
+<a href="#l449" class="line" id="l449">    449</a> }
+<a href="#l450" class="line" id="l450">    450</a> 
+<a href="#l451" class="line" id="l451">    451</a> static const struct zwp_primary_selection_device_v1_listener pdev_listener = { pdev_offer, pdev_selection };
+<a href="#l452" class="line" id="l452">    452</a> 
+<a href="#l453" class="line" id="l453">    453</a> static void
+<a href="#l454" class="line" id="l454">    454</a> drag_at(wl_fixed_t x, wl_fixed_t y)
+<a href="#l455" class="line" id="l455">    455</a> {
+<a href="#l456" class="line" id="l456">    456</a> 	int ok, act;
+<a href="#l457" class="line" id="l457">    457</a> 
+<a href="#l458" class="line" id="l458">    458</a> 	at.type = KDRAGOVER;
+<a href="#l459" class="line" id="l459">    459</a> 	at.x = wl_fixed_to_double(x);
+<a href="#l460" class="line" id="l460">    460</a> 	at.y = wl_fixed_to_double(y);
+<a href="#l461" class="line" id="l461">    461</a> 	at.mods = seat.mods;
+<a href="#l462" class="line" id="l462">    462</a> 	at.move = !(seat.mods &amp; KALT) &amp;&amp; drag-&gt;actions &amp; WL_DATA_DEVICE_MANAGER_DND_ACTION_MOVE;
+<a href="#l463" class="line" id="l463">    463</a> 	ok = drag-&gt;uris &amp;&amp; over &amp;&amp; over-&gt;win &amp;&amp; win_drag(over-&gt;win, &amp;at);
+<a href="#l464" class="line" id="l464">    464</a> 	act = !ok ? 0 : at.move ? WL_DATA_DEVICE_MANAGER_DND_ACTION_MOVE : WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY;
+<a href="#l465" class="line" id="l465">    465</a> 	wl_data_offer_accept(drag-&gt;wl, seat.enter, ok ? URIS : NULL);
+<a href="#l466" class="line" id="l466">    466</a> 	if (wl_data_offer_get_version(drag-&gt;wl) &gt;= 3)
+<a href="#l467" class="line" id="l467">    467</a> 		wl_data_offer_set_actions(drag-&gt;wl, act, act);
+<a href="#l468" class="line" id="l468">    468</a> }
+<a href="#l469" class="line" id="l469">    469</a> 
+<a href="#l470" class="line" id="l470">    470</a> static void
+<a href="#l471" class="line" id="l471">    471</a> dev_enter(void *u, struct wl_data_device *d, uint32_t serial, struct wl_surface *wl,
+<a href="#l472" class="line" id="l472">    472</a>     wl_fixed_t x, wl_fixed_t y, struct wl_data_offer *o)
+<a href="#l473" class="line" id="l473">    473</a> {
+<a href="#l474" class="line" id="l474">    474</a> 	drag = o ? wl_data_offer_get_user_data(o) : NULL;
+<a href="#l475" class="line" id="l475">    475</a> 	over = wl ? wl_surface_get_user_data(wl) : NULL;
+<a href="#l476" class="line" id="l476">    476</a> 	seat.enter = serial;
+<a href="#l477" class="line" id="l477">    477</a> 	if (drag)
+<a href="#l478" class="line" id="l478">    478</a> 		drag_at(x, y);
+<a href="#l479" class="line" id="l479">    479</a> }
+<a href="#l480" class="line" id="l480">    480</a> 
+<a href="#l481" class="line" id="l481">    481</a> static void
+<a href="#l482" class="line" id="l482">    482</a> dev_leave(void *u, struct wl_data_device *d)
+<a href="#l483" class="line" id="l483">    483</a> {
+<a href="#l484" class="line" id="l484">    484</a> 	if (drag == NULL)
+<a href="#l485" class="line" id="l485">    485</a> 		return;
+<a href="#l486" class="line" id="l486">    486</a> 	at.type = KDRAGLEAVE;
+<a href="#l487" class="line" id="l487">    487</a> 	if (over &amp;&amp; over-&gt;win)
+<a href="#l488" class="line" id="l488">    488</a> 		win_drag(over-&gt;win, &amp;at);
+<a href="#l489" class="line" id="l489">    489</a> 	offer_free(drag);
+<a href="#l490" class="line" id="l490">    490</a> 	drag = NULL;
+<a href="#l491" class="line" id="l491">    491</a> 	over = NULL;
+<a href="#l492" class="line" id="l492">    492</a> }
+<a href="#l493" class="line" id="l493">    493</a> 
+<a href="#l494" class="line" id="l494">    494</a> static void
+<a href="#l495" class="line" id="l495">    495</a> dev_motion(void *u, struct wl_data_device *d, uint32_t t, wl_fixed_t x, wl_fixed_t y)
+<a href="#l496" class="line" id="l496">    496</a> {
+<a href="#l497" class="line" id="l497">    497</a> 	if (drag)
+<a href="#l498" class="line" id="l498">    498</a> 		drag_at(x, y);
+<a href="#l499" class="line" id="l499">    499</a> }
+<a href="#l500" class="line" id="l500">    500</a> 
+<a href="#l501" class="line" id="l501">    501</a> static void
+<a href="#l502" class="line" id="l502">    502</a> dropped(char **paths, void *u)
+<a href="#l503" class="line" id="l503">    503</a> {
+<a href="#l504" class="line" id="l504">    504</a> 	struct offer *o = u;
+<a href="#l505" class="line" id="l505">    505</a> 
+<a href="#l506" class="line" id="l506">    506</a> 	at.type = KDROP;
+<a href="#l507" class="line" id="l507">    507</a> 	at.paths = paths;
+<a href="#l508" class="line" id="l508">    508</a> 	if (paths &amp;&amp; over &amp;&amp; over-&gt;win)
+<a href="#l509" class="line" id="l509">    509</a> 		win_drag(over-&gt;win, &amp;at);
+<a href="#l510" class="line" id="l510">    510</a> 	at.paths = NULL;
+<a href="#l511" class="line" id="l511">    511</a> 	if (wl_data_offer_get_version(o-&gt;wl) &gt;= 3)
+<a href="#l512" class="line" id="l512">    512</a> 		wl_data_offer_finish(o-&gt;wl);
+<a href="#l513" class="line" id="l513">    513</a> 	offer_free(o);
+<a href="#l514" class="line" id="l514">    514</a> }
+<a href="#l515" class="line" id="l515">    515</a> 
+<a href="#l516" class="line" id="l516">    516</a> static void
+<a href="#l517" class="line" id="l517">    517</a> dev_drop(void *u, struct wl_data_device *d)
+<a href="#l518" class="line" id="l518">    518</a> {
+<a href="#l519" class="line" id="l519">    519</a> 	struct offer *o = drag;
+<a href="#l520" class="line" id="l520">    520</a> 
+<a href="#l521" class="line" id="l521">    521</a> 	drag = NULL;
+<a href="#l522" class="line" id="l522">    522</a> 	if (o == NULL)
+<a href="#l523" class="line" id="l523">    523</a> 		return;
+<a href="#l524" class="line" id="l524">    524</a> 	if (!o-&gt;uris) {
+<a href="#l525" class="line" id="l525">    525</a> 		offer_free(o);
+<a href="#l526" class="line" id="l526">    526</a> 		return;
+<a href="#l527" class="line" id="l527">    527</a> 	}
+<a href="#l528" class="line" id="l528">    528</a> 	at.move = action == WL_DATA_DEVICE_MANAGER_DND_ACTION_MOVE;
+<a href="#l529" class="line" id="l529">    529</a> 	receive(o, URIS, (struct reader){ .files = dropped, .u = o });
+<a href="#l530" class="line" id="l530">    530</a> }
+<a href="#l531" class="line" id="l531">    531</a> 
+<a href="#l532" class="line" id="l532">    532</a> static const struct wl_data_device_listener dev_listener = {
+<a href="#l533" class="line" id="l533">    533</a> 	dev_offer, dev_enter, dev_leave, dev_motion, dev_drop, dev_selection
+<a href="#l534" class="line" id="l534">    534</a> };
+<a href="#l535" class="line" id="l535">    535</a> 
+<a href="#l536" class="line" id="l536">    536</a> void
+<a href="#l537" class="line" id="l537">    537</a> clip_init(struct wl_data_device_manager *m, struct zwp_primary_selection_device_manager_v1 *pm, struct wl_seat *s)
+<a href="#l538" class="line" id="l538">    538</a> {
+<a href="#l539" class="line" id="l539">    539</a> 	if ((pman = pm)) {
+<a href="#l540" class="line" id="l540">    540</a> 		pdev = zwp_primary_selection_device_manager_v1_get_device(pman, s);
+<a href="#l541" class="line" id="l541">    541</a> 		zwp_primary_selection_device_v1_add_listener(pdev, &amp;pdev_listener, NULL);
+<a href="#l542" class="line" id="l542">    542</a> 	}
+<a href="#l543" class="line" id="l543">    543</a> 	if (m == NULL)
+<a href="#l544" class="line" id="l544">    544</a> 		return;
+<a href="#l545" class="line" id="l545">    545</a> 	man = m;
+<a href="#l546" class="line" id="l546">    546</a> 	dev = wl_data_device_manager_get_data_device(man, s);
+<a href="#l547" class="line" id="l547">    547</a> 	wl_data_device_add_listener(dev, &amp;dev_listener, NULL);
+<a href="#l548" class="line" id="l548">    548</a> }
+<a href="#l549" class="line" id="l549">    549</a> 
+<a href="#l550" class="line" id="l550">    550</a> void
+<a href="#l551" class="line" id="l551">    551</a> drag_gone(struct ksurf *s)
+<a href="#l552" class="line" id="l552">    552</a> {
+<a href="#l553" class="line" id="l553">    553</a> 	if (over == s)
+<a href="#l554" class="line" id="l554">    554</a> 		over = NULL;
+<a href="#l555" class="line" id="l555">    555</a> }
+</pre>
+</div>
+</body>
+</html>

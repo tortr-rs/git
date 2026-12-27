@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>term: the scrollback keeps only what was written, faster - carbine - The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>carbine</h1><span class="desc">The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/carbine">https://github.com/tortr-rs/carbine</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<pre><b>commit</b> <a href="../commit/6a0fe4513118d8cd29df95abfddbd88ef793cca6.html">6a0fe4513118d8cd29df95abfddbd88ef793cca6</a>
+<b>parent</b> <a href="../commit/d92ff64230ddfd05704330cb4151850d04e04ea2.html">d92ff64230ddfd05704330cb4151850d04e04ea2</a>
+<b>Author:</b> torter &lt;<a href="mailto:koubbamohamedrayan@gmail.com">koubbamohamedrayan@gmail.com</a>&gt;
+<b>Date:</b>   Sat, 26 Dec 2026 22:43:34 +0000
+
+term: the scrollback keeps only what was written, faster
+
+<b>Diffstat:</b>
+<table><tr><td class="M">M</td><td><a href="#h0">term/st.c</a></td><td> | </td><td class="num">174</td><td><span class="i">+++++++++++++++++++++++++++++++++++++++++++++++++++++++</span><span class="d">------------------------</span></td></tr>
+<tr><td class="M">M</td><td><a href="#h1">term/st.h</a></td><td> | </td><td class="num">9</td><td><span class="i">+++++++</span><span class="d">--</span></td></tr>
+<tr><td class="M">M</td><td><a href="#h2">term/view.c</a></td><td> | </td><td class="num">8</td><td><span class="i">++++</span><span class="d">----</span></td></tr>
+</table></pre><pre>3 files changed, 132 insertions(+), 59 deletions(-)
+<hr/><b>diff --git a/<a id="h0" href="../file/term/st.c.html">term/st.c</a> b/<a href="../file/term/st.c.html">term/st.c</a></b>
+<a href="#h0-0" id="h0-0" class="h">@@ -42,6 +42,7 @@ static Term *cur;
+</a> #define ISCONTROL(c)		(ISCONTROLC0(c) || ISCONTROLC1(c))
+ #define ISDELIM(u)		(u &amp;&amp; wcschr(worddelimiters, u))
+ #define TLINE(y)		TLINEOF(cur, y)
+<a href="#h0-0-3" id="h0-0-3" class="i">+#define CELL(y, x)		TCELL(TLINE(y), x)
+</a> #define TFIRST			(IS_SET(MODE_ALTSCREEN) ? 0 : -term.histn)
+ 
+ enum cursor_movement {
+<a href="#h0-1" id="h0-1" class="h">@@ -138,6 +139,65 @@ xrealloc(void *p, size_t len)
+</a> 	return p;
+ }
+ 
+<a href="#h0-1-3" id="h0-1-3" class="i">+const Glyph tblank = { &#39; &#39;, 0, defaultfg, defaultbg };
+</a><a href="#h0-1-4" id="h0-1-4" class="i">+
+</a><a href="#h0-1-5" id="h0-1-5" class="i">+#define USE(l, n)	(USED(l) = MAX(USED(l), (Rune)(n)))
+</a><a href="#h0-1-6" id="h0-1-6" class="i">+
+</a><a href="#h0-1-7" id="h0-1-7" class="i">+static Line
+</a><a href="#h0-1-8" id="h0-1-8" class="i">+newline(int col)
+</a><a href="#h0-1-9" id="h0-1-9" class="i">+{
+</a><a href="#h0-1-10" id="h0-1-10" class="i">+	Line l = xrealloc(NULL, (col + 1) * sizeof(Glyph));
+</a><a href="#h0-1-11" id="h0-1-11" class="i">+
+</a><a href="#h0-1-12" id="h0-1-12" class="i">+	l++;
+</a><a href="#h0-1-13" id="h0-1-13" class="i">+	USED(l) = ROOM(l) = col;
+</a><a href="#h0-1-14" id="h0-1-14" class="i">+	return l;
+</a><a href="#h0-1-15" id="h0-1-15" class="i">+}
+</a><a href="#h0-1-16" id="h0-1-16" class="i">+
+</a><a href="#h0-1-17" id="h0-1-17" class="i">+/* what is in it, without the blank end */
+</a><a href="#h0-1-18" id="h0-1-18" class="i">+static int
+</a><a href="#h0-1-19" id="h0-1-19" class="i">+usedof(const Glyph *l)
+</a><a href="#h0-1-20" id="h0-1-20" class="i">+{
+</a><a href="#h0-1-21" id="h0-1-21" class="i">+	int n = USED(l);
+</a><a href="#h0-1-22" id="h0-1-22" class="i">+
+</a><a href="#h0-1-23" id="h0-1-23" class="i">+	while (n &gt; 0 &amp;&amp; l[n-1].u == &#39; &#39; &amp;&amp; l[n-1].mode == 0 &amp;&amp; l[n-1].bg == defaultbg)
+</a><a href="#h0-1-24" id="h0-1-24" class="i">+		n--;
+</a><a href="#h0-1-25" id="h0-1-25" class="i">+	return n;
+</a><a href="#h0-1-26" id="h0-1-26" class="i">+}
+</a><a href="#h0-1-27" id="h0-1-27" class="i">+
+</a><a href="#h0-1-28" id="h0-1-28" class="i">+/* as long as what is in it, or n if that is more */
+</a><a href="#h0-1-29" id="h0-1-29" class="i">+static Line
+</a><a href="#h0-1-30" id="h0-1-30" class="i">+fitline(Line l, int n)
+</a><a href="#h0-1-31" id="h0-1-31" class="i">+{
+</a><a href="#h0-1-32" id="h0-1-32" class="i">+	int x, used = usedof(l);
+</a><a href="#h0-1-33" id="h0-1-33" class="i">+
+</a><a href="#h0-1-34" id="h0-1-34" class="i">+	n = MAX(n, used);
+</a><a href="#h0-1-35" id="h0-1-35" class="i">+	if (n != (int)ROOM(l))
+</a><a href="#h0-1-36" id="h0-1-36" class="i">+		l = (Line)xrealloc(l - 1, (n + 1) * sizeof(Glyph)) + 1;
+</a><a href="#h0-1-37" id="h0-1-37" class="i">+	for (x = used; x &lt; n; x++)
+</a><a href="#h0-1-38" id="h0-1-38" class="i">+		l[x] = tblank;
+</a><a href="#h0-1-39" id="h0-1-39" class="i">+	USED(l) = used;
+</a><a href="#h0-1-40" id="h0-1-40" class="i">+	ROOM(l) = n;
+</a><a href="#h0-1-41" id="h0-1-41" class="i">+	return l;
+</a><a href="#h0-1-42" id="h0-1-42" class="i">+}
+</a><a href="#h0-1-43" id="h0-1-43" class="i">+
+</a><a href="#h0-1-44" id="h0-1-44" class="i">+/* one for the scrollback */
+</a><a href="#h0-1-45" id="h0-1-45" class="i">+static Line
+</a><a href="#h0-1-46" id="h0-1-46" class="i">+copyline(const Glyph *l)
+</a><a href="#h0-1-47" id="h0-1-47" class="i">+{
+</a><a href="#h0-1-48" id="h0-1-48" class="i">+	int used = usedof(l);
+</a><a href="#h0-1-49" id="h0-1-49" class="i">+	Line c = newline(used);
+</a><a href="#h0-1-50" id="h0-1-50" class="i">+
+</a><a href="#h0-1-51" id="h0-1-51" class="i">+	memcpy(c, l, used * sizeof(Glyph));
+</a><a href="#h0-1-52" id="h0-1-52" class="i">+	return c;
+</a><a href="#h0-1-53" id="h0-1-53" class="i">+}
+</a><a href="#h0-1-54" id="h0-1-54" class="i">+
+</a><a href="#h0-1-55" id="h0-1-55" class="i">+static void
+</a><a href="#h0-1-56" id="h0-1-56" class="i">+freeline(Line l)
+</a><a href="#h0-1-57" id="h0-1-57" class="i">+{
+</a><a href="#h0-1-58" id="h0-1-58" class="i">+	if (l)
+</a><a href="#h0-1-59" id="h0-1-59" class="i">+		free(l - 1);
+</a><a href="#h0-1-60" id="h0-1-60" class="i">+}
+</a><a href="#h0-1-61" id="h0-1-61" class="i">+
+</a> size_t
+ utf8decode(const char *c, Rune *u, size_t clen)
+ {
+<a href="#h0-2" id="h0-2" class="h">@@ -211,11 +271,11 @@ utf8validate(Rune *u, size_t i)
+</a> int
+ tlinelen(Term *t, int y)
+ {
+<a href="#h0-2-3" id="h0-2-3" class="d">-	int i = t-&gt;col;
+</a> 	const Glyph *l = TLINEOF(t, y);
+<a href="#h0-2-5" id="h0-2-5" class="i">+	int i = USED(l);
+</a> 
+<a href="#h0-2-7" id="h0-2-7" class="d">-	if (l[i - 1].mode &amp; ATTR_WRAP)
+</a><a href="#h0-2-8" id="h0-2-8" class="d">-		return i;
+</a><a href="#h0-2-9" id="h0-2-9" class="i">+	if (i &gt;= t-&gt;col &amp;&amp; l[t-&gt;col - 1].mode &amp; ATTR_WRAP)
+</a><a href="#h0-2-10" id="h0-2-10" class="i">+		return t-&gt;col;
+</a> 
+ 	while (i &gt; 0 &amp;&amp; l[i - 1].u == &#39; &#39;)
+ 		--i;
+<a href="#h0-3" id="h0-3" class="h">@@ -329,7 +389,7 @@ selsnap(int *x, int *y, int direction)
+</a> 		 * Snap around if the word wraps around at the end or
+ 		 * beginning of a line.
+ 		 */
+<a href="#h0-3-3" id="h0-3-3" class="d">-		prevgp = &amp;TLINE(*y)[*x];
+</a><a href="#h0-3-4" id="h0-3-4" class="i">+		prevgp = CELL(*y, *x);
+</a> 		prevdelim = ISDELIM(prevgp-&gt;u);
+ 		for (;;) {
+ 			newx = *x + direction;
+<a href="#h0-4" id="h0-4" class="h">@@ -344,14 +404,14 @@ selsnap(int *x, int *y, int direction)
+</a> 					yt = *y, xt = *x;
+ 				else
+ 					yt = newy, xt = newx;
+<a href="#h0-4-3" id="h0-4-3" class="d">-				if (!(TLINE(yt)[xt].mode &amp; ATTR_WRAP))
+</a><a href="#h0-4-4" id="h0-4-4" class="i">+				if (!(CELL(yt, xt)-&gt;mode &amp; ATTR_WRAP))
+</a> 					break;
+ 			}
+ 
+ 			if (newx &gt;= tlinelen(cur, newy))
+ 				break;
+ 
+<a href="#h0-4-11" id="h0-4-11" class="d">-			gp = &amp;TLINE(newy)[newx];
+</a><a href="#h0-4-12" id="h0-4-12" class="i">+			gp = CELL(newy, newx);
+</a> 			delim = ISDELIM(gp-&gt;u);
+ 			if (!(gp-&gt;mode &amp; ATTR_WDUMMY) &amp;&amp; (delim != prevdelim
+ 					|| (delim &amp;&amp; gp-&gt;u != prevgp-&gt;u)))
+<a href="#h0-5" id="h0-5" class="h">@@ -372,14 +432,14 @@ selsnap(int *x, int *y, int direction)
+</a> 		*x = (direction &lt; 0) ? 0 : term.col - 1;
+ 		if (direction &lt; 0) {
+ 			for (; *y &gt; TFIRST; *y += direction) {
+<a href="#h0-5-3" id="h0-5-3" class="d">-				if (!(TLINE(*y-1)[term.col-1].mode
+</a><a href="#h0-5-4" id="h0-5-4" class="i">+				if (!(CELL(*y-1, term.col-1)-&gt;mode
+</a> 						&amp; ATTR_WRAP)) {
+ 					break;
+ 				}
+ 			}
+ 		} else if (direction &gt; 0) {
+ 			for (; *y &lt; term.row-1; *y += direction) {
+<a href="#h0-5-11" id="h0-5-11" class="d">-				if (!(TLINE(*y)[term.col-1].mode
+</a><a href="#h0-5-12" id="h0-5-12" class="i">+				if (!(CELL(*y, term.col-1)-&gt;mode
+</a> 						&amp; ATTR_WRAP)) {
+ 					break;
+ 				}
+<a href="#h0-6" id="h0-6" class="h">@@ -557,11 +617,11 @@ tfree(Term *t)
+</a> 	int i;
+ 
+ 	for (i = 0; i &lt; t-&gt;row; i++) {
+<a href="#h0-6-3" id="h0-6-3" class="d">-		free(t-&gt;line[i]);
+</a><a href="#h0-6-4" id="h0-6-4" class="d">-		free(t-&gt;alt[i]);
+</a><a href="#h0-6-5" id="h0-6-5" class="i">+		freeline(t-&gt;line[i]);
+</a><a href="#h0-6-6" id="h0-6-6" class="i">+		freeline(t-&gt;alt[i]);
+</a> 	}
+ 	for (i = 0; i &lt; HISTSIZE; i++)
+<a href="#h0-6-9" id="h0-6-9" class="d">-		free(t-&gt;hist[i]);
+</a><a href="#h0-6-10" id="h0-6-10" class="i">+		freeline(t-&gt;hist[i]);
+</a> 	free(t-&gt;line);
+ 	free(t-&gt;alt);
+ 	free(t-&gt;hist);
+<a href="#h0-7" id="h0-7" class="h">@@ -588,11 +648,12 @@ tswapscreen(void)
+</a> static void
+ blank(Line l)
+ {
+<a href="#h0-7-3" id="h0-7-3" class="d">-	int x;
+</a><a href="#h0-7-4" id="h0-7-4" class="d">-	Glyph g = { .u = &#39; &#39;, .fg = term.c.attr.fg, .bg = term.c.attr.bg };
+</a><a href="#h0-7-5" id="h0-7-5" class="i">+	int x, n = term.c.attr.bg == defaultbg ? (int)USED(l) : term.col;
+</a><a href="#h0-7-6" id="h0-7-6" class="i">+	Glyph g = { .u = &#39; &#39;, .fg = defaultfg, .bg = term.c.attr.bg };
+</a> 
+<a href="#h0-7-8" id="h0-7-8" class="d">-	for (x = 0; x &lt; term.col; x++)
+</a><a href="#h0-7-9" id="h0-7-9" class="i">+	for (x = 0; x &lt; n; x++)
+</a> 		l[x] = g;
+<a href="#h0-7-11" id="h0-7-11" class="i">+	USED(l) = term.c.attr.bg == defaultbg ? 0 : term.col;
+</a> }
+ 
+ void
+<a href="#h0-8" id="h0-8" class="h">@@ -626,9 +687,8 @@ tscrollup(int orig, int n, int copyhist)
+</a> 	if (copyhist &amp;&amp; orig == 0 &amp;&amp; !IS_SET(MODE_ALTSCREEN)) {
+ 		for (i = 0; i &lt; n; i++) {
+ 			term.histi = (term.histi + 1) % HISTSIZE;
+<a href="#h0-8-3" id="h0-8-3" class="d">-			temp = term.hist[term.histi];
+</a><a href="#h0-8-4" id="h0-8-4" class="d">-			term.hist[term.histi] = term.line[i];
+</a><a href="#h0-8-5" id="h0-8-5" class="d">-			term.line[i] = temp ? temp : xrealloc(NULL, term.col * sizeof(Glyph));
+</a><a href="#h0-8-6" id="h0-8-6" class="i">+			freeline(term.hist[term.histi]);
+</a><a href="#h0-8-7" id="h0-8-7" class="i">+			term.hist[term.histi] = copyline(term.line[i]);
+</a> 		}
+ 		term.histn = MIN(term.histn + n, HISTSIZE);
+ 		term.pushed += n;
+<a href="#h0-9" id="h0-9" class="h">@@ -640,10 +700,10 @@ tscrollup(int orig, int n, int copyhist)
+</a> 	for (i = orig; i &lt; orig+n; i++)
+ 		blank(term.line[i]);
+ 
+<a href="#h0-9-3" id="h0-9-3" class="d">-	for (i = orig; i &lt;= term.bot-n; i++) {
+</a><a href="#h0-9-4" id="h0-9-4" class="d">-		temp = term.line[i];
+</a><a href="#h0-9-5" id="h0-9-5" class="d">-		term.line[i] = term.line[i+n];
+</a><a href="#h0-9-6" id="h0-9-6" class="d">-		term.line[i+n] = temp;
+</a><a href="#h0-9-7" id="h0-9-7" class="i">+	for (i = 0; i &lt; n; i++) {
+</a><a href="#h0-9-8" id="h0-9-8" class="i">+		temp = term.line[orig];
+</a><a href="#h0-9-9" id="h0-9-9" class="i">+		memmove(term.line + orig, term.line + orig + 1, (term.bot - orig) * sizeof(Line));
+</a><a href="#h0-9-10" id="h0-9-10" class="i">+		term.line[term.bot] = temp;
+</a> 	}
+ }
+ 
+<a href="#h0-10" id="h0-10" class="h">@@ -769,6 +829,7 @@ tsetchar(Rune u, const Glyph *attr, int x, int y)
+</a> 	}
+ 
+ 	term.dirty[y] = 1;
+<a href="#h0-10-3" id="h0-10-3" class="i">+	USE(term.line[y], x + 1);
+</a> 	term.line[y][x] = *attr;
+ 	term.line[y][x].u = u;
+ }
+<a href="#h0-11" id="h0-11" class="h">@@ -791,11 +852,13 @@ tclearregion(int x1, int y1, int x2, int y2)
+</a> 
+ 	for (y = y1; y &lt;= y2; y++) {
+ 		term.dirty[y] = 1;
+<a href="#h0-11-3" id="h0-11-3" class="i">+		if (term.c.attr.bg != defaultbg)
+</a><a href="#h0-11-4" id="h0-11-4" class="i">+			USE(term.line[y], x2 + 1);
+</a> 		for (x = x1; x &lt;= x2; x++) {
+ 			gp = &amp;term.line[y][x];
+ 			if (selected(cur, x, y))
+ 				selclear(cur);
+<a href="#h0-11-9" id="h0-11-9" class="d">-			gp-&gt;fg = term.c.attr.fg;
+</a><a href="#h0-11-10" id="h0-11-10" class="i">+			gp-&gt;fg = defaultfg;
+</a> 			gp-&gt;bg = term.c.attr.bg;
+ 			gp-&gt;mode = 0;
+ 			gp-&gt;u = &#39; &#39;;
+<a href="#h0-12" id="h0-12" class="h">@@ -816,6 +879,7 @@ tdeletechar(int n)
+</a> 	size = term.col - src;
+ 	line = term.line[term.c.y];
+ 
+<a href="#h0-12-3" id="h0-12-3" class="i">+	USED(line) = term.col;
+</a> 	memmove(&amp;line[dst], &amp;line[src], size * sizeof(Glyph));
+ 	tclearregion(term.col-n, term.c.y, term.col-1, term.c.y);
+ }
+<a href="#h0-13" id="h0-13" class="h">@@ -833,6 +897,7 @@ tinsertblank(int n)
+</a> 	size = term.col - dst;
+ 	line = term.line[term.c.y];
+ 
+<a href="#h0-13-3" id="h0-13-3" class="i">+	USED(line) = term.col;
+</a> 	memmove(&amp;line[dst], &amp;line[src], size * sizeof(Glyph));
+ 	tclearregion(src, term.c.y, dst - 1, term.c.y);
+ }
+<a href="#h0-14" id="h0-14" class="h">@@ -1870,6 +1935,7 @@ check_control_code:
+</a> 	}
+ 
+ 	if (IS_SET(MODE_INSERT) &amp;&amp; term.c.x+width &lt; term.col) {
+<a href="#h0-14-3" id="h0-14-3" class="i">+		USED(term.line[term.c.y]) = term.col;
+</a> 		memmove(gp+width, gp, (term.col - term.c.x - width) * sizeof(Glyph));
+ 		gp-&gt;mode &amp;= ~ATTR_WIDE;
+ 	}
+<a href="#h0-15" id="h0-15" class="h">@@ -1897,6 +1963,7 @@ check_control_code:
+</a> 				gp[2].u = &#39; &#39;;
+ 				gp[2].mode &amp;= ~ATTR_WDUMMY;
+ 			}
+<a href="#h0-15-3" id="h0-15-3" class="i">+			USE(term.line[term.c.y], term.c.x + 2);
+</a> 			gp[1].u = &#39;\0&#39;;
+ 			gp[1].mode = ATTR_WDUMMY;
+ 		}
+<a href="#h0-16" id="h0-16" class="h">@@ -1986,12 +2053,12 @@ struct flow {
+</a> static Line
+ flowline(struct flow *f)
+ {
+<a href="#h0-16-3" id="h0-16-3" class="d">-	Line l = xrealloc(NULL, f-&gt;col * sizeof(Glyph)), *p = &amp;f-&gt;v[f-&gt;n++ % f-&gt;siz];
+</a><a href="#h0-16-4" id="h0-16-4" class="i">+	Line l = newline(f-&gt;col), *p = &amp;f-&gt;v[f-&gt;n++ % f-&gt;siz];
+</a> 	int x;
+ 
+ 	for (x = 0; x &lt; f-&gt;col; x++)
+ 		l[x] = f-&gt;fill;
+<a href="#h0-16-9" id="h0-16-9" class="d">-	free(*p);
+</a><a href="#h0-16-10" id="h0-16-10" class="i">+	freeline(*p);
+</a> 	*p = l;
+ 	f-&gt;x = 0;
+ 	return l;
+<a href="#h0-17" id="h0-17" class="h">@@ -2006,7 +2073,7 @@ reflow(int col, int row)
+</a> {
+ 	struct flow f = { .siz = HISTSIZE + row, .col = col };
+ 	int y, x, len, last, top = 0, wide, wrapped = 0, full, n, next;
+<a href="#h0-17-3" id="h0-17-3" class="d">-	Line l, o = NULL, *newline;
+</a><a href="#h0-17-4" id="h0-17-4" class="i">+	Line l, o = NULL, *lines;
+</a> 
+ 	for (last = term.row - 1; last &gt; term.c.y &amp;&amp; tlinelen(cur, last) == 0; last--)
+ 		;
+<a href="#h0-18" id="h0-18" class="h">@@ -2017,10 +2084,6 @@ reflow(int col, int row)
+</a> 
+ 	for (y = -term.histn; y &lt;= last; y++) {
+ 		l = TLINE(y);
+<a href="#h0-18-3" id="h0-18-3" class="d">-		/* what the last cell can fill in again is no text */
+</a><a href="#h0-18-4" id="h0-18-4" class="d">-		for (len = term.col; len &gt; 0 &amp;&amp; l[len-1].u == &#39; &#39; &amp;&amp; !(l[len-1].mode &amp; ATTR_WRAP) &amp;&amp;
+</a><a href="#h0-18-5" id="h0-18-5" class="d">-		    l[len-1].bg == l[term.col-1].bg &amp;&amp; l[len-1].mode == l[term.col-1].mode; len--)
+</a><a href="#h0-18-6" id="h0-18-6" class="d">-			;
+</a> 		if (col == term.col) {	/* as it is */
+ 			if (y == 0)
+ 				top = f.n;
+<a href="#h0-19" id="h0-19" class="h">@@ -2028,7 +2091,7 @@ reflow(int col, int row)
+</a> 				f.cy = f.n;
+ 				f.cx = term.c.x;
+ 			}
+<a href="#h0-19-3" id="h0-19-3" class="d">-			free(f.v[f.n % f.siz]);
+</a><a href="#h0-19-4" id="h0-19-4" class="i">+			freeline(f.v[f.n % f.siz]);
+</a> 			f.v[f.n++ % f.siz] = l;
+ 			if (y &lt; 0)
+ 				term.hist[(term.histi + 1 + y + HISTSIZE) % HISTSIZE] = NULL;
+<a href="#h0-20" id="h0-20" class="h">@@ -2036,6 +2099,11 @@ reflow(int col, int row)
+</a> 				term.line[y] = NULL;
+ 			continue;
+ 		}
+<a href="#h0-20-3" id="h0-20-3" class="i">+		l = fitline(l, term.col);
+</a><a href="#h0-20-4" id="h0-20-4" class="i">+		/* what the last cell can fill in again is no text */
+</a><a href="#h0-20-5" id="h0-20-5" class="i">+		for (len = term.col; len &gt; 0 &amp;&amp; l[len-1].u == &#39; &#39; &amp;&amp; !(l[len-1].mode &amp; ATTR_WRAP) &amp;&amp;
+</a><a href="#h0-20-6" id="h0-20-6" class="i">+		    l[len-1].bg == l[term.col-1].bg &amp;&amp; l[len-1].mode == l[term.col-1].mode; len--)
+</a><a href="#h0-20-7" id="h0-20-7" class="i">+			;
+</a> 		if (!wrapped) {
+ 			f.fill = l[term.col-1];
+ 			f.fill.u = &#39; &#39;;
+<a href="#h0-21" id="h0-21" class="h">@@ -2073,7 +2141,7 @@ reflow(int col, int row)
+</a> 			f.cy = f.n - 1;
+ 			f.cx = f.x + term.c.x - len;
+ 		}
+<a href="#h0-21-3" id="h0-21-3" class="d">-		free(l);
+</a><a href="#h0-21-4" id="h0-21-4" class="i">+		freeline(l);
+</a> 		if (y &lt; 0)
+ 			term.hist[(term.histi + 1 + y + HISTSIZE) % HISTSIZE] = NULL;
+ 		else
+<a href="#h0-22" id="h0-22" class="h">@@ -2087,36 +2155,36 @@ reflow(int col, int row)
+</a> 	LIMIT(top, MAX(f.n - f.siz, 0), f.n);
+ 
+ 	for (y = 0; y &lt; term.row; y++)
+<a href="#h0-22-3" id="h0-22-3" class="d">-		free(term.line[y]);
+</a><a href="#h0-22-4" id="h0-22-4" class="i">+		freeline(term.line[y]);
+</a> 	for (y = 0; y &lt; HISTSIZE; y++) {
+<a href="#h0-22-6" id="h0-22-6" class="d">-		free(term.hist[y]);
+</a><a href="#h0-22-7" id="h0-22-7" class="i">+		freeline(term.hist[y]);
+</a> 		term.hist[y] = NULL;
+ 	}
+ 	n = MIN(top - MAX(f.n - f.siz, 0), HISTSIZE);
+ 	for (y = 0; y &lt; n; y++) {
+<a href="#h0-22-12" id="h0-22-12" class="d">-		term.hist[y] = f.v[(top - n + y) % f.siz];
+</a><a href="#h0-22-13" id="h0-22-13" class="i">+		term.hist[y] = fitline(f.v[(top - n + y) % f.siz], 0);
+</a> 		f.v[(top - n + y) % f.siz] = NULL;
+ 	}
+ 	term.histn = n;
+ 	term.histi = MAX(n - 1, 0);
+<a href="#h0-22-18" id="h0-22-18" class="d">-	newline = xrealloc(NULL, row * sizeof(Line));
+</a><a href="#h0-22-19" id="h0-22-19" class="i">+	lines = xrealloc(NULL, row * sizeof(Line));
+</a> 	f.fill = (Glyph){ &#39; &#39;, 0, defaultfg, defaultbg };
+ 	for (y = 0; y &lt; row; y++) {
+<a href="#h0-22-22" id="h0-22-22" class="d">-		newline[y] = NULL;
+</a><a href="#h0-22-23" id="h0-22-23" class="i">+		lines[y] = NULL;
+</a> 		if (top + y &lt; f.n) {
+<a href="#h0-22-25" id="h0-22-25" class="d">-			newline[y] = f.v[(top + y) % f.siz];
+</a><a href="#h0-22-26" id="h0-22-26" class="i">+			lines[y] = fitline(f.v[(top + y) % f.siz], col);
+</a> 			f.v[(top + y) % f.siz] = NULL;
+ 		}
+<a href="#h0-22-29" id="h0-22-29" class="d">-		if (newline[y] == NULL) {
+</a><a href="#h0-22-30" id="h0-22-30" class="d">-			newline[y] = xrealloc(NULL, col * sizeof(Glyph));
+</a><a href="#h0-22-31" id="h0-22-31" class="i">+		if (lines[y] == NULL) {
+</a><a href="#h0-22-32" id="h0-22-32" class="i">+			lines[y] = newline(col);
+</a> 			for (x = 0; x &lt; col; x++)
+<a href="#h0-22-34" id="h0-22-34" class="d">-				newline[y][x] = f.fill;
+</a><a href="#h0-22-35" id="h0-22-35" class="i">+				lines[y][x] = f.fill;
+</a> 		}
+ 	}
+ 	free(term.line);
+<a href="#h0-22-39" id="h0-22-39" class="d">-	term.line = newline;
+</a><a href="#h0-22-40" id="h0-22-40" class="i">+	term.line = lines;
+</a> 	for (y = 0; y &lt; f.siz; y++)
+<a href="#h0-22-42" id="h0-22-42" class="d">-		free(f.v[y]);
+</a><a href="#h0-22-43" id="h0-22-43" class="i">+		freeline(f.v[y]);
+</a> 	free(f.v);
+ 
+ 	term.c.y = MIN(MAX(f.cy - top, 0), row - 1);
+<a href="#h0-23" id="h0-23" class="h">@@ -2137,7 +2205,7 @@ resizealt(int col, int row, int y0)
+</a> 	int y, x;
+ 
+ 	for (y = 0; y &lt; row; y++) {
+<a href="#h0-23-3" id="h0-23-3" class="d">-		l[y] = xrealloc(NULL, col * sizeof(Glyph));
+</a><a href="#h0-23-4" id="h0-23-4" class="i">+		l[y] = newline(col);
+</a> 		for (x = 0; x &lt; col; x++)
+ 			l[y][x] = y + y0 &lt; term.row &amp;&amp; x &lt; term.col ? term.alt[y+y0][x] :
+ 			    (Glyph){ &#39; &#39;, 0, defaultfg, defaultbg };
+<a href="#h0-24" id="h0-24" class="h">@@ -2145,7 +2213,7 @@ resizealt(int col, int row, int y0)
+</a> 			l[y][col-1] = (Glyph){ &#39; &#39;, 0, l[y][col-1].fg, l[y][col-1].bg };
+ 	}
+ 	for (y = 0; y &lt; term.row; y++)
+<a href="#h0-24-3" id="h0-24-3" class="d">-		free(term.alt[y]);
+</a><a href="#h0-24-4" id="h0-24-4" class="i">+		freeline(term.alt[y]);
+</a> 	free(term.alt);
+ 	term.alt = l;
+ }
+<a href="#h0-25" id="h0-25" class="h">@@ -2174,7 +2242,7 @@ tresize(Term *t, int col, int row)
+</a> 	else {
+ 		term.line = xrealloc(NULL, row * sizeof(Line));
+ 		for (i = 0; i &lt; row; i++) {
+<a href="#h0-25-3" id="h0-25-3" class="d">-			term.line[i] = xrealloc(NULL, col * sizeof(Glyph));
+</a><a href="#h0-25-4" id="h0-25-4" class="i">+			term.line[i] = newline(col);
+</a> 			term.line[i][0] = term.c.attr;
+ 			for (int x = 1; x &lt; col; x++)
+ 				term.line[i][x] = term.line[i][0];
+<a href="#h0-26" id="h0-26" class="h">@@ -2244,8 +2312,8 @@ tfind(Term *t, const Rune *s, int n, int up)
+</a> 		for (p = at, k = 0; p &lt; all; p++) {
+ 			y = p / term.col + first;
+ 			x = p % term.col;
+<a href="#h0-26-3" id="h0-26-3" class="d">-			g = &amp;TLINE(y)[x];
+</a><a href="#h0-26-4" id="h0-26-4" class="d">-			if (x == 0 &amp;&amp; p &gt; at &amp;&amp; !(TLINE(y-1)[term.col-1].mode &amp; ATTR_WRAP))
+</a><a href="#h0-26-5" id="h0-26-5" class="i">+			g = CELL(y, x);
+</a><a href="#h0-26-6" id="h0-26-6" class="i">+			if (x == 0 &amp;&amp; p &gt; at &amp;&amp; !(CELL(y-1, term.col-1)-&gt;mode &amp; ATTR_WRAP))
+</a> 				break;
+ 			if (g-&gt;mode &amp; ATTR_WDUMMY &amp;&amp; k &gt; 0)
+ 				continue;
+<a href="#h0-27" id="h0-27" class="h">@@ -2423,16 +2491,16 @@ turl(Term *t, int x, int y, char *s, size_t size)
+</a> 	first = TFIRST;
+ 	all = (term.row - first) * term.col;
+ 	at = (y - first) * term.col + x;
+<a href="#h0-27-3" id="h0-27-3" class="d">-#define CELL(p)		(&amp;TLINE((p) / term.col + first)[(p) % term.col])
+</a><a href="#h0-27-4" id="h0-27-4" class="d">-#define JOINED(p)	((p) % term.col != term.col - 1 || CELL(p)-&gt;mode &amp; ATTR_WRAP)
+</a><a href="#h0-27-5" id="h0-27-5" class="d">-	if (!BETWEEN(at, 0, all - 1) || !isurl(CELL(at)-&gt;u))
+</a><a href="#h0-27-6" id="h0-27-6" class="i">+#define AT(p)		CELL((p) / term.col + first, (p) % term.col)
+</a><a href="#h0-27-7" id="h0-27-7" class="i">+#define JOINED(p)	((p) % term.col != term.col - 1 || AT(p)-&gt;mode &amp; ATTR_WRAP)
+</a><a href="#h0-27-8" id="h0-27-8" class="i">+	if (!BETWEEN(at, 0, all - 1) || !isurl(AT(at)-&gt;u))
+</a> 		return 0;
+<a href="#h0-27-10" id="h0-27-10" class="d">-	for (a = at; a &gt; 0 &amp;&amp; at - a &lt; 2048 &amp;&amp; JOINED(a - 1) &amp;&amp; isurl(CELL(a - 1)-&gt;u); a--)
+</a><a href="#h0-27-11" id="h0-27-11" class="i">+	for (a = at; a &gt; 0 &amp;&amp; at - a &lt; 2048 &amp;&amp; JOINED(a - 1) &amp;&amp; isurl(AT(a - 1)-&gt;u); a--)
+</a> 		;
+<a href="#h0-27-13" id="h0-27-13" class="d">-	for (b = at; b &lt; all - 1 &amp;&amp; b - at &lt; 2048 &amp;&amp; JOINED(b) &amp;&amp; isurl(CELL(b + 1)-&gt;u); b++)
+</a><a href="#h0-27-14" id="h0-27-14" class="i">+	for (b = at; b &lt; all - 1 &amp;&amp; b - at &lt; 2048 &amp;&amp; JOINED(b) &amp;&amp; isurl(AT(b + 1)-&gt;u); b++)
+</a> 		;
+ 	for (p = a; p &lt;= b &amp;&amp; n + UTF_SIZ &lt; size; p++) {
+<a href="#h0-27-17" id="h0-27-17" class="d">-		g = CELL(p);
+</a><a href="#h0-27-18" id="h0-27-18" class="i">+		g = AT(p);
+</a> 		if (p == at)
+ 			here = n;
+ 		if (!(g-&gt;mode &amp; ATTR_WDUMMY))
+<b>diff --git a/<a id="h1" href="../file/term/st.h.html">term/st.h</a> b/<a href="../file/term/st.h.html">term/st.h</a></b>
+<a href="#h1-0" id="h1-0" class="h">@@ -91,13 +91,12 @@ enum { defaultcs = 256, defaultrcs, defaultfg, defaultbg, NCOLOR };
+</a> 
+ typedef unsigned char uchar;
+ typedef unsigned int uint;
+<a href="#h1-0-3" id="h1-0-3" class="d">-typedef unsigned short ushort;
+</a> 
+ typedef uint_least32_t Rune;
+ 
+ typedef struct {
+ 	Rune u;           /* character code */
+<a href="#h1-0-9" id="h1-0-9" class="d">-	ushort mode;      /* attribute flags */
+</a><a href="#h1-0-10" id="h1-0-10" class="i">+	uint mode;        /* attribute flags */
+</a> 	uint32_t fg;      /* foreground  */
+ 	uint32_t bg;      /* background  */
+ } Glyph;
+<a href="#h1-1" id="h1-1" class="h">@@ -196,6 +195,12 @@ typedef struct {
+</a> 
+ /* y from -t-&gt;histn to t-&gt;row - 1 */
+ #define TLINEOF(t, y)	((y) &lt; 0 ? (t)-&gt;hist[((t)-&gt;histi + 1 + (y) + HISTSIZE) % HISTSIZE] : (t)-&gt;line[y])
+<a href="#h1-1-3" id="h1-1-3" class="i">+/* Before each line is how much of it was ever written to; from there on it is blank.
+</a><a href="#h1-1-4" id="h1-1-4" class="i">+ * One in the scrollback is no longer than that. */
+</a><a href="#h1-1-5" id="h1-1-5" class="i">+#define USED(l)		((l)[-1].u)
+</a><a href="#h1-1-6" id="h1-1-6" class="i">+#define ROOM(l)		((l)[-1].fg)
+</a><a href="#h1-1-7" id="h1-1-7" class="i">+#define TCELL(l, x)	((Rune)(x) &lt; USED(l) ? &amp;(l)[x] : &amp;tblank)
+</a><a href="#h1-1-8" id="h1-1-8" class="i">+extern const Glyph tblank;
+</a> 
+ Term *tnew(int, int, const uint32_t *);
+ void tfree(Term *);
+<b>diff --git a/<a id="h2" href="../file/term/view.c.html">term/view.c</a> b/<a href="../file/term/view.c.html">term/view.c</a></b>
+<a href="#h2-0" id="h2-0" class="h">@@ -277,13 +277,13 @@ draw_line(struct view *v, cairo_t *cr, int y, int top)
+</a> 	const Glyph *l = TLINEOF(v-&gt;t, y);
+ 	struct font *f = v-&gt;font;
+ 	uint32_t fg, bg, last = 0, ground;
+<a href="#h2-0-3" id="h2-0-3" class="d">-	int x, from = 0, col = v-&gt;t-&gt;col;
+</a><a href="#h2-0-4" id="h2-0-4" class="i">+	int x, from = 0, col = v-&gt;t-&gt;col, n = MIN((int)USED(l), col);
+</a> 
+ 	ground = tcolor(v-&gt;t, !v-&gt;flash != !(v-&gt;t-&gt;win &amp; MODE_REVERSE) ? defaultfg : defaultbg);
+ 	for (x = 0; x &lt;= col; x++) {
+ 		if (x &lt; col) {
+<a href="#h2-0-9" id="h2-0-9" class="d">-			ink(v, &amp;l[x], selected(v-&gt;t, x, y), &amp;fg, &amp;bg);
+</a><a href="#h2-0-10" id="h2-0-10" class="d">-			if (l[x].mode &amp; ATTR_WDUMMY &amp;&amp; x &gt; 0)
+</a><a href="#h2-0-11" id="h2-0-11" class="i">+			ink(v, TCELL(l, x), selected(v-&gt;t, x, y), &amp;fg, &amp;bg);
+</a><a href="#h2-0-12" id="h2-0-12" class="i">+			if (x &gt; 0 &amp;&amp; TCELL(l, x)-&gt;mode &amp; ATTR_WDUMMY)
+</a> 				bg = last;
+ 		}
+ 		if (x == 0)
+<a href="#h2-1" id="h2-1" class="h">@@ -298,7 +298,7 @@ draw_line(struct view *v, cairo_t *cr, int y, int top)
+</a> 			last = bg;
+ 		}
+ 	}
+<a href="#h2-1-3" id="h2-1-3" class="d">-	for (x = 0; x &lt; col; x++) {
+</a><a href="#h2-1-4" id="h2-1-4" class="i">+	for (x = 0; x &lt; n; x++) {
+</a> 		if ((l[x].u &lt;= &#39; &#39; &amp;&amp; !(l[x].mode &amp; (ATTR_UNDERLINE | ATTR_STRUCK))) || l[x].mode &amp; ATTR_WDUMMY)
+ 			continue;
+ 		ink(v, &amp;l[x], selected(v-&gt;t, x, y), &amp;fg, &amp;bg);
+</pre>
+</div>
+</body>
+</html>

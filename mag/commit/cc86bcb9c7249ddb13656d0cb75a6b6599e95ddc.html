@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>winchester: a file system that does not let go cannot hold a restart; mag-boot: two on a BIOS disk, Shift starts the other; mag update: a repo that is not there is one line - mag - Chamesle&#39;s system management in one C file: packages, services, the init and the boot loader
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="mag.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="mag.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>mag</h1><span class="desc">Chamesle&#39;s system management in one C file: packages, services, the init and the boot loader
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/mag">https://github.com/tortr-rs/mag</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<pre><b>commit</b> <a href="../commit/cc86bcb9c7249ddb13656d0cb75a6b6599e95ddc.html">cc86bcb9c7249ddb13656d0cb75a6b6599e95ddc</a>
+<b>parent</b> <a href="../commit/82b52260c9a5daee85fa47e72f132afc9fcb09e4.html">82b52260c9a5daee85fa47e72f132afc9fcb09e4</a>
+<b>Author:</b> torter &lt;<a href="mailto:koubbamohamedrayan@gmail.com">koubbamohamedrayan@gmail.com</a>&gt;
+<b>Date:</b>   Sat, 26 Dec 2026 15:34:19 +0000
+
+winchester: a file system that does not let go cannot hold a restart; mag-boot: two on a BIOS disk, Shift starts the other; mag update: a repo that is not there is one line
+
+<b>Diffstat:</b>
+<table><tr><td class="M">M</td><td><a href="#h0">mag.c</a></td><td> | </td><td class="num">30</td><td><span class="i">+++++++++++++++++++++++++++</span><span class="d">---</span></td></tr>
+</table></pre><pre>1 file changed, 27 insertions(+), 3 deletions(-)
+<hr/><b>diff --git a/<a id="h0" href="../file/mag.c.html">mag.c</a> b/<a href="../file/mag.c.html">mag.c</a></b>
+<a href="#h0-0" id="h0-0" class="h">@@ -2109,6 +2109,14 @@ static int fetch_ext(const char *url, const char *file)
+</a>     return run(av);
+ }
+ 
+<a href="#h0-0-3" id="h0-0-3" class="i">+/* is the server there and says it has no such file? not asked again and again, and nothing is printed */
+</a><a href="#h0-0-4" id="h0-0-4" class="i">+static int not_there(const char *url)
+</a><a href="#h0-0-5" id="h0-0-5" class="i">+{
+</a><a href="#h0-0-6" id="h0-0-6" class="i">+    char *av[] = { &quot;/bin/sh&quot;, &quot;-c&quot;, &quot;set -f; [ \&quot;$(${0%% *} -sIL -o /dev/null -w &#39;%{http_code}&#39; ${1:+--cacert $1} \&quot;$2\&quot; 2&gt;/dev/null)\&quot; = 404 ]&quot;,
+</a><a href="#h0-0-7" id="h0-0-7" class="i">+        (char *)downloader(), access(&quot;/etc/ssl/cert.pem&quot;, R_OK) ? &quot;&quot; : &quot;/etc/ssl/cert.pem&quot;, (char *)url, NULL };
+</a><a href="#h0-0-8" id="h0-0-8" class="i">+    return !strncmp(av[3], &quot;curl &quot;, 5) &amp;&amp; !run(av);
+</a><a href="#h0-0-9" id="h0-0-9" class="i">+}
+</a><a href="#h0-0-10" id="h0-0-10" class="i">+
+</a> /* plain http is fetched here, no curl needed. https goes to the downloader */
+ static const char *hsize(double b);
+ 
+<a href="#h0-1" id="h0-1" class="h">@@ -2398,7 +2406,7 @@ static void load_index(void)
+</a>         struct in *r;
+         struct tar t;
+         struct ent *e;
+<a href="#h0-1-3" id="h0-1-3" class="d">-        if (fd &lt; 0) { say(&quot;%s has no index yet, mag update gets it&quot;, repo_urls.v[i]); free(f); continue; }
+</a><a href="#h0-1-4" id="h0-1-4" class="i">+        if (fd &lt; 0) { char *none = fmt(&quot;%s.none&quot;, f); if (!exists(none)) say(&quot;%s has no index yet, mag update gets it&quot;, repo_urls.v[i]); free(none); free(f); continue; }
+</a>         r = xmalloc(sizeof *r);
+         memset(&amp;t, 0, sizeof t);
+         in_open(r, fd, 0);
+<a href="#h0-2" id="h0-2" class="h">@@ -7213,10 +7221,16 @@ static int cmd_update(void)
+</a>         if (kinds[i] == OPENBSD) { bad |= sync_openbsd(i); continue; }
+         if (kinds[i] != APK) { bad |= kinds[i] == CRUX ? sync_tree(i) : sync_archive(i); continue; }
+         base = repo_base(i); url = fmt(&quot;%s/APKINDEX.tar.gz&quot;, base); f = index_file(i); tmp = fmt(&quot;%s.new&quot;, f);
+<a href="#h0-2-3" id="h0-2-3" class="i">+        char *none = fmt(&quot;%s.none&quot;, f);
+</a>         printf(&quot;==&gt; %s\n&quot;, url);
+<a href="#h0-2-5" id="h0-2-5" class="i">+        fflush(stdout);
+</a><a href="#h0-2-6" id="h0-2-6" class="i">+        if (not_there(url)) { printf(&quot;:: %s has nothing for now, going on without it\n&quot;, repo_urls.v[i]); mkparent(none); db_put_file(none, &quot;&quot;); free(none); goto next; }
+</a><a href="#h0-2-7" id="h0-2-7" class="i">+        unlink(none);
+</a><a href="#h0-2-8" id="h0-2-8" class="i">+        free(none);
+</a>         if (download(url, tmp)) { say(&quot;could not fetch %s&quot;, url); bad = 1; }
+         else if (check_signed(tmp)) { say(&quot;%s is not signed by a key mag has, not using it&quot;, url); unlink(tmp); bad = 1; }
+         else rename(tmp, f);
+<a href="#h0-2-12" id="h0-2-12" class="i">+    next:
+</a>         free(base); free(url); free(f); free(tmp);
+     }
+     load_index();
+<a href="#h0-3" id="h0-3" class="h">@@ -10256,9 +10270,14 @@ static void pid1_final(int how)
+</a>     w_say(&quot;sending all processes the KILL signal&quot;);
+     kill(-1, SIGKILL);
+     reap_for(1000);
+<a href="#h0-3-3" id="h0-3-3" class="i">+#ifdef __FreeBSD__
+</a><a href="#h0-3-4" id="h0-3-4" class="i">+    /* a disk or a server that no longer answers can hold sync and umount forever: then without them */
+</a><a href="#h0-3-5" id="h0-3-5" class="i">+    if (!fork()) { struct timespec ts = {60, 0}; nanosleep(&amp;ts, 0); w_say(&quot;a file system does not let go, going without it&quot;); w_reboot(how | 0x4 /* RB_NOSYNC */); _exit(1); }
+</a><a href="#h0-3-6" id="h0-3-6" class="i">+#endif
+</a>     sync();
+     umount_all();
+<a href="#h0-3-9" id="h0-3-9" class="d">-    if (!*R &amp;&amp; mount(&quot;&quot;, &quot;/&quot;, &quot;&quot;, W_MS_REMOUNT | W_MS_RDONLY, &quot;&quot;) &lt; 0) w_say(&quot;remount / read-only: %s&quot;, strerror(errno));
+</a><a href="#h0-3-10" id="h0-3-10" class="i">+    /* busy when an upgrade replaced what still runs, us among it: the kernel&#39;s own unmount, after us, is forced */
+</a><a href="#h0-3-11" id="h0-3-11" class="i">+    if (!*R &amp;&amp; mount(&quot;&quot;, &quot;/&quot;, &quot;&quot;, W_MS_REMOUNT | W_MS_RDONLY, &quot;&quot;) &lt; 0 &amp;&amp; errno != EBUSY) w_say(&quot;remount / read-only: %s&quot;, strerror(errno));
+</a>     sync();
+     w_say(&quot;%s&quot;, how == W_RB_AUTOBOOT ? &quot;rebooting&quot; : how == W_RB_POWEROFF ? &quot;powering off&quot; : &quot;halting&quot;);
+     w_reboot(how);
+<a href="#h0-4" id="h0-4" class="h">@@ -12588,7 +12607,11 @@ __asm__(
+</a> &quot;2:  movw $0x800,%di; pushw %di; call mread; popw %si; incl %ebx\n&quot;
+ &quot;3:  cmpl $0x83bd6b9d,(%si); jne 4f; cmpl $0x11dc7f41,4(%si); je mfound\n&quot;
+ &quot;4:  decl %ebp; jz mfail; addw $128,%si; cmpw $0xa00,%si; jb 3b; jmp 2b\n&quot;
+<a href="#h0-4-3" id="h0-4-3" class="d">-&quot;mfound: movl 32(%si),%ebx; movl 40(%si),%ebp; subl %ebx,%ebp; incl %ebp\n&quot;
+</a><a href="#h0-4-4" id="h0-4-4" class="i">+/* the partition has room for two; mslot says which is in use, and with Shift held it is the other one */
+</a><a href="#h0-4-5" id="h0-4-5" class="i">+&quot;mfound: movb $2,%ah; int $0x16; movl mslot,%ebx; testb $3,%al; jz 9f; xorl $512,%ebx\n&quot;
+</a><a href="#h0-4-6" id="h0-4-6" class="i">+&quot;9:  addl 32(%si),%ebx; movl 40(%si),%ebp; subl %ebx,%ebp; jnc mread1\n&quot;
+</a><a href="#h0-4-7" id="h0-4-7" class="i">+&quot;   movl 32(%si),%ebx; movl 40(%si),%ebp; subl %ebx,%ebp\n&quot;
+</a><a href="#h0-4-8" id="h0-4-8" class="i">+&quot;mread1: incl %ebp\n&quot;
+</a> &quot;   cmpl $768,%ebp; jbe 5f; movl $768,%ebp\n&quot;               /* up to 0x67c00 */
+ &quot;5:  movw $0x7c0,%ax\n&quot;
+ &quot;6:  movw %ax,%es; pushw %ax; xorw %di,%di; call mreades; popw %ax; addw $32,%ax; incl %ebx; decl %ebp; jnz 6b\n&quot;
+<a href="#h0-5" id="h0-5" class="h">@@ -12600,6 +12623,7 @@ __asm__(
+</a> &quot;7:  lodsb; testb %al,%al; jz 8f; movw $7,%bx; movb $0x0e,%ah; int $0x10; jmp 7b\n&quot;
+ &quot;8:  hlt; jmp 8b\n&quot;
+ &quot;mmsg: .asciz \&quot;mag-boot: this disk has no boot partition\&quot;\n&quot;
+<a href="#h0-5-3" id="h0-5-3" class="i">+&quot;.org 432\nmslot: .long 0\n&quot;
+</a> 
+ &quot;.section .start,\&quot;awx\&quot;\n.code16\n.globl start16\n&quot;
+ &quot;start16: cli; xorw %ax,%ax; movw %ax,%ds; movw %ax,%es; movw %ax,%ss; movw $0x7000,%sp; cld\n&quot;
+</pre>
+</div>
+</body>
+</html>

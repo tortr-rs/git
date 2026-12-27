@@ -1,0 +1,638 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>surface.c - carbine - The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</title>
+<link rel="icon" type="image/png" href="../../../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed" href="../../../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="carbine.git Atom Feed (tags)" href="../../../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../../../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../../../"><img src="../../../logo.png" alt="" width="32" height="32" /></a></td><td><h1>carbine</h1><span class="desc">The desktop of Chamesle: a Wayland compositor, bar, dock, files, terminal and settings, in C
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/carbine">https://github.com/tortr-rs/carbine</a></td></tr><tr><td></td><td>
+<a href="../../../log.html">Log</a> | <a href="../../../files.html">Files</a> | <a href="../../../refs.html">Refs</a> | <a href="../../../file/README.md.html">README</a> | <a href="../../../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> surface.c (17269B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> /* swc: surface.c
+<a href="#l2" class="line" id="l2">      2</a>  *
+<a href="#l3" class="line" id="l3">      3</a>  * Copyright (c) 2013-2020 Michael Forney
+<a href="#l4" class="line" id="l4">      4</a>  *
+<a href="#l5" class="line" id="l5">      5</a>  * Permission is hereby granted, free of charge, to any person obtaining a copy
+<a href="#l6" class="line" id="l6">      6</a>  * of this software and associated documentation files (the &quot;Software&quot;), to deal
+<a href="#l7" class="line" id="l7">      7</a>  * in the Software without restriction, including without limitation the rights
+<a href="#l8" class="line" id="l8">      8</a>  * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+<a href="#l9" class="line" id="l9">      9</a>  * copies of the Software, and to permit persons to whom the Software is
+<a href="#l10" class="line" id="l10">     10</a>  * furnished to do so, subject to the following conditions:
+<a href="#l11" class="line" id="l11">     11</a>  *
+<a href="#l12" class="line" id="l12">     12</a>  * The above copyright notice and this permission notice shall be included in
+<a href="#l13" class="line" id="l13">     13</a>  * all copies or substantial portions of the Software.
+<a href="#l14" class="line" id="l14">     14</a>  *
+<a href="#l15" class="line" id="l15">     15</a>  * THE SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+<a href="#l16" class="line" id="l16">     16</a>  * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+<a href="#l17" class="line" id="l17">     17</a>  * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+<a href="#l18" class="line" id="l18">     18</a>  * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+<a href="#l19" class="line" id="l19">     19</a>  * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+<a href="#l20" class="line" id="l20">     20</a>  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+<a href="#l21" class="line" id="l21">     21</a>  * SOFTWARE.
+<a href="#l22" class="line" id="l22">     22</a>  */
+<a href="#l23" class="line" id="l23">     23</a> 
+<a href="#l24" class="line" id="l24">     24</a> #include &quot;surface.h&quot;
+<a href="#l25" class="line" id="l25">     25</a> #include &quot;event.h&quot;
+<a href="#l26" class="line" id="l26">     26</a> #include &quot;gpu.h&quot;
+<a href="#l27" class="line" id="l27">     27</a> #include &quot;internal.h&quot;
+<a href="#l28" class="line" id="l28">     28</a> #include &quot;output.h&quot;
+<a href="#l29" class="line" id="l29">     29</a> #include &quot;region.h&quot;
+<a href="#l30" class="line" id="l30">     30</a> #include &quot;screen.h&quot;
+<a href="#l31" class="line" id="l31">     31</a> #include &quot;subsurface.h&quot;
+<a href="#l32" class="line" id="l32">     32</a> #include &quot;util.h&quot;
+<a href="#l33" class="line" id="l33">     33</a> #include &quot;view.h&quot;
+<a href="#l34" class="line" id="l34">     34</a> #include &quot;wayland_buffer.h&quot;
+<a href="#l35" class="line" id="l35">     35</a> 
+<a href="#l36" class="line" id="l36">     36</a> #include &lt;stdio.h&gt;
+<a href="#l37" class="line" id="l37">     37</a> #include &lt;stdlib.h&gt;
+<a href="#l38" class="line" id="l38">     38</a> #include &lt;wld/wld.h&gt;
+<a href="#l39" class="line" id="l39">     39</a> 
+<a href="#l40" class="line" id="l40">     40</a> #include &quot;viewporter-server-protocol.h&quot;
+<a href="#l41" class="line" id="l41">     41</a> 
+<a href="#l42" class="line" id="l42">     42</a> /**
+<a href="#l43" class="line" id="l43">     43</a>  * Removes a buffer from a surface state.
+<a href="#l44" class="line" id="l44">     44</a>  */
+<a href="#l45" class="line" id="l45">     45</a> static void
+<a href="#l46" class="line" id="l46">     46</a> handle_buffer_destroy(struct wl_listener *listener, void *data)
+<a href="#l47" class="line" id="l47">     47</a> {
+<a href="#l48" class="line" id="l48">     48</a> 	struct surface_state *state;
+<a href="#l49" class="line" id="l49">     49</a> 
+<a href="#l50" class="line" id="l50">     50</a> 	state = wl_container_of(listener, state, buffer_destroy_listener);
+<a href="#l51" class="line" id="l51">     51</a> 	state-&gt;buffer = NULL;
+<a href="#l52" class="line" id="l52">     52</a> 	state-&gt;buffer_resource = NULL;
+<a href="#l53" class="line" id="l53">     53</a> }
+<a href="#l54" class="line" id="l54">     54</a> 
+<a href="#l55" class="line" id="l55">     55</a> static void
+<a href="#l56" class="line" id="l56">     56</a> handle_role_destroy(struct wl_listener *listener, void *data)
+<a href="#l57" class="line" id="l57">     57</a> {
+<a href="#l58" class="line" id="l58">     58</a> 	struct surface *surface = wl_container_of(listener, surface, role_destroy_listener);
+<a href="#l59" class="line" id="l59">     59</a> 
+<a href="#l60" class="line" id="l60">     60</a> 	(void)data;
+<a href="#l61" class="line" id="l61">     61</a> 
+<a href="#l62" class="line" id="l62">     62</a> 	surface-&gt;role = NULL;
+<a href="#l63" class="line" id="l63">     63</a> }
+<a href="#l64" class="line" id="l64">     64</a> 
+<a href="#l65" class="line" id="l65">     65</a> static void
+<a href="#l66" class="line" id="l66">     66</a> state_initialize(struct surface_state *state)
+<a href="#l67" class="line" id="l67">     67</a> {
+<a href="#l68" class="line" id="l68">     68</a> 	state-&gt;buffer = NULL;
+<a href="#l69" class="line" id="l69">     69</a> 	/*layer-shell rejects surfaces with a pre-existing buffer */
+<a href="#l70" class="line" id="l70">     70</a> 	state-&gt;buffer_resource = NULL;
+<a href="#l71" class="line" id="l71">     71</a> 	state-&gt;buffer_destroy_listener.notify = &amp;handle_buffer_destroy;
+<a href="#l72" class="line" id="l72">     72</a> 
+<a href="#l73" class="line" id="l73">     73</a> 	pixman_region32_init(&amp;state-&gt;damage);
+<a href="#l74" class="line" id="l74">     74</a> 	pixman_region32_init(&amp;state-&gt;opaque);
+<a href="#l75" class="line" id="l75">     75</a> 	pixman_region32_init_with_extents(&amp;state-&gt;input, &amp;infinite_extents);
+<a href="#l76" class="line" id="l76">     76</a> 
+<a href="#l77" class="line" id="l77">     77</a> 	state-&gt;viewport = (struct viewport){-1, -1, -1, -1, -1, -1};
+<a href="#l78" class="line" id="l78">     78</a> 	state-&gt;scale = 1;
+<a href="#l79" class="line" id="l79">     79</a> 	wl_list_init(&amp;state-&gt;frame_callbacks);
+<a href="#l80" class="line" id="l80">     80</a> 	wl_list_init(&amp;state-&gt;subsurfaces_below);
+<a href="#l81" class="line" id="l81">     81</a> 	wl_list_init(&amp;state-&gt;subsurfaces_above);
+<a href="#l82" class="line" id="l82">     82</a> }
+<a href="#l83" class="line" id="l83">     83</a> 
+<a href="#l84" class="line" id="l84">     84</a> static void
+<a href="#l85" class="line" id="l85">     85</a> state_finalize(struct surface_state *state)
+<a href="#l86" class="line" id="l86">     86</a> {
+<a href="#l87" class="line" id="l87">     87</a> 	struct wl_resource *resource, *tmp;
+<a href="#l88" class="line" id="l88">     88</a> 
+<a href="#l89" class="line" id="l89">     89</a> 	if (state-&gt;buffer) {
+<a href="#l90" class="line" id="l90">     90</a> 		wl_list_remove(&amp;state-&gt;buffer_destroy_listener.link);
+<a href="#l91" class="line" id="l91">     91</a> 	}
+<a href="#l92" class="line" id="l92">     92</a> 
+<a href="#l93" class="line" id="l93">     93</a> 	pixman_region32_fini(&amp;state-&gt;damage);
+<a href="#l94" class="line" id="l94">     94</a> 	pixman_region32_fini(&amp;state-&gt;opaque);
+<a href="#l95" class="line" id="l95">     95</a> 	pixman_region32_fini(&amp;state-&gt;input);
+<a href="#l96" class="line" id="l96">     96</a> 
+<a href="#l97" class="line" id="l97">     97</a> 	/* Remove all leftover callbacks. */
+<a href="#l98" class="line" id="l98">     98</a> 	wl_list_for_each_safe(resource, tmp, &amp;state-&gt;frame_callbacks, link)
+<a href="#l99" class="line" id="l99">     99</a> 	    wl_resource_destroy(resource);
+<a href="#l100" class="line" id="l100">    100</a> }
+<a href="#l101" class="line" id="l101">    101</a> 
+<a href="#l102" class="line" id="l102">    102</a> /**
+<a href="#l103" class="line" id="l103">    103</a>  * In order to set the buffer of a surface state (current or pending), we need
+<a href="#l104" class="line" id="l104">    104</a>  * to manage the destroy listeners we have for the new and old buffer.
+<a href="#l105" class="line" id="l105">    105</a>  */
+<a href="#l106" class="line" id="l106">    106</a> static void
+<a href="#l107" class="line" id="l107">    107</a> state_set_buffer(struct surface_state *state, struct wl_resource *resource)
+<a href="#l108" class="line" id="l108">    108</a> {
+<a href="#l109" class="line" id="l109">    109</a> 	struct wld_buffer *buffer = resource ? wayland_buffer_get(resource) : NULL;
+<a href="#l110" class="line" id="l110">    110</a> 
+<a href="#l111" class="line" id="l111">    111</a> 	if (state-&gt;buffer) {
+<a href="#l112" class="line" id="l112">    112</a> 		wl_list_remove(&amp;state-&gt;buffer_destroy_listener.link);
+<a href="#l113" class="line" id="l113">    113</a> 	}
+<a href="#l114" class="line" id="l114">    114</a> 
+<a href="#l115" class="line" id="l115">    115</a> 	if (buffer) {
+<a href="#l116" class="line" id="l116">    116</a> 		wl_resource_add_destroy_listener(resource,
+<a href="#l117" class="line" id="l117">    117</a> 		                                 &amp;state-&gt;buffer_destroy_listener);
+<a href="#l118" class="line" id="l118">    118</a> 	}
+<a href="#l119" class="line" id="l119">    119</a> 
+<a href="#l120" class="line" id="l120">    120</a> 	state-&gt;buffer = buffer;
+<a href="#l121" class="line" id="l121">    121</a> 	state-&gt;buffer_resource = resource;
+<a href="#l122" class="line" id="l122">    122</a> }
+<a href="#l123" class="line" id="l123">    123</a> 
+<a href="#l124" class="line" id="l124">    124</a> static void
+<a href="#l125" class="line" id="l125">    125</a> handle_frame(struct view_handler *handler, uint32_t time)
+<a href="#l126" class="line" id="l126">    126</a> {
+<a href="#l127" class="line" id="l127">    127</a> 	struct surface *surface = wl_container_of(handler, surface, view_handler);
+<a href="#l128" class="line" id="l128">    128</a> 	struct wl_resource *resource, *tmp;
+<a href="#l129" class="line" id="l129">    129</a> 
+<a href="#l130" class="line" id="l130">    130</a> 	wl_list_for_each_safe(resource, tmp, &amp;surface-&gt;state.frame_callbacks, link)
+<a href="#l131" class="line" id="l131">    131</a> 	{
+<a href="#l132" class="line" id="l132">    132</a> 		wl_callback_send_done(resource, time);
+<a href="#l133" class="line" id="l133">    133</a> 		wl_resource_destroy(resource);
+<a href="#l134" class="line" id="l134">    134</a> 	}
+<a href="#l135" class="line" id="l135">    135</a> 
+<a href="#l136" class="line" id="l136">    136</a> 	wl_list_init(&amp;surface-&gt;state.frame_callbacks);
+<a href="#l137" class="line" id="l137">    137</a> }
+<a href="#l138" class="line" id="l138">    138</a> 
+<a href="#l139" class="line" id="l139">    139</a> static void
+<a href="#l140" class="line" id="l140">    140</a> handle_screens(struct view_handler *handler, uint32_t entered, uint32_t left)
+<a href="#l141" class="line" id="l141">    141</a> {
+<a href="#l142" class="line" id="l142">    142</a> 	struct surface *surface = wl_container_of(handler, surface, view_handler);
+<a href="#l143" class="line" id="l143">    143</a> 	struct screen *screen;
+<a href="#l144" class="line" id="l144">    144</a> 	struct output *output;
+<a href="#l145" class="line" id="l145">    145</a> 	struct wl_client *client;
+<a href="#l146" class="line" id="l146">    146</a> 	struct wl_resource *resource;
+<a href="#l147" class="line" id="l147">    147</a> 
+<a href="#l148" class="line" id="l148">    148</a> 	client = wl_resource_get_client(surface-&gt;resource);
+<a href="#l149" class="line" id="l149">    149</a> 
+<a href="#l150" class="line" id="l150">    150</a> 	wl_list_for_each(screen, &amp;swc.screens, link)
+<a href="#l151" class="line" id="l151">    151</a> 	{
+<a href="#l152" class="line" id="l152">    152</a> 		if (!((entered | left) &amp; screen_mask(screen))) {
+<a href="#l153" class="line" id="l153">    153</a> 			continue;
+<a href="#l154" class="line" id="l154">    154</a> 		}
+<a href="#l155" class="line" id="l155">    155</a> 
+<a href="#l156" class="line" id="l156">    156</a> 		wl_list_for_each(output, &amp;screen-&gt;outputs, link)
+<a href="#l157" class="line" id="l157">    157</a> 		{
+<a href="#l158" class="line" id="l158">    158</a> 			resource = wl_resource_find_for_client(&amp;output-&gt;resources, client);
+<a href="#l159" class="line" id="l159">    159</a> 
+<a href="#l160" class="line" id="l160">    160</a> 			if (resource) {
+<a href="#l161" class="line" id="l161">    161</a> 				if (entered &amp; screen_mask(screen)) {
+<a href="#l162" class="line" id="l162">    162</a> 					wl_surface_send_enter(surface-&gt;resource, resource);
+<a href="#l163" class="line" id="l163">    163</a> 				} else if (left &amp; screen_mask(screen)) {
+<a href="#l164" class="line" id="l164">    164</a> 					wl_surface_send_leave(surface-&gt;resource, resource);
+<a href="#l165" class="line" id="l165">    165</a> 				}
+<a href="#l166" class="line" id="l166">    166</a> 			}
+<a href="#l167" class="line" id="l167">    167</a> 		}
+<a href="#l168" class="line" id="l168">    168</a> 	}
+<a href="#l169" class="line" id="l169">    169</a> }
+<a href="#l170" class="line" id="l170">    170</a> 
+<a href="#l171" class="line" id="l171">    171</a> static const struct view_handler_impl view_handler_impl = {
+<a href="#l172" class="line" id="l172">    172</a>     .frame = handle_frame,
+<a href="#l173" class="line" id="l173">    173</a>     .screens = handle_screens,
+<a href="#l174" class="line" id="l174">    174</a> };
+<a href="#l175" class="line" id="l175">    175</a> 
+<a href="#l176" class="line" id="l176">    176</a> static void
+<a href="#l177" class="line" id="l177">    177</a> attach(struct wl_client *client, struct wl_resource *resource,
+<a href="#l178" class="line" id="l178">    178</a>        struct wl_resource *buffer_resource, int32_t x, int32_t y)
+<a href="#l179" class="line" id="l179">    179</a> {
+<a href="#l180" class="line" id="l180">    180</a> 	struct surface *surface = wl_resource_get_user_data(resource);
+<a href="#l181" class="line" id="l181">    181</a> 
+<a href="#l182" class="line" id="l182">    182</a> 	surface-&gt;pending.commit |= SURFACE_COMMIT_ATTACH;
+<a href="#l183" class="line" id="l183">    183</a> 
+<a href="#l184" class="line" id="l184">    184</a> 	state_set_buffer(&amp;surface-&gt;pending.state, buffer_resource);
+<a href="#l185" class="line" id="l185">    185</a> 	surface-&gt;pending.x = x;
+<a href="#l186" class="line" id="l186">    186</a> 	surface-&gt;pending.y = y;
+<a href="#l187" class="line" id="l187">    187</a> }
+<a href="#l188" class="line" id="l188">    188</a> 
+<a href="#l189" class="line" id="l189">    189</a> static void
+<a href="#l190" class="line" id="l190">    190</a> damage(struct wl_client *client, struct wl_resource *resource, int32_t x,
+<a href="#l191" class="line" id="l191">    191</a>        int32_t y, int32_t width, int32_t height)
+<a href="#l192" class="line" id="l192">    192</a> {
+<a href="#l193" class="line" id="l193">    193</a> 	struct surface *surface = wl_resource_get_user_data(resource);
+<a href="#l194" class="line" id="l194">    194</a> 
+<a href="#l195" class="line" id="l195">    195</a> 	surface-&gt;pending.commit |= SURFACE_COMMIT_DAMAGE;
+<a href="#l196" class="line" id="l196">    196</a> 	pixman_region32_union_rect(&amp;surface-&gt;pending.state.damage,
+<a href="#l197" class="line" id="l197">    197</a> 	                           &amp;surface-&gt;pending.state.damage, x, y, width,
+<a href="#l198" class="line" id="l198">    198</a> 	                           height);
+<a href="#l199" class="line" id="l199">    199</a> }
+<a href="#l200" class="line" id="l200">    200</a> 
+<a href="#l201" class="line" id="l201">    201</a> static void
+<a href="#l202" class="line" id="l202">    202</a> frame(struct wl_client *client, struct wl_resource *resource, uint32_t id)
+<a href="#l203" class="line" id="l203">    203</a> {
+<a href="#l204" class="line" id="l204">    204</a> 	struct surface *surface = wl_resource_get_user_data(resource);
+<a href="#l205" class="line" id="l205">    205</a> 	struct wl_resource *callback_resource;
+<a href="#l206" class="line" id="l206">    206</a> 
+<a href="#l207" class="line" id="l207">    207</a> 	callback_resource =
+<a href="#l208" class="line" id="l208">    208</a> 	    wl_resource_create(client, &amp;wl_callback_interface, 1, id);
+<a href="#l209" class="line" id="l209">    209</a> 	if (!callback_resource) {
+<a href="#l210" class="line" id="l210">    210</a> 		wl_resource_post_no_memory(resource);
+<a href="#l211" class="line" id="l211">    211</a> 		return;
+<a href="#l212" class="line" id="l212">    212</a> 	}
+<a href="#l213" class="line" id="l213">    213</a> 	surface-&gt;pending.commit |= SURFACE_COMMIT_FRAME;
+<a href="#l214" class="line" id="l214">    214</a> 	wl_resource_set_implementation(callback_resource, NULL, NULL,
+<a href="#l215" class="line" id="l215">    215</a> 	                               &amp;remove_resource);
+<a href="#l216" class="line" id="l216">    216</a> 	wl_list_insert(surface-&gt;pending.state.frame_callbacks.prev,
+<a href="#l217" class="line" id="l217">    217</a> 	               wl_resource_get_link(callback_resource));
+<a href="#l218" class="line" id="l218">    218</a> }
+<a href="#l219" class="line" id="l219">    219</a> 
+<a href="#l220" class="line" id="l220">    220</a> static void
+<a href="#l221" class="line" id="l221">    221</a> set_opaque_region(struct wl_client *client, struct wl_resource *resource,
+<a href="#l222" class="line" id="l222">    222</a>                   struct wl_resource *region_resource)
+<a href="#l223" class="line" id="l223">    223</a> {
+<a href="#l224" class="line" id="l224">    224</a> 	struct surface *surface = wl_resource_get_user_data(resource);
+<a href="#l225" class="line" id="l225">    225</a> 
+<a href="#l226" class="line" id="l226">    226</a> 	surface-&gt;pending.commit |= SURFACE_COMMIT_OPAQUE;
+<a href="#l227" class="line" id="l227">    227</a> 
+<a href="#l228" class="line" id="l228">    228</a> 	if (region_resource) {
+<a href="#l229" class="line" id="l229">    229</a> 		pixman_region32_t *region = wl_resource_get_user_data(region_resource);
+<a href="#l230" class="line" id="l230">    230</a> 		pixman_region32_copy(&amp;surface-&gt;pending.state.opaque, region);
+<a href="#l231" class="line" id="l231">    231</a> 	} else {
+<a href="#l232" class="line" id="l232">    232</a> 		pixman_region32_clear(&amp;surface-&gt;pending.state.opaque);
+<a href="#l233" class="line" id="l233">    233</a> 	}
+<a href="#l234" class="line" id="l234">    234</a> }
+<a href="#l235" class="line" id="l235">    235</a> 
+<a href="#l236" class="line" id="l236">    236</a> static void
+<a href="#l237" class="line" id="l237">    237</a> set_input_region(struct wl_client *client, struct wl_resource *resource,
+<a href="#l238" class="line" id="l238">    238</a>                  struct wl_resource *region_resource)
+<a href="#l239" class="line" id="l239">    239</a> {
+<a href="#l240" class="line" id="l240">    240</a> 	struct surface *surface = wl_resource_get_user_data(resource);
+<a href="#l241" class="line" id="l241">    241</a> 
+<a href="#l242" class="line" id="l242">    242</a> 	surface-&gt;pending.commit |= SURFACE_COMMIT_INPUT;
+<a href="#l243" class="line" id="l243">    243</a> 
+<a href="#l244" class="line" id="l244">    244</a> 	if (region_resource) {
+<a href="#l245" class="line" id="l245">    245</a> 		pixman_region32_t *region = wl_resource_get_user_data(region_resource);
+<a href="#l246" class="line" id="l246">    246</a> 		pixman_region32_copy(&amp;surface-&gt;pending.state.input, region);
+<a href="#l247" class="line" id="l247">    247</a> 	} else {
+<a href="#l248" class="line" id="l248">    248</a> 		pixman_region32_reset(&amp;surface-&gt;pending.state.input, &amp;infinite_extents);
+<a href="#l249" class="line" id="l249">    249</a> 	}
+<a href="#l250" class="line" id="l250">    250</a> }
+<a href="#l251" class="line" id="l251">    251</a> 
+<a href="#l252" class="line" id="l252">    252</a> bool
+<a href="#l253" class="line" id="l253">    253</a> surface_viewport(struct surface *surface, struct wld_buffer *buffer,
+<a href="#l254" class="line" id="l254">    254</a>                  struct viewport *v)
+<a href="#l255" class="line" id="l255">    255</a> {
+<a href="#l256" class="line" id="l256">    256</a> 	int32_t scale = surface-&gt;state.scale;
+<a href="#l257" class="line" id="l257">    257</a> 
+<a href="#l258" class="line" id="l258">    258</a> 	*v = surface-&gt;state.viewport;
+<a href="#l259" class="line" id="l259">    259</a> 	if (!buffer) {
+<a href="#l260" class="line" id="l260">    260</a> 		return false;
+<a href="#l261" class="line" id="l261">    261</a> 	}
+<a href="#l262" class="line" id="l262">    262</a> 	if (v-&gt;w &lt; 0) {
+<a href="#l263" class="line" id="l263">    263</a> 		v-&gt;x = v-&gt;y = 0;
+<a href="#l264" class="line" id="l264">    264</a> 		v-&gt;w = buffer-&gt;width / scale;
+<a href="#l265" class="line" id="l265">    265</a> 		v-&gt;h = buffer-&gt;height / scale;
+<a href="#l266" class="line" id="l266">    266</a> 	}
+<a href="#l267" class="line" id="l267">    267</a> 	if (v-&gt;width &lt; 0) {
+<a href="#l268" class="line" id="l268">    268</a> 		v-&gt;width = v-&gt;w;
+<a href="#l269" class="line" id="l269">    269</a> 		v-&gt;height = v-&gt;h;
+<a href="#l270" class="line" id="l270">    270</a> 	}
+<a href="#l271" class="line" id="l271">    271</a> 	v-&gt;x *= scale;
+<a href="#l272" class="line" id="l272">    272</a> 	v-&gt;y *= scale;
+<a href="#l273" class="line" id="l273">    273</a> 	v-&gt;w *= scale;
+<a href="#l274" class="line" id="l274">    274</a> 	v-&gt;h *= scale;
+<a href="#l275" class="line" id="l275">    275</a> 	return true;
+<a href="#l276" class="line" id="l276">    276</a> }
+<a href="#l277" class="line" id="l277">    277</a> 
+<a href="#l278" class="line" id="l278">    278</a> static bool
+<a href="#l279" class="line" id="l279">    279</a> viewport_fits(struct surface *surface, struct wld_buffer *buffer)
+<a href="#l280" class="line" id="l280">    280</a> {
+<a href="#l281" class="line" id="l281">    281</a> 	struct viewport *v = &amp;surface-&gt;state.viewport;
+<a href="#l282" class="line" id="l282">    282</a> 
+<a href="#l283" class="line" id="l283">    283</a> 	if (!surface-&gt;viewport || !buffer || v-&gt;w &lt; 0) {
+<a href="#l284" class="line" id="l284">    284</a> 		return true;
+<a href="#l285" class="line" id="l285">    285</a> 	}
+<a href="#l286" class="line" id="l286">    286</a> 	if (v-&gt;width &lt; 0 &amp;&amp; (v-&gt;w != (int32_t)v-&gt;w || v-&gt;h != (int32_t)v-&gt;h)) {
+<a href="#l287" class="line" id="l287">    287</a> 		wl_resource_post_error(surface-&gt;viewport, WP_VIEWPORT_ERROR_BAD_SIZE,
+<a href="#l288" class="line" id="l288">    288</a> 		                       &quot;size is not whole&quot;);
+<a href="#l289" class="line" id="l289">    289</a> 		return false;
+<a href="#l290" class="line" id="l290">    290</a> 	}
+<a href="#l291" class="line" id="l291">    291</a> 	if ((v-&gt;x + v-&gt;w) * surface-&gt;state.scale &gt; buffer-&gt;width ||
+<a href="#l292" class="line" id="l292">    292</a> 	    (v-&gt;y + v-&gt;h) * surface-&gt;state.scale &gt; buffer-&gt;height) {
+<a href="#l293" class="line" id="l293">    293</a> 		wl_resource_post_error(surface-&gt;viewport,
+<a href="#l294" class="line" id="l294">    294</a> 		                       WP_VIEWPORT_ERROR_OUT_OF_BUFFER,
+<a href="#l295" class="line" id="l295">    295</a> 		                       &quot;source is outside the buffer&quot;);
+<a href="#l296" class="line" id="l296">    296</a> 		return false;
+<a href="#l297" class="line" id="l297">    297</a> 	}
+<a href="#l298" class="line" id="l298">    298</a> 	return true;
+<a href="#l299" class="line" id="l299">    299</a> }
+<a href="#l300" class="line" id="l300">    300</a> 
+<a href="#l301" class="line" id="l301">    301</a> static void
+<a href="#l302" class="line" id="l302">    302</a> surface_apply_pending(struct surface *surface, bool flush_children)
+<a href="#l303" class="line" id="l303">    303</a> {
+<a href="#l304" class="line" id="l304">    304</a> 	struct wld_buffer *buffer;
+<a href="#l305" class="line" id="l305">    305</a> 	struct viewport shown;
+<a href="#l306" class="line" id="l306">    306</a> 
+<a href="#l307" class="line" id="l307">    307</a> 	/* Attach */
+<a href="#l308" class="line" id="l308">    308</a> 	if (surface-&gt;pending.commit &amp; SURFACE_COMMIT_ATTACH) {
+<a href="#l309" class="line" id="l309">    309</a> 		if (surface-&gt;state.buffer &amp;&amp;
+<a href="#l310" class="line" id="l310">    310</a> 		    surface-&gt;state.buffer != surface-&gt;pending.state.buffer) {
+<a href="#l311" class="line" id="l311">    311</a> 			wl_buffer_send_release(surface-&gt;state.buffer_resource);
+<a href="#l312" class="line" id="l312">    312</a> 		}
+<a href="#l313" class="line" id="l313">    313</a> 
+<a href="#l314" class="line" id="l314">    314</a> 		state_set_buffer(&amp;surface-&gt;state,
+<a href="#l315" class="line" id="l315">    315</a> 		                 surface-&gt;pending.state.buffer_resource);
+<a href="#l316" class="line" id="l316">    316</a> 		gpu_changed(surface-&gt;state.buffer);
+<a href="#l317" class="line" id="l317">    317</a> 		surface-&gt;dx += surface-&gt;pending.x;
+<a href="#l318" class="line" id="l318">    318</a> 		surface-&gt;dy += surface-&gt;pending.y;
+<a href="#l319" class="line" id="l319">    319</a> 	}
+<a href="#l320" class="line" id="l320">    320</a> 
+<a href="#l321" class="line" id="l321">    321</a> 	buffer = surface-&gt;state.buffer;
+<a href="#l322" class="line" id="l322">    322</a> 
+<a href="#l323" class="line" id="l323">    323</a> 	if (surface-&gt;pending.commit &amp; SURFACE_COMMIT_GEOMETRY) {
+<a href="#l324" class="line" id="l324">    324</a> 		surface-&gt;has_window_geometry = true;
+<a href="#l325" class="line" id="l325">    325</a> 		surface-&gt;window_x = surface-&gt;pending.window_x;
+<a href="#l326" class="line" id="l326">    326</a> 		surface-&gt;window_y = surface-&gt;pending.window_y;
+<a href="#l327" class="line" id="l327">    327</a> 		surface-&gt;window_width = surface-&gt;pending.window_width;
+<a href="#l328" class="line" id="l328">    328</a> 		surface-&gt;window_height = surface-&gt;pending.window_height;
+<a href="#l329" class="line" id="l329">    329</a> 	}
+<a href="#l330" class="line" id="l330">    330</a> 
+<a href="#l331" class="line" id="l331">    331</a> 	if (surface-&gt;pending.commit &amp; SURFACE_COMMIT_VIEWPORT) {
+<a href="#l332" class="line" id="l332">    332</a> 		surface-&gt;state.viewport = surface-&gt;pending.state.viewport;
+<a href="#l333" class="line" id="l333">    333</a> 		pixman_region32_reset(&amp;surface-&gt;state.damage, &amp;infinite_extents);
+<a href="#l334" class="line" id="l334">    334</a> 	}
+<a href="#l335" class="line" id="l335">    335</a> 	if (surface-&gt;pending.commit &amp; SURFACE_COMMIT_SCALE &amp;&amp;
+<a href="#l336" class="line" id="l336">    336</a> 	    surface-&gt;state.scale != surface-&gt;pending.state.scale) {
+<a href="#l337" class="line" id="l337">    337</a> 		surface-&gt;state.scale = surface-&gt;pending.state.scale;
+<a href="#l338" class="line" id="l338">    338</a> 		pixman_region32_reset(&amp;surface-&gt;state.damage, &amp;infinite_extents);
+<a href="#l339" class="line" id="l339">    339</a> 	}
+<a href="#l340" class="line" id="l340">    340</a> 	if (!viewport_fits(surface, buffer)) { /* the client is gone */
+<a href="#l341" class="line" id="l341">    341</a> 		surface-&gt;state.viewport = (struct viewport){-1, -1, -1, -1, -1, -1};
+<a href="#l342" class="line" id="l342">    342</a> 	}
+<a href="#l343" class="line" id="l343">    343</a> 
+<a href="#l344" class="line" id="l344">    344</a> 	/* Damage */
+<a href="#l345" class="line" id="l345">    345</a> 	if (surface-&gt;pending.commit &amp; SURFACE_COMMIT_DAMAGE) {
+<a href="#l346" class="line" id="l346">    346</a> 		pixman_region32_union(&amp;surface-&gt;state.damage, &amp;surface-&gt;state.damage,
+<a href="#l347" class="line" id="l347">    347</a> 		                      &amp;surface-&gt;pending.state.damage);
+<a href="#l348" class="line" id="l348">    348</a> 		pixman_region32_clear(&amp;surface-&gt;pending.state.damage);
+<a href="#l349" class="line" id="l349">    349</a> 	}
+<a href="#l350" class="line" id="l350">    350</a> 
+<a href="#l351" class="line" id="l351">    351</a> 	/* Opaque */
+<a href="#l352" class="line" id="l352">    352</a> 	if (surface-&gt;pending.commit &amp; SURFACE_COMMIT_OPAQUE) {
+<a href="#l353" class="line" id="l353">    353</a> 		pixman_region32_copy(&amp;surface-&gt;state.opaque,
+<a href="#l354" class="line" id="l354">    354</a> 		                     &amp;surface-&gt;pending.state.opaque);
+<a href="#l355" class="line" id="l355">    355</a> 	}
+<a href="#l356" class="line" id="l356">    356</a> 
+<a href="#l357" class="line" id="l357">    357</a> 	/* Input */
+<a href="#l358" class="line" id="l358">    358</a> 	if (surface-&gt;pending.commit &amp; SURFACE_COMMIT_INPUT) {
+<a href="#l359" class="line" id="l359">    359</a> 		pixman_region32_copy(&amp;surface-&gt;state.input,
+<a href="#l360" class="line" id="l360">    360</a> 		                     &amp;surface-&gt;pending.state.input);
+<a href="#l361" class="line" id="l361">    361</a> 	}
+<a href="#l362" class="line" id="l362">    362</a> 
+<a href="#l363" class="line" id="l363">    363</a> 	/* Frame */
+<a href="#l364" class="line" id="l364">    364</a> 	if (surface-&gt;pending.commit &amp; SURFACE_COMMIT_FRAME) {
+<a href="#l365" class="line" id="l365">    365</a> 		wl_list_insert_list(&amp;surface-&gt;state.frame_callbacks,
+<a href="#l366" class="line" id="l366">    366</a> 		                    &amp;surface-&gt;pending.state.frame_callbacks);
+<a href="#l367" class="line" id="l367">    367</a> 		wl_list_init(&amp;surface-&gt;pending.state.frame_callbacks);
+<a href="#l368" class="line" id="l368">    368</a> 	}
+<a href="#l369" class="line" id="l369">    369</a> 
+<a href="#l370" class="line" id="l370">    370</a> 	if (!surface_viewport(surface, buffer, &amp;shown)) {
+<a href="#l371" class="line" id="l371">    371</a> 		shown.width = shown.height = 0;
+<a href="#l372" class="line" id="l372">    372</a> 	}
+<a href="#l373" class="line" id="l373">    373</a> 	pixman_region32_intersect_rect(&amp;surface-&gt;state.damage,
+<a href="#l374" class="line" id="l374">    374</a> 	                               &amp;surface-&gt;state.damage, 0, 0, shown.width,
+<a href="#l375" class="line" id="l375">    375</a> 	                               shown.height);
+<a href="#l376" class="line" id="l376">    376</a> 	pixman_region32_intersect_rect(&amp;surface-&gt;state.opaque,
+<a href="#l377" class="line" id="l377">    377</a> 	                               &amp;surface-&gt;state.opaque, 0, 0, shown.width,
+<a href="#l378" class="line" id="l378">    378</a> 	                               shown.height);
+<a href="#l379" class="line" id="l379">    379</a> 
+<a href="#l380" class="line" id="l380">    380</a> 	if (surface-&gt;view) {
+<a href="#l381" class="line" id="l381">    381</a> 		if (surface-&gt;pending.commit &amp;
+<a href="#l382" class="line" id="l382">    382</a> 		    (SURFACE_COMMIT_ATTACH | SURFACE_COMMIT_GEOMETRY |
+<a href="#l383" class="line" id="l383">    383</a> 		     SURFACE_COMMIT_VIEWPORT | SURFACE_COMMIT_SCALE)) {
+<a href="#l384" class="line" id="l384">    384</a> 			/* a client may destroy a buffer that is still shown */
+<a href="#l385" class="line" id="l385">    385</a> 			view_attach(surface-&gt;view,
+<a href="#l386" class="line" id="l386">    386</a> 			            surface-&gt;pending.commit &amp; SURFACE_COMMIT_ATTACH
+<a href="#l387" class="line" id="l387">    387</a> 			                ? buffer
+<a href="#l388" class="line" id="l388">    388</a> 			                : surface-&gt;view-&gt;buffer);
+<a href="#l389" class="line" id="l389">    389</a> 		}
+<a href="#l390" class="line" id="l390">    390</a> 		view_update(surface-&gt;view);
+<a href="#l391" class="line" id="l391">    391</a> 	}
+<a href="#l392" class="line" id="l392">    392</a> 
+<a href="#l393" class="line" id="l393">    393</a> 	surface-&gt;pending.commit = 0;
+<a href="#l394" class="line" id="l394">    394</a> 
+<a href="#l395" class="line" id="l395">    395</a> 	if (surface-&gt;subsurface) {
+<a href="#l396" class="line" id="l396">    396</a> 		surface-&gt;subsurface-&gt;pending = false;
+<a href="#l397" class="line" id="l397">    397</a> 	}
+<a href="#l398" class="line" id="l398">    398</a> 
+<a href="#l399" class="line" id="l399">    399</a> 	if (surface-&gt;subsurface) {
+<a href="#l400" class="line" id="l400">    400</a> 		subsurface_update_visibility(surface-&gt;subsurface);
+<a href="#l401" class="line" id="l401">    401</a> 	}
+<a href="#l402" class="line" id="l402">    402</a> 
+<a href="#l403" class="line" id="l403">    403</a> 	subsurface_parent_commit(surface);
+<a href="#l404" class="line" id="l404">    404</a> 	wl_signal_emit(&amp;surface-&gt;signal.commit, surface);
+<a href="#l405" class="line" id="l405">    405</a> 
+<a href="#l406" class="line" id="l406">    406</a> 	if (flush_children) {
+<a href="#l407" class="line" id="l407">    407</a> 		struct subsurface *child;
+<a href="#l408" class="line" id="l408">    408</a> 		wl_list_for_each(child, &amp;surface-&gt;subsurfaces, link)
+<a href="#l409" class="line" id="l409">    409</a> 		{
+<a href="#l410" class="line" id="l410">    410</a> 			if (!child-&gt;pending || !subsurface_is_synchronized(child)) {
+<a href="#l411" class="line" id="l411">    411</a> 				continue;
+<a href="#l412" class="line" id="l412">    412</a> 			}
+<a href="#l413" class="line" id="l413">    413</a> 			if (child-&gt;surface) {
+<a href="#l414" class="line" id="l414">    414</a> 				surface_apply_pending(child-&gt;surface, true);
+<a href="#l415" class="line" id="l415">    415</a> 			}
+<a href="#l416" class="line" id="l416">    416</a> 		}
+<a href="#l417" class="line" id="l417">    417</a> 	}
+<a href="#l418" class="line" id="l418">    418</a> }
+<a href="#l419" class="line" id="l419">    419</a> 
+<a href="#l420" class="line" id="l420">    420</a> static void
+<a href="#l421" class="line" id="l421">    421</a> commit(struct wl_client *client, struct wl_resource *resource)
+<a href="#l422" class="line" id="l422">    422</a> {
+<a href="#l423" class="line" id="l423">    423</a> 	struct surface *surface = wl_resource_get_user_data(resource);
+<a href="#l424" class="line" id="l424">    424</a> 
+<a href="#l425" class="line" id="l425">    425</a> 	if (surface-&gt;subsurface &amp;&amp;
+<a href="#l426" class="line" id="l426">    426</a> 	    subsurface_is_synchronized(surface-&gt;subsurface)) {
+<a href="#l427" class="line" id="l427">    427</a> 		surface-&gt;subsurface-&gt;pending = true;
+<a href="#l428" class="line" id="l428">    428</a> 		return;
+<a href="#l429" class="line" id="l429">    429</a> 	}
+<a href="#l430" class="line" id="l430">    430</a> 
+<a href="#l431" class="line" id="l431">    431</a> 	surface_apply_pending(surface, true);
+<a href="#l432" class="line" id="l432">    432</a> }
+<a href="#l433" class="line" id="l433">    433</a> 
+<a href="#l434" class="line" id="l434">    434</a> static void
+<a href="#l435" class="line" id="l435">    435</a> set_buffer_transform(struct wl_client *client, struct wl_resource *surface,
+<a href="#l436" class="line" id="l436">    436</a>                      int32_t transform)
+<a href="#l437" class="line" id="l437">    437</a> {
+<a href="#l438" class="line" id="l438">    438</a> 	if (transform != WL_OUTPUT_TRANSFORM_NORMAL) {
+<a href="#l439" class="line" id="l439">    439</a> 		wl_resource_post_error(surface, WL_SURFACE_ERROR_INVALID_TRANSFORM,
+<a href="#l440" class="line" id="l440">    440</a> 		                       &quot;buffer transform %&quot; PRId32 &quot; not supported&quot;,
+<a href="#l441" class="line" id="l441">    441</a> 		                       transform);
+<a href="#l442" class="line" id="l442">    442</a> 	}
+<a href="#l443" class="line" id="l443">    443</a> }
+<a href="#l444" class="line" id="l444">    444</a> 
+<a href="#l445" class="line" id="l445">    445</a> static void
+<a href="#l446" class="line" id="l446">    446</a> set_buffer_scale(struct wl_client *client, struct wl_resource *resource,
+<a href="#l447" class="line" id="l447">    447</a>                  int32_t scale)
+<a href="#l448" class="line" id="l448">    448</a> {
+<a href="#l449" class="line" id="l449">    449</a> 	struct surface *surface = wl_resource_get_user_data(resource);
+<a href="#l450" class="line" id="l450">    450</a> 
+<a href="#l451" class="line" id="l451">    451</a> 	if (scale &lt; 1) {
+<a href="#l452" class="line" id="l452">    452</a> 		wl_resource_post_error(resource, WL_SURFACE_ERROR_INVALID_SCALE,
+<a href="#l453" class="line" id="l453">    453</a> 		                       &quot;buffer scale %&quot; PRId32, scale);
+<a href="#l454" class="line" id="l454">    454</a> 		return;
+<a href="#l455" class="line" id="l455">    455</a> 	}
+<a href="#l456" class="line" id="l456">    456</a> 	surface-&gt;pending.commit |= SURFACE_COMMIT_SCALE;
+<a href="#l457" class="line" id="l457">    457</a> 	surface-&gt;pending.state.scale = scale;
+<a href="#l458" class="line" id="l458">    458</a> }
+<a href="#l459" class="line" id="l459">    459</a> 
+<a href="#l460" class="line" id="l460">    460</a> static void
+<a href="#l461" class="line" id="l461">    461</a> damage_buffer(struct wl_client *client, struct wl_resource *resource, int32_t x,
+<a href="#l462" class="line" id="l462">    462</a>               int32_t y, int32_t w, int32_t h)
+<a href="#l463" class="line" id="l463">    463</a> {
+<a href="#l464" class="line" id="l464">    464</a> 	struct surface *surface = wl_resource_get_user_data(resource);
+<a href="#l465" class="line" id="l465">    465</a> 	int64_t scale = surface-&gt;pending.state.scale;
+<a href="#l466" class="line" id="l466">    466</a> 
+<a href="#l467" class="line" id="l467">    467</a> 	if (surface-&gt;viewport) { /* the buffer&#39;s pixels are not the surface&#39;s */
+<a href="#l468" class="line" id="l468">    468</a> 		x = y = 0;
+<a href="#l469" class="line" id="l469">    469</a> 		w = h = INT32_MAX;
+<a href="#l470" class="line" id="l470">    470</a> 	} else if (scale &gt; 1 &amp;&amp; w &gt; 0 &amp;&amp; h &gt; 0) {
+<a href="#l471" class="line" id="l471">    471</a> 		/* a scale set after this damages everything */
+<a href="#l472" class="line" id="l472">    472</a> 		x = MAX(x, 0);
+<a href="#l473" class="line" id="l473">    473</a> 		y = MAX(y, 0);
+<a href="#l474" class="line" id="l474">    474</a> 		w = (x % scale + w + scale - 1) / scale;
+<a href="#l475" class="line" id="l475">    475</a> 		h = (y % scale + h + scale - 1) / scale;
+<a href="#l476" class="line" id="l476">    476</a> 		x /= scale;
+<a href="#l477" class="line" id="l477">    477</a> 		y /= scale;
+<a href="#l478" class="line" id="l478">    478</a> 	}
+<a href="#l479" class="line" id="l479">    479</a> 	damage(client, resource, x, y, w, h);
+<a href="#l480" class="line" id="l480">    480</a> }
+<a href="#l481" class="line" id="l481">    481</a> 
+<a href="#l482" class="line" id="l482">    482</a> static const struct wl_surface_interface surface_impl = {
+<a href="#l483" class="line" id="l483">    483</a>     .destroy = destroy_resource,
+<a href="#l484" class="line" id="l484">    484</a>     .attach = attach,
+<a href="#l485" class="line" id="l485">    485</a>     .damage = damage,
+<a href="#l486" class="line" id="l486">    486</a>     .frame = frame,
+<a href="#l487" class="line" id="l487">    487</a>     .set_opaque_region = set_opaque_region,
+<a href="#l488" class="line" id="l488">    488</a>     .set_input_region = set_input_region,
+<a href="#l489" class="line" id="l489">    489</a>     .commit = commit,
+<a href="#l490" class="line" id="l490">    490</a>     .set_buffer_transform = set_buffer_transform,
+<a href="#l491" class="line" id="l491">    491</a>     .set_buffer_scale = set_buffer_scale,
+<a href="#l492" class="line" id="l492">    492</a>     .damage_buffer = damage_buffer,
+<a href="#l493" class="line" id="l493">    493</a> };
+<a href="#l494" class="line" id="l494">    494</a> 
+<a href="#l495" class="line" id="l495">    495</a> static void
+<a href="#l496" class="line" id="l496">    496</a> surface_destroy(struct wl_resource *resource)
+<a href="#l497" class="line" id="l497">    497</a> {
+<a href="#l498" class="line" id="l498">    498</a> 	struct surface *surface = wl_resource_get_user_data(resource);
+<a href="#l499" class="line" id="l499">    499</a> 
+<a href="#l500" class="line" id="l500">    500</a> 	state_finalize(&amp;surface-&gt;state);
+<a href="#l501" class="line" id="l501">    501</a> 	state_finalize(&amp;surface-&gt;pending.state);
+<a href="#l502" class="line" id="l502">    502</a> 
+<a href="#l503" class="line" id="l503">    503</a> 	if (surface-&gt;view) {
+<a href="#l504" class="line" id="l504">    504</a> 		wl_list_remove(&amp;surface-&gt;view_handler.link);
+<a href="#l505" class="line" id="l505">    505</a> 	}
+<a href="#l506" class="line" id="l506">    506</a> 	if (surface-&gt;role) {
+<a href="#l507" class="line" id="l507">    507</a> 		wl_list_remove(&amp;surface-&gt;role_destroy_listener.link);
+<a href="#l508" class="line" id="l508">    508</a> 	}
+<a href="#l509" class="line" id="l509">    509</a> 	if (surface-&gt;viewport) {
+<a href="#l510" class="line" id="l510">    510</a> 		wl_resource_set_user_data(surface-&gt;viewport, NULL);
+<a href="#l511" class="line" id="l511">    511</a> 	}
+<a href="#l512" class="line" id="l512">    512</a> 
+<a href="#l513" class="line" id="l513">    513</a> 	free(surface);
+<a href="#l514" class="line" id="l514">    514</a> }
+<a href="#l515" class="line" id="l515">    515</a> 
+<a href="#l516" class="line" id="l516">    516</a> /**
+<a href="#l517" class="line" id="l517">    517</a>  * Construct a new surface, adding it to the given client as id.
+<a href="#l518" class="line" id="l518">    518</a>  *
+<a href="#l519" class="line" id="l519">    519</a>  * The surface will be free&#39;d automatically when its resource is destroyed.
+<a href="#l520" class="line" id="l520">    520</a>  *
+<a href="#l521" class="line" id="l521">    521</a>  * @return The newly allocated surface.
+<a href="#l522" class="line" id="l522">    522</a>  */
+<a href="#l523" class="line" id="l523">    523</a> struct surface *
+<a href="#l524" class="line" id="l524">    524</a> surface_new(struct wl_client *client, uint32_t version, uint32_t id)
+<a href="#l525" class="line" id="l525">    525</a> {
+<a href="#l526" class="line" id="l526">    526</a> 	struct surface *surface;
+<a href="#l527" class="line" id="l527">    527</a> 
+<a href="#l528" class="line" id="l528">    528</a> 	surface = malloc(sizeof(*surface));
+<a href="#l529" class="line" id="l529">    529</a> 	if (!surface) {
+<a href="#l530" class="line" id="l530">    530</a> 		goto error0;
+<a href="#l531" class="line" id="l531">    531</a> 	}
+<a href="#l532" class="line" id="l532">    532</a> 
+<a href="#l533" class="line" id="l533">    533</a> 	surface-&gt;resource =
+<a href="#l534" class="line" id="l534">    534</a> 	    wl_resource_create(client, &amp;wl_surface_interface, version, id);
+<a href="#l535" class="line" id="l535">    535</a> 	if (!surface-&gt;resource) {
+<a href="#l536" class="line" id="l536">    536</a> 		goto error1;
+<a href="#l537" class="line" id="l537">    537</a> 	}
+<a href="#l538" class="line" id="l538">    538</a> 	wl_resource_set_implementation(surface-&gt;resource, &amp;surface_impl, surface,
+<a href="#l539" class="line" id="l539">    539</a> 	                               &amp;surface_destroy);
+<a href="#l540" class="line" id="l540">    540</a> 
+<a href="#l541" class="line" id="l541">    541</a> 	/* Initialize the surface. */
+<a href="#l542" class="line" id="l542">    542</a> 	surface-&gt;pending.commit = 0;
+<a href="#l543" class="line" id="l543">    543</a> 	wl_signal_init(&amp;surface-&gt;signal.commit);
+<a href="#l544" class="line" id="l544">    544</a> 	surface-&gt;view = NULL;
+<a href="#l545" class="line" id="l545">    545</a> 	surface-&gt;view_handler.impl = &amp;view_handler_impl;
+<a href="#l546" class="line" id="l546">    546</a> 	surface-&gt;role = NULL;
+<a href="#l547" class="line" id="l547">    547</a> 	surface-&gt;role_destroy_listener.notify = handle_role_destroy;
+<a href="#l548" class="line" id="l548">    548</a> 	surface-&gt;subsurface = NULL;
+<a href="#l549" class="line" id="l549">    549</a> 	surface-&gt;viewport = NULL;
+<a href="#l550" class="line" id="l550">    550</a> 	wl_list_init(&amp;surface-&gt;subsurfaces);
+<a href="#l551" class="line" id="l551">    551</a> 	surface-&gt;has_window_geometry = false;
+<a href="#l552" class="line" id="l552">    552</a> 	surface-&gt;window_x = 0;
+<a href="#l553" class="line" id="l553">    553</a> 	surface-&gt;window_y = 0;
+<a href="#l554" class="line" id="l554">    554</a> 	surface-&gt;window_width = 0;
+<a href="#l555" class="line" id="l555">    555</a> 	surface-&gt;window_height = 0;
+<a href="#l556" class="line" id="l556">    556</a> 	surface-&gt;dx = surface-&gt;dy = 0;
+<a href="#l557" class="line" id="l557">    557</a> 	surface-&gt;reordered = false;
+<a href="#l558" class="line" id="l558">    558</a> 	surface-&gt;server_decorated = false;
+<a href="#l559" class="line" id="l559">    559</a> 
+<a href="#l560" class="line" id="l560">    560</a> 	state_initialize(&amp;surface-&gt;state);
+<a href="#l561" class="line" id="l561">    561</a> 	state_initialize(&amp;surface-&gt;pending.state);
+<a href="#l562" class="line" id="l562">    562</a> 
+<a href="#l563" class="line" id="l563">    563</a> 	return surface;
+<a href="#l564" class="line" id="l564">    564</a> 
+<a href="#l565" class="line" id="l565">    565</a> error1:
+<a href="#l566" class="line" id="l566">    566</a> 	free(surface);
+<a href="#l567" class="line" id="l567">    567</a> error0:
+<a href="#l568" class="line" id="l568">    568</a> 	return NULL;
+<a href="#l569" class="line" id="l569">    569</a> }
+<a href="#l570" class="line" id="l570">    570</a> 
+<a href="#l571" class="line" id="l571">    571</a> void
+<a href="#l572" class="line" id="l572">    572</a> surface_set_view(struct surface *surface, struct view *view)
+<a href="#l573" class="line" id="l573">    573</a> {
+<a href="#l574" class="line" id="l574">    574</a> 	if (surface-&gt;view == view) {
+<a href="#l575" class="line" id="l575">    575</a> 		return;
+<a href="#l576" class="line" id="l576">    576</a> 	}
+<a href="#l577" class="line" id="l577">    577</a> 
+<a href="#l578" class="line" id="l578">    578</a> 	if (surface-&gt;view) {
+<a href="#l579" class="line" id="l579">    579</a> 		wl_list_remove(&amp;surface-&gt;view_handler.link);
+<a href="#l580" class="line" id="l580">    580</a> 	}
+<a href="#l581" class="line" id="l581">    581</a> 
+<a href="#l582" class="line" id="l582">    582</a> 	surface-&gt;view = view;
+<a href="#l583" class="line" id="l583">    583</a> 
+<a href="#l584" class="line" id="l584">    584</a> 	if (view) {
+<a href="#l585" class="line" id="l585">    585</a> 		wl_list_insert(&amp;view-&gt;handlers, &amp;surface-&gt;view_handler.link);
+<a href="#l586" class="line" id="l586">    586</a> 		view_attach(view, surface-&gt;state.buffer);
+<a href="#l587" class="line" id="l587">    587</a> 		view_update(view);
+<a href="#l588" class="line" id="l588">    588</a> 	}
+<a href="#l589" class="line" id="l589">    589</a> }
+<a href="#l590" class="line" id="l590">    590</a> 
+<a href="#l591" class="line" id="l591">    591</a> bool
+<a href="#l592" class="line" id="l592">    592</a> surface_set_role(struct surface *surface, struct wl_resource *role)
+<a href="#l593" class="line" id="l593">    593</a> {
+<a href="#l594" class="line" id="l594">    594</a> 	if (surface-&gt;role) {
+<a href="#l595" class="line" id="l595">    595</a> 		return false;
+<a href="#l596" class="line" id="l596">    596</a> 	}
+<a href="#l597" class="line" id="l597">    597</a> 
+<a href="#l598" class="line" id="l598">    598</a> 	surface-&gt;role = role;
+<a href="#l599" class="line" id="l599">    599</a> 	wl_resource_add_destroy_listener(role, &amp;surface-&gt;role_destroy_listener);
+<a href="#l600" class="line" id="l600">    600</a> 	return true;
+<a href="#l601" class="line" id="l601">    601</a> }
+<a href="#l602" class="line" id="l602">    602</a> 
+<a href="#l603" class="line" id="l603">    603</a> bool
+<a href="#l604" class="line" id="l604">    604</a> surface_has_buffer(struct surface *surface)
+<a href="#l605" class="line" id="l605">    605</a> {
+<a href="#l606" class="line" id="l606">    606</a> 	return surface-&gt;state.buffer_resource ||
+<a href="#l607" class="line" id="l607">    607</a> 	       ((surface-&gt;pending.commit &amp; SURFACE_COMMIT_ATTACH) &amp;&amp;
+<a href="#l608" class="line" id="l608">    608</a> 	        surface-&gt;pending.state.buffer_resource);
+<a href="#l609" class="line" id="l609">    609</a> }
+<a href="#l610" class="line" id="l610">    610</a> 
+<a href="#l611" class="line" id="l611">    611</a> void
+<a href="#l612" class="line" id="l612">    612</a> surface_commit_pending(struct surface *surface)
+<a href="#l613" class="line" id="l613">    613</a> {
+<a href="#l614" class="line" id="l614">    614</a> 	surface_apply_pending(surface, true);
+<a href="#l615" class="line" id="l615">    615</a> }
+</pre>
+</div>
+</body>
+</html>

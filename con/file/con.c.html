@@ -1,0 +1,1436 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>con.c - con - A console for Noel: a terminal straight on the screen, in one C file
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="con.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="con.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>con</h1><span class="desc">A console for Noel: a terminal straight on the screen, in one C file
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/con">https://github.com/tortr-rs/con</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<p> con.c (56506B)</p><hr/><pre id="blob">
+<a href="#l1" class="line" id="l1">      1</a> /* con: a console on Noel&#39;s framebuffer, in place of vt&#39;s text. no X, no Wayland.
+<a href="#l2" class="line" id="l2">      2</a>  *
+<a href="#l3" class="line" id="l3">      3</a>  *   con [-t SECS] [-f FONT.ttf] [-s PX] [-v VT] [-m MOUSE] [command [arg]...]
+<a href="#l4" class="line" id="l4">      4</a>  *
+<a href="#l5" class="line" id="l5">      5</a>  * the screen is a DRM dumb buffer when drm-kmod is loaded (i915kms, nvidia-drm), else /dev/fb0. text is
+<a href="#l6" class="line" id="l6">      6</a>  * drawn with a TrueType font through stb_truetype (a
+<a href="#l7" class="line" id="l7">      7</a>  * monospace .ttf found under /usr/share/fonts, or -f). on a pty it runs /bin/login as root, the shell
+<a href="#l8" class="line" id="l8">      8</a>  * otherwise, or the command given, with TERM=linux. the keyboard is read raw from the VT (AT scan codes,
+<a href="#l9" class="line" id="l9">      9</a>  * the US layout). the mouse is /dev/psm0 or /dev/ums0, or -m DEV, and works as in Acme:
+<a href="#l10" class="line" id="l10">     10</a>  *
+<a href="#l11" class="line" id="l11">     11</a>  *   1      select, by dragging          1+2    cut: the selection goes to the snarf buffer
+<a href="#l12" class="line" id="l12">     12</a>  *   2      plumb: joey opens the word   1+3    paste the snarf buffer
+<a href="#l13" class="line" id="l13">     13</a>  *   3      search: the next place the word is, scrolled to and selected
+<a href="#l14" class="line" id="l14">     14</a>  *
+<a href="#l15" class="line" id="l15">     15</a>  *   -t SECS   give the console back after SECS seconds, whatever happens: for the first runs
+<a href="#l16" class="line" id="l16">     16</a>  *   -v VT     the VT to take, 1 for ttyv0; by default the one con is started from
+<a href="#l17" class="line" id="l17">     17</a>  *   -T FILE   test: draw into memory, not on a screen, and write FILE (a .ppm) at the end; stdin is the keyboard
+<a href="#l18" class="line" id="l18">     18</a>  *   -g WxH    the size of the -T screen; with CON_RAWKEYS=1 in the environment stdin is AT scan codes
+<a href="#l19" class="line" id="l19">     19</a>  *
+<a href="#l20" class="line" id="l20">     20</a>  * Ctrl+Alt+F1..F12 switch VTs, Shift+PgUp/PgDn and the wheel scroll back, Ctrl+Alt+Backspace quits.
+<a href="#l21" class="line" id="l21">     21</a>  * the VT always goes back to text mode and to its keyboard mode: on exit, on a signal, on a crash. */
+<a href="#l22" class="line" id="l22">     22</a> 
+<a href="#l23" class="line" id="l23">     23</a> #include &quot;c.h&quot;
+<a href="#l24" class="line" id="l24">     24</a> 
+<a href="#l25" class="line" id="l25">     25</a> /* stb_truetype on c.h&#39;s libm and malloc */
+<a href="#l26" class="line" id="l26">     26</a> #define STBTT_ifloor(x) ((int)floor(x))
+<a href="#l27" class="line" id="l27">     27</a> #define STBTT_iceil(x) ((int)ceil(x))
+<a href="#l28" class="line" id="l28">     28</a> #define STBTT_sqrt(x) sqrt(x)
+<a href="#l29" class="line" id="l29">     29</a> #define STBTT_pow(x, y) pow(x, y)
+<a href="#l30" class="line" id="l30">     30</a> #define STBTT_fmod(x, y) fmod(x, y)
+<a href="#l31" class="line" id="l31">     31</a> #define STBTT_cos(x) cos(x)
+<a href="#l32" class="line" id="l32">     32</a> #define STBTT_acos(x) acos(x)
+<a href="#l33" class="line" id="l33">     33</a> #define STBTT_fabs(x) fabs(x)
+<a href="#l34" class="line" id="l34">     34</a> #define STBTT_malloc(x, u) ((void)(u), malloc(x))
+<a href="#l35" class="line" id="l35">     35</a> #define STBTT_free(x, u) ((void)(u), free(x))
+<a href="#l36" class="line" id="l36">     36</a> #define STBTT_assert(x) ((void)0)
+<a href="#l37" class="line" id="l37">     37</a> #define STBTT_strlen(x) strlen(x)
+<a href="#l38" class="line" id="l38">     38</a> #define STBTT_memcpy memcpy
+<a href="#l39" class="line" id="l39">     39</a> #define STBTT_memset memset
+<a href="#l40" class="line" id="l40">     40</a> 
+<a href="#l41" class="line" id="l41">     41</a> #pragma GCC diagnostic push
+<a href="#l42" class="line" id="l42">     42</a> #pragma GCC diagnostic ignored &quot;-Wunused-function&quot;
+<a href="#l43" class="line" id="l43">     43</a> #pragma GCC diagnostic ignored &quot;-Wsign-compare&quot;
+<a href="#l44" class="line" id="l44">     44</a> #pragma GCC diagnostic ignored &quot;-Wunused-parameter&quot;
+<a href="#l45" class="line" id="l45">     45</a> #pragma GCC diagnostic ignored &quot;-Wunused-but-set-variable&quot;
+<a href="#l46" class="line" id="l46">     46</a> #define STB_TRUETYPE_IMPLEMENTATION
+<a href="#l47" class="line" id="l47">     47</a> #define STBTT_STATIC
+<a href="#l48" class="line" id="l48">     48</a> #include &quot;stb_truetype.h&quot;
+<a href="#l49" class="line" id="l49">     49</a> #pragma GCC diagnostic pop
+<a href="#l50" class="line" id="l50">     50</a> 
+<a href="#l51" class="line" id="l51">     51</a> /* ---- colours ---- */
+<a href="#l52" class="line" id="l52">     52</a> 
+<a href="#l53" class="line" id="l53">     53</a> #define DEF_FG 0xe4e4e4
+<a href="#l54" class="line" id="l54">     54</a> #define DEF_BG 0x1c1c1c
+<a href="#l55" class="line" id="l55">     55</a> #define C_DEF 0x80000000u                         /* the default fg or bg */
+<a href="#l56" class="line" id="l56">     56</a> #define C_IDX 0x40000000u                         /* a palette index in the low byte, else 24-bit rgb */
+<a href="#l57" class="line" id="l57">     57</a> 
+<a href="#l58" class="line" id="l58">     58</a> static const uint32_t pal16[16] = {
+<a href="#l59" class="line" id="l59">     59</a>     0x2e2e2e, 0xff3333, 0x00bf63, 0xe5c07b, 0x5c6cf0, 0xc678dd, 0x56b6c2, 0xd0d0d0,
+<a href="#l60" class="line" id="l60">     60</a>     0x6c6c6c, 0xff6b6b, 0x5af78e, 0xf4f99d, 0x8a96ff, 0xe39af0, 0x7ee0eb, 0xffffff,
+<a href="#l61" class="line" id="l61">     61</a> };
+<a href="#l62" class="line" id="l62">     62</a> static uint32_t pal[256];
+<a href="#l63" class="line" id="l63">     63</a> 
+<a href="#l64" class="line" id="l64">     64</a> static void pal_reset(void)
+<a href="#l65" class="line" id="l65">     65</a> {
+<a href="#l66" class="line" id="l66">     66</a>     static const int lv[6] = { 0, 95, 135, 175, 215, 255 };
+<a href="#l67" class="line" id="l67">     67</a>     int i;
+<a href="#l68" class="line" id="l68">     68</a>     for (i = 0; i &lt; 16; i++) pal[i] = pal16[i];
+<a href="#l69" class="line" id="l69">     69</a>     for (i = 0; i &lt; 216; i++) pal[16 + i] = lv[i / 36] &lt;&lt; 16 | lv[i / 6 % 6] &lt;&lt; 8 | lv[i % 6];
+<a href="#l70" class="line" id="l70">     70</a>     for (i = 0; i &lt; 24; i++) { int g = 8 + 10 * i; pal[232 + i] = g &lt;&lt; 16 | g &lt;&lt; 8 | g; }
+<a href="#l71" class="line" id="l71">     71</a> }
+<a href="#l72" class="line" id="l72">     72</a> 
+<a href="#l73" class="line" id="l73">     73</a> /* ---- the screen: Noel&#39;s /dev/fb0, or memory for -T ---- */
+<a href="#l74" class="line" id="l74">     74</a> 
+<a href="#l75" class="line" id="l75">     75</a> #define FBIOGTYPE 0x40184600
+<a href="#l76" class="line" id="l76">     76</a> #define FBIO_GETLINEWIDTH 0x4004466f
+<a href="#l77" class="line" id="l77">     77</a> 
+<a href="#l78" class="line" id="l78">     78</a> static uint8_t *fbmem;
+<a href="#l79" class="line" id="l79">     79</a> static int fbw, fbh, stride, ro = 16, go = 8, bo = 0;
+<a href="#l80" class="line" id="l80">     80</a> static int fbfd = -1;
+<a href="#l81" class="line" id="l81">     81</a> 
+<a href="#l82" class="line" id="l82">     82</a> static inline uint32_t pack(uint32_t rgb) { return (rgb &gt;&gt; 16 &amp; 255) &lt;&lt; ro | (rgb &gt;&gt; 8 &amp; 255) &lt;&lt; go | (rgb &amp; 255) &lt;&lt; bo; }
+<a href="#l83" class="line" id="l83">     83</a> 
+<a href="#l84" class="line" id="l84">     84</a> /* the EFI framebuffer is 32-bit BGRX on every machine Chamesle runs on */
+<a href="#l85" class="line" id="l85">     85</a> static int fb_open(const char *path)
+<a href="#l86" class="line" id="l86">     86</a> {
+<a href="#l87" class="line" id="l87">     87</a>     struct { int type, height, width, depth, cmsize, size; } t;
+<a href="#l88" class="line" id="l88">     88</a>     unsigned w;
+<a href="#l89" class="line" id="l89">     89</a> 
+<a href="#l90" class="line" id="l90">     90</a>     if ((fbfd = open(path, O_RDWR | O_CLOEXEC)) &lt; 0) return -1;
+<a href="#l91" class="line" id="l91">     91</a>     if (ioctl(fbfd, FBIOGTYPE, &amp;t) || ioctl(fbfd, FBIO_GETLINEWIDTH, &amp;w) || w &lt; (unsigned)t.width * 4) {
+<a href="#l92" class="line" id="l92">     92</a>         fprintf(stderr, &quot;con: %s is not a 32-bit framebuffer\n&quot;, path);
+<a href="#l93" class="line" id="l93">     93</a>         close(fbfd); fbfd = -1; return -1;
+<a href="#l94" class="line" id="l94">     94</a>     }
+<a href="#l95" class="line" id="l95">     95</a>     fbw = t.width; fbh = t.height; stride = w;
+<a href="#l96" class="line" id="l96">     96</a>     fbmem = mmap(NULL, (size_t)stride * fbh, PROT_READ | PROT_WRITE, MAP_SHARED, fbfd, 0);
+<a href="#l97" class="line" id="l97">     97</a>     if (fbmem == MAP_FAILED) { close(fbfd); fbfd = -1; return -1; }
+<a href="#l98" class="line" id="l98">     98</a>     return 0;
+<a href="#l99" class="line" id="l99">     99</a> }
+<a href="#l100" class="line" id="l100">    100</a> 
+<a href="#l101" class="line" id="l101">    101</a> /* ---- DRM: a dumb buffer on /dev/dri/card0, when drm-kmod is loaded ----
+<a href="#l102" class="line" id="l102">    102</a>  * the structs are Linux&#39;s uapi, as drm-kmod keeps them; the ioctl numbers are FreeBSD&#39;s */
+<a href="#l103" class="line" id="l103">    103</a> 
+<a href="#l104" class="line" id="l104">    104</a> struct drm_mode_modeinfo {
+<a href="#l105" class="line" id="l105">    105</a>     uint32_t clock;
+<a href="#l106" class="line" id="l106">    106</a>     uint16_t hdisplay, hsync_start, hsync_end, htotal, hskew;
+<a href="#l107" class="line" id="l107">    107</a>     uint16_t vdisplay, vsync_start, vsync_end, vtotal, vscan;
+<a href="#l108" class="line" id="l108">    108</a>     uint32_t vrefresh, flags, type;
+<a href="#l109" class="line" id="l109">    109</a>     char name[32];
+<a href="#l110" class="line" id="l110">    110</a> };
+<a href="#l111" class="line" id="l111">    111</a> struct drm_mode_card_res {
+<a href="#l112" class="line" id="l112">    112</a>     uint64_t fb_id_ptr, crtc_id_ptr, connector_id_ptr, encoder_id_ptr;
+<a href="#l113" class="line" id="l113">    113</a>     uint32_t count_fbs, count_crtcs, count_connectors, count_encoders;
+<a href="#l114" class="line" id="l114">    114</a>     uint32_t min_width, max_width, min_height, max_height;
+<a href="#l115" class="line" id="l115">    115</a> };
+<a href="#l116" class="line" id="l116">    116</a> struct drm_mode_crtc {
+<a href="#l117" class="line" id="l117">    117</a>     uint64_t set_connectors_ptr;
+<a href="#l118" class="line" id="l118">    118</a>     uint32_t count_connectors, crtc_id, fb_id, x, y, gamma_size, mode_valid;
+<a href="#l119" class="line" id="l119">    119</a>     struct drm_mode_modeinfo mode;
+<a href="#l120" class="line" id="l120">    120</a> };
+<a href="#l121" class="line" id="l121">    121</a> struct drm_mode_get_encoder { uint32_t encoder_id, encoder_type, crtc_id, possible_crtcs, possible_clones; };
+<a href="#l122" class="line" id="l122">    122</a> struct drm_mode_get_connector {
+<a href="#l123" class="line" id="l123">    123</a>     uint64_t encoders_ptr, modes_ptr, props_ptr, prop_values_ptr;
+<a href="#l124" class="line" id="l124">    124</a>     uint32_t count_modes, count_props, count_encoders;
+<a href="#l125" class="line" id="l125">    125</a>     uint32_t encoder_id, connector_id, connector_type, connector_type_id;
+<a href="#l126" class="line" id="l126">    126</a>     uint32_t connection, mm_width, mm_height, subpixel, pad;
+<a href="#l127" class="line" id="l127">    127</a> };
+<a href="#l128" class="line" id="l128">    128</a> struct drm_mode_fb_cmd { uint32_t fb_id, width, height, pitch, bpp, depth, handle; };
+<a href="#l129" class="line" id="l129">    129</a> struct drm_mode_create_dumb { uint32_t height, width, bpp, flags, handle, pitch; uint64_t size; };
+<a href="#l130" class="line" id="l130">    130</a> struct drm_mode_map_dumb { uint32_t handle, pad; uint64_t offset; };
+<a href="#l131" class="line" id="l131">    131</a> struct drm_mode_destroy_dumb { uint32_t handle; };
+<a href="#l132" class="line" id="l132">    132</a> 
+<a href="#l133" class="line" id="l133">    133</a> #define DRM_IO(n) (0x20000000UL | &#39;d&#39; &lt;&lt; 8 | (n))
+<a href="#l134" class="line" id="l134">    134</a> #define DRM_IOWR(n, t) (0xc0000000UL | (sizeof(t) &amp; 0x1fff) &lt;&lt; 16 | &#39;d&#39; &lt;&lt; 8 | (n))
+<a href="#l135" class="line" id="l135">    135</a> #define DRM_IOCTL_SET_MASTER DRM_IO(0x1e)
+<a href="#l136" class="line" id="l136">    136</a> #define DRM_IOCTL_DROP_MASTER DRM_IO(0x1f)
+<a href="#l137" class="line" id="l137">    137</a> #define DRM_IOCTL_MODE_GETRESOURCES DRM_IOWR(0xa0, struct drm_mode_card_res)
+<a href="#l138" class="line" id="l138">    138</a> #define DRM_IOCTL_MODE_GETCRTC DRM_IOWR(0xa1, struct drm_mode_crtc)
+<a href="#l139" class="line" id="l139">    139</a> #define DRM_IOCTL_MODE_SETCRTC DRM_IOWR(0xa2, struct drm_mode_crtc)
+<a href="#l140" class="line" id="l140">    140</a> #define DRM_IOCTL_MODE_GETENCODER DRM_IOWR(0xa6, struct drm_mode_get_encoder)
+<a href="#l141" class="line" id="l141">    141</a> #define DRM_IOCTL_MODE_GETCONNECTOR DRM_IOWR(0xa7, struct drm_mode_get_connector)
+<a href="#l142" class="line" id="l142">    142</a> #define DRM_IOCTL_MODE_ADDFB DRM_IOWR(0xae, struct drm_mode_fb_cmd)
+<a href="#l143" class="line" id="l143">    143</a> #define DRM_IOCTL_MODE_RMFB DRM_IOWR(0xaf, unsigned int)
+<a href="#l144" class="line" id="l144">    144</a> #define DRM_IOCTL_MODE_CREATE_DUMB DRM_IOWR(0xb2, struct drm_mode_create_dumb)
+<a href="#l145" class="line" id="l145">    145</a> #define DRM_IOCTL_MODE_MAP_DUMB DRM_IOWR(0xb3, struct drm_mode_map_dumb)
+<a href="#l146" class="line" id="l146">    146</a> #define DRM_IOCTL_MODE_DESTROY_DUMB DRM_IOWR(0xb4, struct drm_mode_destroy_dumb)
+<a href="#l147" class="line" id="l147">    147</a> #define DRM_MODE_TYPE_PREFERRED (1 &lt;&lt; 3)
+<a href="#l148" class="line" id="l148">    148</a> 
+<a href="#l149" class="line" id="l149">    149</a> static int drmfd = -1;
+<a href="#l150" class="line" id="l150">    150</a> static uint32_t drm_crtc, drm_conn, drm_fbid, drm_handle;
+<a href="#l151" class="line" id="l151">    151</a> static struct drm_mode_modeinfo drm_mode;
+<a href="#l152" class="line" id="l152">    152</a> static struct drm_mode_crtc drm_saved;
+<a href="#l153" class="line" id="l153">    153</a> 
+<a href="#l154" class="line" id="l154">    154</a> static int drm_setcrtc(void)
+<a href="#l155" class="line" id="l155">    155</a> {
+<a href="#l156" class="line" id="l156">    156</a>     struct drm_mode_crtc c = { 0 };
+<a href="#l157" class="line" id="l157">    157</a> 
+<a href="#l158" class="line" id="l158">    158</a>     c.set_connectors_ptr = (uintptr_t)&amp;drm_conn; c.count_connectors = 1;
+<a href="#l159" class="line" id="l159">    159</a>     c.crtc_id = drm_crtc; c.fb_id = drm_fbid; c.mode_valid = 1; c.mode = drm_mode;
+<a href="#l160" class="line" id="l160">    160</a>     return ioctl(drmfd, DRM_IOCTL_MODE_SETCRTC, &amp;c);
+<a href="#l161" class="line" id="l161">    161</a> }
+<a href="#l162" class="line" id="l162">    162</a> 
+<a href="#l163" class="line" id="l163">    163</a> /* the first connected screen, its preferred mode, a crtc for it */
+<a href="#l164" class="line" id="l164">    164</a> static int drm_pick(int fd, struct drm_mode_card_res *res, uint32_t *conns, uint32_t *crtcs)
+<a href="#l165" class="line" id="l165">    165</a> {
+<a href="#l166" class="line" id="l166">    166</a>     uint32_t i, j, n;
+<a href="#l167" class="line" id="l167">    167</a> 
+<a href="#l168" class="line" id="l168">    168</a>     for (i = 0; i &lt; res-&gt;count_connectors &amp;&amp; !drm_crtc; i++) {
+<a href="#l169" class="line" id="l169">    169</a>         struct drm_mode_get_connector c = { .connector_id = conns[i] };
+<a href="#l170" class="line" id="l170">    170</a>         struct drm_mode_modeinfo *modes;
+<a href="#l171" class="line" id="l171">    171</a>         uint32_t *cenc;
+<a href="#l172" class="line" id="l172">    172</a> 
+<a href="#l173" class="line" id="l173">    173</a>         if (ioctl(fd, DRM_IOCTL_MODE_GETCONNECTOR, &amp;c) || c.connection != 1 || !c.count_modes) continue;
+<a href="#l174" class="line" id="l174">    174</a>         modes = calloc(c.count_modes, sizeof *modes); cenc = calloc(c.count_encoders + 1, 4);
+<a href="#l175" class="line" id="l175">    175</a>         c.modes_ptr = (uintptr_t)modes; c.encoders_ptr = (uintptr_t)cenc; c.count_props = 0;
+<a href="#l176" class="line" id="l176">    176</a>         if (ioctl(fd, DRM_IOCTL_MODE_GETCONNECTOR, &amp;c) || !c.count_modes) { free(modes); free(cenc); continue; }
+<a href="#l177" class="line" id="l177">    177</a>         drm_mode = modes[0];
+<a href="#l178" class="line" id="l178">    178</a>         for (n = 0; n &lt; c.count_modes; n++) if (modes[n].type &amp; DRM_MODE_TYPE_PREFERRED) { drm_mode = modes[n]; break; }
+<a href="#l179" class="line" id="l179">    179</a>         for (n = 0; n &lt; c.count_encoders &amp;&amp; !drm_crtc; n++) {
+<a href="#l180" class="line" id="l180">    180</a>             struct drm_mode_get_encoder e = { .encoder_id = cenc[n] };
+<a href="#l181" class="line" id="l181">    181</a>             if (ioctl(fd, DRM_IOCTL_MODE_GETENCODER, &amp;e)) continue;
+<a href="#l182" class="line" id="l182">    182</a>             if (e.encoder_id == c.encoder_id &amp;&amp; e.crtc_id) { drm_crtc = e.crtc_id; break; }
+<a href="#l183" class="line" id="l183">    183</a>             for (j = 0; j &lt; res-&gt;count_crtcs; j++) if (e.possible_crtcs &amp; (1u &lt;&lt; j)) { drm_crtc = crtcs[j]; break; }
+<a href="#l184" class="line" id="l184">    184</a>         }
+<a href="#l185" class="line" id="l185">    185</a>         if (drm_crtc) drm_conn = conns[i];
+<a href="#l186" class="line" id="l186">    186</a>         free(modes); free(cenc);
+<a href="#l187" class="line" id="l187">    187</a>     }
+<a href="#l188" class="line" id="l188">    188</a>     return drm_crtc ? 0 : -1;
+<a href="#l189" class="line" id="l189">    189</a> }
+<a href="#l190" class="line" id="l190">    190</a> 
+<a href="#l191" class="line" id="l191">    191</a> static int drm_open(const char *path)
+<a href="#l192" class="line" id="l192">    192</a> {
+<a href="#l193" class="line" id="l193">    193</a>     struct drm_mode_card_res res = { 0 };
+<a href="#l194" class="line" id="l194">    194</a>     struct drm_mode_create_dumb cd = { 0 };
+<a href="#l195" class="line" id="l195">    195</a>     struct drm_mode_fb_cmd fc = { 0 };
+<a href="#l196" class="line" id="l196">    196</a>     struct drm_mode_map_dumb md = { 0 };
+<a href="#l197" class="line" id="l197">    197</a>     uint32_t *conns = NULL, *crtcs = NULL, *encs = NULL, *fbs = NULL;
+<a href="#l198" class="line" id="l198">    198</a>     int fd = open(path, O_RDWR | O_CLOEXEC);
+<a href="#l199" class="line" id="l199">    199</a> 
+<a href="#l200" class="line" id="l200">    200</a>     if (fd &lt; 0) return -1;
+<a href="#l201" class="line" id="l201">    201</a>     ioctl(fd, DRM_IOCTL_SET_MASTER, 0);
+<a href="#l202" class="line" id="l202">    202</a>     if (ioctl(fd, DRM_IOCTL_MODE_GETRESOURCES, &amp;res)) goto fail;
+<a href="#l203" class="line" id="l203">    203</a>     conns = calloc(res.count_connectors + 1, 4); crtcs = calloc(res.count_crtcs + 1, 4);
+<a href="#l204" class="line" id="l204">    204</a>     encs = calloc(res.count_encoders + 1, 4); fbs = calloc(res.count_fbs + 1, 4);
+<a href="#l205" class="line" id="l205">    205</a>     res.connector_id_ptr = (uintptr_t)conns; res.crtc_id_ptr = (uintptr_t)crtcs;
+<a href="#l206" class="line" id="l206">    206</a>     res.encoder_id_ptr = (uintptr_t)encs; res.fb_id_ptr = (uintptr_t)fbs;
+<a href="#l207" class="line" id="l207">    207</a>     if (ioctl(fd, DRM_IOCTL_MODE_GETRESOURCES, &amp;res) || drm_pick(fd, &amp;res, conns, crtcs)) goto fail;
+<a href="#l208" class="line" id="l208">    208</a>     drm_saved.crtc_id = drm_crtc;
+<a href="#l209" class="line" id="l209">    209</a>     ioctl(fd, DRM_IOCTL_MODE_GETCRTC, &amp;drm_saved);
+<a href="#l210" class="line" id="l210">    210</a>     cd.width = drm_mode.hdisplay; cd.height = drm_mode.vdisplay; cd.bpp = 32;
+<a href="#l211" class="line" id="l211">    211</a>     if (ioctl(fd, DRM_IOCTL_MODE_CREATE_DUMB, &amp;cd)) goto fail;
+<a href="#l212" class="line" id="l212">    212</a>     drm_handle = cd.handle;
+<a href="#l213" class="line" id="l213">    213</a>     fc.width = cd.width; fc.height = cd.height; fc.pitch = cd.pitch; fc.bpp = 32; fc.depth = 24; fc.handle = cd.handle;
+<a href="#l214" class="line" id="l214">    214</a>     if (ioctl(fd, DRM_IOCTL_MODE_ADDFB, &amp;fc)) goto fail;
+<a href="#l215" class="line" id="l215">    215</a>     drm_fbid = fc.fb_id;
+<a href="#l216" class="line" id="l216">    216</a>     md.handle = cd.handle;
+<a href="#l217" class="line" id="l217">    217</a>     if (ioctl(fd, DRM_IOCTL_MODE_MAP_DUMB, &amp;md)) goto fail;
+<a href="#l218" class="line" id="l218">    218</a>     fbmem = mmap(NULL, cd.size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, md.offset);
+<a href="#l219" class="line" id="l219">    219</a>     if (fbmem == MAP_FAILED) { fbmem = NULL; goto fail; }
+<a href="#l220" class="line" id="l220">    220</a>     fbw = cd.width; fbh = cd.height; stride = cd.pitch; ro = 16; go = 8; bo = 0;
+<a href="#l221" class="line" id="l221">    221</a>     drmfd = fd;
+<a href="#l222" class="line" id="l222">    222</a>     if (drm_setcrtc()) { fprintf(stderr, &quot;con: %s: can&#39;t set the mode (is something else the DRM master?)\n&quot;, path); drmfd = -1; goto fail; }
+<a href="#l223" class="line" id="l223">    223</a>     free(conns); free(crtcs); free(encs); free(fbs);
+<a href="#l224" class="line" id="l224">    224</a>     return 0;
+<a href="#l225" class="line" id="l225">    225</a> fail:
+<a href="#l226" class="line" id="l226">    226</a>     free(conns); free(crtcs); free(encs); free(fbs);
+<a href="#l227" class="line" id="l227">    227</a>     close(fd); drm_crtc = 0;
+<a href="#l228" class="line" id="l228">    228</a>     return -1;
+<a href="#l229" class="line" id="l229">    229</a> }
+<a href="#l230" class="line" id="l230">    230</a> 
+<a href="#l231" class="line" id="l231">    231</a> static void drm_restore(void)
+<a href="#l232" class="line" id="l232">    232</a> {
+<a href="#l233" class="line" id="l233">    233</a>     struct drm_mode_destroy_dumb d = { .handle = drm_handle };
+<a href="#l234" class="line" id="l234">    234</a> 
+<a href="#l235" class="line" id="l235">    235</a>     if (drmfd &lt; 0) return;
+<a href="#l236" class="line" id="l236">    236</a>     if (drm_saved.mode_valid &amp;&amp; drm_saved.fb_id) {
+<a href="#l237" class="line" id="l237">    237</a>         struct drm_mode_crtc c = drm_saved;
+<a href="#l238" class="line" id="l238">    238</a>         c.set_connectors_ptr = (uintptr_t)&amp;drm_conn; c.count_connectors = 1;
+<a href="#l239" class="line" id="l239">    239</a>         ioctl(drmfd, DRM_IOCTL_MODE_SETCRTC, &amp;c);
+<a href="#l240" class="line" id="l240">    240</a>     }
+<a href="#l241" class="line" id="l241">    241</a>     ioctl(drmfd, DRM_IOCTL_MODE_RMFB, &amp;drm_fbid);
+<a href="#l242" class="line" id="l242">    242</a>     ioctl(drmfd, DRM_IOCTL_MODE_DESTROY_DUMB, &amp;d);
+<a href="#l243" class="line" id="l243">    243</a> }
+<a href="#l244" class="line" id="l244">    244</a> 
+<a href="#l245" class="line" id="l245">    245</a> /* ---- the VT, and putting it back ---- */
+<a href="#l246" class="line" id="l246">    246</a> 
+<a href="#l247" class="line" id="l247">    247</a> /* Noel&#39;s vt(4): sys/consio.h and sys/kbio.h */
+<a href="#l248" class="line" id="l248">    248</a> #define VT_SETMODE 0x80087602
+<a href="#l249" class="line" id="l249">    249</a> #define VT_RELDISP 0x20007604
+<a href="#l250" class="line" id="l250">    250</a> #define VT_ACTIVATE 0x20007605
+<a href="#l251" class="line" id="l251">    251</a> #define VT_WAITACTIVE 0x20007606
+<a href="#l252" class="line" id="l252">    252</a> #define VT_GETACTIVE 0x40047607
+<a href="#l253" class="line" id="l253">    253</a> #define VT_AUTO 0
+<a href="#l254" class="line" id="l254">    254</a> #define VT_PROCESS 1
+<a href="#l255" class="line" id="l255">    255</a> #define VT_ACKACQ 2
+<a href="#l256" class="line" id="l256">    256</a> #define KDSETMODE 0x20004b0a
+<a href="#l257" class="line" id="l257">    257</a> #define KDSKBMODE 0x20004b07
+<a href="#l258" class="line" id="l258">    258</a> #define KDGKBMODE 0x40044b06
+<a href="#l259" class="line" id="l259">    259</a> #define KD_TEXT 0
+<a href="#l260" class="line" id="l260">    260</a> #define KD_GRAPHICS 1
+<a href="#l261" class="line" id="l261">    261</a> #define K_RAW 0
+<a href="#l262" class="line" id="l262">    262</a> struct vt_mode { char mode, waitv; short relsig, acqsig, frsig; };
+<a href="#l263" class="line" id="l263">    263</a> 
+<a href="#l264" class="line" id="l264">    264</a> static int vtfd = -1, vtno, have_kb, have_tio, active = 1, testing;
+<a href="#l265" class="line" id="l265">    265</a> static int saved_kb;
+<a href="#l266" class="line" id="l266">    266</a> static struct termios saved_tio;
+<a href="#l267" class="line" id="l267">    267</a> static volatile sig_atomic_t restored;
+<a href="#l268" class="line" id="l268">    268</a> static pid_t child = -1;
+<a href="#l269" class="line" id="l269">    269</a> static int sigpipe_[2] = { -1, -1 };
+<a href="#l270" class="line" id="l270">    270</a> 
+<a href="#l271" class="line" id="l271">    271</a> static void restore_all(void)
+<a href="#l272" class="line" id="l272">    272</a> {
+<a href="#l273" class="line" id="l273">    273</a>     if (restored) return;
+<a href="#l274" class="line" id="l274">    274</a>     restored = 1;
+<a href="#l275" class="line" id="l275">    275</a>     if (vtfd &gt;= 0) {
+<a href="#l276" class="line" id="l276">    276</a>         struct vt_mode vm = { .mode = VT_AUTO };
+<a href="#l277" class="line" id="l277">    277</a>         ioctl(vtfd, VT_SETMODE, &amp;vm);
+<a href="#l278" class="line" id="l278">    278</a>         if (have_kb) ioctl(vtfd, KDSKBMODE, saved_kb);
+<a href="#l279" class="line" id="l279">    279</a>         ioctl(vtfd, KDSETMODE, KD_TEXT);
+<a href="#l280" class="line" id="l280">    280</a>         if (have_tio) tcsetattr(vtfd, TCSANOW, &amp;saved_tio);
+<a href="#l281" class="line" id="l281">    281</a>     }
+<a href="#l282" class="line" id="l282">    282</a>     drm_restore();
+<a href="#l283" class="line" id="l283">    283</a> }
+<a href="#l284" class="line" id="l284">    284</a> 
+<a href="#l285" class="line" id="l285">    285</a> static void say(const char *s) { ssize_t r = write(2, s, strlen(s)); (void)r; }
+<a href="#l286" class="line" id="l286">    286</a> 
+<a href="#l287" class="line" id="l287">    287</a> static void on_fatal(int sig)
+<a href="#l288" class="line" id="l288">    288</a> {
+<a href="#l289" class="line" id="l289">    289</a>     restore_all();
+<a href="#l290" class="line" id="l290">    290</a>     if (child &gt; 0) kill(child, SIGHUP);
+<a href="#l291" class="line" id="l291">    291</a>     say(&quot;con: crashed, the console is back\n&quot;);
+<a href="#l292" class="line" id="l292">    292</a>     signal(sig, SIG_DFL);
+<a href="#l293" class="line" id="l293">    293</a>     raise(sig);
+<a href="#l294" class="line" id="l294">    294</a> }
+<a href="#l295" class="line" id="l295">    295</a> 
+<a href="#l296" class="line" id="l296">    296</a> static void on_quit(int sig)
+<a href="#l297" class="line" id="l297">    297</a> {
+<a href="#l298" class="line" id="l298">    298</a>     if (testing &amp;&amp; sig == SIGALRM) { char c = &#39;T&#39;; ssize_t r = write(sigpipe_[1], &amp;c, 1); (void)r; return; }
+<a href="#l299" class="line" id="l299">    299</a>     restore_all();
+<a href="#l300" class="line" id="l300">    300</a>     if (child &gt; 0) kill(child, SIGHUP);
+<a href="#l301" class="line" id="l301">    301</a>     say(sig == SIGALRM ? &quot;con: time is up (-t), the console is back\n&quot; : &quot;con: stopped, the console is back\n&quot;);
+<a href="#l302" class="line" id="l302">    302</a>     _exit(sig == SIGALRM ? 0 : 128 + sig);
+<a href="#l303" class="line" id="l303">    303</a> }
+<a href="#l304" class="line" id="l304">    304</a> 
+<a href="#l305" class="line" id="l305">    305</a> static void on_note(int sig)
+<a href="#l306" class="line" id="l306">    306</a> {
+<a href="#l307" class="line" id="l307">    307</a>     char c = sig == SIGUSR1 ? &#39;R&#39; : sig == SIGUSR2 ? &#39;A&#39; : &#39;C&#39;;
+<a href="#l308" class="line" id="l308">    308</a>     int e = errno;
+<a href="#l309" class="line" id="l309">    309</a>     ssize_t r = write(sigpipe_[1], &amp;c, 1);
+<a href="#l310" class="line" id="l310">    310</a>     (void)r;
+<a href="#l311" class="line" id="l311">    311</a>     errno = e;
+<a href="#l312" class="line" id="l312">    312</a> }
+<a href="#l313" class="line" id="l313">    313</a> 
+<a href="#l314" class="line" id="l314">    314</a> static void handlers(void)
+<a href="#l315" class="line" id="l315">    315</a> {
+<a href="#l316" class="line" id="l316">    316</a>     static const int fatal[] = { SIGSEGV, SIGABRT, SIGBUS, SIGFPE, SIGILL };
+<a href="#l317" class="line" id="l317">    317</a>     static const int quit[] = { SIGINT, SIGTERM, SIGHUP, SIGQUIT, SIGALRM };
+<a href="#l318" class="line" id="l318">    318</a>     static const int note[] = { SIGUSR1, SIGUSR2, SIGCHLD };
+<a href="#l319" class="line" id="l319">    319</a>     struct sigaction sa;
+<a href="#l320" class="line" id="l320">    320</a>     unsigned i;
+<a href="#l321" class="line" id="l321">    321</a>     memset(&amp;sa, 0, sizeof sa);
+<a href="#l322" class="line" id="l322">    322</a>     sigemptyset(&amp;sa.sa_mask);
+<a href="#l323" class="line" id="l323">    323</a>     sa.sa_handler = on_fatal;
+<a href="#l324" class="line" id="l324">    324</a>     for (i = 0; i &lt; sizeof fatal / sizeof *fatal; i++) sigaction(fatal[i], &amp;sa, NULL);
+<a href="#l325" class="line" id="l325">    325</a>     sa.sa_handler = on_quit;
+<a href="#l326" class="line" id="l326">    326</a>     for (i = 0; i &lt; sizeof quit / sizeof *quit; i++) sigaction(quit[i], &amp;sa, NULL);
+<a href="#l327" class="line" id="l327">    327</a>     sa.sa_handler = on_note; sa.sa_flags = SA_RESTART;
+<a href="#l328" class="line" id="l328">    328</a>     for (i = 0; i &lt; sizeof note / sizeof *note; i++) sigaction(note[i], &amp;sa, NULL);
+<a href="#l329" class="line" id="l329">    329</a>     atexit(restore_all);
+<a href="#l330" class="line" id="l330">    330</a> }
+<a href="#l331" class="line" id="l331">    331</a> 
+<a href="#l332" class="line" id="l332">    332</a> /* ---- fonts: TrueType ---- */
+<a href="#l333" class="line" id="l333">    333</a> 
+<a href="#l334" class="line" id="l334">    334</a> static int cw, ch, baseline;                     /* the cell, and where the baseline is in it */
+<a href="#l335" class="line" id="l335">    335</a> static stbtt_fontinfo font_r, font_b;
+<a href="#l336" class="line" id="l336">    336</a> static float scale_r, scale_b;
+<a href="#l337" class="line" id="l337">    337</a> static int have_ttf, have_bold;
+<a href="#l338" class="line" id="l338">    338</a> 
+<a href="#l339" class="line" id="l339">    339</a> static unsigned char *slurp(const char *path)
+<a href="#l340" class="line" id="l340">    340</a> {
+<a href="#l341" class="line" id="l341">    341</a>     FILE *f = fopen(path, &quot;rb&quot;);
+<a href="#l342" class="line" id="l342">    342</a>     unsigned char *b;
+<a href="#l343" class="line" id="l343">    343</a>     long n;
+<a href="#l344" class="line" id="l344">    344</a>     if (!f) return NULL;
+<a href="#l345" class="line" id="l345">    345</a>     fseek(f, 0, SEEK_END); n = ftell(f); fseek(f, 0, SEEK_SET);
+<a href="#l346" class="line" id="l346">    346</a>     b = n &gt; 0 ? malloc(n) : NULL;
+<a href="#l347" class="line" id="l347">    347</a>     if (b &amp;&amp; fread(b, 1, n, f) != (size_t)n) { free(b); b = NULL; }
+<a href="#l348" class="line" id="l348">    348</a>     fclose(f);
+<a href="#l349" class="line" id="l349">    349</a>     return b;
+<a href="#l350" class="line" id="l350">    350</a> }
+<a href="#l351" class="line" id="l351">    351</a> 
+<a href="#l352" class="line" id="l352">    352</a> static int font_init(stbtt_fontinfo *fi, const char *path)
+<a href="#l353" class="line" id="l353">    353</a> {
+<a href="#l354" class="line" id="l354">    354</a>     unsigned char *d = slurp(path);
+<a href="#l355" class="line" id="l355">    355</a>     return d &amp;&amp; stbtt_InitFont(fi, d, stbtt_GetFontOffsetForIndex(d, 0));
+<a href="#l356" class="line" id="l356">    356</a> }
+<a href="#l357" class="line" id="l357">    357</a> 
+<a href="#l358" class="line" id="l358">    358</a> static int monospaced(stbtt_fontinfo *fi)
+<a href="#l359" class="line" id="l359">    359</a> {
+<a href="#l360" class="line" id="l360">    360</a>     int a, b, l;
+<a href="#l361" class="line" id="l361">    361</a>     stbtt_GetCodepointHMetrics(fi, &#39;i&#39;, &amp;a, &amp;l);
+<a href="#l362" class="line" id="l362">    362</a>     stbtt_GetCodepointHMetrics(fi, &#39;M&#39;, &amp;b, &amp;l);
+<a href="#l363" class="line" id="l363">    363</a>     return a == b &amp;&amp; a &gt; 0;
+<a href="#l364" class="line" id="l364">    364</a> }
+<a href="#l365" class="line" id="l365">    365</a> 
+<a href="#l366" class="line" id="l366">    366</a> /* how much a file looks like the regular face of a monospace font */
+<a href="#l367" class="line" id="l367">    367</a> static int font_score(const char *name)
+<a href="#l368" class="line" id="l368">    368</a> {
+<a href="#l369" class="line" id="l369">    369</a>     static const char *bad[] = { &quot;Propo&quot;, &quot;Italic&quot;, &quot;Oblique&quot;, &quot;Bold&quot;, &quot;Light&quot;, &quot;Thin&quot;, &quot;Medium&quot;, &quot;Black&quot;,
+<a href="#l370" class="line" id="l370">    370</a>                                  &quot;Condensed&quot;, &quot;Semi&quot;, &quot;Extra&quot;, &quot;Heavy&quot;, &quot;Retina&quot;, &quot;Symbols&quot;, NULL };
+<a href="#l371" class="line" id="l371">    371</a>     int s = 0, i, n = strlen(name);
+<a href="#l372" class="line" id="l372">    372</a>     if (n &lt; 5 || strcmp(name + n - 4, &quot;.ttf&quot;)) return -1;
+<a href="#l373" class="line" id="l373">    373</a>     if (!strstr(name, &quot;Mono&quot;)) return -1;
+<a href="#l374" class="line" id="l374">    374</a>     for (i = 0; bad[i]; i++) if (strstr(name, bad[i])) return -1;
+<a href="#l375" class="line" id="l375">    375</a>     s += 10;
+<a href="#l376" class="line" id="l376">    376</a>     if (strstr(name, &quot;Regular&quot;)) s += 5;
+<a href="#l377" class="line" id="l377">    377</a>     if (strstr(name, &quot;DejaVu&quot;)) s += 4;
+<a href="#l378" class="line" id="l378">    378</a>     if (strstr(name, &quot;Nerd&quot;)) s -= 3;
+<a href="#l379" class="line" id="l379">    379</a>     return s;
+<a href="#l380" class="line" id="l380">    380</a> }
+<a href="#l381" class="line" id="l381">    381</a> 
+<a href="#l382" class="line" id="l382">    382</a> static void font_walk(const char *dir, int depth, char *best, int *bests)
+<a href="#l383" class="line" id="l383">    383</a> {
+<a href="#l384" class="line" id="l384">    384</a>     DIR *d = opendir(dir);
+<a href="#l385" class="line" id="l385">    385</a>     struct dirent *e;
+<a href="#l386" class="line" id="l386">    386</a>     char p[1024];
+<a href="#l387" class="line" id="l387">    387</a>     if (!d) return;
+<a href="#l388" class="line" id="l388">    388</a>     while ((e = readdir(d))) {
+<a href="#l389" class="line" id="l389">    389</a>         int s;
+<a href="#l390" class="line" id="l390">    390</a>         if (e-&gt;d_name[0] == &#39;.&#39;) continue;
+<a href="#l391" class="line" id="l391">    391</a>         snprintf(p, sizeof p, &quot;%s/%s&quot;, dir, e-&gt;d_name);
+<a href="#l392" class="line" id="l392">    392</a>         if (e-&gt;d_type == DT_DIR) { if (depth &lt; 4) font_walk(p, depth + 1, best, bests); continue; }
+<a href="#l393" class="line" id="l393">    393</a>         if ((s = font_score(e-&gt;d_name)) &gt; *bests) { *bests = s; snprintf(best, 1024, &quot;%s&quot;, p); }
+<a href="#l394" class="line" id="l394">    394</a>     }
+<a href="#l395" class="line" id="l395">    395</a>     closedir(d);
+<a href="#l396" class="line" id="l396">    396</a> }
+<a href="#l397" class="line" id="l397">    397</a> 
+<a href="#l398" class="line" id="l398">    398</a> static int ttf_load(const char *path, int px)
+<a href="#l399" class="line" id="l399">    399</a> {
+<a href="#l400" class="line" id="l400">    400</a>     char found[1024] = &quot;&quot;, bold[1024];
+<a href="#l401" class="line" id="l401">    401</a>     int asc, desc, gap, adv, lsb, bests = 0;
+<a href="#l402" class="line" id="l402">    402</a>     char *r;
+<a href="#l403" class="line" id="l403">    403</a>     if (!path) {
+<a href="#l404" class="line" id="l404">    404</a>         font_walk(&quot;/usr/share/fonts&quot;, 0, found, &amp;bests);
+<a href="#l405" class="line" id="l405">    405</a>         if (!found[0]) return 0;
+<a href="#l406" class="line" id="l406">    406</a>         path = found;
+<a href="#l407" class="line" id="l407">    407</a>     }
+<a href="#l408" class="line" id="l408">    408</a>     if (!font_init(&amp;font_r, path)) { fprintf(stderr, &quot;con: %s: not a font stb_truetype can read\n&quot;, path); return 0; }
+<a href="#l409" class="line" id="l409">    409</a>     if (!monospaced(&amp;font_r)) fprintf(stderr, &quot;con: %s is not monospaced, it will look odd\n&quot;, path);
+<a href="#l410" class="line" id="l410">    410</a>     scale_r = stbtt_ScaleForPixelHeight(&amp;font_r, px);
+<a href="#l411" class="line" id="l411">    411</a>     stbtt_GetFontVMetrics(&amp;font_r, &amp;asc, &amp;desc, &amp;gap);
+<a href="#l412" class="line" id="l412">    412</a>     ch = (int)(px + 0.999f);
+<a href="#l413" class="line" id="l413">    413</a>     baseline = (int)(asc * scale_r + 0.5f);
+<a href="#l414" class="line" id="l414">    414</a>     stbtt_GetCodepointHMetrics(&amp;font_r, &#39;M&#39;, &amp;adv, &amp;lsb);
+<a href="#l415" class="line" id="l415">    415</a>     cw = (int)(adv * scale_r + 0.5f);
+<a href="#l416" class="line" id="l416">    416</a>     if (cw &lt; 1) cw = px / 2;
+<a href="#l417" class="line" id="l417">    417</a>     /* the bold face next to it, if there is one */
+<a href="#l418" class="line" id="l418">    418</a>     snprintf(bold, sizeof bold, &quot;%s&quot;, path);
+<a href="#l419" class="line" id="l419">    419</a>     if ((r = strstr(bold, &quot;Regular&quot;))) {
+<a href="#l420" class="line" id="l420">    420</a>         memmove(r + 4, r + 7, strlen(r + 7) + 1);
+<a href="#l421" class="line" id="l421">    421</a>         memcpy(r, &quot;Bold&quot;, 4);
+<a href="#l422" class="line" id="l422">    422</a>     } else if ((r = strstr(bold, &quot;.ttf&quot;))) snprintf(r, bold + sizeof bold - r, &quot;-Bold.ttf&quot;);
+<a href="#l423" class="line" id="l423">    423</a>     if (access(bold, R_OK) == 0 &amp;&amp; font_init(&amp;font_b, bold)) { have_bold = 1; scale_b = stbtt_ScaleForPixelHeight(&amp;font_b, px); }
+<a href="#l424" class="line" id="l424">    424</a>     fprintf(stderr, &quot;con: font %s, %d px%s\n&quot;, path, px, have_bold ? &quot;, with its bold&quot; : &quot;&quot;);
+<a href="#l425" class="line" id="l425">    425</a>     return have_ttf = 1;
+<a href="#l426" class="line" id="l426">    426</a> }
+<a href="#l427" class="line" id="l427">    427</a> 
+<a href="#l428" class="line" id="l428">    428</a> static uint8_t *make_glyph(uint32_t cp, int bold)
+<a href="#l429" class="line" id="l429">    429</a> {
+<a href="#l430" class="line" id="l430">    430</a>     uint8_t *a = calloc(cw * ch, 1);
+<a href="#l431" class="line" id="l431">    431</a>     int x, y;
+<a href="#l432" class="line" id="l432">    432</a>     if (have_ttf) {
+<a href="#l433" class="line" id="l433">    433</a>         stbtt_fontinfo *f = bold &amp;&amp; have_bold ? &amp;font_b : &amp;font_r;
+<a href="#l434" class="line" id="l434">    434</a>         float sc = bold &amp;&amp; have_bold ? scale_b : scale_r;
+<a href="#l435" class="line" id="l435">    435</a>         int g = stbtt_FindGlyphIndex(f, cp), x0, y0, x1, y1, gw, gh;
+<a href="#l436" class="line" id="l436">    436</a>         unsigned char *tmp;
+<a href="#l437" class="line" id="l437">    437</a>         if (!g &amp;&amp; f == &amp;font_b) { f = &amp;font_r; sc = scale_r; g = stbtt_FindGlyphIndex(f, cp); }
+<a href="#l438" class="line" id="l438">    438</a>         stbtt_GetGlyphBitmapBox(f, g, sc, sc, &amp;x0, &amp;y0, &amp;x1, &amp;y1);
+<a href="#l439" class="line" id="l439">    439</a>         gw = x1 - x0; gh = y1 - y0;
+<a href="#l440" class="line" id="l440">    440</a>         if (gw &gt; 0 &amp;&amp; gh &gt; 0) {
+<a href="#l441" class="line" id="l441">    441</a>             tmp = calloc(gw * gh, 1);
+<a href="#l442" class="line" id="l442">    442</a>             stbtt_MakeGlyphBitmap(f, tmp, gw, gh, gw, sc, sc, g);
+<a href="#l443" class="line" id="l443">    443</a>             for (y = 0; y &lt; gh; y++)
+<a href="#l444" class="line" id="l444">    444</a>                 for (x = 0; x &lt; gw; x++) {
+<a href="#l445" class="line" id="l445">    445</a>                     int cx = x0 + x, cy = baseline + y0 + y;
+<a href="#l446" class="line" id="l446">    446</a>                     if (cx &gt;= 0 &amp;&amp; cx &lt; cw &amp;&amp; cy &gt;= 0 &amp;&amp; cy &lt; ch &amp;&amp; tmp[y * gw + x] &gt; a[cy * cw + cx]) a[cy * cw + cx] = tmp[y * gw + x];
+<a href="#l447" class="line" id="l447">    447</a>                 }
+<a href="#l448" class="line" id="l448">    448</a>             free(tmp);
+<a href="#l449" class="line" id="l449">    449</a>         }
+<a href="#l450" class="line" id="l450">    450</a>         if (bold &amp;&amp; !have_bold)                  /* no bold face: smear it a pixel to the right */
+<a href="#l451" class="line" id="l451">    451</a>             for (y = 0; y &lt; ch; y++)
+<a href="#l452" class="line" id="l452">    452</a>                 for (x = cw - 1; x &gt; 0; x--) if (a[y * cw + x - 1] &gt; a[y * cw + x]) a[y * cw + x] = a[y * cw + x - 1];
+<a href="#l453" class="line" id="l453">    453</a>     }
+<a href="#l454" class="line" id="l454">    454</a>     return a;
+<a href="#l455" class="line" id="l455">    455</a> }
+<a href="#l456" class="line" id="l456">    456</a> 
+<a href="#l457" class="line" id="l457">    457</a> #define GC 8192
+<a href="#l458" class="line" id="l458">    458</a> static struct { uint32_t key; uint8_t *a; } gcache[GC];
+<a href="#l459" class="line" id="l459">    459</a> static int gcount;
+<a href="#l460" class="line" id="l460">    460</a> 
+<a href="#l461" class="line" id="l461">    461</a> static uint8_t *glyph(uint32_t cp, int bold)
+<a href="#l462" class="line" id="l462">    462</a> {
+<a href="#l463" class="line" id="l463">    463</a>     uint32_t key = cp | (bold ? 0x80000000u : 0);
+<a href="#l464" class="line" id="l464">    464</a>     unsigned h, i;
+<a href="#l465" class="line" id="l465">    465</a>     if (cp == &#39; &#39; &amp;&amp; !bold) return NULL;
+<a href="#l466" class="line" id="l466">    466</a>     if (gcount &gt; GC * 3 / 4) {
+<a href="#l467" class="line" id="l467">    467</a>         for (i = 0; i &lt; GC; i++) { free(gcache[i].a); gcache[i].a = NULL; }
+<a href="#l468" class="line" id="l468">    468</a>         gcount = 0;
+<a href="#l469" class="line" id="l469">    469</a>     }
+<a href="#l470" class="line" id="l470">    470</a>     for (h = key * 2654435761u &amp; (GC - 1); gcache[h].a; h = (h + 1) &amp; (GC - 1))
+<a href="#l471" class="line" id="l471">    471</a>         if (gcache[h].key == key) return gcache[h].a;
+<a href="#l472" class="line" id="l472">    472</a>     gcache[h].key = key;
+<a href="#l473" class="line" id="l473">    473</a>     gcache[h].a = make_glyph(cp, bold);
+<a href="#l474" class="line" id="l474">    474</a>     gcount++;
+<a href="#l475" class="line" id="l475">    475</a>     return gcache[h].a;
+<a href="#l476" class="line" id="l476">    476</a> }
+<a href="#l477" class="line" id="l477">    477</a> 
+<a href="#l478" class="line" id="l478">    478</a> /* ---- the terminal ---- */
+<a href="#l479" class="line" id="l479">    479</a> 
+<a href="#l480" class="line" id="l480">    480</a> typedef struct { uint32_t ch, fg, bg; uint16_t at; } Cell;
+<a href="#l481" class="line" id="l481">    481</a> enum { A_BOLD = 1, A_DIM = 2, A_UL = 4, A_REV = 8, A_HIDE = 16, A_ITAL = 32, A_BLINK = 64 };
+<a href="#l482" class="line" id="l482">    482</a> typedef struct { int x, y, wrap, origin, gl, g[2]; uint32_t fg, bg; uint16_t at; } Cur;
+<a href="#l483" class="line" id="l483">    483</a> 
+<a href="#l484" class="line" id="l484">    484</a> static int rows, cols, top, bot, alt;
+<a href="#l485" class="line" id="l485">    485</a> static Cell *scr_main, *scr_alt, *scr;
+<a href="#l486" class="line" id="l486">    486</a> static Cur cur, saved[2];
+<a href="#l487" class="line" id="l487">    487</a> static int m_wrap = 1, m_insert, m_cursor = 1, m_appcur, m_lnm;
+<a href="#l488" class="line" id="l488">    488</a> static char *tabs;
+<a href="#l489" class="line" id="l489">    489</a> static uint32_t lastch = &#39; &#39;;
+<a href="#l490" class="line" id="l490">    490</a> static int ptm = -1;
+<a href="#l491" class="line" id="l491">    491</a> 
+<a href="#l492" class="line" id="l492">    492</a> #define SBMAX 5000
+<a href="#l493" class="line" id="l493">    493</a> static Cell *sb[SBMAX];
+<a href="#l494" class="line" id="l494">    494</a> static int sb_head, sb_n, view;
+<a href="#l495" class="line" id="l495">    495</a> 
+<a href="#l496" class="line" id="l496">    496</a> #define CELL(y, x) scr[(y) * cols + (x)]
+<a href="#l497" class="line" id="l497">    497</a> 
+<a href="#l498" class="line" id="l498">    498</a> static const uint16_t decgfx[31] = {         /* ESC ( 0, the DEC line drawing set, for ` to ~ */
+<a href="#l499" class="line" id="l499">    499</a>     0x25c6, 0x2592, 0x2409, 0x240c, 0x240d, 0x240a, 0x00b0, 0x00b1, 0x2424, 0x240b, 0x2518, 0x2510, 0x250c, 0x2514,
+<a href="#l500" class="line" id="l500">    500</a>     0x253c, 0x23ba, 0x23bb, 0x2500, 0x23bc, 0x23bd, 0x251c, 0x2524, 0x2534, 0x252c, 0x2502, 0x2264, 0x2265, 0x03c0,
+<a href="#l501" class="line" id="l501">    501</a>     0x2260, 0x00a3, 0x00b7,
+<a href="#l502" class="line" id="l502">    502</a> };
+<a href="#l503" class="line" id="l503">    503</a> 
+<a href="#l504" class="line" id="l504">    504</a> static void reply(const char *s)
+<a href="#l505" class="line" id="l505">    505</a> {
+<a href="#l506" class="line" id="l506">    506</a>     size_t n = strlen(s);
+<a href="#l507" class="line" id="l507">    507</a>     while (n) { ssize_t w = write(ptm, s, n); if (w &lt;= 0) { if (errno == EINTR || errno == EAGAIN) continue; return; } s += w; n -= w; }
+<a href="#l508" class="line" id="l508">    508</a> }
+<a href="#l509" class="line" id="l509">    509</a> 
+<a href="#l510" class="line" id="l510">    510</a> static void erase(int y, int x0, int x1)
+<a href="#l511" class="line" id="l511">    511</a> {
+<a href="#l512" class="line" id="l512">    512</a>     Cell b = { &#39; &#39;, C_DEF, cur.bg, 0 };
+<a href="#l513" class="line" id="l513">    513</a>     if (x0 &lt; 0) x0 = 0;
+<a href="#l514" class="line" id="l514">    514</a>     if (x1 &gt;= cols) x1 = cols - 1;
+<a href="#l515" class="line" id="l515">    515</a>     for (; x0 &lt;= x1; x0++) CELL(y, x0) = b;
+<a href="#l516" class="line" id="l516">    516</a> }
+<a href="#l517" class="line" id="l517">    517</a> 
+<a href="#l518" class="line" id="l518">    518</a> static void sb_push(const Cell *line)
+<a href="#l519" class="line" id="l519">    519</a> {
+<a href="#l520" class="line" id="l520">    520</a>     Cell *c = malloc(cols * sizeof *c);
+<a href="#l521" class="line" id="l521">    521</a>     memcpy(c, line, cols * sizeof *c);
+<a href="#l522" class="line" id="l522">    522</a>     if (sb_n == SBMAX) { free(sb[sb_head]); sb[sb_head] = c; sb_head = (sb_head + 1) % SBMAX; }
+<a href="#l523" class="line" id="l523">    523</a>     else sb[(sb_head + sb_n++) % SBMAX] = c;
+<a href="#l524" class="line" id="l524">    524</a>     if (view &amp;&amp; view &lt; sb_n) view++;
+<a href="#l525" class="line" id="l525">    525</a> }
+<a href="#l526" class="line" id="l526">    526</a> 
+<a href="#l527" class="line" id="l527">    527</a> static void sb_clear(void)
+<a href="#l528" class="line" id="l528">    528</a> {
+<a href="#l529" class="line" id="l529">    529</a>     for (; sb_n; sb_n--) { free(sb[sb_head]); sb_head = (sb_head + 1) % SBMAX; }
+<a href="#l530" class="line" id="l530">    530</a>     sb_head = 0; view = 0;
+<a href="#l531" class="line" id="l531">    531</a> }
+<a href="#l532" class="line" id="l532">    532</a> 
+<a href="#l533" class="line" id="l533">    533</a> static void scroll_up(int t, int b, int n, int keep)
+<a href="#l534" class="line" id="l534">    534</a> {
+<a href="#l535" class="line" id="l535">    535</a>     int y;
+<a href="#l536" class="line" id="l536">    536</a>     if (n &gt; b - t + 1) n = b - t + 1;
+<a href="#l537" class="line" id="l537">    537</a>     if (n &lt;= 0) return;
+<a href="#l538" class="line" id="l538">    538</a>     if (keep &amp;&amp; !alt &amp;&amp; t == 0) for (y = 0; y &lt; n; y++) sb_push(&amp;CELL(y, 0));
+<a href="#l539" class="line" id="l539">    539</a>     memmove(&amp;CELL(t, 0), &amp;CELL(t + n, 0), (size_t)(b - t + 1 - n) * cols * sizeof(Cell));
+<a href="#l540" class="line" id="l540">    540</a>     for (y = b - n + 1; y &lt;= b; y++) erase(y, 0, cols - 1);
+<a href="#l541" class="line" id="l541">    541</a> }
+<a href="#l542" class="line" id="l542">    542</a> 
+<a href="#l543" class="line" id="l543">    543</a> static void scroll_down(int t, int b, int n)
+<a href="#l544" class="line" id="l544">    544</a> {
+<a href="#l545" class="line" id="l545">    545</a>     int y;
+<a href="#l546" class="line" id="l546">    546</a>     if (n &gt; b - t + 1) n = b - t + 1;
+<a href="#l547" class="line" id="l547">    547</a>     if (n &lt;= 0) return;
+<a href="#l548" class="line" id="l548">    548</a>     memmove(&amp;CELL(t + n, 0), &amp;CELL(t, 0), (size_t)(b - t + 1 - n) * cols * sizeof(Cell));
+<a href="#l549" class="line" id="l549">    549</a>     for (y = t; y &lt; t + n; y++) erase(y, 0, cols - 1);
+<a href="#l550" class="line" id="l550">    550</a> }
+<a href="#l551" class="line" id="l551">    551</a> 
+<a href="#l552" class="line" id="l552">    552</a> static void index_(void) { if (cur.y == bot) scroll_up(top, bot, 1, 1); else if (cur.y &lt; rows - 1) cur.y++; }
+<a href="#l553" class="line" id="l553">    553</a> static void rindex_(void) { if (cur.y == top) scroll_down(top, bot, 1); else if (cur.y &gt; 0) cur.y--; }
+<a href="#l554" class="line" id="l554">    554</a> 
+<a href="#l555" class="line" id="l555">    555</a> static void moveto(int x, int y)
+<a href="#l556" class="line" id="l556">    556</a> {
+<a href="#l557" class="line" id="l557">    557</a>     int lo = cur.origin ? top : 0, hi = cur.origin ? bot : rows - 1;
+<a href="#l558" class="line" id="l558">    558</a>     if (cur.origin) y += top;
+<a href="#l559" class="line" id="l559">    559</a>     cur.x = x &lt; 0 ? 0 : x &gt;= cols ? cols - 1 : x;
+<a href="#l560" class="line" id="l560">    560</a>     cur.y = y &lt; lo ? lo : y &gt; hi ? hi : y;
+<a href="#l561" class="line" id="l561">    561</a>     cur.wrap = 0;
+<a href="#l562" class="line" id="l562">    562</a> }
+<a href="#l563" class="line" id="l563">    563</a> 
+<a href="#l564" class="line" id="l564">    564</a> static void put(uint32_t c)
+<a href="#l565" class="line" id="l565">    565</a> {
+<a href="#l566" class="line" id="l566">    566</a>     Cell *p;
+<a href="#l567" class="line" id="l567">    567</a>     if (cur.g[cur.gl] == 1 &amp;&amp; c &gt;= 0x60 &amp;&amp; c &lt;= 0x7e) c = decgfx[c - 0x60];
+<a href="#l568" class="line" id="l568">    568</a>     if ((c &gt;= 0x300 &amp;&amp; c &lt; 0x370) || c == 0x200b || (c &gt;= 0xfe00 &amp;&amp; c &lt;= 0xfe0f)) return;   /* combining: dropped */
+<a href="#l569" class="line" id="l569">    569</a>     if (cur.wrap) { cur.x = 0; index_(); cur.wrap = 0; }
+<a href="#l570" class="line" id="l570">    570</a>     if (m_insert) memmove(&amp;CELL(cur.y, cur.x + 1), &amp;CELL(cur.y, cur.x), (cols - cur.x - 1) * sizeof(Cell));
+<a href="#l571" class="line" id="l571">    571</a>     p = &amp;CELL(cur.y, cur.x);
+<a href="#l572" class="line" id="l572">    572</a>     p-&gt;ch = c; p-&gt;fg = cur.fg; p-&gt;bg = cur.bg; p-&gt;at = cur.at;
+<a href="#l573" class="line" id="l573">    573</a>     lastch = c;
+<a href="#l574" class="line" id="l574">    574</a>     if (cur.x == cols - 1) { if (m_wrap) cur.wrap = 1; }
+<a href="#l575" class="line" id="l575">    575</a>     else cur.x++;
+<a href="#l576" class="line" id="l576">    576</a> }
+<a href="#l577" class="line" id="l577">    577</a> 
+<a href="#l578" class="line" id="l578">    578</a> static void set_alt(int on)
+<a href="#l579" class="line" id="l579">    579</a> {
+<a href="#l580" class="line" id="l580">    580</a>     if (on == alt) return;
+<a href="#l581" class="line" id="l581">    581</a>     alt = on;
+<a href="#l582" class="line" id="l582">    582</a>     scr = alt ? scr_alt : scr_main;
+<a href="#l583" class="line" id="l583">    583</a>     view = 0;
+<a href="#l584" class="line" id="l584">    584</a> }
+<a href="#l585" class="line" id="l585">    585</a> 
+<a href="#l586" class="line" id="l586">    586</a> static void save_cursor(void) { saved[alt] = cur; }
+<a href="#l587" class="line" id="l587">    587</a> static void restore_cursor(void)
+<a href="#l588" class="line" id="l588">    588</a> {
+<a href="#l589" class="line" id="l589">    589</a>     cur = saved[alt];
+<a href="#l590" class="line" id="l590">    590</a>     if (cur.x &gt;= cols) cur.x = cols - 1;
+<a href="#l591" class="line" id="l591">    591</a>     if (cur.y &gt;= rows) cur.y = rows - 1;
+<a href="#l592" class="line" id="l592">    592</a> }
+<a href="#l593" class="line" id="l593">    593</a> 
+<a href="#l594" class="line" id="l594">    594</a> static void soft_reset(void)
+<a href="#l595" class="line" id="l595">    595</a> {
+<a href="#l596" class="line" id="l596">    596</a>     m_wrap = 1; m_insert = 0; m_cursor = 1; m_appcur = 0; m_lnm = 0;
+<a href="#l597" class="line" id="l597">    597</a>     top = 0; bot = rows - 1;
+<a href="#l598" class="line" id="l598">    598</a>     cur.fg = cur.bg = C_DEF; cur.at = 0; cur.origin = 0; cur.gl = 0; cur.g[0] = cur.g[1] = 0; cur.wrap = 0;
+<a href="#l599" class="line" id="l599">    599</a>     saved[0] = saved[1] = cur;
+<a href="#l600" class="line" id="l600">    600</a> }
+<a href="#l601" class="line" id="l601">    601</a> 
+<a href="#l602" class="line" id="l602">    602</a> static void reset(void)
+<a href="#l603" class="line" id="l603">    603</a> {
+<a href="#l604" class="line" id="l604">    604</a>     int y, x;
+<a href="#l605" class="line" id="l605">    605</a>     soft_reset();
+<a href="#l606" class="line" id="l606">    606</a>     pal_reset();
+<a href="#l607" class="line" id="l607">    607</a>     set_alt(0);
+<a href="#l608" class="line" id="l608">    608</a>     cur.x = cur.y = 0;
+<a href="#l609" class="line" id="l609">    609</a>     for (x = 0; x &lt; cols; x++) tabs[x] = x % 8 == 0;
+<a href="#l610" class="line" id="l610">    610</a>     for (scr = scr_alt, y = 0; y &lt; rows; y++) erase(y, 0, cols - 1);
+<a href="#l611" class="line" id="l611">    611</a>     for (scr = scr_main, y = 0; y &lt; rows; y++) erase(y, 0, cols - 1);
+<a href="#l612" class="line" id="l612">    612</a>     saved[0] = saved[1] = cur;
+<a href="#l613" class="line" id="l613">    613</a> }
+<a href="#l614" class="line" id="l614">    614</a> 
+<a href="#l615" class="line" id="l615">    615</a> static void control(uint8_t c)
+<a href="#l616" class="line" id="l616">    616</a> {
+<a href="#l617" class="line" id="l617">    617</a>     switch (c) {
+<a href="#l618" class="line" id="l618">    618</a>     case 8: if (cur.x &gt; 0) cur.x--; cur.wrap = 0; break;
+<a href="#l619" class="line" id="l619">    619</a>     case 9:
+<a href="#l620" class="line" id="l620">    620</a>         cur.wrap = 0;
+<a href="#l621" class="line" id="l621">    621</a>         do cur.x++; while (cur.x &lt; cols - 1 &amp;&amp; !tabs[cur.x]);
+<a href="#l622" class="line" id="l622">    622</a>         if (cur.x &gt; cols - 1) cur.x = cols - 1;
+<a href="#l623" class="line" id="l623">    623</a>         break;
+<a href="#l624" class="line" id="l624">    624</a>     case 10: case 11: case 12: index_(); if (m_lnm) cur.x = 0; cur.wrap = 0; break;
+<a href="#l625" class="line" id="l625">    625</a>     case 13: cur.x = 0; cur.wrap = 0; break;
+<a href="#l626" class="line" id="l626">    626</a>     case 14: cur.gl = 1; break;
+<a href="#l627" class="line" id="l627">    627</a>     case 15: cur.gl = 0; break;
+<a href="#l628" class="line" id="l628">    628</a>     }
+<a href="#l629" class="line" id="l629">    629</a> }
+<a href="#l630" class="line" id="l630">    630</a> 
+<a href="#l631" class="line" id="l631">    631</a> /* the parser */
+<a href="#l632" class="line" id="l632">    632</a> enum { S_GROUND, S_ESC, S_CSI, S_OSC, S_OSC_ESC, S_CHARSET, S_HASH, S_LPAL, S_STR, S_STR_ESC };
+<a href="#l633" class="line" id="l633">    633</a> static int st, csi_p[16], csi_i, csi_np, csi_have, csi_priv, csi_inter, cs_which, lp_n;
+<a href="#l634" class="line" id="l634">    634</a> static char lp[8];
+<a href="#l635" class="line" id="l635">    635</a> static uint32_t u8cp;
+<a href="#l636" class="line" id="l636">    636</a> static int u8left;
+<a href="#l637" class="line" id="l637">    637</a> 
+<a href="#l638" class="line" id="l638">    638</a> static int P(int i, int d) { return i &lt; csi_np &amp;&amp; csi_p[i] ? csi_p[i] : d; }
+<a href="#l639" class="line" id="l639">    639</a> 
+<a href="#l640" class="line" id="l640">    640</a> static void sgr(void)
+<a href="#l641" class="line" id="l641">    641</a> {
+<a href="#l642" class="line" id="l642">    642</a>     int i;
+<a href="#l643" class="line" id="l643">    643</a>     if (!csi_np) { cur.fg = cur.bg = C_DEF; cur.at = 0; return; }
+<a href="#l644" class="line" id="l644">    644</a>     for (i = 0; i &lt; csi_np; i++) {
+<a href="#l645" class="line" id="l645">    645</a>         int p = csi_p[i];
+<a href="#l646" class="line" id="l646">    646</a>         if (p == 0) { cur.fg = cur.bg = C_DEF; cur.at = 0; }
+<a href="#l647" class="line" id="l647">    647</a>         else if (p == 1) cur.at |= A_BOLD;
+<a href="#l648" class="line" id="l648">    648</a>         else if (p == 2) cur.at |= A_DIM;
+<a href="#l649" class="line" id="l649">    649</a>         else if (p == 3) cur.at |= A_ITAL;
+<a href="#l650" class="line" id="l650">    650</a>         else if (p == 4 || p == 21) cur.at |= A_UL;
+<a href="#l651" class="line" id="l651">    651</a>         else if (p == 5 || p == 6) cur.at |= A_BLINK;
+<a href="#l652" class="line" id="l652">    652</a>         else if (p == 7) cur.at |= A_REV;
+<a href="#l653" class="line" id="l653">    653</a>         else if (p == 8) cur.at |= A_HIDE;
+<a href="#l654" class="line" id="l654">    654</a>         else if (p == 22) cur.at &amp;= ~(A_BOLD | A_DIM);
+<a href="#l655" class="line" id="l655">    655</a>         else if (p == 23) cur.at &amp;= ~A_ITAL;
+<a href="#l656" class="line" id="l656">    656</a>         else if (p == 24) cur.at &amp;= ~A_UL;
+<a href="#l657" class="line" id="l657">    657</a>         else if (p == 25) cur.at &amp;= ~A_BLINK;
+<a href="#l658" class="line" id="l658">    658</a>         else if (p == 27) cur.at &amp;= ~A_REV;
+<a href="#l659" class="line" id="l659">    659</a>         else if (p == 28) cur.at &amp;= ~A_HIDE;
+<a href="#l660" class="line" id="l660">    660</a>         else if (p &gt;= 30 &amp;&amp; p &lt;= 37) cur.fg = C_IDX | (p - 30);
+<a href="#l661" class="line" id="l661">    661</a>         else if (p == 39) cur.fg = C_DEF;
+<a href="#l662" class="line" id="l662">    662</a>         else if (p &gt;= 40 &amp;&amp; p &lt;= 47) cur.bg = C_IDX | (p - 40);
+<a href="#l663" class="line" id="l663">    663</a>         else if (p == 49) cur.bg = C_DEF;
+<a href="#l664" class="line" id="l664">    664</a>         else if (p &gt;= 90 &amp;&amp; p &lt;= 97) cur.fg = C_IDX | (p - 90 + 8);
+<a href="#l665" class="line" id="l665">    665</a>         else if (p &gt;= 100 &amp;&amp; p &lt;= 107) cur.bg = C_IDX | (p - 100 + 8);
+<a href="#l666" class="line" id="l666">    666</a>         else if ((p == 38 || p == 48) &amp;&amp; i + 1 &lt; csi_np) {
+<a href="#l667" class="line" id="l667">    667</a>             uint32_t c;
+<a href="#l668" class="line" id="l668">    668</a>             if (csi_p[i + 1] == 5 &amp;&amp; i + 2 &lt; csi_np) { c = C_IDX | (csi_p[i + 2] &amp; 255); i += 2; }
+<a href="#l669" class="line" id="l669">    669</a>             else if (csi_p[i + 1] == 2 &amp;&amp; i + 4 &lt; csi_np) {
+<a href="#l670" class="line" id="l670">    670</a>                 c = (csi_p[i + 2] &amp; 255) &lt;&lt; 16 | (csi_p[i + 3] &amp; 255) &lt;&lt; 8 | (csi_p[i + 4] &amp; 255); i += 4;
+<a href="#l671" class="line" id="l671">    671</a>             } else break;
+<a href="#l672" class="line" id="l672">    672</a>             if (p == 38) cur.fg = c; else cur.bg = c;
+<a href="#l673" class="line" id="l673">    673</a>         }
+<a href="#l674" class="line" id="l674">    674</a>     }
+<a href="#l675" class="line" id="l675">    675</a> }
+<a href="#l676" class="line" id="l676">    676</a> 
+<a href="#l677" class="line" id="l677">    677</a> static void mode_priv(int p, int on)
+<a href="#l678" class="line" id="l678">    678</a> {
+<a href="#l679" class="line" id="l679">    679</a>     switch (p) {
+<a href="#l680" class="line" id="l680">    680</a>     case 1: m_appcur = on; break;
+<a href="#l681" class="line" id="l681">    681</a>     case 6: cur.origin = on; moveto(0, 0); break;
+<a href="#l682" class="line" id="l682">    682</a>     case 7: m_wrap = on; break;
+<a href="#l683" class="line" id="l683">    683</a>     case 25: m_cursor = on; break;
+<a href="#l684" class="line" id="l684">    684</a>     case 47: case 1047:
+<a href="#l685" class="line" id="l685">    685</a>         if (!on &amp;&amp; alt &amp;&amp; p == 1047) { int y; for (y = 0; y &lt; rows; y++) erase(y, 0, cols - 1); }
+<a href="#l686" class="line" id="l686">    686</a>         set_alt(on);
+<a href="#l687" class="line" id="l687">    687</a>         break;
+<a href="#l688" class="line" id="l688">    688</a>     case 1048: if (on) save_cursor(); else restore_cursor(); break;
+<a href="#l689" class="line" id="l689">    689</a>     case 1049:
+<a href="#l690" class="line" id="l690">    690</a>         if (on) {
+<a href="#l691" class="line" id="l691">    691</a>             int y;
+<a href="#l692" class="line" id="l692">    692</a>             save_cursor();
+<a href="#l693" class="line" id="l693">    693</a>             set_alt(1);
+<a href="#l694" class="line" id="l694">    694</a>             for (y = 0; y &lt; rows; y++) erase(y, 0, cols - 1);
+<a href="#l695" class="line" id="l695">    695</a>             cur.x = cur.y = 0; cur.wrap = 0;
+<a href="#l696" class="line" id="l696">    696</a>         } else { set_alt(0); restore_cursor(); }
+<a href="#l697" class="line" id="l697">    697</a>         break;
+<a href="#l698" class="line" id="l698">    698</a>     }
+<a href="#l699" class="line" id="l699">    699</a> }
+<a href="#l700" class="line" id="l700">    700</a> 
+<a href="#l701" class="line" id="l701">    701</a> static void csi(int f)
+<a href="#l702" class="line" id="l702">    702</a> {
+<a href="#l703" class="line" id="l703">    703</a>     int n = P(0, 1), y, i;
+<a href="#l704" class="line" id="l704">    704</a>     char buf[64];
+<a href="#l705" class="line" id="l705">    705</a>     if (csi_inter) { if (csi_inter == &#39;!&#39; &amp;&amp; f == &#39;p&#39;) soft_reset(); return; }
+<a href="#l706" class="line" id="l706">    706</a>     if (csi_priv == &#39;?&#39;) {
+<a href="#l707" class="line" id="l707">    707</a>         if (f == &#39;h&#39; || f == &#39;l&#39;) for (i = 0; i &lt; (csi_np ? csi_np : 1); i++) mode_priv(csi_p[i], f == &#39;h&#39;);
+<a href="#l708" class="line" id="l708">    708</a>         return;
+<a href="#l709" class="line" id="l709">    709</a>     }
+<a href="#l710" class="line" id="l710">    710</a>     if (csi_priv) return;
+<a href="#l711" class="line" id="l711">    711</a>     switch (f) {
+<a href="#l712" class="line" id="l712">    712</a>     case &#39;@&#39;:
+<a href="#l713" class="line" id="l713">    713</a>         if (n &gt; cols - cur.x) n = cols - cur.x;
+<a href="#l714" class="line" id="l714">    714</a>         memmove(&amp;CELL(cur.y, cur.x + n), &amp;CELL(cur.y, cur.x), (cols - cur.x - n) * sizeof(Cell));
+<a href="#l715" class="line" id="l715">    715</a>         erase(cur.y, cur.x, cur.x + n - 1);
+<a href="#l716" class="line" id="l716">    716</a>         break;
+<a href="#l717" class="line" id="l717">    717</a>     case &#39;A&#39;: cur.y -= n; if (cur.y &lt; (cur.y + n &gt;= top ? top : 0)) cur.y = cur.y + n &gt;= top ? top : 0; cur.wrap = 0; break;
+<a href="#l718" class="line" id="l718">    718</a>     case &#39;B&#39;: case &#39;e&#39;: { int lim = cur.y &lt;= bot ? bot : rows - 1; cur.y += n; if (cur.y &gt; lim) cur.y = lim; cur.wrap = 0; break; }
+<a href="#l719" class="line" id="l719">    719</a>     case &#39;C&#39;: case &#39;a&#39;: cur.x += n; if (cur.x &gt;= cols) cur.x = cols - 1; cur.wrap = 0; break;
+<a href="#l720" class="line" id="l720">    720</a>     case &#39;D&#39;: cur.x -= n; if (cur.x &lt; 0) cur.x = 0; cur.wrap = 0; break;
+<a href="#l721" class="line" id="l721">    721</a>     case &#39;E&#39;: { int lim = cur.y &lt;= bot ? bot : rows - 1; cur.y += n; if (cur.y &gt; lim) cur.y = lim; cur.x = 0; cur.wrap = 0; break; }
+<a href="#l722" class="line" id="l722">    722</a>     case &#39;F&#39;: { int lim = cur.y &gt;= top ? top : 0; cur.y -= n; if (cur.y &lt; lim) cur.y = lim; cur.x = 0; cur.wrap = 0; break; }
+<a href="#l723" class="line" id="l723">    723</a>     case &#39;G&#39;: case &#39;`&#39;: cur.x = n - 1 &gt;= cols ? cols - 1 : n - 1; cur.wrap = 0; break;
+<a href="#l724" class="line" id="l724">    724</a>     case &#39;H&#39;: case &#39;f&#39;: moveto(P(1, 1) - 1, P(0, 1) - 1); break;
+<a href="#l725" class="line" id="l725">    725</a>     case &#39;d&#39;: moveto(cur.x, n - 1); break;
+<a href="#l726" class="line" id="l726">    726</a>     case &#39;J&#39;:
+<a href="#l727" class="line" id="l727">    727</a>         switch (P(0, 0)) {
+<a href="#l728" class="line" id="l728">    728</a>         case 0: erase(cur.y, cur.x, cols - 1); for (y = cur.y + 1; y &lt; rows; y++) erase(y, 0, cols - 1); break;
+<a href="#l729" class="line" id="l729">    729</a>         case 1: for (y = 0; y &lt; cur.y; y++) erase(y, 0, cols - 1); erase(cur.y, 0, cur.x); break;
+<a href="#l730" class="line" id="l730">    730</a>         case 2: for (y = 0; y &lt; rows; y++) erase(y, 0, cols - 1); break;
+<a href="#l731" class="line" id="l731">    731</a>         case 3: sb_clear(); break;
+<a href="#l732" class="line" id="l732">    732</a>         }
+<a href="#l733" class="line" id="l733">    733</a>         break;
+<a href="#l734" class="line" id="l734">    734</a>     case &#39;K&#39;:
+<a href="#l735" class="line" id="l735">    735</a>         switch (P(0, 0)) {
+<a href="#l736" class="line" id="l736">    736</a>         case 0: erase(cur.y, cur.x, cols - 1); break;
+<a href="#l737" class="line" id="l737">    737</a>         case 1: erase(cur.y, 0, cur.x); break;
+<a href="#l738" class="line" id="l738">    738</a>         case 2: erase(cur.y, 0, cols - 1); break;
+<a href="#l739" class="line" id="l739">    739</a>         }
+<a href="#l740" class="line" id="l740">    740</a>         break;
+<a href="#l741" class="line" id="l741">    741</a>     case &#39;L&#39;: if (cur.y &gt;= top &amp;&amp; cur.y &lt;= bot) scroll_down(cur.y, bot, n); cur.wrap = 0; break;
+<a href="#l742" class="line" id="l742">    742</a>     case &#39;M&#39;: if (cur.y &gt;= top &amp;&amp; cur.y &lt;= bot) scroll_up(cur.y, bot, n, 0); cur.wrap = 0; break;
+<a href="#l743" class="line" id="l743">    743</a>     case &#39;P&#39;:
+<a href="#l744" class="line" id="l744">    744</a>         if (n &gt; cols - cur.x) n = cols - cur.x;
+<a href="#l745" class="line" id="l745">    745</a>         memmove(&amp;CELL(cur.y, cur.x), &amp;CELL(cur.y, cur.x + n), (cols - cur.x - n) * sizeof(Cell));
+<a href="#l746" class="line" id="l746">    746</a>         erase(cur.y, cols - n, cols - 1);
+<a href="#l747" class="line" id="l747">    747</a>         break;
+<a href="#l748" class="line" id="l748">    748</a>     case &#39;X&#39;: erase(cur.y, cur.x, cur.x + n - 1); break;
+<a href="#l749" class="line" id="l749">    749</a>     case &#39;S&#39;: scroll_up(top, bot, n, 0); break;
+<a href="#l750" class="line" id="l750">    750</a>     case &#39;T&#39;: scroll_down(top, bot, n); break;
+<a href="#l751" class="line" id="l751">    751</a>     case &#39;Z&#39;: for (i = 0; i &lt; n &amp;&amp; cur.x &gt; 0; i++) do cur.x--; while (cur.x &gt; 0 &amp;&amp; !tabs[cur.x]); break;
+<a href="#l752" class="line" id="l752">    752</a>     case &#39;b&#39;: for (i = 0; i &lt; n &amp;&amp; i &lt; 65535; i++) put(lastch); break;
+<a href="#l753" class="line" id="l753">    753</a>     case &#39;m&#39;: sgr(); break;
+<a href="#l754" class="line" id="l754">    754</a>     case &#39;n&#39;:
+<a href="#l755" class="line" id="l755">    755</a>         if (P(0, 0) == 6) { snprintf(buf, sizeof buf, &quot;\033[%d;%dR&quot;, cur.y + 1 - (cur.origin ? top : 0), cur.x + 1); reply(buf); }
+<a href="#l756" class="line" id="l756">    756</a>         else if (P(0, 0) == 5) reply(&quot;\033[0n&quot;);
+<a href="#l757" class="line" id="l757">    757</a>         break;
+<a href="#l758" class="line" id="l758">    758</a>     case &#39;c&#39;: reply(&quot;\033[?6c&quot;); break;
+<a href="#l759" class="line" id="l759">    759</a>     case &#39;r&#39;: {
+<a href="#l760" class="line" id="l760">    760</a>         int t = P(0, 1) - 1, b = P(1, rows) - 1;
+<a href="#l761" class="line" id="l761">    761</a>         if (b &gt;= rows) b = rows - 1;
+<a href="#l762" class="line" id="l762">    762</a>         if (t &lt; b) { top = t; bot = b; } else { top = 0; bot = rows - 1; }
+<a href="#l763" class="line" id="l763">    763</a>         moveto(0, 0);
+<a href="#l764" class="line" id="l764">    764</a>         break;
+<a href="#l765" class="line" id="l765">    765</a>     }
+<a href="#l766" class="line" id="l766">    766</a>     case &#39;s&#39;: save_cursor(); break;
+<a href="#l767" class="line" id="l767">    767</a>     case &#39;u&#39;: restore_cursor(); break;
+<a href="#l768" class="line" id="l768">    768</a>     case &#39;h&#39;: case &#39;l&#39;:
+<a href="#l769" class="line" id="l769">    769</a>         for (i = 0; i &lt; (csi_np ? csi_np : 1); i++) {
+<a href="#l770" class="line" id="l770">    770</a>             if (csi_p[i] == 4) m_insert = f == &#39;h&#39;;
+<a href="#l771" class="line" id="l771">    771</a>             if (csi_p[i] == 20) m_lnm = f == &#39;h&#39;;
+<a href="#l772" class="line" id="l772">    772</a>         }
+<a href="#l773" class="line" id="l773">    773</a>         break;
+<a href="#l774" class="line" id="l774">    774</a>     case &#39;g&#39;: if (P(0, 0) == 0) tabs[cur.x] = 0; else if (P(0, 0) == 3) memset(tabs, 0, cols); break;
+<a href="#l775" class="line" id="l775">    775</a>     }
+<a href="#l776" class="line" id="l776">    776</a> }
+<a href="#l777" class="line" id="l777">    777</a> 
+<a href="#l778" class="line" id="l778">    778</a> static int hexv(char c) { return c &gt;= &#39;0&#39; &amp;&amp; c &lt;= &#39;9&#39; ? c - &#39;0&#39; : c &gt;= &#39;a&#39; &amp;&amp; c &lt;= &#39;f&#39; ? c - &#39;a&#39; + 10 : c &gt;= &#39;A&#39; &amp;&amp; c &lt;= &#39;F&#39; ? c - &#39;A&#39; + 10 : 0; }
+<a href="#l779" class="line" id="l779">    779</a> 
+<a href="#l780" class="line" id="l780">    780</a> static void feed(uint8_t b)
+<a href="#l781" class="line" id="l781">    781</a> {
+<a href="#l782" class="line" id="l782">    782</a>     switch (st) {
+<a href="#l783" class="line" id="l783">    783</a>     case S_GROUND:
+<a href="#l784" class="line" id="l784">    784</a>         if (u8left) {
+<a href="#l785" class="line" id="l785">    785</a>             if ((b &amp; 0xc0) == 0x80) { u8cp = u8cp &lt;&lt; 6 | (b &amp; 0x3f); if (!--u8left) put(u8cp); return; }
+<a href="#l786" class="line" id="l786">    786</a>             u8left = 0;
+<a href="#l787" class="line" id="l787">    787</a>             put(0xfffd);
+<a href="#l788" class="line" id="l788">    788</a>         }
+<a href="#l789" class="line" id="l789">    789</a>         if (b == 0x1b) { st = S_ESC; return; }
+<a href="#l790" class="line" id="l790">    790</a>         if (b &lt; 0x20) { control(b); return; }
+<a href="#l791" class="line" id="l791">    791</a>         if (b == 0x7f) return;
+<a href="#l792" class="line" id="l792">    792</a>         if (b &lt; 0x80) { put(b); return; }
+<a href="#l793" class="line" id="l793">    793</a>         if ((b &amp; 0xe0) == 0xc0) { u8cp = b &amp; 0x1f; u8left = 1; }
+<a href="#l794" class="line" id="l794">    794</a>         else if ((b &amp; 0xf0) == 0xe0) { u8cp = b &amp; 0x0f; u8left = 2; }
+<a href="#l795" class="line" id="l795">    795</a>         else if ((b &amp; 0xf8) == 0xf0) { u8cp = b &amp; 0x07; u8left = 3; }
+<a href="#l796" class="line" id="l796">    796</a>         else put(0xfffd);
+<a href="#l797" class="line" id="l797">    797</a>         return;
+<a href="#l798" class="line" id="l798">    798</a>     case S_ESC:
+<a href="#l799" class="line" id="l799">    799</a>         st = S_GROUND;
+<a href="#l800" class="line" id="l800">    800</a>         switch (b) {
+<a href="#l801" class="line" id="l801">    801</a>         case &#39;[&#39;: st = S_CSI; csi_i = 0; csi_have = 0; csi_priv = 0; csi_inter = 0; memset(csi_p, 0, sizeof csi_p); return;
+<a href="#l802" class="line" id="l802">    802</a>         case &#39;]&#39;: st = S_OSC; lp_n = -1; return;
+<a href="#l803" class="line" id="l803">    803</a>         case &#39;P&#39;: case &#39;_&#39;: case &#39;^&#39;: case &#39;X&#39;: st = S_STR; return;
+<a href="#l804" class="line" id="l804">    804</a>         case &#39;(&#39;: cs_which = 0; st = S_CHARSET; return;
+<a href="#l805" class="line" id="l805">    805</a>         case &#39;)&#39;: cs_which = 1; st = S_CHARSET; return;
+<a href="#l806" class="line" id="l806">    806</a>         case &#39;*&#39;: case &#39;+&#39;: case &#39;%&#39;: cs_which = 2; st = S_CHARSET; return;
+<a href="#l807" class="line" id="l807">    807</a>         case &#39;#&#39;: st = S_HASH; return;
+<a href="#l808" class="line" id="l808">    808</a>         case &#39;7&#39;: save_cursor(); return;
+<a href="#l809" class="line" id="l809">    809</a>         case &#39;8&#39;: restore_cursor(); return;
+<a href="#l810" class="line" id="l810">    810</a>         case &#39;D&#39;: index_(); cur.wrap = 0; return;
+<a href="#l811" class="line" id="l811">    811</a>         case &#39;E&#39;: cur.x = 0; index_(); cur.wrap = 0; return;
+<a href="#l812" class="line" id="l812">    812</a>         case &#39;M&#39;: rindex_(); cur.wrap = 0; return;
+<a href="#l813" class="line" id="l813">    813</a>         case &#39;H&#39;: tabs[cur.x] = 1; return;
+<a href="#l814" class="line" id="l814">    814</a>         case &#39;c&#39;: reset(); return;
+<a href="#l815" class="line" id="l815">    815</a>         case &#39;Z&#39;: reply(&quot;\033[?6c&quot;); return;
+<a href="#l816" class="line" id="l816">    816</a>         case 0x1b: st = S_ESC; return;
+<a href="#l817" class="line" id="l817">    817</a>         default: if (b &lt; 0x20) control(b); return;
+<a href="#l818" class="line" id="l818">    818</a>         }
+<a href="#l819" class="line" id="l819">    819</a>     case S_CSI:
+<a href="#l820" class="line" id="l820">    820</a>         if (b &gt;= &#39;0&#39; &amp;&amp; b &lt;= &#39;9&#39;) { if (csi_p[csi_i] &lt; 10000) csi_p[csi_i] = csi_p[csi_i] * 10 + b - &#39;0&#39;; csi_have = 1; return; }
+<a href="#l821" class="line" id="l821">    821</a>         if (b == &#39;;&#39; || b == &#39;:&#39;) { if (csi_i &lt; 15) csi_i++; csi_have = 1; return; }
+<a href="#l822" class="line" id="l822">    822</a>         if (b &gt;= &#39;&lt;&#39; &amp;&amp; b &lt;= &#39;?&#39;) { csi_priv = b; return; }
+<a href="#l823" class="line" id="l823">    823</a>         if (b &gt;= 0x20 &amp;&amp; b &lt;= 0x2f) { csi_inter = b; return; }
+<a href="#l824" class="line" id="l824">    824</a>         if (b &gt;= 0x40 &amp;&amp; b &lt;= 0x7e) { st = S_GROUND; csi_np = csi_have ? csi_i + 1 : 0; csi(b); return; }
+<a href="#l825" class="line" id="l825">    825</a>         if (b == 0x1b) { st = S_ESC; return; }
+<a href="#l826" class="line" id="l826">    826</a>         if (b == 0x18 || b == 0x1a) { st = S_GROUND; return; }
+<a href="#l827" class="line" id="l827">    827</a>         if (b &lt; 0x20) control(b);
+<a href="#l828" class="line" id="l828">    828</a>         return;
+<a href="#l829" class="line" id="l829">    829</a>     case S_OSC:                                  /* titles and the like are skipped; Linux&#39;s ESC ] P and ESC ] R are not */
+<a href="#l830" class="line" id="l830">    830</a>         if (lp_n == -1) {
+<a href="#l831" class="line" id="l831">    831</a>             lp_n = 0;
+<a href="#l832" class="line" id="l832">    832</a>             if (b == &#39;P&#39;) { st = S_LPAL; return; }
+<a href="#l833" class="line" id="l833">    833</a>             if (b == &#39;R&#39;) { pal_reset(); st = S_GROUND; return; }
+<a href="#l834" class="line" id="l834">    834</a>         }
+<a href="#l835" class="line" id="l835">    835</a>         if (b == 7) st = S_GROUND;
+<a href="#l836" class="line" id="l836">    836</a>         else if (b == 0x1b) st = S_OSC_ESC;
+<a href="#l837" class="line" id="l837">    837</a>         return;
+<a href="#l838" class="line" id="l838">    838</a>     case S_OSC_ESC:
+<a href="#l839" class="line" id="l839">    839</a>         st = S_GROUND;
+<a href="#l840" class="line" id="l840">    840</a>         if (b != &#39;\\&#39;) { st = S_ESC; feed(b); }
+<a href="#l841" class="line" id="l841">    841</a>         return;
+<a href="#l842" class="line" id="l842">    842</a>     case S_LPAL:
+<a href="#l843" class="line" id="l843">    843</a>         lp[lp_n++] = b;
+<a href="#l844" class="line" id="l844">    844</a>         if (lp_n == 7) {
+<a href="#l845" class="line" id="l845">    845</a>             pal[hexv(lp[0])] = hexv(lp[1]) &lt;&lt; 20 | hexv(lp[2]) &lt;&lt; 16 | hexv(lp[3]) &lt;&lt; 12 | hexv(lp[4]) &lt;&lt; 8 | hexv(lp[5]) &lt;&lt; 4 | hexv(lp[6]);
+<a href="#l846" class="line" id="l846">    846</a>             st = S_GROUND;
+<a href="#l847" class="line" id="l847">    847</a>         }
+<a href="#l848" class="line" id="l848">    848</a>         return;
+<a href="#l849" class="line" id="l849">    849</a>     case S_CHARSET:
+<a href="#l850" class="line" id="l850">    850</a>         if (cs_which &lt; 2) cur.g[cs_which] = b == &#39;0&#39;;
+<a href="#l851" class="line" id="l851">    851</a>         st = S_GROUND;
+<a href="#l852" class="line" id="l852">    852</a>         return;
+<a href="#l853" class="line" id="l853">    853</a>     case S_HASH:
+<a href="#l854" class="line" id="l854">    854</a>         if (b == &#39;8&#39;) { int y, x; for (y = 0; y &lt; rows; y++) for (x = 0; x &lt; cols; x++) { CELL(y, x).ch = &#39;E&#39;; CELL(y, x).at = 0; CELL(y, x).fg = CELL(y, x).bg = C_DEF; } }
+<a href="#l855" class="line" id="l855">    855</a>         st = S_GROUND;
+<a href="#l856" class="line" id="l856">    856</a>         return;
+<a href="#l857" class="line" id="l857">    857</a>     case S_STR: if (b == 0x1b) st = S_STR_ESC; else if (b == 7) st = S_GROUND; return;
+<a href="#l858" class="line" id="l858">    858</a>     case S_STR_ESC: st = b == &#39;\\&#39; ? S_GROUND : b == 0x1b ? S_STR_ESC : S_STR; return;
+<a href="#l859" class="line" id="l859">    859</a>     }
+<a href="#l860" class="line" id="l860">    860</a> }
+<a href="#l861" class="line" id="l861">    861</a> 
+<a href="#l862" class="line" id="l862">    862</a> /* ---- drawing ---- */
+<a href="#l863" class="line" id="l863">    863</a> 
+<a href="#l864" class="line" id="l864">    864</a> typedef struct { uint32_t ch, fg, bg, fl; } Drawn;   /* fl: 1 underline, 2 bold, 4 cursor, 8 drawn, 16 selected, 32 pointer */
+<a href="#l865" class="line" id="l865">    865</a> static int m_x, m_y, m_seen;                        /* the pointer, in pixels of the grid */
+<a href="#l866" class="line" id="l866">    866</a> static int sel_on, sel_a, sel_b;                    /* the selection: cells y * cols + x of the screen as shown */
+<a href="#l867" class="line" id="l867">    867</a> static int selected(int x, int y)
+<a href="#l868" class="line" id="l868">    868</a> {
+<a href="#l869" class="line" id="l869">    869</a>     int i = y * cols + x, lo = sel_a &lt; sel_b ? sel_a : sel_b, hi = sel_a &lt; sel_b ? sel_b : sel_a;
+<a href="#l870" class="line" id="l870">    870</a>     return sel_on &amp;&amp; i &gt;= lo &amp;&amp; i &lt;= hi;
+<a href="#l871" class="line" id="l871">    871</a> }
+<a href="#l872" class="line" id="l872">    872</a> static Drawn *drawn;
+<a href="#l873" class="line" id="l873">    873</a> static int full, ox, oy;
+<a href="#l874" class="line" id="l874">    874</a> 
+<a href="#l875" class="line" id="l875">    875</a> static uint32_t rgb_of(uint32_t c, int fg, uint16_t at)
+<a href="#l876" class="line" id="l876">    876</a> {
+<a href="#l877" class="line" id="l877">    877</a>     if (c &amp; C_DEF) return fg ? DEF_FG : DEF_BG;
+<a href="#l878" class="line" id="l878">    878</a>     if (c &amp; C_IDX) { int n = c &amp; 255; if (fg &amp;&amp; (at &amp; A_BOLD) &amp;&amp; n &lt; 8) n += 8; return pal[n]; }
+<a href="#l879" class="line" id="l879">    879</a>     return c &amp; 0xffffff;
+<a href="#l880" class="line" id="l880">    880</a> }
+<a href="#l881" class="line" id="l881">    881</a> 
+<a href="#l882" class="line" id="l882">    882</a> static uint32_t mix(uint32_t f, uint32_t b, int a)
+<a href="#l883" class="line" id="l883">    883</a> {
+<a href="#l884" class="line" id="l884">    884</a>     uint32_t r = ((f &gt;&gt; 16 &amp; 255) * a + (b &gt;&gt; 16 &amp; 255) * (255 - a) + 127) / 255;
+<a href="#l885" class="line" id="l885">    885</a>     uint32_t g = ((f &gt;&gt; 8 &amp; 255) * a + (b &gt;&gt; 8 &amp; 255) * (255 - a) + 127) / 255;
+<a href="#l886" class="line" id="l886">    886</a>     uint32_t bl = ((f &amp; 255) * a + (b &amp; 255) * (255 - a) + 127) / 255;
+<a href="#l887" class="line" id="l887">    887</a>     return r &lt;&lt; 16 | g &lt;&lt; 8 | bl;
+<a href="#l888" class="line" id="l888">    888</a> }
+<a href="#l889" class="line" id="l889">    889</a> 
+<a href="#l890" class="line" id="l890">    890</a> static void draw_cell(int x, int y, const Drawn *d)
+<a href="#l891" class="line" id="l891">    891</a> {
+<a href="#l892" class="line" id="l892">    892</a>     uint8_t *g = glyph(d-&gt;ch, d-&gt;fl &amp; 2);
+<a href="#l893" class="line" id="l893">    893</a>     uint32_t fp = pack(d-&gt;fg), bp = pack(d-&gt;bg);
+<a href="#l894" class="line" id="l894">    894</a>     int i, j, ul = ch - 1 - ch / 14;
+<a href="#l895" class="line" id="l895">    895</a>     for (j = 0; j &lt; ch; j++) {
+<a href="#l896" class="line" id="l896">    896</a>         uint32_t *row = (uint32_t *)(fbmem + (size_t)(oy + y * ch + j) * stride) + ox + x * cw;
+<a href="#l897" class="line" id="l897">    897</a>         if ((d-&gt;fl &amp; 1) &amp;&amp; (j == ul || (ch &gt;= 28 &amp;&amp; j == ul - 1))) { for (i = 0; i &lt; cw; i++) row[i] = fp; continue; }
+<a href="#l898" class="line" id="l898">    898</a>         if (!g) { for (i = 0; i &lt; cw; i++) row[i] = bp; continue; }
+<a href="#l899" class="line" id="l899">    899</a>         for (i = 0; i &lt; cw; i++) {
+<a href="#l900" class="line" id="l900">    900</a>             int a = g[j * cw + i];
+<a href="#l901" class="line" id="l901">    901</a>             row[i] = a == 0 ? bp : a == 255 ? fp : pack(mix(d-&gt;fg, d-&gt;bg, a));
+<a href="#l902" class="line" id="l902">    902</a>         }
+<a href="#l903" class="line" id="l903">    903</a>     }
+<a href="#l904" class="line" id="l904">    904</a> }
+<a href="#l905" class="line" id="l905">    905</a> 
+<a href="#l906" class="line" id="l906">    906</a> static const Cell *row_at(int y)
+<a href="#l907" class="line" id="l907">    907</a> {
+<a href="#l908" class="line" id="l908">    908</a>     if (y &lt; view) return sb[(sb_head + sb_n - view + y) % SBMAX];
+<a href="#l909" class="line" id="l909">    909</a>     return &amp;scr[(y - view) * cols];
+<a href="#l910" class="line" id="l910">    910</a> }
+<a href="#l911" class="line" id="l911">    911</a> 
+<a href="#l912" class="line" id="l912">    912</a> static void render(void)
+<a href="#l913" class="line" id="l913">    913</a> {
+<a href="#l914" class="line" id="l914">    914</a>     int x, y;
+<a href="#l915" class="line" id="l915">    915</a>     if (!active || !fbmem) return;
+<a href="#l916" class="line" id="l916">    916</a>     if (full) {                                   /* the margins round the grid */
+<a href="#l917" class="line" id="l917">    917</a>         uint32_t bp = pack(DEF_BG);
+<a href="#l918" class="line" id="l918">    918</a>         for (y = 0; y &lt; fbh; y++) {
+<a href="#l919" class="line" id="l919">    919</a>             uint32_t *row = (uint32_t *)(fbmem + (size_t)y * stride);
+<a href="#l920" class="line" id="l920">    920</a>             if (y &lt; oy || y &gt;= oy + rows * ch) { for (x = 0; x &lt; fbw; x++) row[x] = bp; continue; }
+<a href="#l921" class="line" id="l921">    921</a>             for (x = 0; x &lt; ox; x++) row[x] = bp;
+<a href="#l922" class="line" id="l922">    922</a>             for (x = ox + cols * cw; x &lt; fbw; x++) row[x] = bp;
+<a href="#l923" class="line" id="l923">    923</a>         }
+<a href="#l924" class="line" id="l924">    924</a>     }
+<a href="#l925" class="line" id="l925">    925</a>     for (y = 0; y &lt; rows; y++) {
+<a href="#l926" class="line" id="l926">    926</a>         const Cell *line = row_at(y);
+<a href="#l927" class="line" id="l927">    927</a>         for (x = 0; x &lt; cols; x++) {
+<a href="#l928" class="line" id="l928">    928</a>             const Cell *c = &amp;line[x];
+<a href="#l929" class="line" id="l929">    929</a>             Drawn d, *o = &amp;drawn[y * cols + x];
+<a href="#l930" class="line" id="l930">    930</a>             uint32_t f = rgb_of(c-&gt;fg, 1, c-&gt;at), b = rgb_of(c-&gt;bg, 0, c-&gt;at), t;
+<a href="#l931" class="line" id="l931">    931</a>             if (c-&gt;at &amp; A_REV) { t = f; f = b; b = t; }
+<a href="#l932" class="line" id="l932">    932</a>             if (c-&gt;at &amp; A_DIM) f = mix(f, b, 150);
+<a href="#l933" class="line" id="l933">    933</a>             if (c-&gt;at &amp; A_HIDE) f = b;
+<a href="#l934" class="line" id="l934">    934</a>             d.ch = c-&gt;ch ? c-&gt;ch : &#39; &#39;;
+<a href="#l935" class="line" id="l935">    935</a>             d.fl = 8 | (c-&gt;at &amp; A_UL ? 1 : 0) | (c-&gt;at &amp; A_BOLD ? 2 : 0);
+<a href="#l936" class="line" id="l936">    936</a>             if (m_cursor &amp;&amp; !view &amp;&amp; y == cur.y &amp;&amp; x == cur.x) { t = f; f = b; b = t; d.fl |= 4; }
+<a href="#l937" class="line" id="l937">    937</a>             if (selected(x, y)) { t = f; f = b; b = t; d.fl |= 16; }
+<a href="#l938" class="line" id="l938">    938</a>             if (m_seen &amp;&amp; x == m_x / cw &amp;&amp; y == m_y / ch) { f = 0xffffff; b = 0x5c6cf0; d.fl |= 32; }
+<a href="#l939" class="line" id="l939">    939</a>             d.fg = f; d.bg = b;
+<a href="#l940" class="line" id="l940">    940</a>             if (!full &amp;&amp; !memcmp(&amp;d, o, sizeof d)) continue;
+<a href="#l941" class="line" id="l941">    941</a>             *o = d;
+<a href="#l942" class="line" id="l942">    942</a>             draw_cell(x, y, &amp;d);
+<a href="#l943" class="line" id="l943">    943</a>         }
+<a href="#l944" class="line" id="l944">    944</a>     }
+<a href="#l945" class="line" id="l945">    945</a>     full = 0;
+<a href="#l946" class="line" id="l946">    946</a> }
+<a href="#l947" class="line" id="l947">    947</a> 
+<a href="#l948" class="line" id="l948">    948</a> /* ---- the keyboard ---- */
+<a href="#l949" class="line" id="l949">    949</a> 
+<a href="#l950" class="line" id="l950">    950</a> static int k_shift, k_ctrl, k_alt, k_altgr, k_caps;
+<a href="#l951" class="line" id="l951">    951</a> 
+<a href="#l952" class="line" id="l952">    952</a> static const char us_lo[128] = {
+<a href="#l953" class="line" id="l953">    953</a>     [2] = &#39;1&#39;, &#39;2&#39;, &#39;3&#39;, &#39;4&#39;, &#39;5&#39;, &#39;6&#39;, &#39;7&#39;, &#39;8&#39;, &#39;9&#39;, &#39;0&#39;, &#39;-&#39;, &#39;=&#39;,
+<a href="#l954" class="line" id="l954">    954</a>     [16] = &#39;q&#39;, &#39;w&#39;, &#39;e&#39;, &#39;r&#39;, &#39;t&#39;, &#39;y&#39;, &#39;u&#39;, &#39;i&#39;, &#39;o&#39;, &#39;p&#39;, &#39;[&#39;, &#39;]&#39;,
+<a href="#l955" class="line" id="l955">    955</a>     [30] = &#39;a&#39;, &#39;s&#39;, &#39;d&#39;, &#39;f&#39;, &#39;g&#39;, &#39;h&#39;, &#39;j&#39;, &#39;k&#39;, &#39;l&#39;, &#39;;&#39;, &#39;\&#39;&#39;, &#39;`&#39;,
+<a href="#l956" class="line" id="l956">    956</a>     [43] = &#39;\\&#39;, &#39;z&#39;, &#39;x&#39;, &#39;c&#39;, &#39;v&#39;, &#39;b&#39;, &#39;n&#39;, &#39;m&#39;, &#39;,&#39;, &#39;.&#39;, &#39;/&#39;,
+<a href="#l957" class="line" id="l957">    957</a>     [57] = &#39; &#39;, [86] = &#39;&lt;&#39;,
+<a href="#l958" class="line" id="l958">    958</a> };
+<a href="#l959" class="line" id="l959">    959</a> static const char us_hi[128] = {
+<a href="#l960" class="line" id="l960">    960</a>     [2] = &#39;!&#39;, &#39;@&#39;, &#39;#&#39;, &#39;$&#39;, &#39;%&#39;, &#39;^&#39;, &#39;&amp;&#39;, &#39;*&#39;, &#39;(&#39;, &#39;)&#39;, &#39;_&#39;, &#39;+&#39;,
+<a href="#l961" class="line" id="l961">    961</a>     [16] = &#39;Q&#39;, &#39;W&#39;, &#39;E&#39;, &#39;R&#39;, &#39;T&#39;, &#39;Y&#39;, &#39;U&#39;, &#39;I&#39;, &#39;O&#39;, &#39;P&#39;, &#39;{&#39;, &#39;}&#39;,
+<a href="#l962" class="line" id="l962">    962</a>     [30] = &#39;A&#39;, &#39;S&#39;, &#39;D&#39;, &#39;F&#39;, &#39;G&#39;, &#39;H&#39;, &#39;J&#39;, &#39;K&#39;, &#39;L&#39;, &#39;:&#39;, &#39;&quot;&#39;, &#39;~&#39;,
+<a href="#l963" class="line" id="l963">    963</a>     [43] = &#39;|&#39;, &#39;Z&#39;, &#39;X&#39;, &#39;C&#39;, &#39;V&#39;, &#39;B&#39;, &#39;N&#39;, &#39;M&#39;, &#39;&lt;&#39;, &#39;&gt;&#39;, &#39;?&#39;,
+<a href="#l964" class="line" id="l964">    964</a>     [57] = &#39; &#39;, [86] = &#39;&gt;&#39;,
+<a href="#l965" class="line" id="l965">    965</a> };
+<a href="#l966" class="line" id="l966">    966</a> 
+<a href="#l967" class="line" id="l967">    967</a> static void tx(const char *s, size_t n)
+<a href="#l968" class="line" id="l968">    968</a> {
+<a href="#l969" class="line" id="l969">    969</a>     if (view) { view = 0; full = 1; }
+<a href="#l970" class="line" id="l970">    970</a>     if (getenv(&quot;CON_DEBUG&quot;)) fprintf(stderr, &quot;con: to the shell: %d bytes, first %02x\n&quot;, (int)n, (unsigned char)s[0]);
+<a href="#l971" class="line" id="l971">    971</a>     while (n) { ssize_t w = write(ptm, s, n);
+<a href="#l972" class="line" id="l972">    972</a>         if (getenv(&quot;CON_DEBUG&quot;)) fprintf(stderr, &quot;con: write: %d, errno %d\n&quot;, (int)w, errno); if (w &lt;= 0) { if (errno == EINTR || errno == EAGAIN) continue; return; } s += w; n -= w; }
+<a href="#l973" class="line" id="l973">    973</a> }
+<a href="#l974" class="line" id="l974">    974</a> 
+<a href="#l975" class="line" id="l975">    975</a> static void send_u(uint32_t u)
+<a href="#l976" class="line" id="l976">    976</a> {
+<a href="#l977" class="line" id="l977">    977</a>     char b[4];
+<a href="#l978" class="line" id="l978">    978</a>     if (u &lt; 0x80) { b[0] = u; tx(b, 1); }
+<a href="#l979" class="line" id="l979">    979</a>     else if (u &lt; 0x800) { b[0] = 0xc0 | u &gt;&gt; 6; b[1] = 0x80 | (u &amp; 63); tx(b, 2); }
+<a href="#l980" class="line" id="l980">    980</a>     else if (u &lt; 0x10000) { b[0] = 0xe0 | u &gt;&gt; 12; b[1] = 0x80 | (u &gt;&gt; 6 &amp; 63); b[2] = 0x80 | (u &amp; 63); tx(b, 3); }
+<a href="#l981" class="line" id="l981">    981</a>     else { b[0] = 0xf0 | u &gt;&gt; 18; b[1] = 0x80 | (u &gt;&gt; 12 &amp; 63); b[2] = 0x80 | (u &gt;&gt; 6 &amp; 63); b[3] = 0x80 | (u &amp; 63); tx(b, 4); }
+<a href="#l982" class="line" id="l982">    982</a> }
+<a href="#l983" class="line" id="l983">    983</a> 
+<a href="#l984" class="line" id="l984">    984</a> static void vt_switch(int n) { if (vtfd &gt;= 0 &amp;&amp; n &gt;= 1 &amp;&amp; n &lt;= 63 &amp;&amp; n != vtno) ioctl(vtfd, VT_ACTIVATE, n); }
+<a href="#l985" class="line" id="l985">    985</a> 
+<a href="#l986" class="line" id="l986">    986</a> static int ctrl_of(int c)
+<a href="#l987" class="line" id="l987">    987</a> {
+<a href="#l988" class="line" id="l988">    988</a>     if (c &gt;= &#39;a&#39; &amp;&amp; c &lt;= &#39;z&#39;) return c &amp; 0x1f;
+<a href="#l989" class="line" id="l989">    989</a>     if (c &gt;= &#39;@&#39; &amp;&amp; c &lt;= &#39;_&#39;) return c &amp; 0x1f;
+<a href="#l990" class="line" id="l990">    990</a>     if (c == &#39; &#39; || c == &#39;2&#39;) return 0;
+<a href="#l991" class="line" id="l991">    991</a>     if (c &gt;= &#39;3&#39; &amp;&amp; c &lt;= &#39;7&#39;) return c - &#39;3&#39; + 0x1b;
+<a href="#l992" class="line" id="l992">    992</a>     if (c == &#39;8&#39; || c == &#39;?&#39;) return 0x7f;
+<a href="#l993" class="line" id="l993">    993</a>     return c;
+<a href="#l994" class="line" id="l994">    994</a> }
+<a href="#l995" class="line" id="l995">    995</a> 
+<a href="#l996" class="line" id="l996">    996</a> static int quit_now;
+<a href="#l997" class="line" id="l997">    997</a> 
+<a href="#l998" class="line" id="l998">    998</a> static void key(int code, int down)
+<a href="#l999" class="line" id="l999">    999</a> {
+<a href="#l1000" class="line" id="l1000">   1000</a>     static const char *const fk[12] = { &quot;\033[[A&quot;, &quot;\033[[B&quot;, &quot;\033[[C&quot;, &quot;\033[[D&quot;, &quot;\033[[E&quot;, &quot;\033[17~&quot;,
+<a href="#l1001" class="line" id="l1001">   1001</a>                                         &quot;\033[18~&quot;, &quot;\033[19~&quot;, &quot;\033[20~&quot;, &quot;\033[21~&quot;, &quot;\033[23~&quot;, &quot;\033[24~&quot; };
+<a href="#l1002" class="line" id="l1002">   1002</a>     static const char kp[128] = { [71] = &#39;7&#39;, &#39;8&#39;, &#39;9&#39;, &#39;-&#39;, &#39;4&#39;, &#39;5&#39;, &#39;6&#39;, &#39;+&#39;, &#39;1&#39;, &#39;2&#39;, &#39;3&#39;, &#39;0&#39;, &#39;.&#39;, [98] = &#39;/&#39;, [55] = &#39;*&#39; };
+<a href="#l1003" class="line" id="l1003">   1003</a>     const char *s = NULL;
+<a href="#l1004" class="line" id="l1004">   1004</a>     char cur_[4] = &quot;\033[A&quot;;
+<a href="#l1005" class="line" id="l1005">   1005</a>     int fn = code &gt;= 59 &amp;&amp; code &lt;= 68 ? code - 58 : code == 87 ? 11 : code == 88 ? 12 : 0;
+<a href="#l1006" class="line" id="l1006">   1006</a> 
+<a href="#l1007" class="line" id="l1007">   1007</a>     switch (code) {                               /* the modifiers */
+<a href="#l1008" class="line" id="l1008">   1008</a>     case 42: case 54: k_shift = down; return;
+<a href="#l1009" class="line" id="l1009">   1009</a>     case 29: case 97: k_ctrl = down; return;
+<a href="#l1010" class="line" id="l1010">   1010</a>     case 56: k_alt = down; return;
+<a href="#l1011" class="line" id="l1011">   1011</a>     case 100: k_altgr = down; return;
+<a href="#l1012" class="line" id="l1012">   1012</a>     case 58: if (down) k_caps = !k_caps; return;
+<a href="#l1013" class="line" id="l1013">   1013</a>     case 125: case 126: case 69: case 70: return;
+<a href="#l1014" class="line" id="l1014">   1014</a>     }
+<a href="#l1015" class="line" id="l1015">   1015</a>     if (!down) return;
+<a href="#l1016" class="line" id="l1016">   1016</a>     if (k_ctrl &amp;&amp; (k_alt || k_altgr) &amp;&amp; fn) { vt_switch(fn); return; }
+<a href="#l1017" class="line" id="l1017">   1017</a>     if (k_ctrl &amp;&amp; k_alt &amp;&amp; code == 14) { quit_now = 1; return; }
+<a href="#l1018" class="line" id="l1018">   1018</a>     if (k_shift &amp;&amp; (code == 104 || code == 109)) {
+<a href="#l1019" class="line" id="l1019">   1019</a>         int was = view;
+<a href="#l1020" class="line" id="l1020">   1020</a>         view += code == 104 ? rows / 2 : -rows / 2;
+<a href="#l1021" class="line" id="l1021">   1021</a>         if (view &gt; sb_n) view = sb_n;
+<a href="#l1022" class="line" id="l1022">   1022</a>         if (view &lt; 0) view = 0;
+<a href="#l1023" class="line" id="l1023">   1023</a>         if (view != was) full = 1;
+<a href="#l1024" class="line" id="l1024">   1024</a>         return;
+<a href="#l1025" class="line" id="l1025">   1025</a>     }
+<a href="#l1026" class="line" id="l1026">   1026</a>     switch (code) {                               /* keys that mean the same in every layout */
+<a href="#l1027" class="line" id="l1027">   1027</a>     case 1: s = &quot;\033&quot;; break;
+<a href="#l1028" class="line" id="l1028">   1028</a>     case 14: s = &quot;\177&quot;; break;
+<a href="#l1029" class="line" id="l1029">   1029</a>     case 15: s = k_shift ? &quot;\033[Z&quot; : &quot;\t&quot;; break;
+<a href="#l1030" class="line" id="l1030">   1030</a>     case 28: case 96: s = &quot;\r&quot;; break;
+<a href="#l1031" class="line" id="l1031">   1031</a>     case 103: case 108: case 106: case 105:
+<a href="#l1032" class="line" id="l1032">   1032</a>         cur_[1] = m_appcur ? &#39;O&#39; : &#39;[&#39;;
+<a href="#l1033" class="line" id="l1033">   1033</a>         cur_[2] = code == 103 ? &#39;A&#39; : code == 108 ? &#39;B&#39; : code == 106 ? &#39;C&#39; : &#39;D&#39;;
+<a href="#l1034" class="line" id="l1034">   1034</a>         s = cur_;
+<a href="#l1035" class="line" id="l1035">   1035</a>         break;
+<a href="#l1036" class="line" id="l1036">   1036</a>     case 102: s = &quot;\033[1~&quot;; break;
+<a href="#l1037" class="line" id="l1037">   1037</a>     case 107: s = &quot;\033[4~&quot;; break;
+<a href="#l1038" class="line" id="l1038">   1038</a>     case 110: s = &quot;\033[2~&quot;; break;
+<a href="#l1039" class="line" id="l1039">   1039</a>     case 111: s = &quot;\033[3~&quot;; break;
+<a href="#l1040" class="line" id="l1040">   1040</a>     case 104: s = &quot;\033[5~&quot;; break;
+<a href="#l1041" class="line" id="l1041">   1041</a>     case 109: s = &quot;\033[6~&quot;; break;
+<a href="#l1042" class="line" id="l1042">   1042</a>     default:
+<a href="#l1043" class="line" id="l1043">   1043</a>         if (fn) s = fk[fn - 1];
+<a href="#l1044" class="line" id="l1044">   1044</a>         else if (code &lt; 128 &amp;&amp; kp[code]) { char c = kp[code]; if (k_alt) tx(&quot;\033&quot;, 1); tx(&amp;c, 1); return; }
+<a href="#l1045" class="line" id="l1045">   1045</a>     }
+<a href="#l1046" class="line" id="l1046">   1046</a>     if (s) { if (k_alt &amp;&amp; code != 1) tx(&quot;\033&quot;, 1); tx(s, strlen(s)); return; }
+<a href="#l1047" class="line" id="l1047">   1047</a>     if (code &gt;= 128) return;
+<a href="#l1048" class="line" id="l1048">   1048</a> 
+<a href="#l1049" class="line" id="l1049">   1049</a>     {                                             /* the US layout */
+<a href="#l1050" class="line" id="l1050">   1050</a>         int c = us_lo[code];
+<a href="#l1051" class="line" id="l1051">   1051</a>         if (!c) return;
+<a href="#l1052" class="line" id="l1052">   1052</a>         if (k_shift ^ (k_caps &amp;&amp; isalpha(c))) c = us_hi[code];
+<a href="#l1053" class="line" id="l1053">   1053</a>         if (k_ctrl) c = ctrl_of(c);
+<a href="#l1054" class="line" id="l1054">   1054</a>         if (k_alt) tx(&quot;\033&quot;, 1);
+<a href="#l1055" class="line" id="l1055">   1055</a>         send_u(c);
+<a href="#l1056" class="line" id="l1056">   1056</a>     }
+<a href="#l1057" class="line" id="l1057">   1057</a> }
+<a href="#l1058" class="line" id="l1058">   1058</a> 
+<a href="#l1059" class="line" id="l1059">   1059</a> /* K_RAW: AT scan codes, the top bit for a release, 0xe0 before the grey keys. key() takes them
+<a href="#l1060" class="line" id="l1060">   1060</a>  * numbered as Linux numbers them, which is the scan code itself below 0x59 */
+<a href="#l1061" class="line" id="l1061">   1061</a> static void kbd_bytes(const uint8_t *b, int n)
+<a href="#l1062" class="line" id="l1062">   1062</a> {
+<a href="#l1063" class="line" id="l1063">   1063</a>     static const unsigned char grey[128] = { [0x1c] = 96, [0x1d] = 97, [0x35] = 98, [0x38] = 100,
+<a href="#l1064" class="line" id="l1064">   1064</a>         [0x47] = 102, [0x48] = 103, [0x49] = 104, [0x4b] = 105, [0x4d] = 106, [0x4f] = 107,
+<a href="#l1065" class="line" id="l1065">   1065</a>         [0x50] = 108, [0x51] = 109, [0x52] = 110, [0x53] = 111, [0x5b] = 125, [0x5c] = 126 };
+<a href="#l1066" class="line" id="l1066">   1066</a>     static int e0;
+<a href="#l1067" class="line" id="l1067">   1067</a>     int i, c;
+<a href="#l1068" class="line" id="l1068">   1068</a> 
+<a href="#l1069" class="line" id="l1069">   1069</a>     for (i = 0; i &lt; n; i++) {
+<a href="#l1070" class="line" id="l1070">   1070</a>         if (b[i] == 0xe0) { e0 = 1; continue; }
+<a href="#l1071" class="line" id="l1071">   1071</a>         c = b[i] &amp; 0x7f;
+<a href="#l1072" class="line" id="l1072">   1072</a>         if (e0) { e0 = 0; if (!(c = grey[c])) continue; }
+<a href="#l1073" class="line" id="l1073">   1073</a>         key(c, !(b[i] &amp; 0x80));
+<a href="#l1074" class="line" id="l1074">   1074</a>     }
+<a href="#l1075" class="line" id="l1075">   1075</a> }
+<a href="#l1076" class="line" id="l1076">   1076</a> 
+<a href="#l1077" class="line" id="l1077">   1077</a> /* ---- the mouse, as Acme has it ---- */
+<a href="#l1078" class="line" id="l1078">   1078</a> 
+<a href="#l1079" class="line" id="l1079">   1079</a> #define MOUSE_SETLEVEL 0x80044d05
+<a href="#l1080" class="line" id="l1080">   1080</a> static int mfd = -1, m_btn;
+<a href="#l1081" class="line" id="l1081">   1081</a> static char *snarf;
+<a href="#l1082" class="line" id="l1082">   1082</a> static size_t snarf_n;
+<a href="#l1083" class="line" id="l1083">   1083</a> 
+<a href="#l1084" class="line" id="l1084">   1084</a> static const Cell *line_abs(int l) { return l &lt; sb_n ? sb[(sb_head + l) % SBMAX] : &amp;scr[(l - sb_n) * cols]; }
+<a href="#l1085" class="line" id="l1085">   1085</a> 
+<a href="#l1086" class="line" id="l1086">   1086</a> static void utf8_put(char **o, uint32_t u)
+<a href="#l1087" class="line" id="l1087">   1087</a> {
+<a href="#l1088" class="line" id="l1088">   1088</a>     char *p = *o;
+<a href="#l1089" class="line" id="l1089">   1089</a>     if (u &lt; 0x80) *p++ = u;
+<a href="#l1090" class="line" id="l1090">   1090</a>     else if (u &lt; 0x800) { *p++ = 0xc0 | u &gt;&gt; 6; *p++ = 0x80 | (u &amp; 63); }
+<a href="#l1091" class="line" id="l1091">   1091</a>     else if (u &lt; 0x10000) { *p++ = 0xe0 | u &gt;&gt; 12; *p++ = 0x80 | (u &gt;&gt; 6 &amp; 63); *p++ = 0x80 | (u &amp; 63); }
+<a href="#l1092" class="line" id="l1092">   1092</a>     else { *p++ = 0xf0 | u &gt;&gt; 18; *p++ = 0x80 | (u &gt;&gt; 12 &amp; 63); *p++ = 0x80 | (u &gt;&gt; 6 &amp; 63); *p++ = 0x80 | (u &amp; 63); }
+<a href="#l1093" class="line" id="l1093">   1093</a>     *o = p;
+<a href="#l1094" class="line" id="l1094">   1094</a> }
+<a href="#l1095" class="line" id="l1095">   1095</a> 
+<a href="#l1096" class="line" id="l1096">   1096</a> /* cells lo..hi of the screen as shown, as UTF-8, a newline between rows, no spaces at their ends */
+<a href="#l1097" class="line" id="l1097">   1097</a> static char *cells_text(int lo, int hi, size_t *len)
+<a href="#l1098" class="line" id="l1098">   1098</a> {
+<a href="#l1099" class="line" id="l1099">   1099</a>     char *t = malloc((size_t)(hi - lo + 2) * 5), *o = t, *end;
+<a href="#l1100" class="line" id="l1100">   1100</a>     int i;
+<a href="#l1101" class="line" id="l1101">   1101</a> 
+<a href="#l1102" class="line" id="l1102">   1102</a>     for (i = lo; i &lt;= hi; i++) {
+<a href="#l1103" class="line" id="l1103">   1103</a>         const Cell *c = &amp;row_at(i / cols)[i % cols];
+<a href="#l1104" class="line" id="l1104">   1104</a>         utf8_put(&amp;o, c-&gt;ch ? c-&gt;ch : &#39; &#39;);
+<a href="#l1105" class="line" id="l1105">   1105</a>         if (i % cols == cols - 1 &amp;&amp; i &lt; hi) {
+<a href="#l1106" class="line" id="l1106">   1106</a>             for (end = o; end &gt; t &amp;&amp; end[-1] == &#39; &#39;; end--)
+<a href="#l1107" class="line" id="l1107">   1107</a>                 ;
+<a href="#l1108" class="line" id="l1108">   1108</a>             o = end;
+<a href="#l1109" class="line" id="l1109">   1109</a>             *o++ = &#39;\n&#39;;
+<a href="#l1110" class="line" id="l1110">   1110</a>         }
+<a href="#l1111" class="line" id="l1111">   1111</a>     }
+<a href="#l1112" class="line" id="l1112">   1112</a>     while (o &gt; t &amp;&amp; o[-1] == &#39; &#39;) o--;
+<a href="#l1113" class="line" id="l1113">   1113</a>     *o = 0;
+<a href="#l1114" class="line" id="l1114">   1114</a>     *len = o - t;
+<a href="#l1115" class="line" id="l1115">   1115</a>     return t;
+<a href="#l1116" class="line" id="l1116">   1116</a> }
+<a href="#l1117" class="line" id="l1117">   1117</a> 
+<a href="#l1118" class="line" id="l1118">   1118</a> static int wordch(uint32_t c) { return c &gt; &#39; &#39; &amp;&amp; c != &#39;&quot;&#39; &amp;&amp; c != &#39;\&#39;&#39; &amp;&amp; c != &#39;(&#39; &amp;&amp; c != &#39;)&#39; &amp;&amp; c != &#39;&lt;&#39; &amp;&amp; c != &#39;&gt;&#39; &amp;&amp; c != &#39;`&#39;; }
+<a href="#l1119" class="line" id="l1119">   1119</a> 
+<a href="#l1120" class="line" id="l1120">   1120</a> /* the selection if the pointer is in it, else the word under the pointer */
+<a href="#l1121" class="line" id="l1121">   1121</a> static char *pointed(size_t *len)
+<a href="#l1122" class="line" id="l1122">   1122</a> {
+<a href="#l1123" class="line" id="l1123">   1123</a>     int x = m_x / cw, y = m_y / ch, a = x, b = x;
+<a href="#l1124" class="line" id="l1124">   1124</a>     const Cell *l = row_at(y);
+<a href="#l1125" class="line" id="l1125">   1125</a> 
+<a href="#l1126" class="line" id="l1126">   1126</a>     if (selected(x, y)) return cells_text(sel_a &lt; sel_b ? sel_a : sel_b, sel_a &lt; sel_b ? sel_b : sel_a, len);
+<a href="#l1127" class="line" id="l1127">   1127</a>     if (!wordch(l[x].ch)) return NULL;
+<a href="#l1128" class="line" id="l1128">   1128</a>     while (a &gt; 0 &amp;&amp; wordch(l[a - 1].ch)) a--;
+<a href="#l1129" class="line" id="l1129">   1129</a>     while (b &lt; cols - 1 &amp;&amp; wordch(l[b + 1].ch)) b++;
+<a href="#l1130" class="line" id="l1130">   1130</a>     return cells_text(y * cols + a, y * cols + b, len);
+<a href="#l1131" class="line" id="l1131">   1131</a> }
+<a href="#l1132" class="line" id="l1132">   1132</a> 
+<a href="#l1133" class="line" id="l1133">   1133</a> /* 3: from the pointer on, through the screen and the scroll back, round to the top */
+<a href="#l1134" class="line" id="l1134">   1134</a> static void search(void)
+<a href="#l1135" class="line" id="l1135">   1135</a> {
+<a href="#l1136" class="line" id="l1136">   1136</a>     size_t n;
+<a href="#l1137" class="line" id="l1137">   1137</a>     char *w = pointed(&amp;n);
+<a href="#l1138" class="line" id="l1138">   1138</a>     int total = sb_n + rows, from = sb_n - view + m_y / ch, l, k, x, y, i;
+<a href="#l1139" class="line" id="l1139">   1139</a> 
+<a href="#l1140" class="line" id="l1140">   1140</a>     if (!w || !n) { free(w); return; }
+<a href="#l1141" class="line" id="l1141">   1141</a>     for (k = 1; k &lt;= total; k++) {
+<a href="#l1142" class="line" id="l1142">   1142</a>         l = (from + k) % total;
+<a href="#l1143" class="line" id="l1143">   1143</a>         const Cell *c = line_abs(l);
+<a href="#l1144" class="line" id="l1144">   1144</a>         for (x = 0; x + (int)n &lt;= cols; x++) {
+<a href="#l1145" class="line" id="l1145">   1145</a>             for (i = 0; i &lt; (int)n &amp;&amp; (uint32_t)(unsigned char)w[i] == c[x + i].ch; i++)
+<a href="#l1146" class="line" id="l1146">   1146</a>                 ;
+<a href="#l1147" class="line" id="l1147">   1147</a>             if (i &lt; (int)n) continue;
+<a href="#l1148" class="line" id="l1148">   1148</a>             view = l &gt;= sb_n ? 0 : sb_n - l;
+<a href="#l1149" class="line" id="l1149">   1149</a>             y = l - (sb_n - view);
+<a href="#l1150" class="line" id="l1150">   1150</a>             sel_on = 1; sel_a = y * cols + x; sel_b = sel_a + n - 1;
+<a href="#l1151" class="line" id="l1151">   1151</a>             full = 1;
+<a href="#l1152" class="line" id="l1152">   1152</a>             free(w);
+<a href="#l1153" class="line" id="l1153">   1153</a>             return;
+<a href="#l1154" class="line" id="l1154">   1154</a>         }
+<a href="#l1155" class="line" id="l1155">   1155</a>     }
+<a href="#l1156" class="line" id="l1156">   1156</a>     free(w);
+<a href="#l1157" class="line" id="l1157">   1157</a> }
+<a href="#l1158" class="line" id="l1158">   1158</a> 
+<a href="#l1159" class="line" id="l1159">   1159</a> /* 2: joey opens it, typed into whatever runs on the console */
+<a href="#l1160" class="line" id="l1160">   1160</a> static void plumb(void)
+<a href="#l1161" class="line" id="l1161">   1161</a> {
+<a href="#l1162" class="line" id="l1162">   1162</a>     size_t n;
+<a href="#l1163" class="line" id="l1163">   1163</a>     char *w = pointed(&amp;n);
+<a href="#l1164" class="line" id="l1164">   1164</a> 
+<a href="#l1165" class="line" id="l1165">   1165</a>     if (!w || !n) { free(w); return; }
+<a href="#l1166" class="line" id="l1166">   1166</a>     tx(&quot;joey &#39;&quot;, 6); tx(w, n); tx(&quot;&#39;\r&quot;, 2);
+<a href="#l1167" class="line" id="l1167">   1167</a>     free(w);
+<a href="#l1168" class="line" id="l1168">   1168</a> }
+<a href="#l1169" class="line" id="l1169">   1169</a> 
+<a href="#l1170" class="line" id="l1170">   1170</a> /* sysmouse packets (level 1): 8 bytes, buttons up as bits, y counted upwards */
+<a href="#l1171" class="line" id="l1171">   1171</a> static void mouse_bytes(const uint8_t *b, int n)
+<a href="#l1172" class="line" id="l1172">   1172</a> {
+<a href="#l1173" class="line" id="l1173">   1173</a>     static uint8_t pk[8];
+<a href="#l1174" class="line" id="l1174">   1174</a>     static int got;
+<a href="#l1175" class="line" id="l1175">   1175</a>     int i, dx, dy, dz, btn, was, x, y;
+<a href="#l1176" class="line" id="l1176">   1176</a> 
+<a href="#l1177" class="line" id="l1177">   1177</a>     for (i = 0; i &lt; n; i++) {
+<a href="#l1178" class="line" id="l1178">   1178</a>         if (got == 0 &amp;&amp; (b[i] &amp; 0xf8) != 0x80) continue;
+<a href="#l1179" class="line" id="l1179">   1179</a>         pk[got++] = b[i];
+<a href="#l1180" class="line" id="l1180">   1180</a>         if (got &lt; 8) continue;
+<a href="#l1181" class="line" id="l1181">   1181</a>         got = 0;
+<a href="#l1182" class="line" id="l1182">   1182</a>         dx = (int8_t)pk[1] + (int8_t)pk[3];
+<a href="#l1183" class="line" id="l1183">   1183</a>         dy = -((int8_t)pk[2] + (int8_t)pk[4]);
+<a href="#l1184" class="line" id="l1184">   1184</a>         dz = (int8_t)(pk[5] &lt;&lt; 1) / 2 + (int8_t)(pk[6] &lt;&lt; 1) / 2;
+<a href="#l1185" class="line" id="l1185">   1185</a>         btn = (pk[0] &amp; 4 ? 0 : 1) | (pk[0] &amp; 2 ? 0 : 2) | (pk[0] &amp; 1 ? 0 : 4);
+<a href="#l1186" class="line" id="l1186">   1186</a>         m_x += dx; m_y += dy;
+<a href="#l1187" class="line" id="l1187">   1187</a>         if (m_x &lt; 0) m_x = 0;
+<a href="#l1188" class="line" id="l1188">   1188</a>         if (m_y &lt; 0) m_y = 0;
+<a href="#l1189" class="line" id="l1189">   1189</a>         if (m_x &gt;= cols * cw) m_x = cols * cw - 1;
+<a href="#l1190" class="line" id="l1190">   1190</a>         if (m_y &gt;= rows * ch) m_y = rows * ch - 1;
+<a href="#l1191" class="line" id="l1191">   1191</a>         m_seen = 1;
+<a href="#l1192" class="line" id="l1192">   1192</a>         x = m_x / cw; y = m_y / ch;
+<a href="#l1193" class="line" id="l1193">   1193</a>         was = m_btn; m_btn = btn;
+<a href="#l1194" class="line" id="l1194">   1194</a>         if (dz) {
+<a href="#l1195" class="line" id="l1195">   1195</a>             view -= dz * 3;
+<a href="#l1196" class="line" id="l1196">   1196</a>             if (view &gt; sb_n) view = sb_n;
+<a href="#l1197" class="line" id="l1197">   1197</a>             if (view &lt; 0) view = 0;
+<a href="#l1198" class="line" id="l1198">   1198</a>             full = 1;
+<a href="#l1199" class="line" id="l1199">   1199</a>         }
+<a href="#l1200" class="line" id="l1200">   1200</a>         if ((btn &amp; 1) &amp;&amp; !(was &amp; 1)) { sel_on = 1; sel_a = sel_b = y * cols + x; }
+<a href="#l1201" class="line" id="l1201">   1201</a>         else if (btn &amp; 1) sel_b = y * cols + x;
+<a href="#l1202" class="line" id="l1202">   1202</a>         if ((btn &amp; 1) &amp;&amp; (btn &amp; 2) &amp;&amp; !(was &amp; 2) &amp;&amp; sel_on) {           /* 1+2: cut */
+<a href="#l1203" class="line" id="l1203">   1203</a>             free(snarf);
+<a href="#l1204" class="line" id="l1204">   1204</a>             snarf = cells_text(sel_a &lt; sel_b ? sel_a : sel_b, sel_a &lt; sel_b ? sel_b : sel_a, &amp;snarf_n);
+<a href="#l1205" class="line" id="l1205">   1205</a>         } else if ((btn &amp; 1) &amp;&amp; (btn &amp; 4) &amp;&amp; !(was &amp; 4) &amp;&amp; snarf)      /* 1+3: paste */
+<a href="#l1206" class="line" id="l1206">   1206</a>             tx(snarf, snarf_n);
+<a href="#l1207" class="line" id="l1207">   1207</a>         else if (!(btn &amp; 1) &amp;&amp; !(was &amp; 1) &amp;&amp; (was &amp; 2) &amp;&amp; !(btn &amp; 2))  /* 2 let go: plumb */
+<a href="#l1208" class="line" id="l1208">   1208</a>             plumb();
+<a href="#l1209" class="line" id="l1209">   1209</a>         else if (!(btn &amp; 1) &amp;&amp; !(was &amp; 1) &amp;&amp; (was &amp; 4) &amp;&amp; !(btn &amp; 4))  /* 3 let go: search */
+<a href="#l1210" class="line" id="l1210">   1210</a>             search();
+<a href="#l1211" class="line" id="l1211">   1211</a>     }
+<a href="#l1212" class="line" id="l1212">   1212</a> }
+<a href="#l1213" class="line" id="l1213">   1213</a> 
+<a href="#l1214" class="line" id="l1214">   1214</a> static void mouse_open(const char *dev)
+<a href="#l1215" class="line" id="l1215">   1215</a> {
+<a href="#l1216" class="line" id="l1216">   1216</a>     static const char *const devs[] = { &quot;/dev/psm0&quot;, &quot;/dev/ums0&quot;, 0 };
+<a href="#l1217" class="line" id="l1217">   1217</a>     int i, level = 1;
+<a href="#l1218" class="line" id="l1218">   1218</a> 
+<a href="#l1219" class="line" id="l1219">   1219</a>     for (i = 0; dev ? i == 0 : devs[i] != 0; i++)
+<a href="#l1220" class="line" id="l1220">   1220</a>         if ((mfd = open(dev ? dev : devs[i], O_RDONLY | O_NONBLOCK | O_CLOEXEC)) &gt;= 0) break;
+<a href="#l1221" class="line" id="l1221">   1221</a>     if (mfd &lt; 0) return;
+<a href="#l1222" class="line" id="l1222">   1222</a>     if (ioctl(mfd, MOUSE_SETLEVEL, &amp;level)) { close(mfd); mfd = -1; }
+<a href="#l1223" class="line" id="l1223">   1223</a> }
+<a href="#l1224" class="line" id="l1224">   1224</a> 
+<a href="#l1225" class="line" id="l1225">   1225</a> /* ---- the rest ---- */
+<a href="#l1226" class="line" id="l1226">   1226</a> 
+<a href="#l1227" class="line" id="l1227">   1227</a> static void write_ppm(const char *path)
+<a href="#l1228" class="line" id="l1228">   1228</a> {
+<a href="#l1229" class="line" id="l1229">   1229</a>     FILE *f = fopen(path, &quot;wb&quot;);
+<a href="#l1230" class="line" id="l1230">   1230</a>     int x, y;
+<a href="#l1231" class="line" id="l1231">   1231</a>     if (!f) { perror(path); return; }
+<a href="#l1232" class="line" id="l1232">   1232</a>     fprintf(f, &quot;P6\n%d %d\n255\n&quot;, fbw, fbh);
+<a href="#l1233" class="line" id="l1233">   1233</a>     for (y = 0; y &lt; fbh; y++)
+<a href="#l1234" class="line" id="l1234">   1234</a>         for (x = 0; x &lt; fbw; x++) {
+<a href="#l1235" class="line" id="l1235">   1235</a>             uint32_t p = ((uint32_t *)(fbmem + (size_t)y * stride))[x];
+<a href="#l1236" class="line" id="l1236">   1236</a>             fputc(p &gt;&gt; ro &amp; 255, f); fputc(p &gt;&gt; go &amp; 255, f); fputc(p &gt;&gt; bo &amp; 255, f);
+<a href="#l1237" class="line" id="l1237">   1237</a>         }
+<a href="#l1238" class="line" id="l1238">   1238</a>     fclose(f);
+<a href="#l1239" class="line" id="l1239">   1239</a> }
+<a href="#l1240" class="line" id="l1240">   1240</a> 
+<a href="#l1241" class="line" id="l1241">   1241</a> static void usage(void)
+<a href="#l1242" class="line" id="l1242">   1242</a> {
+<a href="#l1243" class="line" id="l1243">   1243</a>     fprintf(stderr, &quot;usage: con [-t SECS] [-f FONT.ttf] [-s PX] [-v VT] [-m MOUSE] [-T OUT.ppm [-g WxH]] [command [arg]...]\n&quot;);
+<a href="#l1244" class="line" id="l1244">   1244</a>     exit(2);
+<a href="#l1245" class="line" id="l1245">   1245</a> }
+<a href="#l1246" class="line" id="l1246">   1246</a> 
+<a href="#l1247" class="line" id="l1247">   1247</a> int main(int argc, char **argv)
+<a href="#l1248" class="line" id="l1248">   1248</a> {
+<a href="#l1249" class="line" id="l1249">   1249</a>     const char *fontpath = NULL, *testout = NULL, *mousedev = NULL;
+<a href="#l1250" class="line" id="l1250">   1250</a>     int secs = 0, px = 0, gw = 1024, gh = 640, o, y;
+<a href="#l1251" class="line" id="l1251">   1251</a>     char slave[128];
+<a href="#l1252" class="line" id="l1252">   1252</a>     struct winsize ws;
+<a href="#l1253" class="line" id="l1253">   1253</a> 
+<a href="#l1254" class="line" id="l1254">   1254</a>     while ((o = getopt(argc, argv, &quot;+t:f:s:v:m:T:g:h&quot;)) != -1)
+<a href="#l1255" class="line" id="l1255">   1255</a>         switch (o) {
+<a href="#l1256" class="line" id="l1256">   1256</a>         case &#39;t&#39;: secs = atoi(optarg); break;
+<a href="#l1257" class="line" id="l1257">   1257</a>         case &#39;f&#39;: fontpath = optarg; break;
+<a href="#l1258" class="line" id="l1258">   1258</a>         case &#39;s&#39;: px = atoi(optarg); break;
+<a href="#l1259" class="line" id="l1259">   1259</a>         case &#39;m&#39;: mousedev = optarg; break;
+<a href="#l1260" class="line" id="l1260">   1260</a>         case &#39;v&#39;: vtno = atoi(optarg); break;
+<a href="#l1261" class="line" id="l1261">   1261</a>         case &#39;T&#39;: testout = optarg; testing = 1; break;
+<a href="#l1262" class="line" id="l1262">   1262</a>         case &#39;g&#39;: if (sscanf(optarg, &quot;%dx%d&quot;, &amp;gw, &amp;gh) != 2) usage(); break;
+<a href="#l1263" class="line" id="l1263">   1263</a>         default: usage();
+<a href="#l1264" class="line" id="l1264">   1264</a>         }
+<a href="#l1265" class="line" id="l1265">   1265</a>     if (pipe2(sigpipe_, O_CLOEXEC | O_NONBLOCK)) { perror(&quot;pipe&quot;); return 1; }
+<a href="#l1266" class="line" id="l1266">   1266</a> 
+<a href="#l1267" class="line" id="l1267">   1267</a>     if (testing) {
+<a href="#l1268" class="line" id="l1268">   1268</a>         fbw = gw; fbh = gh; stride = fbw * 4;
+<a href="#l1269" class="line" id="l1269">   1269</a>         fbmem = calloc((size_t)stride, fbh);
+<a href="#l1270" class="line" id="l1270">   1270</a>     } else {
+<a href="#l1271" class="line" id="l1271">   1271</a>         char path[32];
+<a href="#l1272" class="line" id="l1272">   1272</a>         const char *tn = ttyname(0);
+<a href="#l1273" class="line" id="l1273">   1273</a>         int act;
+<a href="#l1274" class="line" id="l1274">   1274</a>         if (!vtno) {
+<a href="#l1275" class="line" id="l1275">   1275</a>             if (!tn || strncmp(tn, &quot;/dev/ttyv&quot;, 9)) {
+<a href="#l1276" class="line" id="l1276">   1276</a>                 fprintf(stderr, &quot;con: run it on the VT it should take (log in on ttyv0 and start it there), or name one with -v\n&quot;);
+<a href="#l1277" class="line" id="l1277">   1277</a>                 return 1;
+<a href="#l1278" class="line" id="l1278">   1278</a>             }
+<a href="#l1279" class="line" id="l1279">   1279</a>             vtno = atoi(tn + 9) + 1;
+<a href="#l1280" class="line" id="l1280">   1280</a>         }
+<a href="#l1281" class="line" id="l1281">   1281</a>         snprintf(path, sizeof path, &quot;/dev/ttyv%d&quot;, vtno - 1);
+<a href="#l1282" class="line" id="l1282">   1282</a>         /* the VT is con&#39;s tty, as a getty&#39;s: con leads its session, the VT is its controlling terminal */
+<a href="#l1283" class="line" id="l1283">   1283</a>         setsid();
+<a href="#l1284" class="line" id="l1284">   1284</a>         if ((vtfd = open(path, O_RDWR | O_CLOEXEC)) &lt; 0) { perror(path); return 1; }
+<a href="#l1285" class="line" id="l1285">   1285</a>         if (ioctl(vtfd, TIOCSCTTY, 0) &lt; 0) fprintf(stderr, &quot;con: %s is not my controlling terminal: %s\n&quot;, path, strerror(errno));
+<a href="#l1286" class="line" id="l1286">   1286</a>         dup2(vtfd, 0); dup2(vtfd, 1);
+<a href="#l1287" class="line" id="l1287">   1287</a>         if (!ioctl(vtfd, VT_GETACTIVE, &amp;act) &amp;&amp; act != vtno) { ioctl(vtfd, VT_ACTIVATE, vtno); ioctl(vtfd, VT_WAITACTIVE, vtno); }
+<a href="#l1288" class="line" id="l1288">   1288</a>         if (drm_open(&quot;/dev/dri/card0&quot;) &amp;&amp; fb_open(&quot;/dev/fb0&quot;)) {
+<a href="#l1289" class="line" id="l1289">   1289</a>             fprintf(stderr, &quot;con: no screen: neither /dev/dri/card0 nor /dev/fb0 can be used\n&quot;);
+<a href="#l1290" class="line" id="l1290">   1290</a>             return 1;
+<a href="#l1291" class="line" id="l1291">   1291</a>         }
+<a href="#l1292" class="line" id="l1292">   1292</a>         mouse_open(mousedev);
+<a href="#l1293" class="line" id="l1293">   1293</a>     }
+<a href="#l1294" class="line" id="l1294">   1294</a>     pal_reset();
+<a href="#l1295" class="line" id="l1295">   1295</a>     if (!px) { px = fbh / 60; if (px &lt; 12) px = 12; if (px &gt; 40) px = 40; }
+<a href="#l1296" class="line" id="l1296">   1296</a>     if (!ttf_load(fontpath, px)) {
+<a href="#l1297" class="line" id="l1297">   1297</a>         if (!fontpath) fprintf(stderr, &quot;con: no font: no monospace .ttf under /usr/share/fonts\n&quot;);
+<a href="#l1298" class="line" id="l1298">   1298</a>         return 1;
+<a href="#l1299" class="line" id="l1299">   1299</a>     }
+<a href="#l1300" class="line" id="l1300">   1300</a>     cols = fbw / cw; rows = fbh / ch;
+<a href="#l1301" class="line" id="l1301">   1301</a>     if (cols &lt; 2 || rows &lt; 2) { fprintf(stderr, &quot;con: the font is too big for the screen\n&quot;); return 1; }
+<a href="#l1302" class="line" id="l1302">   1302</a>     ox = (fbw - cols * cw) / 2; oy = (fbh - rows * ch) / 2;
+<a href="#l1303" class="line" id="l1303">   1303</a>     scr_main = calloc((size_t)rows * cols, sizeof(Cell)); scr_alt = calloc((size_t)rows * cols, sizeof(Cell));
+<a href="#l1304" class="line" id="l1304">   1304</a>     drawn = calloc((size_t)rows * cols, sizeof(Drawn)); tabs = calloc(cols, 1);
+<a href="#l1305" class="line" id="l1305">   1305</a>     scr = scr_main;
+<a href="#l1306" class="line" id="l1306">   1306</a>     reset();
+<a href="#l1307" class="line" id="l1307">   1307</a>     fprintf(stderr, &quot;con: %dx%d, %d columns and %d rows on %s\n&quot;, fbw, fbh, cols, rows,
+<a href="#l1308" class="line" id="l1308">   1308</a>             testing ? &quot;memory&quot; : drmfd &gt;= 0 ? &quot;a DRM dumb buffer&quot; : &quot;/dev/fb0&quot;);
+<a href="#l1309" class="line" id="l1309">   1309</a> 
+<a href="#l1310" class="line" id="l1310">   1310</a>     /* the pty and what runs on it */
+<a href="#l1311" class="line" id="l1311">   1311</a>     if ((ptm = posix_openpt(O_RDWR | O_NOCTTY | O_CLOEXEC)) &lt; 0 || grantpt(ptm) || unlockpt(ptm)) { perror(&quot;pty&quot;); return 1; }
+<a href="#l1312" class="line" id="l1312">   1312</a>     snprintf(slave, sizeof slave, &quot;%s&quot;, ptsname(ptm));
+<a href="#l1313" class="line" id="l1313">   1313</a>     ws.ws_row = rows; ws.ws_col = cols; ws.ws_xpixel = cols * cw; ws.ws_ypixel = rows * ch;
+<a href="#l1314" class="line" id="l1314">   1314</a>     ioctl(ptm, TIOCSWINSZ, &amp;ws);
+<a href="#l1315" class="line" id="l1315">   1315</a> 
+<a href="#l1316" class="line" id="l1316">   1316</a>     handlers();
+<a href="#l1317" class="line" id="l1317">   1317</a>     if ((child = fork()) &lt; 0) { perror(&quot;fork&quot;); return 1; }
+<a href="#l1318" class="line" id="l1318">   1318</a>     if (child == 0) {
+<a href="#l1319" class="line" id="l1319">   1319</a>         static const int sigs[] = { SIGSEGV, SIGABRT, SIGBUS, SIGFPE, SIGILL, SIGINT, SIGTERM, SIGHUP, SIGQUIT, SIGALRM, SIGUSR1, SIGUSR2, SIGCHLD };
+<a href="#l1320" class="line" id="l1320">   1320</a>         struct termios t;
+<a href="#l1321" class="line" id="l1321">   1321</a>         sigset_t none;
+<a href="#l1322" class="line" id="l1322">   1322</a>         unsigned i;
+<a href="#l1323" class="line" id="l1323">   1323</a>         int s;
+<a href="#l1324" class="line" id="l1324">   1324</a>         for (i = 0; i &lt; sizeof sigs / sizeof *sigs; i++) signal(sigs[i], SIG_DFL);
+<a href="#l1325" class="line" id="l1325">   1325</a>         sigemptyset(&amp;none); sigprocmask(SIG_SETMASK, &amp;none, NULL);
+<a href="#l1326" class="line" id="l1326">   1326</a>         setsid();
+<a href="#l1327" class="line" id="l1327">   1327</a>         if ((s = open(slave, O_RDWR)) &lt; 0) _exit(127);
+<a href="#l1328" class="line" id="l1328">   1328</a>         ioctl(s, TIOCSCTTY, 0);
+<a href="#l1329" class="line" id="l1329">   1329</a>         if (!tcgetattr(s, &amp;t)) { t.c_iflag |= IUTF8; tcsetattr(s, TCSANOW, &amp;t); }
+<a href="#l1330" class="line" id="l1330">   1330</a>         dup2(s, 0); dup2(s, 1); dup2(s, 2);
+<a href="#l1331" class="line" id="l1331">   1331</a>         if (s &gt; 2) close(s);
+<a href="#l1332" class="line" id="l1332">   1332</a>         setenv(&quot;TERM&quot;, &quot;linux&quot;, 1);
+<a href="#l1333" class="line" id="l1333">   1333</a>         setenv(&quot;COLORTERM&quot;, &quot;truecolor&quot;, 1);
+<a href="#l1334" class="line" id="l1334">   1334</a>         if (optind &lt; argc) execvp(argv[optind], argv + optind);
+<a href="#l1335" class="line" id="l1335">   1335</a>         else if (getuid() == 0 &amp;&amp; access(&quot;/bin/login&quot;, X_OK) == 0) execl(&quot;/bin/login&quot;, &quot;login&quot;, (char *)NULL);
+<a href="#l1336" class="line" id="l1336">   1336</a>         else { const char *sh = getenv(&quot;SHELL&quot;); if (!sh || !*sh) sh = &quot;/bin/sh&quot;; execl(sh, sh, (char *)NULL); }
+<a href="#l1337" class="line" id="l1337">   1337</a>         _exit(127);
+<a href="#l1338" class="line" id="l1338">   1338</a>     }
+<a href="#l1339" class="line" id="l1339">   1339</a>     fcntl(ptm, F_SETFL, O_NONBLOCK);
+<a href="#l1340" class="line" id="l1340">   1340</a> 
+<a href="#l1341" class="line" id="l1341">   1341</a>     /* take the VT: graphics, raw keys, and VT switches asked of us */
+<a href="#l1342" class="line" id="l1342">   1342</a>     if (!testing) {
+<a href="#l1343" class="line" id="l1343">   1343</a>         struct termios t;
+<a href="#l1344" class="line" id="l1344">   1344</a>         struct vt_mode vm = { 0 };
+<a href="#l1345" class="line" id="l1345">   1345</a>         if (!tcgetattr(vtfd, &amp;saved_tio)) { have_tio = 1; t = saved_tio; cfmakeraw(&amp;t); tcsetattr(vtfd, TCSANOW, &amp;t); }
+<a href="#l1346" class="line" id="l1346">   1346</a>         if (!ioctl(vtfd, KDGKBMODE, &amp;saved_kb)) have_kb = 1;
+<a href="#l1347" class="line" id="l1347">   1347</a>         ioctl(vtfd, KDSETMODE, KD_GRAPHICS);
+<a href="#l1348" class="line" id="l1348">   1348</a>         if (ioctl(vtfd, KDSKBMODE, K_RAW)) fprintf(stderr, &quot;con: can&#39;t read raw keys, the keyboard won&#39;t work: %s\n&quot;, strerror(errno));
+<a href="#l1349" class="line" id="l1349">   1349</a>         vm.mode = VT_PROCESS; vm.relsig = SIGUSR1; vm.acqsig = SIGUSR2;
+<a href="#l1350" class="line" id="l1350">   1350</a>         ioctl(vtfd, VT_SETMODE, &amp;vm);
+<a href="#l1351" class="line" id="l1351">   1351</a>         fcntl(vtfd, F_SETFL, O_NONBLOCK);
+<a href="#l1352" class="line" id="l1352">   1352</a>     }
+<a href="#l1353" class="line" id="l1353">   1353</a>     if (secs &gt; 0) alarm(secs);
+<a href="#l1354" class="line" id="l1354">   1354</a>     full = 1;
+<a href="#l1355" class="line" id="l1355">   1355</a>     render();
+<a href="#l1356" class="line" id="l1356">   1356</a> 
+<a href="#l1357" class="line" id="l1357">   1357</a>     for (;;) {
+<a href="#l1358" class="line" id="l1358">   1358</a>         struct pollfd pf[4] = { { testing ? 0 : vtfd, POLLIN, 0 }, { ptm, POLLIN, 0 }, { sigpipe_[0], POLLIN, 0 }, { mfd, POLLIN, 0 } };
+<a href="#l1359" class="line" id="l1359">   1359</a>         uint8_t buf[65536];
+<a href="#l1360" class="line" id="l1360">   1360</a>         ssize_t r;
+<a href="#l1361" class="line" id="l1361">   1361</a>         int dirty = 0, done = 0, k;
+<a href="#l1362" class="line" id="l1362">   1362</a>         if (poll(pf, 4, -1) &lt; 0 &amp;&amp; errno != EINTR) break;
+<a href="#l1363" class="line" id="l1363">   1363</a>         if (pf[2].revents &amp; POLLIN) {
+<a href="#l1364" class="line" id="l1364">   1364</a>             char c[16];
+<a href="#l1365" class="line" id="l1365">   1365</a>             ssize_t m = read(sigpipe_[0], c, sizeof c), i;
+<a href="#l1366" class="line" id="l1366">   1366</a>             for (i = 0; i &lt; m; i++) {
+<a href="#l1367" class="line" id="l1367">   1367</a>                 if (c[i] == &#39;R&#39;) {                /* someone wants another VT: let go */
+<a href="#l1368" class="line" id="l1368">   1368</a>                     active = 0;
+<a href="#l1369" class="line" id="l1369">   1369</a>                     if (drmfd &gt;= 0) ioctl(drmfd, DRM_IOCTL_DROP_MASTER, 0);
+<a href="#l1370" class="line" id="l1370">   1370</a>                     ioctl(vtfd, VT_RELDISP, 1);
+<a href="#l1371" class="line" id="l1371">   1371</a>                 } else if (c[i] == &#39;A&#39;) {         /* back on ours */
+<a href="#l1372" class="line" id="l1372">   1372</a>                     ioctl(vtfd, VT_RELDISP, VT_ACKACQ);
+<a href="#l1373" class="line" id="l1373">   1373</a>                     if (drmfd &gt;= 0) { ioctl(drmfd, DRM_IOCTL_SET_MASTER, 0); drm_setcrtc(); }
+<a href="#l1374" class="line" id="l1374">   1374</a>                     k_shift = k_ctrl = k_alt = k_altgr = 0;
+<a href="#l1375" class="line" id="l1375">   1375</a>                     active = 1; full = 1; dirty = 1;
+<a href="#l1376" class="line" id="l1376">   1376</a>                 } else if (c[i] == &#39;C&#39;) {
+<a href="#l1377" class="line" id="l1377">   1377</a>                     int stt;
+<a href="#l1378" class="line" id="l1378">   1378</a>                     if (waitpid(child, &amp;stt, WNOHANG) == child) done = 1;
+<a href="#l1379" class="line" id="l1379">   1379</a>                 } else if (c[i] == &#39;T&#39;) done = 1;
+<a href="#l1380" class="line" id="l1380">   1380</a>             }
+<a href="#l1381" class="line" id="l1381">   1381</a>         }
+<a href="#l1382" class="line" id="l1382">   1382</a>         if (pf[1].revents &amp; (POLLIN | POLLHUP | POLLERR)) {
+<a href="#l1383" class="line" id="l1383">   1383</a>             for (k = 0; k &lt; 8; k++) {
+<a href="#l1384" class="line" id="l1384">   1384</a>                 r = read(ptm, buf, sizeof buf);
+<a href="#l1385" class="line" id="l1385">   1385</a>                 if (getenv(&quot;CON_DEBUG&quot;)) fprintf(stderr, &quot;con: from the shell: %d, errno %d\n&quot;, (int)r, errno);
+<a href="#l1386" class="line" id="l1386">   1386</a>                 if (r &gt; 0) { for (y = 0; y &lt; r; y++) feed(buf[y]); dirty = 1; continue; }
+<a href="#l1387" class="line" id="l1387">   1387</a>                 if (r &lt; 0 &amp;&amp; errno == EAGAIN) break;
+<a href="#l1388" class="line" id="l1388">   1388</a>                 done = 1;                         /* EIO: the other side is gone */
+<a href="#l1389" class="line" id="l1389">   1389</a>                 break;
+<a href="#l1390" class="line" id="l1390">   1390</a>             }
+<a href="#l1391" class="line" id="l1391">   1391</a>         }
+<a href="#l1392" class="line" id="l1392">   1392</a>         if (pf[0].revents &amp; POLLIN) {
+<a href="#l1393" class="line" id="l1393">   1393</a>             r = read(pf[0].fd, buf, sizeof buf);
+<a href="#l1394" class="line" id="l1394">   1394</a>             if (r &gt; 0 &amp;&amp; getenv(&quot;CON_DEBUG&quot;)) {     /* the keyboard&#39;s bytes, as they come */
+<a href="#l1395" class="line" id="l1395">   1395</a>                 fprintf(stderr, &quot;con: keys:&quot;);
+<a href="#l1396" class="line" id="l1396">   1396</a>                 for (y = 0; y &lt; r; y++) fprintf(stderr, &quot; %02x&quot;, buf[y]);
+<a href="#l1397" class="line" id="l1397">   1397</a>                 fputc(&#39;\n&#39;, stderr);
+<a href="#l1398" class="line" id="l1398">   1398</a>             }
+<a href="#l1399" class="line" id="l1399">   1399</a>             if (r &gt; 0) { if (testing &amp;&amp; !getenv(&quot;CON_RAWKEYS&quot;)) tx((char *)buf, r); else kbd_bytes(buf, r); dirty = 1; }
+<a href="#l1400" class="line" id="l1400">   1400</a>             else if (testing &amp;&amp; r == 0) pf[0].fd = -1;
+<a href="#l1401" class="line" id="l1401">   1401</a>         }
+<a href="#l1402" class="line" id="l1402">   1402</a>         if (pf[3].revents &amp; POLLIN) {
+<a href="#l1403" class="line" id="l1403">   1403</a>             r = read(mfd, buf, sizeof buf);
+<a href="#l1404" class="line" id="l1404">   1404</a>             if (r &gt; 0 &amp;&amp; active) { mouse_bytes(buf, r); dirty = 1; }
+<a href="#l1405" class="line" id="l1405">   1405</a>         }
+<a href="#l1406" class="line" id="l1406">   1406</a>         if (dirty) render();
+<a href="#l1407" class="line" id="l1407">   1407</a>         if (done || quit_now) break;
+<a href="#l1408" class="line" id="l1408">   1408</a>     }
+<a href="#l1409" class="line" id="l1409">   1409</a>     if (testing) { full = 1; render(); write_ppm(testout); }
+<a href="#l1410" class="line" id="l1410">   1410</a>     restore_all();
+<a href="#l1411" class="line" id="l1411">   1411</a>     if (child &gt; 0) { kill(child, SIGHUP); waitpid(child, NULL, 0); }
+<a href="#l1412" class="line" id="l1412">   1412</a>     return 0;
+<a href="#l1413" class="line" id="l1413">   1413</a> }
+</pre>
+</div>
+</body>
+</html>

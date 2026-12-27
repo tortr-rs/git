@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>a missing function is looked up again when it is called: modules that come after who uses them - c - the libc of Chamesle in one header, x86_64 and i386
+</title>
+<link rel="icon" type="image/png" href="../favicon.png" />
+<link rel="alternate" type="application/atom+xml" title="c.git Atom Feed" href="../atom.xml" />
+<link rel="alternate" type="application/atom+xml" title="c.git Atom Feed (tags)" href="../tags.xml" />
+<link rel="stylesheet" type="text/css" href="../style.css" />
+</head>
+<body>
+<table><tr><td><a href="../../"><img src="../logo.png" alt="" width="32" height="32" /></a></td><td><h1>c</h1><span class="desc">the libc of Chamesle in one header, x86_64 and i386
+</span></td></tr><tr class="url"><td></td><td>git clone <a href="https://github.com/tortr-rs/c">https://github.com/tortr-rs/c</a></td></tr><tr><td></td><td>
+<a href="../log.html">Log</a> | <a href="../files.html">Files</a> | <a href="../refs.html">Refs</a> | <a href="../file/README.md.html">README</a> | <a href="../file/LICENSE.html">LICENSE</a></td></tr></table>
+<hr/>
+<div id="content">
+<pre><b>commit</b> <a href="../commit/3be6930c75549c050ce321b95a136572abb69f89.html">3be6930c75549c050ce321b95a136572abb69f89</a>
+<b>parent</b> <a href="../commit/bf5368636ebd39966428967fe5bc7ae69e82972d.html">bf5368636ebd39966428967fe5bc7ae69e82972d</a>
+<b>Author:</b> torter &lt;<a href="mailto:koubbamohamedrayan@gmail.com">koubbamohamedrayan@gmail.com</a>&gt;
+<b>Date:</b>   Fri, 25 Dec 2026 00:30:38 +0000
+
+a missing function is looked up again when it is called: modules that come after who uses them
+
+<b>Diffstat:</b>
+<table><tr><td class="M">M</td><td><a href="#h0">ld.c</a></td><td> | </td><td class="num">50</td><td><span class="i">+++++++++++++++++++++++++++++++++++++++</span><span class="d">-----------</span></td></tr>
+</table></pre><pre>1 file changed, 39 insertions(+), 11 deletions(-)
+<hr/><b>diff --git a/<a id="h0" href="../file/ld.c.html">ld.c</a> b/<a href="../file/ld.c.html">ld.c</a></b>
+<a href="#h0-0" id="h0-0" class="h">@@ -347,24 +347,45 @@ static Sym *lookup(const char *name, struct obj *skip, struct obj **def)
+</a>     return weak;
+ }
+ 
+<a href="#h0-0-3" id="h0-0-3" class="d">-/* a function no library had: it says so when it is called, the program runs until then */
+</a><a href="#h0-0-4" id="h0-0-4" class="i">+/* a function no library had when it was asked for: looked up again when it is called, since a module may come after
+</a><a href="#h0-0-5" id="h0-0-5" class="i">+ * who uses it (the X server&#39;s do), and named if it is still nowhere */
+</a> static int dl_debug;
+<a href="#h0-0-7" id="h0-0-7" class="d">-static const char *missing_name[256];
+</a><a href="#h0-0-8" id="h0-0-8" class="i">+#define MISSING 1024
+</a><a href="#h0-0-9" id="h0-0-9" class="i">+static const char *missing_name[MISSING];
+</a><a href="#h0-0-10" id="h0-0-10" class="i">+static uintptr_t missing_got[MISSING];
+</a> static int nmissing;
+ static unsigned char *missing_stubs;
+<a href="#h0-0-13" id="h0-0-13" class="d">-static void missing_called(int i) { die_(&quot;called a function this libc does not have: &quot;, i &gt;= 0 &amp;&amp; i &lt; nmissing ? missing_name[i] : &quot;?&quot;); }
+</a><a href="#h0-0-14" id="h0-0-14" class="d">-/* a stub per symbol, so a missing one gets named */
+</a><a href="#h0-0-15" id="h0-0-15" class="i">+static uintptr_t obj_fn(struct obj *def, Sym *s);
+</a><a href="#h0-0-16" id="h0-0-16" class="i">+__attribute__((used)) static uintptr_t missing_find(int i)
+</a><a href="#h0-0-17" id="h0-0-17" class="i">+{
+</a><a href="#h0-0-18" id="h0-0-18" class="i">+    struct obj *def;
+</a><a href="#h0-0-19" id="h0-0-19" class="i">+    Sym *s;
+</a><a href="#h0-0-20" id="h0-0-20" class="i">+    if (missing_got[i]) return missing_got[i];
+</a><a href="#h0-0-21" id="h0-0-21" class="i">+    if (!(s = lookup(missing_name[i], 0, &amp;def))) die_(&quot;called a function this libc does not have: &quot;, missing_name[i]);
+</a><a href="#h0-0-22" id="h0-0-22" class="i">+    return missing_got[i] = obj_fn(def, s);
+</a><a href="#h0-0-23" id="h0-0-23" class="i">+}
+</a><a href="#h0-0-24" id="h0-0-24" class="i">+/* its number is on the stack, over the caller&#39;s address; every register an argument can be in is kept */
+</a><a href="#h0-0-25" id="h0-0-25" class="i">+void missing_go(void);
+</a><a href="#h0-0-26" id="h0-0-26" class="i">+__asm__(&quot;.text\n.hidden missing_go\nmissing_go:\n&quot;
+</a><a href="#h0-0-27" id="h0-0-27" class="i">+    &quot; push %rax\n push %rdi\n push %rsi\n push %rdx\n push %rcx\n push %r8\n push %r9\n push %r10\n sub $128,%rsp\n&quot;
+</a><a href="#h0-0-28" id="h0-0-28" class="i">+    &quot; movups %xmm0,(%rsp)\n movups %xmm1,16(%rsp)\n movups %xmm2,32(%rsp)\n movups %xmm3,48(%rsp)\n&quot;
+</a><a href="#h0-0-29" id="h0-0-29" class="i">+    &quot; movups %xmm4,64(%rsp)\n movups %xmm5,80(%rsp)\n movups %xmm6,96(%rsp)\n movups %xmm7,112(%rsp)\n&quot;
+</a><a href="#h0-0-30" id="h0-0-30" class="i">+    &quot; mov 192(%rsp),%edi\n call missing_find\n mov %rax,%r11\n&quot;
+</a><a href="#h0-0-31" id="h0-0-31" class="i">+    &quot; movups (%rsp),%xmm0\n movups 16(%rsp),%xmm1\n movups 32(%rsp),%xmm2\n movups 48(%rsp),%xmm3\n&quot;
+</a><a href="#h0-0-32" id="h0-0-32" class="i">+    &quot; movups 64(%rsp),%xmm4\n movups 80(%rsp),%xmm5\n movups 96(%rsp),%xmm6\n movups 112(%rsp),%xmm7\n add $128,%rsp\n&quot;
+</a><a href="#h0-0-33" id="h0-0-33" class="i">+    &quot; pop %r10\n pop %r9\n pop %r8\n pop %rcx\n pop %rdx\n pop %rsi\n pop %rdi\n pop %rax\n add $8,%rsp\n jmp *%r11\n&quot;);
+</a> static uintptr_t missing_stub(const char *name)
+ {
+     unsigned char *s;
+<a href="#h0-0-37" id="h0-0-37" class="d">-    uintptr_t f = (uintptr_t)missing_called;
+</a><a href="#h0-0-38" id="h0-0-38" class="d">-    if (nmissing &gt;= 256) return f;
+</a><a href="#h0-0-39" id="h0-0-39" class="d">-    if (!missing_stubs &amp;&amp; (missing_stubs = mmap(0, 256 * 32, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0)) == MAP_FAILED) { missing_stubs = 0; return f; }
+</a><a href="#h0-0-40" id="h0-0-40" class="d">-    if (!missing_stubs) return f;
+</a><a href="#h0-0-41" id="h0-0-41" class="i">+    uintptr_t f = (uintptr_t)missing_go;
+</a><a href="#h0-0-42" id="h0-0-42" class="i">+    int i;
+</a><a href="#h0-0-43" id="h0-0-43" class="i">+    for (i = 0; i &lt; nmissing; i++) if (!strcmp(missing_name[i], name)) return (uintptr_t)(missing_stubs + i * 32);
+</a><a href="#h0-0-44" id="h0-0-44" class="i">+    if (nmissing &gt;= MISSING) die_(&quot;too many functions are missing: &quot;, name);
+</a><a href="#h0-0-45" id="h0-0-45" class="i">+    if (!missing_stubs &amp;&amp; (missing_stubs = mmap(0, MISSING * 32, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0)) == MAP_FAILED) die_(&quot;no memory&quot;, 0);
+</a>     s = missing_stubs + nmissing * 32;
+<a href="#h0-0-47" id="h0-0-47" class="d">-    s[0] = 0xbf; memcpy(s + 1, &amp;nmissing, 4);
+</a><a href="#h0-0-48" id="h0-0-48" class="d">-    s[5] = 0x48; s[6] = 0xb8; memcpy(s + 7, &amp;f, 8);
+</a><a href="#h0-0-49" id="h0-0-49" class="d">-    s[15] = 0xff; s[16] = 0xe0;
+</a><a href="#h0-0-50" id="h0-0-50" class="i">+    s[0] = 0x68; memcpy(s + 1, &amp;nmissing, 4);                       /* push $n */
+</a><a href="#h0-0-51" id="h0-0-51" class="i">+    s[5] = 0x49; s[6] = 0xbb; memcpy(s + 7, &amp;f, 8);                 /* mov $missing_go,%r11 */
+</a><a href="#h0-0-52" id="h0-0-52" class="i">+    s[15] = 0x41; s[16] = 0xff; s[17] = 0xe3;                       /* jmp *%r11 */
+</a>     missing_name[nmissing++] = name;
+     return (uintptr_t)s;
+ }
+<a href="#h0-1" id="h0-1" class="h">@@ -979,6 +1000,13 @@ void *fdlopen(int fd, int flags)
+</a> }
+ #endif
+ 
+<a href="#h0-1-3" id="h0-1-3" class="i">+static uintptr_t obj_fn(struct obj *def, Sym *s)
+</a><a href="#h0-1-4" id="h0-1-4" class="i">+{
+</a><a href="#h0-1-5" id="h0-1-5" class="i">+#ifdef __FreeBSD__
+</a><a href="#h0-1-6" id="h0-1-6" class="i">+    if (ELF_ST_TYPE(s-&gt;st_info) == 10) return ifunc(def-&gt;base + s-&gt;st_value);
+</a><a href="#h0-1-7" id="h0-1-7" class="i">+#endif
+</a><a href="#h0-1-8" id="h0-1-8" class="i">+    return def-&gt;base + s-&gt;st_value;
+</a><a href="#h0-1-9" id="h0-1-9" class="i">+}
+</a> /* the object an address is in: the one with the highest base under it */
+ static struct obj *obj_at(uintptr_t a)
+ {
+</pre>
+</div>
+</body>
+</html>
